@@ -12,6 +12,7 @@ import {
   type McpCheckStatus,
 } from "@/api/bots";
 import { ActionButton } from "@/components/ui/action-button";
+import { Banner } from "@/components/ui/banner";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { MetaRow, SectionHead } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
@@ -74,11 +75,7 @@ export function McpCheckSection({
           />
         </ButtonGroup>
       </div>
-      {error && (
-        <p role="alert" className="text-compact text-danger-400">
-          {error}
-        </p>
-      )}
+      {error && <Banner severity="error">{error}</Banner>}
       {report && <McpCheckResults report={report} />}
     </section>
   );

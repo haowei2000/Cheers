@@ -53,6 +53,7 @@
   },
   "allowedNativeReasons": [
     "checkbox",
+    "radio",
     "file-input",
     "composer-editor",
     "code-editor",

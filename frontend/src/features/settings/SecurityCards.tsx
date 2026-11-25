@@ -542,12 +542,15 @@ export function TwoFactorCard() {
           <p className="text-compact text-content-muted">
             Enter an authenticator or recovery code to remove the authenticator app. Your other methods keep protecting this account.
           </p>
-          <Input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="Authenticator or recovery code"
-            autoComplete="one-time-code"
-          />
+          <Field label="Authenticator or recovery code" htmlFor="two-factor-disable-code">
+            <Input
+              id="two-factor-disable-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Authenticator or recovery code"
+              autoComplete="one-time-code"
+            />
+          </Field>
           <div className="flex gap-2">
             <ActionButton
               action="disable"

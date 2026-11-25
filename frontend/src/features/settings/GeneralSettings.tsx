@@ -3,6 +3,7 @@ import { Bell, Palette } from "lucide-react";
 import toast from "react-hot-toast";
 import { ActionButton } from "@/components/ui/action-button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SettingsCard, SettingsCardSection, SettingsSection } from "@/components/ui/settings-card";
 import { ThemeSelector } from "@/components/ui/theme-selector";
@@ -106,26 +107,20 @@ export function ServerCard() {
     >
       {isTauri() && changing && (
         <div className="space-y-3">
-          <span id="server-address-label" className="block text-caption text-content-secondary">
-            New server address
-          </span>
-          <Input
-            id="server-address"
-            value={candidate}
-            onChange={(event) => {
-              setCandidate(event.target.value);
-              setCheckedBase(null);
-              setError(null);
-
-            }}
-            onKeyDown={(event) => event.key === "Enter" && !checking && void checkServer()}
-            placeholder="https://example.com"
-            aria-labelledby="server-address-label"
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? "server-address-error" : undefined}
-            disabled={checking}
-          />
-          {error && <p id="server-address-error" role="alert" className="text-caption text-removed-400">{error}</p>}
+          <Field label="New server address" htmlFor="server-address" error={error}>
+            <Input
+              id="server-address"
+              value={candidate}
+              onChange={(event) => {
+                setCandidate(event.target.value);
+                setCheckedBase(null);
+                setError(null);
+              }}
+              onKeyDown={(event) => event.key === "Enter" && !checking && void checkServer()}
+              placeholder="https://example.com"
+              disabled={checking}
+            />
+          </Field>
           {checkedBase && (
             <p className="text-caption text-content-secondary">
               Ready to switch to <span className="font-code">{checkedBase}</span>. This signs you out and restarts Cheers.

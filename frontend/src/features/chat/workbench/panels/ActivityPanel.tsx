@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PageSubTabs } from "@/components/ui/page-layout";
 import { SurfaceSpinner } from "@/components/ui/spinner";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
 import { BallotCheckbox } from "@/components/ui/ballot-checkbox";
@@ -593,22 +594,18 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
 
         {/* Content-local controls float over the Board; list padding keeps the final row reachable. */}
         <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/floating-panel:opacity-100 group-focus-within/floating-panel:opacity-100 max-md:opacity-100">
-          <div role="tablist" aria-label="Activity views" className="pointer-events-auto flex items-center gap-1 border-b border-control/80 px-1 py-1">
-            {/* design-system-exempt: menu-option — Activity lens tabs. */}
-            {(["flow", "highlights", "all"] as Lens[]).map((l) => (
-              <UiButton variant="plain" role="tab" aria-selected={lens === l} selected={lens === l}
-                key={l}
-                type="button"
-                onClick={() => setLens(l)}
-                controlSize={FLOATING_CHROME_CONTROL_SIZE}
-                className={cn(
-                  "px-2 capitalize transition-colors mb-[-3px]",
-                )}
-              >
-                {l}
-              </UiButton>
-            ))}
-          </div>
+          <PageSubTabs
+            ariaLabel="Activity views"
+            selected={lens}
+            onSelect={setLens}
+            controlSize={FLOATING_CHROME_CONTROL_SIZE}
+            className="pointer-events-auto"
+            items={[
+              { id: "flow", label: "Flow" },
+              { id: "highlights", label: "Highlights" },
+              { id: "all", label: "All" },
+            ]}
+          />
           <div className="flex-1" />
           {members.length > 0 && (
             <div className="pointer-events-auto">

@@ -27,7 +27,7 @@ import { controlIconClasses } from "@/components/ui/control-size";
 import { Field } from "@/components/ui/field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
-import { TabOption } from "@/components/ui/tab-option";
+import { PageSubTabs } from "@/components/ui/page-layout";
 
 const ROLES = ["*", "owner", "admin", "member"] as const;
 // Real channel roles shown as columns in the effective-defaults matrix (no `*`).
@@ -294,26 +294,17 @@ export function BotPermissionGrantsSection({ botId }: { botId: string }) {
       addDisabled={mode.kind !== "browse"}
       searchDisabled={mode.kind !== "browse"}
       tabs={(
-        <div className="flex items-center gap-1 border-b border-control/80" role="tablist" aria-label="Permission categories">
-          <TabOption
-            label={`All (${grants.length + effectiveDefaults.length})`}
-            selected={filter === "all"}
-            onClick={() => setFilter("all")}
-            controlSize="compact"
-          />
-          <TabOption
-            label={`Custom Grants (${grants.length})`}
-            selected={filter === "grants"}
-            onClick={() => setFilter("grants")}
-            controlSize="compact"
-          />
-          <TabOption
-            label={`Defaults (${effectiveDefaults.length})`}
-            selected={filter === "defaults"}
-            onClick={() => setFilter("defaults")}
-            controlSize="compact"
-          />
-        </div>
+        <PageSubTabs
+          ariaLabel="Permission categories"
+          selected={filter}
+          onSelect={setFilter}
+          controlSize="compact"
+          items={[
+            { id: "all", label: `All (${grants.length + effectiveDefaults.length})` },
+            { id: "grants", label: `Custom Grants (${grants.length})` },
+            { id: "defaults", label: `Defaults (${effectiveDefaults.length})` },
+          ]}
+        />
       )}
       presentationLevel="medium"
       controlSize="regular"

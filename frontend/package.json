@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "item-gallery": "vite --host 127.0.0.1 --port 4175 --strictPort",
+    "ui-pyramid": "vite --host 127.0.0.1 --port 4176 --strictPort",
     "build": "vite build",
     "lint": "eslint .",
     "security:check": "node --test ../scripts/lib/frontend-security.test.mjs && pnpm audit --audit-level=moderate",
@@ -63,7 +64,7 @@
   },
   "devDependencies": {
     "@babel/core": "^8.0.7",
-    "@eslint/js": "^9.39.5",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.64.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/node": "^26.6.5",
@@ -73,7 +74,7 @@
     "@types/react-file-icon": "^1.0.5",
     "@vitejs/plugin-react": "^4.3.4",
     "esbuild": "^0.28.2",
-    "eslint": "^9.39.5",
+    "eslint": "^10.15.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.11.0",

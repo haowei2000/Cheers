@@ -1,4 +1,5 @@
 import { InlineEditActions } from "@/components/ui/inline-edit-actions";
+import { PageSubTabs } from "@/components/ui/page-layout";
 import { Banner } from "@/components/ui/banner";
 import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -224,25 +225,17 @@ export function BotDetailPanel({
       </div>
 
       {/* Tab strip */}
-      <div role="tablist" aria-label="Bot details" className="flex items-center gap-1 overflow-x-auto border-b border-control/80">
-        {TABS.map(({ id, label, icon: Icon }) => {
-          const active = tab === id;
-          return (
-            <Button content="iconText" variant="plain" role="tab" aria-selected={active} selected={active}
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              controlSize="regular"
-              className={cn(
-                "inline-flex items-center gap-2 transition-colors -mb-px",
-              )}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </Button>
-          );
-        })}
-      </div>
+      <PageSubTabs
+        ariaLabel="Bot details"
+        selected={tab}
+        onSelect={setTab}
+        controlSize="regular"
+        items={TABS.map(({ id, label, icon: Icon }) => ({
+          id,
+          label,
+          leading: <Icon className="h-3.5 w-3.5" aria-hidden="true" />,
+        }))}
+      />
 
       <div className="pt-4">
         <div hidden={tab !== "overview"}>

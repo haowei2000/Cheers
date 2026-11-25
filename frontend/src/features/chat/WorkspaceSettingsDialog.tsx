@@ -6,7 +6,9 @@ import toast from "react-hot-toast";
 import { Trash2, LogOut } from "lucide-react";
 import { BotIcon } from "@/components/ui/editorial-icons";
 import { Dialog } from "@/components/ui/dialog";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
+import { SettingsSection } from "@/components/ui/settings-card";
 import { Avatar } from "@/components/ui/avatar";
 import { EntityItem, OperationsItem } from "@/components/ui/item";
 import { IconButton } from "@/components/ui/icon-button";
@@ -222,15 +224,15 @@ export function WorkspaceSettingsDialog({
     <Dialog title={`Workspace settings · ${workspace.name}`} onClose={onClose} maxWidth="max-w-lg">
       <div className="space-y-5">
         {!canManage && (
-          <p className="text-compact text-warning-400/80 bg-amber-950/30 rounded-sm px-3 py-2">
+          <Banner severity="warning">
             You are not an admin of this workspace, so you can only view its name.
-          </p>
+          </Banner>
         )}
 
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <span id="workspace-settings-name-label" className="min-w-0 flex-1 text-compact font-medium text-content-muted uppercase tracking-label">Name</span>
-            {canManage && (
+        <SettingsSection
+          title="Name"
+          actions={
+            canManage ? (
               <InlineEditActions
                 label="workspace name"
                 editing={editingName}
@@ -240,23 +242,23 @@ export function WorkspaceSettingsDialog({
                 onSave={() => void saveMeta()}
                 onCancel={() => { setName(savedName); setEditingName(false); }}
               />
-            )}
-          </div>
+            ) : undefined
+          }
+        >
           {editingName ? (
             <UiInput
               id="workspace-settings-name"
-              aria-labelledby="workspace-settings-name-label"
+              aria-label="Workspace name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               controlSize="regular"
-              className="flex-1"
             />
           ) : (
-            <p className="flex min-h-9 min-w-0 items-center rounded-sm bg-zinc-900/60 px-3 font-utility text-regular text-content-secondary">
+            <p className="flex min-h-9 min-w-0 items-center rounded-sm bg-control/60 px-3 font-utility text-regular text-content-secondary">
               <span className="truncate">{savedName}</span>
             </p>
           )}
-        </div>
+        </SettingsSection>
 
         {canManage && (
           <>

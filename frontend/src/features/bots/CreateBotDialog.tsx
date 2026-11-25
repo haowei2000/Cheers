@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { BotIcon } from "@/components/ui/editorial-icons";
 import { createBot } from "@/api/bots";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -58,7 +59,7 @@ export function CreateBotDialog({
       maxWidth="max-w-lg"
     >
       <div className="space-y-4">
-        {error && <p className="text-body-error" role="alert">{error}</p>}
+        {error && <Banner severity="error">{error}</Banner>}
         <Field label="Bot name" htmlFor={displayNameId} hint="Choose a name. Next, connect your agent and project on the computer that will run this bot.">
           <Input id={displayNameId} value={displayName} onChange={(event) => setDisplayName(event.target.value)} controlSize="regular" />
         </Field>

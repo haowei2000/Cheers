@@ -9,8 +9,8 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
-import { RotateCcw, TriangleAlert } from "lucide-react";
-import { Button as UiButton } from "@/components/ui/button";
+import { TriangleAlert } from "lucide-react";
+import { Banner } from "@/components/ui/banner";
 import type { WorkbenchContext } from "../context";
 import type { FileSession } from "../jsonFile";
 import type { AnnotationDoc } from "../annotations";
@@ -137,31 +137,14 @@ export function RendererFallbackView({
 
   return (
     <div className="flex flex-col h-full w-full overflow-hidden" data-testid="renderer-fallback">
-      <div
-        role="alert"
-        className="flex items-center justify-between px-3 py-2 bg-panel/90 border-b border-control/40 text-compact text-warning-400 shrink-0"
+      <Banner
+        severity="error"
+        icon={TriangleAlert}
+        action={onRetry ? { label: "Retry", onClick: onRetry } : undefined}
+        className="shrink-0"
       >
-        <div className="flex items-center gap-2 truncate min-w-0">
-          <TriangleAlert className="w-4 h-4 shrink-0" />
-          <span className="truncate">
-            {rendererTitle} failed: {reason}. Degraded to Raw mode.
-          </span>
-        </div>
-        {onRetry && (
-          <div className="flex items-center gap-2 shrink-0 ml-2">
-            <UiButton
-              action="retry"
-              variant="plain"
-              controlSize="compact"
-              onClick={onRetry}
-              className="text-content-primary hover:bg-control"
-            >
-              <RotateCcw className="w-3.5 h-3.5 mr-1" />
-              Retry
-            </UiButton>
-          </div>
-        )}
-      </div>
+        {rendererTitle} failed: {reason}. Degraded to Raw mode.
+      </Banner>
       <div className="flex-1 min-h-0">
         {session ? (
           <Suspense fallback={<div className="h-full" aria-busy="true" />}>
