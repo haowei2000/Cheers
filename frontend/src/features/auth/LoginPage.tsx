@@ -19,6 +19,8 @@ import {
   type LoginResponse,
 } from "@/api/auth";
 import { useAuthStore } from "@/stores/authStore";
+import { ServerPicker } from "@/features/desktop/ServerPicker";
+import { getServerBase, isTauri } from "@/lib/serverConfig";
 import { onOAuthHandoff } from "@/lib/oauthCallback";
 import { getPasskey } from "@/lib/webauthn";
 import { errorMessage } from "@/api/client";
@@ -60,6 +62,8 @@ export default function LoginPage() {
   const setAuth = useAuthStore((s) => s.setAuth);
   const [form, setForm] = useState({ login: "", password: "" });
   const [loading, setLoading] = useState(false);
+  const [choosingServer, setChoosingServer] = useState(false);
+  const server = isTauri() ? getServerBase() : null;
   const [rememberDevice, setRememberDevice] = useState(() => {
     try { return sessionStorage.getItem("cheers.remember_device") !== "false"; }
     catch { return true; }
@@ -318,6 +322,16 @@ export default function LoginPage() {
       title={transactionId ? "Verify your identity" : "Welcome back"}
       description={transactionId ? factorHelp : "Sign in to continue to your Cheers workspace."}
     >
+        {server && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 break-all text-regular text-content-secondary">{server}</span>
+            <Button action="switch" type="button" variant="secondary" controlSize="comfortable"
+              controlWidth="content" disabled={loading} onClick={() => setChoosingServer(true)}>
+              Switch server
+            </Button>
+            {choosingServer && <ServerPicker onCancel={() => setChoosingServer(false)} />}
+          </div>
+        )}
         {transactionId ? <form
           onSubmit={handleFactorSubmit}
           className={publicPanelClass}
