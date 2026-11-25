@@ -3,7 +3,6 @@ import toast from "react-hot-toast";
 import {
   Check,
   Loader2,
-  RefreshCw,
   ShieldBan,
   ShieldCheck,
   UserPlus,
@@ -115,14 +114,14 @@ export function AdminUsers() {
         addDisabled={adding}
         searchDisabled={adding}
         headerAction={(
-          <IconButton
-            label="Refresh members"
+          <ActionButton
+            action="refresh"
+            context="windowChrome"
+            accessibleLabel="Refresh members"
             controlSize="regular"
-            disabled={loading}
+            loading={loading}
             onClick={() => load(filter)}
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </IconButton>
+          />
         )}
         presentationLevel="medium"
         controlSize="regular"

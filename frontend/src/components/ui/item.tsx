@@ -4,7 +4,7 @@ import { ButtonGroup } from "./button-group";
 import { useId } from "react";
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { selectedClasses } from "./selection";
+import { selectedClasses, verticalTabSelectedClasses } from "./selection";
 import {
   PresentationProvider,
   usePresentationLevel,
@@ -127,7 +127,7 @@ export function ItemRow({
     controlMinHeightClasses[size],
     size === "compact" ? "py-1" : size === "regular" ? "py-1" : "py-2",
     selected
-      ? selectedClasses("rail")
+      ? (kind === "navigation" ? verticalTabSelectedClasses : selectedClasses("rail"))
       : "border-l-transparent text-content-primary hover:bg-control hover:text-content-strong",
     disabled && "pointer-events-none opacity-50",
     className

@@ -6,22 +6,21 @@ import { IconButton } from "./icon-button";
 
 type Severity = "error" | "warning" | "info" | "success";
 
-// Soft fills per DESIGN.md §1 color semantics — the banner is a tinted strip in
-// the document flow, never an overlay.
+// Editorial callout strip: clean panel surface with a directional 2px left
+// accent rule and theme-aware semantic text, avoiding muddy tinted fills in
+// light mode.
 const severityCls: Record<Severity, string> = {
-  error: "bg-red-950/45 text-danger-300",
-  warning: "bg-amber-900/40 text-warning-200",
-  info: "bg-accent-600/15 text-accent-200",
-  success: "bg-emerald-500/10 text-success-400",
+  error: "bg-panel border-l-2 border-l-danger-400 text-danger-300",
+  warning: "bg-panel border-l-2 border-l-warning-300 text-warning-200",
+  info: "bg-panel border-l-2 border-l-accent-500 text-content-primary",
+  success: "bg-panel border-l-2 border-l-success-400 text-success-400",
 };
 
-// The action chip sits ON the tinted fill, so it's one step stronger than the
-// §2.1 soft-button recipes (which assume a zinc surface underneath).
 const actionCls: Record<Severity, string> = {
-  error: "bg-red-900/60 text-danger-100 hover:bg-red-900/90",
-  warning: "bg-amber-900/70 text-warning-100 hover:bg-amber-900",
-  info: "bg-accent-600/25 text-accent-100 hover:bg-accent-600/40",
-  success: "bg-emerald-900/60 text-success-100 hover:bg-emerald-900/90",
+  error: "bg-control text-danger-300 hover:bg-control-hover",
+  warning: "bg-control text-warning-200 hover:bg-control-hover",
+  info: "bg-control text-content-primary hover:bg-control-hover",
+  success: "bg-control text-success-400 hover:bg-control-hover",
 };
 
 // Tier M of the global error system: a persistent status strip pinned to the top
@@ -48,7 +47,7 @@ export function Banner({
     <div
       role={severity === "error" ? "alert" : "status"}
       className={cn(
-        "flex items-center gap-3 rounded-sm px-3 py-2 font-utility text-regular",
+        "flex items-center gap-3 rounded-none px-3 py-2 font-utility text-regular",
         severityCls[severity],
         className
       )}

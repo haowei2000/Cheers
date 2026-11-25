@@ -42,13 +42,14 @@ export const tabBaseClasses = "rounded-none border-b-2 bg-transparent ring-0 sha
 export const tabSelectedClasses = `${selectionMarkerClasses.underline} ${selectedLabelClasses}`;
 export const tabRestingClasses = "border-transparent text-content-primary hover:text-content-strong";
 
-/** Vertical tabs stack like list rows, so selection is the row rail. */
+/** Vertical tabs stack like list rows, staying transparent with a left rail and strong text. */
 export const verticalTabBaseClasses = "rounded-none border-l-2 ring-0 shadow-none";
+export const verticalTabSelectedClasses = `${selectionMarkerClasses.rail} bg-transparent hover:bg-control/50 ${selectedLabelClasses}`;
 export const verticalTabRestingClasses = "border-l-transparent bg-transparent text-content-primary hover:bg-control hover:text-content-strong";
 
 export function tabClasses(selected: boolean, orientation: TabOrientation = "horizontal"): string {
   if (orientation === "vertical") {
-    return `${verticalTabBaseClasses} ${selected ? selectedClasses("rail") : verticalTabRestingClasses}`;
+    return `${verticalTabBaseClasses} ${selected ? verticalTabSelectedClasses : verticalTabRestingClasses}`;
   }
   return `${tabBaseClasses} ${selected ? tabSelectedClasses : tabRestingClasses}`;
 }

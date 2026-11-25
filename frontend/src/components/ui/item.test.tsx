@@ -147,11 +147,11 @@ describe("ItemRow presentation levels", () => {
     expect(markup).toContain("min-h-9");
   });
 
-  it("gives selected navigation a visible fill and current-page semantics", () => {
+  it("gives selected navigation a transparent left rail and current-page semantics", () => {
     const markup = renderToStaticMarkup(
       <NavigationItem title="general" selected onClick={() => undefined} />,
     );
-    expect(markup).toContain("bg-selected");
+    expect(markup).toContain("bg-transparent");
     expect(markup).toContain("border-l-selected-indicator");
     expect(markup).toContain('aria-current="page"');
     expect(markup).not.toContain("aria-pressed");

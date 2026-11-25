@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { DropdownSelect, type DropdownSelectOption } from "@/components/ui/dropdown-select";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FloatingPanel } from "@/components/ui/floating-panel";
+import { PageSubTabs } from "@/components/ui/page-layout";
 import { Banner } from "@/components/ui/banner";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -1597,56 +1598,37 @@ export function RemoteWorkspaceDialog({
             <div className="w-72 max-w-[40%] min-w-[220px] max-md:w-full max-md:max-w-none max-md:min-w-0 max-md:h-2/5 max-md:flex-none overflow-hidden flex flex-col border-r border-control/80 bg-panel/20 max-md:border-r-0 max-md:border-b">
               {/* Files / Changes / History switch — the latter two only for a git repo. */}
               {git && (
-                <div role="tablist" aria-label="Workspace views" className="flex h-9 shrink-0 items-center gap-1 px-2 border-b border-control/80 md:hidden">
-                  <UiButton
-                    variant="plain"
-                    role="tab"
-                    aria-selected={leftView === "files"}
-                    selected={leftView === "files"}
-                    onClick={() => {
-                      setLeftView("files");
-                      setDiff(null);
-                    }}
-                    controlSize="regular"
-                    className={cn(
-                      "-mb-px transition-colors",
-                    )}
-                  >
-                    Files
-                  </UiButton>
-                  <UiButton
-                    variant="plain"
-                    role="tab"
-                    aria-selected={leftView === "changes"}
-                    selected={leftView === "changes"}
-                    onClick={() => setLeftView("changes")}
-                    controlSize="regular"
-                    className={cn(
-                      "flex items-center gap-1 -mb-px transition-colors",
-                    )}
-                  >
-                    Changes
-                    {git.entries.length > 0 && (
-                      <span className="text-minimal text-content-muted tabular-nums">
-                        {git.entries.length}
-                      </span>
-                    )}
-                  </UiButton>
-                  <UiButton
-                    content="iconText"
-                    variant="plain"
-                    role="tab"
-                    aria-selected={leftView === "history"}
-                    selected={leftView === "history"}
-                    onClick={() => setLeftView("history")}
-                    controlSize="regular"
-                    className={cn(
-                      "flex items-center gap-1 -mb-px transition-colors",
-                    )}
-                  >
-                    <History className="w-3.5 h-3.5" /> History
-                  </UiButton>
-                </div>
+                <PageSubTabs
+                  ariaLabel="Workspace views"
+                  selected={leftView}
+                  onSelect={(id) => {
+                    setLeftView(id);
+                    if (id === "files") setDiff(null);
+                  }}
+                  controlSize="regular"
+                  className="shrink-0 px-2 md:hidden"
+                  items={[
+                    { id: "files", label: "Files" },
+                    {
+                      id: "changes",
+                      label: (
+                        <span className="inline-flex items-center gap-1">
+                          Changes
+                          {git.entries.length > 0 && (
+                            <span className="text-minimal text-content-muted tabular-nums">
+                              {git.entries.length}
+                            </span>
+                          )}
+                        </span>
+                      ),
+                    },
+                    {
+                      id: "history",
+                      label: "History",
+                      leading: <History className="h-3.5 w-3.5" aria-hidden="true" />,
+                    },
+                  ]}
+                />
               )}
 
               {leftView === "changes" && git ? (

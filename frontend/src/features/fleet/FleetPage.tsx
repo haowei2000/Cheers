@@ -9,17 +9,14 @@ import {
   CircleGauge,
   History,
   Laptop,
-  RefreshCw,
   ShieldAlert,
 } from "lucide-react";
 import toast from "react-hot-toast";
-import { cn } from "@/lib/cn";
 import { isTauri } from "@/lib/serverConfig";
 import { ActionButton } from "@/components/ui/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { BotIcon, FleetIcon } from "@/components/ui/editorial-icons";
-import { NavigationItem } from "@/components/ui/item";
-import { IconButton } from "@/components/ui/icon-button";
+import { MenuOption } from "@/components/ui/menu-option";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
 import { UnreadBadge } from "@/components/ui/unread-badge";
 import {
@@ -72,9 +69,9 @@ function AddMenu({
   return <div className="relative" ref={rootRef}>
     <ActionButton action="add" context="toolbar" accessibleLabel="Create bot or host" controlSize="regular" onClick={() => setOpen((value) => !value)} />
     {open && <PopoverPanel placement="down" align="end" className="w-56 p-1">
-      <NavigationItem title="New bot" leading={<BotIcon className="h-4 w-4" />} onClick={() => { setOpen(false); onNewBot(); }} />
-      <NavigationItem title="Add host" leading={<Laptop className="h-4 w-4" />} onClick={() => { setOpen(false); onHost(); }} />
-      {isTauri() && <NavigationItem title="Use pairing code" leading={<ShieldAlert className="h-4 w-4" />} onClick={() => { setOpen(false); onRedeem?.(); }} />}
+      <MenuOption label="New bot" leading={<BotIcon className="h-4 w-4" />} onClick={() => { setOpen(false); onNewBot(); }} />
+      <MenuOption label="Add host" leading={<Laptop className="h-4 w-4" />} onClick={() => { setOpen(false); onHost(); }} />
+      {isTauri() && <MenuOption label="Use pairing code" leading={<ShieldAlert className="h-4 w-4" />} onClick={() => { setOpen(false); onRedeem?.(); }} />}
     </PopoverPanel>}
   </div>;
 }
@@ -158,9 +155,13 @@ export default function FleetPage() {
         onHost={() => openHost()}
         onRedeem={() => navigate("/fleet/hosts?redeem=1")}
       />
-      <IconButton label="Refresh Fleet" disabled={refreshing} onClick={() => void refresh()}>
-        <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} aria-hidden="true" />
-      </IconButton>
+      <ActionButton
+        action="refresh"
+        context="windowChrome"
+        accessibleLabel="Refresh Fleet"
+        loading={refreshing}
+        onClick={() => void refresh()}
+      />
     </>
   );
 

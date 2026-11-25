@@ -100,13 +100,13 @@ describe("shared control geometry", () => {
     expect(markup).not.toContain("w-32");
   });
 
-  it("keeps resting selects unboxed and reveals outline on hover and focus", () => {
+  it("keeps resting selects filled without a border and reveals outline on focus", () => {
     const markup = renderToStaticMarkup(
       <Select aria-label="Role"><option>Member</option></Select>,
     );
-    expect(markup).toContain("bg-transparent");
-    expect(markup).toContain("ring-transparent");
-    expect(markup).toContain("hover:ring-zinc-300/80");
+    expect(markup).toContain("bg-control/60");
+    expect(markup).toContain("ring-0");
+    expect(markup).toContain("hover:bg-control-hover");
     expect(markup).toContain("focus:ring-1");
   });
 

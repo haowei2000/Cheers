@@ -1,14 +1,14 @@
 import { SettingsSection } from "@/components/ui/settings-card";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, History, RefreshCw, Shield } from "lucide-react";
+import { Bell, History, Shield } from "lucide-react";
 import toast from "react-hot-toast";
 import { getAllFleet, getFleetAudit, type FleetApproval, type FleetAuditEvent } from "@/api/fleet";
 import { acceptNotification, declineNotification, notificationKey, type NotificationItem } from "@/api/notifications";
 import { listWorkspaces } from "@/api/workspaces";
 import { listChannels, listDms } from "@/api/channels";
+import { ActionButton } from "@/components/ui/action-button";
 import { AsyncContent } from "@/components/ui/async-content";
 import { Button } from "@/components/ui/button";
-import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Banner } from "@/components/ui/banner";
 import { ItemSection, OperationsItem } from "@/components/ui/item";
@@ -94,7 +94,7 @@ export function ActivityInbox({ onResolved }: { onResolved?: () => void }) {
   }
 
   return <SettingsSection title="Inbox" icon={Bell} actions={
-      <IconButton label="Refresh activity" disabled={refreshing} onClick={() => void refresh()}><RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} /></IconButton>
+      <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh activity" loading={refreshing} onClick={() => void refresh()} />
     }>
     {actionError && <Banner severity="error">{actionError}</Banner>}
     <AsyncContent loading={loading} error={error} onRetry={() => void refresh()}>

@@ -1,5 +1,5 @@
 import { useManagedPanel } from "@/components/ui/managed-panel";
-import { ActionButton } from "@/components/ui/action-button";
+import { Banner } from "@/components/ui/banner";
 import { Fragment, memo, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CollectionIcon } from "@/components/ui/editorial-icons";
@@ -222,16 +222,13 @@ function WorkbenchDrawerImpl({
       )}
     >
       {drawerState.notice && (
-        <div className="mx-2 mt-2 flex items-center gap-2 rounded-sm bg-amber-500/10 px-3 py-2 text-compact text-warning-400/90">
-          <span className="flex-1">{drawerState.notice}</span>
-          <ActionButton
-            action="close"
-            context="windowChrome"
-            accessibleLabel="Dismiss notice"
-            controlSize="compact"
-            onClick={() => drawerState.setNotice(null)}
-          />
-        </div>
+        <Banner
+          severity="warning"
+          onDismiss={() => drawerState.setNotice(null)}
+          className="mx-2 mt-2"
+        >
+          {drawerState.notice}
+        </Banner>
       )}
 
       {/* Content-first by default: Collection → Tab → renderer. Raw is an explicit

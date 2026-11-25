@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help lint fix test test-integration test-e2e docs-pages design-system-check dev-gateway dev-frontend dev-ports dev-deps dev-deps-down dev-infra-up dev-infra-down dev-worktree-env dev-worktree-export dev-worktree-db dev-worktree-gateway dev-worktree-frontend
+.PHONY: help lint fix test test-integration test-e2e docs-pages design-system-check dev-gateway dev-frontend dev-ports dev-deps dev-deps-down dev-infra-up dev-infra-down dev-worktree-env dev-worktree-export dev-worktree-db dev-worktree-gateway dev-worktree-frontend ui-pyramid
 
 # Mirrors the CI clippy step exactly: same feature set, same deny-warnings gate.
 # Without `--features integration` the integration suites aren't linted at all,
@@ -122,3 +122,7 @@ dev-worktree-gateway: ## 通过 Infisical 启动当前 worktree 的 Gateway
 dev-worktree-frontend: ## 启动当前 worktree 的 Vite 前端
 	@test -n "$$VITE_PORT" -a -n "$$VITE_API_PROXY_TARGET" || { echo "Enter a direnv-enabled worktree first (run direnv allow once)." >&2; exit 1; }
 	PORT="$$VITE_PORT" pnpm --dir frontend dev
+
+ui-pyramid: ## 启动 UI 金字塔组件预览画廊 (http://127.0.0.1:4176/dev/ui-pyramid.html)
+	@echo "▸ UI Pyramid Gallery: http://127.0.0.1:4176/dev/ui-pyramid.html"
+	pnpm --dir frontend ui-pyramid
