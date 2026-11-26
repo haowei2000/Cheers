@@ -16,16 +16,20 @@ import {
   type ScheduledMessageInput,
   type ScheduledMessageRun,
 } from "@/api/scheduledMessages";
-import { Button as UiButton } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
+import { IconButton } from "@/components/ui/icon-button";
 import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { Input as UiInput } from "@/components/ui/input";
 import { ItemSection, WorkbenchItem } from "@/components/ui/item";
 import { Select as UiSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
-import { SettingsCard, SettingsSection } from "@/components/ui/settings-card";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { listExtensions, type ExtensionSummary } from "@/features/chat/workbench/extensions/api";
 import type { AutomationContribution } from "@/features/chat/workbench/extensions/package";
 import { parsePersonalExtension } from "@/features/chat/workbench/extensions/parseOffThread";
@@ -250,7 +254,7 @@ export function ScheduledMessagesManager() {
   };
 
   return (
-    <SettingsSection title="Scheduled tasks" icon={CalendarClock}>
+    <>
       <SettingsCard
         title="Channel messages"
         description="Create, pause, and inspect recurring or one-time channel messages."
@@ -261,7 +265,7 @@ export function ScheduledMessagesManager() {
         label="Tasks"
         presentationLevel="max"
         controlSize="regular"
-        action={<UiButton action="create" content="iconText" variant="plain" controlSize="compact" onClick={() => openForm(emptyForm())}><Plus className="h-3.5 w-3.5" /></UiButton>}
+        action={<IconButton label="New scheduled task" controlSize="compact" onClick={() => openForm(emptyForm())}><Plus className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>}
       >
         {tasks.map((task) => deletingId === task.id ? (
           <CollectionConfirmationItem
@@ -274,29 +278,41 @@ export function ScheduledMessagesManager() {
             onCancel={() => { setDeletingId(null); setActionError(null); }}
             onConfirm={() => void confirmDelete(task.id)}
           />
-        ) : (
+        ) : (() => {
+          const isCompletedOnce = task.schedule.kind === "once" && !task.nextRunAt && Boolean(task.lastRunAt);
+          const taskBadge = task.lastError
+            ? { label: "Failed", tone: "danger" as const }
+            : isCompletedOnce || !task.nextRunAt
+              ? { label: "Completed", tone: "success" as const }
+              : !task.enabled
+                ? { label: "Paused", tone: "neutral" as const }
+                : { label: "Active", tone: "accent" as const };
+          return (
           <WorkbenchItem
             key={task.id}
             title={task.title}
             subtitle={`#${task.channelName}`}
             preview={task.content}
-            status={<span className={task.lastError ? "text-danger-400" : "text-content-muted"}>{scheduleLabel(task)}</span>}
+            criticalStatus={<Badge tone={taskBadge.tone}>{taskBadge.label}</Badge>}
+            status={scheduleLabel(task)}
             metadata={task.sourceExtensionId ? `Extension: ${task.sourceExtensionId}:${task.sourceAutomationId}` : undefined}
-            actions={<>
-              <UiButton action="start" content="icon" variant="plain" title="Run now" aria-label={`Run ${task.title} now`} onClick={async () => { try { await runScheduledMessageNow(task.id); toast.success("Message sent"); await reload(); } catch (error) { toast.error(errorText(error)); } }}><CirclePlay className="h-3.5 w-3.5" /></UiButton>
-              <UiButton action="review" content="icon" variant="plain" title="Run history" aria-label={`Run history for ${task.title}`} onClick={async () => { try { setHistory({ task, runs: await listScheduledMessageRuns(task.id) }); } catch (error) { toast.error(errorText(error)); } }}><History className="h-3.5 w-3.5" /></UiButton>
-              {!(task.schedule.kind === "once" && !task.nextRunAt && task.lastRunAt) && <UiButton action={task.enabled ? "disable" : "enable"} content="icon" variant="plain" title={task.enabled ? "Pause" : "Resume"} aria-label={`${task.enabled ? "Pause" : "Resume"} ${task.title}`} onClick={() => void toggle(task)}>{task.enabled ? <CirclePause className="h-3.5 w-3.5" /> : <CirclePlay className="h-3.5 w-3.5" />}</UiButton>}
+            actions={<ButtonGroup label={`${task.title} actions`}>
+              <IconButton label={`Run ${task.title} now`} controlSize="compact" onClick={async () => { try { await runScheduledMessageNow(task.id); toast.success("Message sent"); await reload(); } catch (error) { toast.error(errorText(error)); } }}><CirclePlay className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
+              <IconButton label={`Run history for ${task.title}`} controlSize="compact" onClick={async () => { try { setHistory({ task, runs: await listScheduledMessageRuns(task.id) }); } catch (error) { toast.error(errorText(error)); } }}><History className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
+              {!(task.schedule.kind === "once" && !task.nextRunAt && task.lastRunAt) && <IconButton label={`${task.enabled ? "Pause" : "Resume"} ${task.title}`} controlSize="compact" onClick={() => void toggle(task)}>{task.enabled ? <CirclePause className="h-3.5 w-3.5" aria-hidden="true" /> : <CirclePlay className="h-3.5 w-3.5" aria-hidden="true" />}</IconButton>}
               <InlineEditActions
                 label={task.title}
                 editing={false}
+                controlSize="compact"
                 onEdit={() => openForm(editForm(task))}
                 onSave={() => undefined}
                 onCancel={() => undefined}
               />
-              <UiButton action="delete" content="icon" variant="plain" title="Delete" aria-label={`Delete ${task.title}`} className="hover:text-danger-400" disabled={deleteBusy} onClick={() => { setDeletingId(task.id); setActionError(null); }}><Trash2 className="h-3.5 w-3.5" /></UiButton>
-            </>}
+              <Button action="delete" content="icon" variant="danger" controlSize="compact" title="Delete" aria-label={`Delete ${task.title}`} disabled={deleteBusy} onClick={() => { setDeletingId(task.id); setActionError(null); }}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
+            </ButtonGroup>}
           />
-        ))}
+          );
+        })())}
         {tasks.length === 0 && <EmptyState icon={CalendarClock} title="No scheduled tasks" className="py-4" />}
       </ItemSection>
       </AsyncContent>
@@ -339,14 +355,21 @@ export function ScheduledMessagesManager() {
           </div>
           {form.kind === "daily" && <Field label="Timezone"><UiSelect value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })}>{timezoneOptions.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}</UiSelect></Field>}
           <div className="flex justify-end pt-2">
-            <InlineEditActions
-              label="scheduled task"
-              editing
-              saving={saving}
-              onEdit={() => undefined}
-              onSave={() => void save()}
-              onCancel={() => setForm(null)}
-            />
+            <ButtonGroup label="Scheduled task form actions">
+              <ActionButton
+                action="cancel"
+                context="dialog"
+                disabled={saving}
+                onClick={() => setForm(null)}
+              />
+              <ActionButton
+                action="save"
+                context="settings"
+                loading={saving}
+                disabled={saving}
+                onClick={() => void save()}
+              />
+            </ButtonGroup>
           </div>
         </div>
       </Dialog>}
@@ -360,12 +383,16 @@ export function ScheduledMessagesManager() {
               subtitle={`${run.trigger === "manual" ? "Manual" : "Scheduled"} · Attempt ${run.attempt} · ${new Date(run.scheduledFor).toLocaleString()}`}
               metadata={run.messageId ? `Message ${run.messageId}` : undefined}
               preview={run.error ?? undefined}
-              status={<span className={run.status === "failed" ? "text-danger-400" : run.status === "succeeded" ? "text-success-400" : "text-warning-400"}>{run.status}</span>}
+              criticalStatus={
+                <Badge tone={run.status === "failed" ? "danger" : run.status === "succeeded" ? "success" : "warning"}>
+                  {run.status}
+                </Badge>
+              }
             />)}
-            {history.runs.length === 0 && <WorkbenchItem title="No runs yet" />}
+            {history.runs.length === 0 && <EmptyState icon={History} title="No runs yet" className="py-4" />}
           </ItemSection>
         </div>
       </Dialog>}
-    </SettingsSection>
+    </>
   );
 }

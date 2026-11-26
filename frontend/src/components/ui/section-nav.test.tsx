@@ -19,8 +19,8 @@ describe("SectionNav", () => {
     // Desktop rail hides on phones; phone row hides from sm up.
     expect(markup).toContain("max-sm:hidden");
     expect(markup).toContain("sm:hidden");
-    // Phone row uses the shared underline, not the row rail.
-    expect(markup).toContain("border-b-2");
-    expect(markup).toContain("border-content-strong");
+    // Phone row uses the shared borderless button-like selected surface.
+    expect(markup).toContain("bg-selected");
+    expect(markup).not.toContain("ring-selected-indicator/70");
   });
 });

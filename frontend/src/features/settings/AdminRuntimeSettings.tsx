@@ -6,10 +6,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
-import { SettingsCard, SettingsSection } from "@/components/ui/settings-card";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { Textarea } from "@/components/ui/textarea";
 import toast from "react-hot-toast";
-import { History, SlidersHorizontal } from "lucide-react";
+import { History } from "lucide-react";
 import { useIsAdmin } from "@/stores/authStore";
 import {
   listRuntimeSettingRevisions,
@@ -194,12 +194,12 @@ export function AdminRuntimeSettings() {
   if (!isAdmin) return null;
 
   return (
-    <SettingsSection title="Runtime settings" icon={SlidersHorizontal}>
-      <AsyncContent loading={loading} error={loadError} onRetry={() => void load()}>
-      {settings?.map((setting) => (
-        <RuntimeSettingCard key={setting.key} setting={setting} onSaved={setSettings} />
-      ))}
-      </AsyncContent>
-    </SettingsSection>
+    <AsyncContent loading={loading} error={loadError} onRetry={() => void load()}>
+      <div className="space-y-4">
+        {settings?.map((setting) => (
+          <RuntimeSettingCard key={setting.key} setting={setting} onSaved={setSettings} />
+        ))}
+      </div>
+    </AsyncContent>
   );
 }

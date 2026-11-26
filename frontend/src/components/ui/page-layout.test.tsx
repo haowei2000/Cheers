@@ -33,5 +33,29 @@ describe("PageLayout", () => {
     expect(html).toContain('aria-label="Secondary tabs"');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain("Content body");
+    expect(html).toContain("sm:overflow-y-auto");
+  });
+
+  it("renders Breadcrumb in the top header when breadcrumb items are provided", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <PageLayout
+          title="Settings"
+          icon={Settings}
+          breadcrumb={[
+            { label: "Settings", onClick: () => {} },
+            { label: "Account", onClick: () => {} },
+            { label: "Credentials" },
+          ]}
+        >
+          <div>Account content</div>
+        </PageLayout>
+      </MemoryRouter>,
+    );
+    expect(html).toContain('aria-label="Breadcrumb"');
+    expect(html).toContain("Settings");
+    expect(html).toContain("Account");
+    expect(html).toContain("Credentials");
+    expect(html).toContain('aria-current="page"');
   });
 });

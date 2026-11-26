@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { RouteChromeHeader } from "@/features/desktop/RouteChromeHeader";
 import { cn } from "@/lib/cn";
 import { ActionButton } from "./action-button";
+import { Breadcrumb, type BreadcrumbItem } from "./breadcrumb";
 import { ButtonGroup } from "./button-group";
 import type { ControlSize } from "./control-size";
 import { HelpLabel } from "./help-text";
@@ -40,7 +41,7 @@ export function PageSubTabs<Id extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn("flex items-center gap-1 overflow-x-auto border-b border-control/80", className)}
+      className={cn("flex items-center gap-1 overflow-x-auto", className)}
     >
       {items.map((item) => (
         <TabOption
@@ -58,7 +59,7 @@ export function PageSubTabs<Id extends string>({
 }
 
 /** Route pages share one header, navigation boundary, optional second-level tabs, content width and scroll owner. */
-export function PageLayout({ title, description, icon: Icon, actions, navigation, subNavigation, onBack, children }: {
+export function PageLayout({ title, description, icon: Icon, actions, navigation, subNavigation, breadcrumb, onBack, children }: {
   title: string;
   description?: ReactNode;
   icon: ComponentType<{ className?: string }>;
@@ -66,27 +67,44 @@ export function PageLayout({ title, description, icon: Icon, actions, navigation
   navigation?: ReactNode;
   /** Optional top-row second-level tab bar rendered above `<main>` beside `navigation`. */
   subNavigation?: ReactNode;
+  /** Optional hierarchical path rendered in the top bar instead of the plain title. */
+  breadcrumb?: readonly BreadcrumbItem[];
   onBack?: () => void;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
   return (
-    <div className="h-full overflow-y-auto overscroll-contain bg-canvas text-content-primary">
-      <RouteChromeHeader actions={actions}>
-        <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-6 py-5 max-md:px-4">
-          <ActionButton action="back" context="windowChrome" accessibleLabel="Back to chat" onClick={onBack ?? (() => navigate("/chat"))} />
-          <Icon className={`${contentIconClasses.regular} shrink-0 text-content-primary`} />
-          <h1 className="min-w-0 flex-1 font-display text-regular font-semibold text-content-strong">
-            <HelpLabel help={description}>{title}</HelpLabel>
-          </h1>
-          {actions && <ButtonGroup label={`${title} actions`} className="ml-auto shrink-0">{actions}</ButtonGroup>}
-        </header>
-      </RouteChromeHeader>
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6 max-md:p-4 max-md:pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:flex-row">
-        {navigation}
-        <div className="min-w-0 flex-1 space-y-4">
-          {subNavigation}
-          <main className="min-w-0">{children}</main>
+    <div className="flex h-full flex-col overflow-hidden bg-canvas text-content-primary">
+      <div className="shrink-0">
+        <RouteChromeHeader actions={actions}>
+          <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-6 py-5 max-md:px-4">
+            <ActionButton action="back" context="windowChrome" accessibleLabel="Back to chat" onClick={onBack ?? (() => navigate("/chat"))} />
+            <Icon className={`${contentIconClasses.regular} shrink-0 text-content-primary`} />
+            {breadcrumb && breadcrumb.length > 0 ? (
+              <div className="min-w-0 flex-1">
+                <h1 className="sr-only">{title}</h1>
+                <Breadcrumb items={breadcrumb} controlSize="regular" />
+              </div>
+            ) : (
+              <h1 className="min-w-0 flex-1 font-display text-regular font-semibold text-content-strong">
+                <HelpLabel help={description}>{title}</HelpLabel>
+              </h1>
+            )}
+            {actions && <ButtonGroup label={`${title} actions`} className="ml-auto shrink-0">{actions}</ButtonGroup>}
+          </header>
+        </RouteChromeHeader>
+      </div>
+      <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-6 px-6 pt-6 max-md:px-4 max-md:pt-4 max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:flex-row sm:overflow-hidden">
+        {navigation && (
+          <div className="shrink-0 sm:h-full sm:overflow-y-auto sm:overscroll-contain sm:pb-6">
+            {navigation}
+          </div>
+        )}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+          {subNavigation && <div className="shrink-0">{subNavigation}</div>}
+          <main className="min-h-0 min-w-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain sm:pb-6 sm:pr-1">
+            {children}
+          </main>
         </div>
       </div>
     </div>

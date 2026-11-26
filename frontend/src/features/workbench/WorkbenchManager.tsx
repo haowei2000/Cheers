@@ -1,10 +1,17 @@
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Blocks, CircleCheck, ExternalLink, Laptop, Package, Power, PowerOff, Trash2, Upload, X } from "lucide-react";
-import { Button as UiButton } from "@/components/ui/button";
+import { AlertCircle, CircleCheck, Download, ExternalLink, Laptop, Package, Power, PowerOff, Trash2, Upload } from "lucide-react";
+import { ActionButton } from "@/components/ui/action-button";
+import { AsyncContent } from "@/components/ui/async-content";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Banner } from "@/components/ui/banner";
+import { EmptyState } from "@/components/ui/empty-state";
+import { HelpLabel } from "@/components/ui/help-text";
+import { IconButton } from "@/components/ui/icon-button";
 import { ItemSection, WorkbenchItem } from "@/components/ui/item";
-import { SettingsCard, SettingsSection } from "@/components/ui/settings-card";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { isTauri } from "@/lib/serverConfig";
 import {
   downloadCatalogExtension,
@@ -106,31 +113,27 @@ export function WorkbenchManager() {
     void reload();
   }, [reload]);
 
-  useEffect(() => {
-    let alive = true;
+  const loadCatalog = useCallback(async () => {
     setCatalogLoadingState(true);
-    fetch(OFFICIAL_CATALOG_JSON_URL)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data: CatalogData) => {
-        if (!alive) return;
-        if (Array.isArray(data.entries)) {
-          const packages = data.entries.filter((e): e is CatalogPackageEntry => e.kind === "package");
-          setCatalogEntries(packages);
-        }
-      })
-      .catch((err) => {
-        if (alive) setCatalogError(reasonMessage(err));
-      })
-      .finally(() => {
-        if (alive) setCatalogLoadingState(false);
-      });
-    return () => {
-      alive = false;
-    };
+    setCatalogError(null);
+    try {
+      const res = await fetch(OFFICIAL_CATALOG_JSON_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as CatalogData;
+      if (Array.isArray(data.entries)) {
+        const packages = data.entries.filter((e): e is CatalogPackageEntry => e.kind === "package");
+        setCatalogEntries(packages);
+      }
+    } catch (err) {
+      setCatalogError(reasonMessage(err));
+    } finally {
+      setCatalogLoadingState(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadCatalog();
+  }, [loadCatalog]);
 
   useEffect(() => subscribeExtensionRuntime(() => setRuntimeRevision((value) => value + 1)), []);
 
@@ -236,7 +239,7 @@ export function WorkbenchManager() {
   const temporary = listTemporaryExtensions();
 
   return (
-    <SettingsSection title="Workbench extensions" icon={Blocks}>
+    <>
       {(error || notice) && (
         <Banner severity={error ? "error" : "success"} icon={error ? AlertCircle : CircleCheck} className="mb-3" onDismiss={() => { setError(null); setNotice(null); }}>
           {error ?? notice}
@@ -248,26 +251,27 @@ export function WorkbenchManager() {
       >
       <ItemSection
         label="Installed extensions"
-        presentationLevel="medium"
+        presentationLevel="max"
         controlSize="regular"
         description="Official Workbench from this Gateway release, plus extensions installed on this Mac."
-        action={<div className="flex items-center gap-2">
-          <UiButton action="open" content="iconText" variant="plain" type="button" controlSize="compact" onClick={() => { const popup = window.open(OFFICIAL_CATALOG_URL, "_blank", "noopener,noreferrer"); if (popup) popup.opener = null; }}>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </UiButton>
-          {desktop && <UiButton action="upload" content="iconText" variant="plain" type="button" controlSize="compact" onClick={() => personalRef.current?.click()}>
-            <Laptop className="h-3.5 w-3.5" />
-          </UiButton>}
+        action={<ButtonGroup label="Installed extension actions">
+          <IconButton label="Open official extension catalog" controlSize="compact" onClick={() => { const popup = window.open(OFFICIAL_CATALOG_URL, "_blank", "noopener,noreferrer"); if (popup) popup.opener = null; }}>
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>
+          {desktop && <IconButton label="Install local extension package" controlSize="compact" onClick={() => personalRef.current?.click()}>
+            <Laptop className="h-3.5 w-3.5" aria-hidden="true" />
+          </IconButton>}
           {/* design-system-native: file-input */}
           <input ref={personalRef} aria-label="Choose a personal extension package" type="file" accept=".cheers-extension,application/vnd.cheers.extension+zip" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void prepareFile(file, "personal"); event.target.value = ""; }} />
-        </div>}
+        </ButtonGroup>}
       >
         {official.map((extension) => (
           <WorkbenchItem
             key={`official:${extension.id}`}
             title={`${extension.title} · ${extension.version}`}
             leading={<Package className="h-3.5 w-3.5 text-accent-300" />}
-            status={<span className="text-minimal text-content-muted">Official · This Gateway release · {extension.scenes.length} Collections · {extension.automations.length} Automations</span>}
+            criticalStatus={<Badge tone="accent">Official</Badge>}
+            subtitle={`This Gateway release · ${extension.scenes.length} Collections · ${extension.automations.length} Automations`}
           />
         ))}
         {personal.map((extension) => {
@@ -283,93 +287,112 @@ export function WorkbenchManager() {
           const disabled = isPersonalExtensionDisabled(extension.manifest.id);
           const runtime = personalExtensionStatus(extension.manifest.id);
           const status = disabled ? "Disabled" : runtime.status === "failed" ? "Failed" : runtime.status === "running" ? "Running" : "Ready";
+          const statusTone = disabled ? "neutral" : runtime.status === "failed" ? "danger" : runtime.status === "running" ? "success" : "neutral";
+          const rendererNote = extension.manifest.contributes.renderers?.some((renderer) => !renderer.match || Array.isArray(renderer.match))
+            ? " · Preview unavailable: declare match.suffix"
+            : "";
           return <WorkbenchItem
             key={`personal:${extension.manifest.id}`}
             title={`${extension.manifest.title} · ${extension.manifest.version}`}
             leading={<Laptop className="h-3.5 w-3.5 text-success-300" />}
-            status={<span className={runtime.status === "failed" && !disabled ? "text-minimal text-danger-400" : "text-minimal text-content-muted"} title={runtime.error ?? (permissions.join(", ") || "No permissions")}>This Mac · Installed · {status} · {extension.scenes.length} Collections · {extension.manifest.contributes.renderers?.length ?? 0} Renderer{extension.manifest.contributes.renderers?.some((renderer) => !renderer.match || Array.isArray(renderer.match)) ? " · Preview unavailable: declare match.suffix" : ""} · {extension.manifest.contributes.automations?.length ?? 0} Automations · {permissions.length || "No"} Permissions</span>}
-            actions={<div className="flex items-center gap-1">
-              <UiButton action={disabled ? "enable" : "disable"} content="icon" variant="plain" aria-label={`${disabled ? "Enable" : "Disable"} ${extension.manifest.title}`} title={disabled ? "Enable" : "Disable"} disabled={uninstalling} onClick={() => setPersonalExtensionDisabled(extension.manifest.id, !disabled)} className="text-content-primary hover:text-content-strong">{disabled ? <Power className="h-3.5 w-3.5" /> : <PowerOff className="h-3.5 w-3.5" />}</UiButton>
-              <UiButton action="uninstall" content="icon" variant="plain" aria-label={`Uninstall ${extension.manifest.title}`} title="Uninstall from this Mac" disabled={uninstalling} onClick={() => { setUninstallTarget(extension.manifest.id); setError(null); setNotice(null); }} className="text-content-primary hover:text-danger-400"><Trash2 className="h-3.5 w-3.5" /></UiButton>
-            </div>}
+            criticalStatus={<Badge tone={statusTone}>{status}</Badge>}
+            subtitle={
+              <HelpLabel help={runtime.error ?? (permissions.length ? `Permissions: ${permissions.join(", ")}` : "No extra permissions")}>
+                <span className={runtime.status === "failed" && !disabled ? "text-danger-400" : undefined}>
+                  This Mac · {extension.scenes.length} Collections · {extension.manifest.contributes.renderers?.length ?? 0} Renderer · {extension.manifest.contributes.automations?.length ?? 0} Automations{rendererNote}
+                </span>
+              </HelpLabel>
+            }
+            actions={<ButtonGroup label={`${extension.manifest.title} actions`}>
+              <IconButton label={`${disabled ? "Enable" : "Disable"} ${extension.manifest.title}`} controlSize="compact" disabled={uninstalling} onClick={() => setPersonalExtensionDisabled(extension.manifest.id, !disabled)}>{disabled ? <Power className="h-3.5 w-3.5" aria-hidden="true" /> : <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />}</IconButton>
+              <Button action="uninstall" content="icon" variant="danger" controlSize="compact" aria-label={`Uninstall ${extension.manifest.title}`} title="Uninstall from this Mac" disabled={uninstalling} onClick={() => { setUninstallTarget(extension.manifest.id); setError(null); setNotice(null); }}>
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </ButtonGroup>}
           />;
         })}
         {temporary.map(({ extension, status, error: runtimeError }) => {
           const permissions = permissionSummary(extension.manifest);
+          const statusLabel = status === "failed" ? "Failed" : status === "running" ? "Running" : "Ready";
+          const statusTone = status === "failed" ? "danger" : status === "running" ? "warning" : "neutral";
+          const rendererNote = extension.manifest.contributes.renderers?.some((renderer) => !renderer.match || Array.isArray(renderer.match))
+            ? " · Preview unavailable: declare match.suffix"
+            : "";
           return <WorkbenchItem
             key={`temporary:${extension.manifest.id}`}
             title={`${extension.manifest.title} · ${extension.manifest.version}`}
             leading={<Upload className="h-3.5 w-3.5 text-warning-300" />}
-            status={<span className={status === "failed" ? "text-minimal text-danger-400" : "text-minimal text-content-muted"} title={runtimeError ?? (permissions.join(", ") || "No permissions")}>Temporary · {status === "failed" ? "Failed" : status === "running" ? "Running" : "Ready"} · {extension.scenes.length} Collections · {extension.manifest.contributes.renderers?.length ?? 0} Renderer{extension.manifest.contributes.renderers?.some((renderer) => !renderer.match || Array.isArray(renderer.match)) ? " · Preview unavailable: declare match.suffix" : ""} · {permissions.length || "No"} Permissions</span>}
-            actions={<UiButton action="remove" content="icon" variant="plain" aria-label={`Remove temporary ${extension.manifest.title}`} title="Remove temporary extension" onClick={() => removeTemporaryExtension(extension.manifest.id)} className="text-content-primary hover:text-danger-400"><X className="h-3.5 w-3.5" /></UiButton>}
+            criticalStatus={<Badge tone={statusTone}>{statusLabel}</Badge>}
+            subtitle={
+              <HelpLabel help={runtimeError ?? (permissions.length ? `Permissions: ${permissions.join(", ")}` : "No extra permissions")}>
+                <span className={status === "failed" ? "text-danger-400" : undefined}>
+                  Temporary · {extension.scenes.length} Collections · {extension.manifest.contributes.renderers?.length ?? 0} Renderer{rendererNote}
+                </span>
+              </HelpLabel>
+            }
+            actions={<ActionButton action="remove" context="toolbar" controlSize="compact" accessibleLabel={`Remove temporary ${extension.manifest.title}`} onClick={() => removeTemporaryExtension(extension.manifest.id)} />}
           />;
         })}
-        {official.length === 0 && personal.length === 0 && temporary.length === 0 && <WorkbenchItem title="No extensions installed" />}
+        {official.length === 0 && personal.length === 0 && temporary.length === 0 && <EmptyState icon={Package} title="No extensions installed" className="py-4" />}
       </ItemSection>
 
       <ItemSection
         label="Official catalog"
-        presentationLevel="medium"
+        presentationLevel="max"
         controlSize="regular"
         className="mt-6"
         description="Verified extensions from the official Cheers catalog."
       >
-        {catalogEntries.map((entry) => {
-          const isInstalledOfficial = official.find((e) => e.id === entry.id);
-          const isInstalledPersonal = personal.find((e) => e.manifest.id === entry.id);
-          const installedVer = isInstalledPersonal?.manifest.version ?? isInstalledOfficial?.version;
-          const hasUpdate = Boolean(installedVer && compareSemver(entry.version, installedVer) > 0);
-          const isInstalled = Boolean(isInstalledOfficial || isInstalledPersonal);
-          const targetScope: InstallScope = "personal";
-          const canInstall = desktop && (!isInstalled || hasUpdate);
+        <AsyncContent loading={catalogLoadingState && catalogEntries.length === 0} error={catalogError} onRetry={() => void loadCatalog()}>
+          {catalogEntries.map((entry) => {
+            const isInstalledOfficial = official.find((e) => e.id === entry.id);
+            const isInstalledPersonal = personal.find((e) => e.manifest.id === entry.id);
+            const installedVer = isInstalledPersonal?.manifest.version ?? isInstalledOfficial?.version;
+            const hasUpdate = Boolean(installedVer && compareSemver(entry.version, installedVer) > 0);
+            const isInstalled = Boolean(isInstalledOfficial || isInstalledPersonal);
+            const targetScope: InstallScope = "personal";
+            const canInstall = desktop && (!isInstalled || hasUpdate);
 
-          return (
-            <WorkbenchItem
-              key={`catalog:${entry.id}`}
-              title={`${entry.title.en} · ${entry.version}`}
-              leading={<Package className="h-3.5 w-3.5 text-accent-300" />}
-              status={
-                <span className="text-minimal text-content-muted">
-                  {entry.category} · {entry.contributes.scenes} Scenes · {entry.contributes.renderers} Renderers
-                  {isInstalled
-                    ? hasUpdate
-                      ? ` · Installed (${installedVer}) — Update Available`
-                      : ` · Installed (${installedVer})`
-                    : " · Official"}
-                </span>
-              }
-              actions={
-                <div className="flex items-center gap-2">
-                  {canInstall && (
-                    <UiButton
+            return (
+              <WorkbenchItem
+                key={`catalog:${entry.id}`}
+                title={`${entry.title.en} · ${entry.version}`}
+                leading={<Package className="h-3.5 w-3.5 text-accent-300" />}
+                criticalStatus={
+                  isInstalled ? (
+                    <Badge tone={hasUpdate ? "warning" : "success"}>
+                      {hasUpdate ? `Update (${installedVer})` : `Installed (${installedVer})`}
+                    </Badge>
+                  ) : (
+                    <Badge tone="neutral">Official</Badge>
+                  )
+                }
+                subtitle={`${entry.category} · ${entry.contributes.scenes} Collections · ${entry.contributes.renderers} Renderers`}
+                actions={
+                  canInstall ? (
+                    <Button
                       action={hasUpdate ? "update" : "install"}
                       content="iconText"
                       variant="plain"
                       controlSize="compact"
+                      label={hasUpdate ? "Update" : "Install"}
                       onClick={() => void installFromCatalog(entry, targetScope)}
-                    />
-                  )}
-                </div>
-              }
-            />
-          );
-        })}
-        {catalogEntries.length === 0 && catalogLoadingState && (
-          <WorkbenchItem title="Loading official catalog..." />
-        )}
-        {catalogEntries.length === 0 && !catalogLoadingState && !catalogError && (
-          <WorkbenchItem title="No catalog extensions found" />
-        )}
-        {catalogError && (
-          <WorkbenchItem
-            title="Official catalog temporarily unavailable"
-            status={<span className="text-minimal text-content-muted">{catalogError}</span>}
-          />
-        )}
+                    >
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  ) : undefined
+                }
+              />
+            );
+          })}
+          {catalogEntries.length === 0 && !catalogLoadingState && !catalogError && (
+            <EmptyState icon={Package} title="No catalog extensions found" className="py-4" />
+          )}
+        </AsyncContent>
       </ItemSection>
       </SettingsCard>
 
       {candidate && <ExtensionInstallDialog candidate={candidate} installed={installed} busy={installing} onConfirm={() => void confirmInstall()} onClose={() => { clearExtensionInstallIntent(); setCandidate(null); }} />}
-    </SettingsSection>
+    </>
   );
 }

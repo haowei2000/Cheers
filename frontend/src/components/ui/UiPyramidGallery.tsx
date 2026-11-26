@@ -21,11 +21,13 @@ import { Button } from "./button";
 import { ButtonGroup } from "./button-group";
 import { CheckboxField } from "./checkbox-field";
 import { ChoiceGroup } from "./choice-button";
+import { CodeBlock } from "./code-block";
 import { ConfirmDialog } from "./confirm-dialog";
 import { controlHeightClasses, controlIconClasses, ControlSizeProvider, type ControlSize } from "./control-size";
 import type { ContentSize } from "./content-size";
 import { DataTable, type DataTableColumn } from "./data-table";
 import { Dialog } from "./dialog";
+import { Disclosure } from "./disclosure";
 import { DropdownSelect } from "./dropdown-select";
 import { EditorialIcon } from "./editorial-icons";
 import { EmptyState } from "./empty-state";
@@ -51,8 +53,10 @@ import { Separator } from "./separator";
 import { SettingsSection } from "./settings-card";
 import { Skeleton } from "./skeleton";
 import { Spinner } from "./spinner";
+import { Stepper } from "./stepper";
 import { Switch } from "./switch";
 import { TabOption } from "./tab-option";
+import { TextLink } from "./text-link";
 import { Textarea } from "./textarea";
 import { ThemeSelector } from "./theme-selector";
 import { UnreadBadge } from "./unread-badge";
@@ -307,6 +311,7 @@ export function UiPyramidGallery() {
                 <Spinner contentSize={contentSize} />
                 <HelpLabel help="Tooltip & accessible help label">HelpLabel</HelpLabel>
                 <InlineReference reference="src/ui/radio.tsx" />
+                <TextLink href="#text-link" externalIcon>TextLink</TextLink>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <Input placeholder="Primitive Input..." />
@@ -452,6 +457,21 @@ export function UiPyramidGallery() {
                   rows={SAMPLE_ROWS}
                   getRowKey={(row) => row.id}
                 />
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="rounded-sm bg-panel p-4 space-y-3">
+                    <p className="text-compact font-medium text-content-secondary">Stepper &amp; Disclosure</p>
+                    <Stepper steps={["Choose bot", "Connect host", "Verify"]} currentStep={1} />
+                    <Disclosure label="Advanced options">
+                      <p className="text-compact text-content-muted">
+                        Collapsible disclosure panel using ControlTrigger and aria-controls.
+                      </p>
+                    </Disclosure>
+                  </div>
+                  <div className="rounded-sm bg-panel p-4 space-y-3">
+                    <p className="text-compact font-medium text-content-secondary">CodeBlock</p>
+                    <CodeBlock code="make ui-pyramid" copyable copyLabel="Copy make command" />
+                  </div>
+                </div>
               </div>
               {dialogOpen && (
                 <Dialog title="Component Dialog Preview" onClose={() => setDialogOpen(false)}>

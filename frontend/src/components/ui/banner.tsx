@@ -1,19 +1,25 @@
 import type { ComponentType, ReactNode } from "react";
-import { X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 import { IconButton } from "./icon-button";
 
 type Severity = "error" | "warning" | "info" | "success";
 
-// Editorial callout strip: clean panel surface with a directional 2px left
-// accent rule and theme-aware semantic text, avoiding muddy tinted fills in
-// light mode.
+// Clean rounded callout strip: soft semantic tint + default glyph, matching
+// the rounded-sm geometry of cards and controls in both light and dark modes.
 const severityCls: Record<Severity, string> = {
-  error: "bg-panel border-l-2 border-l-danger-400 text-danger-300",
-  warning: "bg-panel border-l-2 border-l-warning-300 text-warning-200",
-  info: "bg-panel border-l-2 border-l-accent-500 text-content-primary",
-  success: "bg-panel border-l-2 border-l-success-400 text-success-400",
+  error: "bg-red-500/10 text-danger-300",
+  warning: "bg-amber-500/10 text-warning-200",
+  info: "bg-control/50 text-content-primary",
+  success: "bg-emerald-500/10 text-success-400",
+};
+
+const defaultIcons: Record<Severity, ComponentType<{ className?: string }>> = {
+  error: AlertCircle,
+  warning: AlertTriangle,
+  info: Info,
+  success: CheckCircle2,
 };
 
 const actionCls: Record<Severity, string> = {
@@ -30,7 +36,7 @@ const actionCls: Record<Severity, string> = {
 // states ("reconnecting…") should omit `onDismiss` and clear themselves.
 export function Banner({
   severity,
-  icon: Icon,
+  icon,
   action,
   onDismiss,
   className,
@@ -43,16 +49,17 @@ export function Banner({
   className?: string;
   children: ReactNode;
 }) {
+  const Icon = icon ?? defaultIcons[severity];
   return (
     <div
       role={severity === "error" ? "alert" : "status"}
       className={cn(
-        "flex items-center gap-3 rounded-none px-3 py-2 font-utility text-regular",
+        "flex items-center gap-3 rounded-sm px-3 py-2 font-utility text-regular",
         severityCls[severity],
         className
       )}
     >
-      {Icon && <Icon className="w-4 h-4 shrink-0" />}
+      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="flex-1 min-w-0">{children}</div>
       {action && (
         <Button

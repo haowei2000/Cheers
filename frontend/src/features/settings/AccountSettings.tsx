@@ -41,8 +41,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input as UiInput } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
+import { GitHubMark, GoogleMark } from "@/components/ui/provider-marks";
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
-import { SettingsCardSection } from "@/components/ui/settings-card";
+import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { isTauri } from "@/lib/serverConfig";
 import { queryKeys } from "@/lib/queryClient";
 import { onOAuthLinked } from "@/lib/oauthCallback";
@@ -124,7 +125,11 @@ export function EmailAction() {
       <OperationsItem
         leading={<Mail className="h-4 w-4 text-content-muted" />}
         title="Email"
-        status={<span className="min-w-0 truncate text-compact text-content-muted">{email || "No email address linked"}</span>}
+        status={(
+          <Badge tone={email ? "success" : "neutral"} indicator={Boolean(email)}>
+            {email || "Not linked"}
+          </Badge>
+        )}
         trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
         aria-label="Manage email address"
         onClick={() => {
@@ -465,7 +470,7 @@ export function ExternalIdentitiesCard() {
   }
 
   return (
-    <SettingsCardSection
+    <SettingsCard
       title="Connected sign-in methods"
       description="Use a connected account to sign in. Removing one signs out other sessions."
       icon={Link2}
@@ -514,6 +519,15 @@ export function ExternalIdentitiesCard() {
             return (
               <OperationsItem
                 key={identity.provider}
+                leading={
+                  identity.provider === "google" ? (
+                    <GoogleMark className="h-4 w-4 text-content-muted" />
+                  ) : identity.provider === "github" ? (
+                    <GitHubMark className="h-4 w-4 text-content-muted" />
+                  ) : (
+                    <Link2 className="h-4 w-4 text-content-muted" aria-hidden="true" />
+                  )
+                }
                 title={label}
                 status={(
                   <Badge tone={identity.linked ? "success" : "neutral"} indicator={identity.linked}>
@@ -553,7 +567,7 @@ export function ExternalIdentitiesCard() {
           Sign in again to change your sign-in methods.
         </Banner>
       )}
-    </SettingsCardSection>
+    </SettingsCard>
   );
 }
 
@@ -625,19 +639,21 @@ export function LegalLinks() {
     ["Remote Operation Safety", "https://www.tocheers.com/remote-operations.html"],
   ] as const;
   return (
-    <div className="flex flex-wrap gap-x-5 gap-y-2 px-1 mt-5">
-      {links.map(([label, href]) => (
-        <a
-          key={href}
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 text-compact text-content-muted hover:text-content-secondary"
-        >
-          {label} <ExternalLink className="w-3.5 h-3.5" />
-        </a>
-      ))}
-    </div>
+    <SettingsCard title="Legal & support">
+      <ItemList presentationLevel="medium" controlSize="regular">
+        {links.map(([label, href]) => (
+          <OperationsItem
+            key={href}
+            title={label}
+            trailing={<ExternalLink className="h-3.5 w-3.5 text-content-muted" aria-hidden="true" />}
+            onClick={() => {
+              const popup = window.open(href, "_blank", "noopener,noreferrer");
+              if (popup) popup.opener = null;
+            }}
+          />
+        ))}
+      </ItemList>
+    </SettingsCard>
   );
 }
 

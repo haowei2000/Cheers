@@ -34,18 +34,16 @@ describe("shared control selection state", () => {
     expect(markup).toContain('aria-selected="true"');
     expect(markup).not.toContain("aria-pressed");
     expect(markup).toContain('data-selected="true"');
-    expect(markup).toContain("border-b-2");
-    expect(markup).toContain("border-content-strong");
+    expect(markup).toContain("bg-selected");
     expect(markup).not.toContain("ring-selected-indicator/70");
   });
 
-  it("styles tab options with canonical epistolary underline", () => {
+  it("styles tab options like borderless selectable buttons", () => {
     const markup = renderToStaticMarkup(<TabOption label="Active" selected />);
 
     expect(markup).toContain('aria-selected="true"');
     expect(markup).toContain('data-selected="true"');
-    expect(markup).toContain("border-b-2");
-    expect(markup).toContain("border-content-strong");
+    expect(markup).toContain("bg-selected");
     expect(markup).not.toContain("ring-selected-indicator/70");
   });
 
@@ -100,7 +98,7 @@ describe("shared control selection state", () => {
     expect(markup).not.toContain("bg-selected");
   });
 
-  it("gives vertical tabs and navigation items a transparent left rail instead of an underline", () => {
+  it("gives vertical tabs and navigation items button-like selected surface", () => {
     const tabMarkup = renderToStaticMarkup(
       <Button role="tab" tabOrientation="vertical" selected aria-selected="true">
         main.rs
@@ -110,10 +108,9 @@ describe("shared control selection state", () => {
       <NavigationItem title="general" selected onClick={() => undefined} />,
     );
     for (const markup of [tabMarkup, navMarkup]) {
-      expect(markup).toContain("border-l-2");
-      expect(markup).toContain("border-l-selected-indicator");
-      expect(markup).toContain("bg-transparent");
-      expect(markup).not.toContain("bg-selected");
+      expect(markup).toContain("rounded-sm");
+      expect(markup).toContain("bg-selected");
+      expect(markup).not.toContain("ring-selected-indicator/70");
       expect(markup).not.toContain("border-b-2");
     }
     expect(tabMarkup).not.toContain("aria-pressed");

@@ -171,15 +171,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         isTab ? tabClasses(selected, tabOrientation) : selected && selectedClasses("ring"),
         content === "icon" ? controlSquareClasses[resolvedSize] : controlHeightClasses[resolvedSize],
         controlTextClasses.regular,
-        isTab
-          ? "rounded-none"
-          : content === "icon"
-            ? "rounded-sm p-0"
-            : cn(
-                "rounded-sm",
-                content === "text" ? "gap-2 px-3" : "gap-0 p-0",
-                controlWidth === "fill"
-                  ? "w-full"
+        content === "icon"
+          ? "rounded-sm p-0"
+          : cn(
+              "rounded-sm",
+              content === "text" ? "gap-2 px-3" : "gap-0 p-0",
+              controlWidth === "fill"
+                ? "w-full"
                   : controlWidth === "content"
                     ? "w-auto max-w-full"
                     : content === "iconText"
