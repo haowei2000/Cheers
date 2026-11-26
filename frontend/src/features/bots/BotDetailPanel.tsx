@@ -5,7 +5,6 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import {
-  CircleDot,
   Ban,
   Power,
   ShieldCheck,
@@ -42,6 +41,8 @@ import { Field, MetaRow, SectionHead } from "@/components/ui/field";
 import { Tip } from "@/components/ui/tip";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { IconButton } from "@/components/ui/icon-button";
+import { Badge } from "@/components/ui/badge";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { cn } from "@/lib/cn";
 import { messageOf } from "@/lib/notify";
@@ -203,25 +204,15 @@ export function BotDetailPanel({
             {bot.status_text ? ` · ${bot.status_text}` : ""}
           </p>
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <ButtonGroup label="Bot status and actions" className="ml-auto shrink-0">
           {bot.is_disabled && (
-            <span className="inline-flex items-center gap-1 text-compact text-danger-400">
-              <Ban className="w-3.5 h-3.5" />
-              Disabled
-            </span>
+            <Badge tone="danger" indicator>Disabled</Badge>
           )}
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 text-compact",
-              bot.is_online ? "text-success-400" : "text-content-muted"
-            )}
-            title={bot.is_online ? "A host is online" : "No host is online"}
-          >
-            <CircleDot className="w-3.5 h-3.5" />
-            {bot.is_online ? "online" : "offline"}
-          </span>
+          <Badge tone={bot.is_online ? "success" : "neutral"} indicator title={bot.is_online ? "A host is online" : "No host is online"}>
+            {bot.is_online ? "Online" : "Offline"}
+          </Badge>
           {onClose && <ActionButton action="close" context="windowChrome" accessibleLabel="Close bot details" onClick={closeDialog ?? onClose} />}
-        </div>
+        </ButtonGroup>
       </div>
 
       {/* Tab strip */}
@@ -701,7 +692,7 @@ function BotStatusEditor({
           className="items-center text-content-secondary"
         />
         {externalProcessor && (
-          <div className="mt-3 space-y-3 rounded-sm bg-field/30 p-3">
+          <div className="mt-3 space-y-3 rounded-sm bg-control/40 p-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Provider name">
                 <Input
@@ -804,27 +795,27 @@ function BotStatusEditor({
       {promptOpen && (
         <Dialog title={<HelpLabel help={<>The bot answers this prompt on the schedule and the reply becomes its status.
             Save the profile to apply your changes.</>}>{"Status prompt"}</HelpLabel>} onClose={() => setPromptOpen(false)} dirty={promptDraft !== prompt} maxWidth="max-w-md">
-          <Textarea
-            value={promptDraft}
-            onChange={(e) => setPromptDraft(e.target.value)}
-            placeholder="Prompt the bot runs to compose its own status, e.g. 'Summarize what you're working on in under 10 words.'"
-            rows={4}
-            aria-label="Status update prompt"
-          />
+          <Field label="Status update prompt" htmlFor="bot-status-prompt">
+            <Textarea
+              id="bot-status-prompt"
+              value={promptDraft}
+              onChange={(e) => setPromptDraft(e.target.value)}
+              placeholder="Prompt the bot runs to compose its own status, e.g. 'Summarize what you're working on in under 10 words.'"
+              rows={4}
+            />
+          </Field>
 
-          <div className="flex justify-end gap-2">
-            <Button action="cancel" variant="secondary" onClick={() => setPromptOpen(false)}>
-              Cancel
-            </Button>
-            <Button action="done"
+          <ButtonGroup label="Status prompt actions" className="justify-end">
+            <ActionButton action="cancel" context="dialog" onClick={() => setPromptOpen(false)} />
+            <ActionButton
+              action="done"
+              context="security"
               onClick={() => {
                 setPrompt(promptDraft);
                 setPromptOpen(false);
               }}
-            >
-              Done
-            </Button>
-          </div>
+            />
+          </ButtonGroup>
         </Dialog>
       )}
     </form>

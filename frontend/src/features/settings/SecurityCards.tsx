@@ -2,7 +2,6 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useState } from "react";
 import {
   ChevronRight,
-  ExternalLink,
   Fingerprint,
   LifeBuoy,
   Mail,
@@ -38,6 +37,7 @@ import {
 import { createPasskey, passkeyTransactionId } from "@/lib/webauthn";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog } from "@/components/ui/dialog";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Input } from "@/components/ui/input";
@@ -45,6 +45,7 @@ import { Field } from "@/components/ui/field";
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
 import { Badge } from "@/components/ui/badge";
 import { SettingsCardSection } from "@/components/ui/settings-card";
+import { TextLink } from "@/components/ui/text-link";
 
 export function authenticatorQrDataUrl(provisioningUri: string): Promise<string> {
   if (!provisioningUri.startsWith("otpauth://totp/")) {
@@ -83,14 +84,7 @@ async function copyToClipboard(text: string, successMessage: string) {
 
 /** Recovery codes shown once after they are minted. */
 function RecoveryCodeList({ codes }: { codes: string[] }) {
-  return (
-    <ul className="rounded-sm bg-zinc-800 px-3 py-2 font-code text-regular text-content-primary space-y-1">
-      {/* design-system-exempt: code-list — recovery codes preserve ordered code semantics. */}
-      {codes.map((c) => (
-        <li key={c}>{c}</li>
-      ))}
-    </ul>
-  );
+  return <CodeBlock code={codes.join("\n")} copyable copyLabel="Copy recovery codes" />;
 }
 
 /** On/Off marker for one second factor, matching the card's own status voice. */
@@ -357,7 +351,7 @@ export function TwoFactorCard() {
           {phase === "overview" && (
             <div className="space-y-3">
 
-              <ItemList presentationLevel="medium" controlSize="regular">
+              <ItemList presentationLevel="max" controlSize="regular">
                 <OperationsItem
                   leading={<Fingerprint className="h-4 w-4 text-content-muted" />}
                   title="Passkey"
@@ -368,7 +362,7 @@ export function TwoFactorCard() {
                   }
                   criticalStatus={<MethodState on={methods.passkey} />}
                   aria-label="Passkey second factor"
-                  disabled
+                  disabled={!methods.passkey}
                 />
                 <OperationsItem
                   leading={<Smartphone className="h-4 w-4 text-content-muted" />}
@@ -459,7 +453,10 @@ export function TwoFactorCard() {
 
           </div>
           <div className="grid grid-cols-[12rem_minmax(0,1fr)] items-start gap-4 max-sm:grid-cols-1">
-            <div className="flex h-48 w-48 items-center justify-center rounded-sm bg-white" aria-live="polite">
+            <div
+              className={`flex h-48 w-48 items-center justify-center rounded-sm ${qrCodeDataUrl ? "bg-white" : "bg-control text-content-muted"}`}
+              aria-live="polite"
+            >
               {qrCodeDataUrl ? (
                 <img
                   src={qrCodeDataUrl}
@@ -469,35 +466,28 @@ export function TwoFactorCard() {
                   className="h-48 w-48 rounded-sm"
                 />
               ) : qrCodeFailed ? (
-                <span className="px-4 text-center text-compact text-content-on-light">
+                <span className="px-4 text-center text-compact text-content-muted">
                   QR code unavailable. Use the setup key.
                 </span>
               ) : (
-                <span className="px-4 text-center text-compact text-content-on-light">
+                <span className="px-4 text-center text-compact text-content-muted">
                   Generating QR code…
                 </span>
               )}
             </div>
             <div className="min-w-0 space-y-2">
               <p className="text-compact font-medium text-content-secondary">Can&apos;t scan it?</p>
-              <div className="rounded-sm bg-zinc-800 px-3 py-2 font-code text-regular text-content-primary break-all">
-                {secret}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <ActionButton action="copy" context="security" accessibleLabel="Copy authenticator secret" controlSize="compact" onClick={() => void copyToClipboard(secret, "Secret copied")} />
-                {provisioningUri && (
-                  <a
-                    href={provisioningUri}
-                    className="inline-flex min-h-11 items-center gap-1 font-utility text-regular font-medium text-accent-300 underline underline-offset-4 hover:text-accent-200"
-                  >
-                    Open authenticator app <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                  </a>
-                )}
-              </div>
+              <CodeBlock code={secret} copyable copyLabel="Copy authenticator secret" />
+              {provisioningUri && (
+                <TextLink href={provisioningUri} tone="accent" externalIcon>
+                  Open authenticator app
+                </TextLink>
+              )}
             </div>
           </div>
-          <Field label="Verification code">
+          <Field label="Verification code" htmlFor="totp-verify-code">
             <Input
+              id="totp-verify-code"
               value={code}
               onChange={(e) => setCode(e.target.value)}
               placeholder="123456"

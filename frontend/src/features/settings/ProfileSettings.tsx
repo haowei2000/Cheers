@@ -10,8 +10,9 @@ import { Field, SectionHead } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { Input } from "@/components/ui/input";
-import { ItemList, OperationsItem } from "@/components/ui/item";
+import { EntityItem, ItemList, OperationsItem } from "@/components/ui/item";
 import { OverflowText } from "@/components/ui/overflow-text";
+import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/stores/authStore";
 import { queryKeys } from "@/lib/queryClient";
@@ -111,7 +112,6 @@ export function ProfileEditCard() {
   if (profile.isError) {
     return (
       <ErrorState
-        className="rounded-sm bg-zinc-900"
         title="Couldn't load your profile"
         description="Editing is disabled until it loads so your saved details aren't overwritten. Check your connection and try again."
         action={{ label: "Retry", onClick: () => void profile.refetch() }}
@@ -142,34 +142,38 @@ export function ProfileEditCard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex min-w-0 items-center gap-3 border-b border-zinc-600/70 pb-4">
-        <AvatarUpload
-          name={displayName || user?.username}
-          id={user?.user_id}
-          src={avatarUrl}
-          size="regular"
-          onUpload={handleAvatarUpload}
+      <div className="space-y-2">
+        <EntityItem
+          leading={
+            <AvatarUpload
+              name={displayName || user?.username}
+              id={user?.user_id}
+              src={avatarUrl}
+              size="regular"
+              onUpload={handleAvatarUpload}
+            />
+          }
+          title={
+            <>
+              {statusEmoji && <span className="mr-1">{statusEmoji}</span>}
+              {displayName || user?.username || "Unknown"}
+            </>
+          }
+          subtitle={`@${handle}${statusText ? ` · ${statusText}` : ""}`}
+          actions={
+            <InlineEditActions
+              label="profile"
+              editing={editing}
+              saving={saveProfile.isPending}
+              disabled={!profile.isSuccess}
+              controlSize="regular"
+              onEdit={() => setEditing(true)}
+              onSave={() => void save()}
+              onCancel={cancelEditing}
+            />
+          }
         />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-utility text-regular font-semibold text-content-primary">
-            {statusEmoji && <span className="mr-1">{statusEmoji}</span>}
-            {displayName || user?.username || "Unknown"}
-          </p>
-          <p className="truncate font-utility text-compact text-content-muted">
-            @{handle}
-            {statusText ? ` · ${statusText}` : ""}
-          </p>
-        </div>
-        <InlineEditActions
-          label="profile"
-          editing={editing}
-          saving={saveProfile.isPending}
-          disabled={!profile.isSuccess}
-          controlSize="regular"
-          onEdit={() => setEditing(true)}
-          onSave={() => void save()}
-          onCancel={cancelEditing}
-        />
+        <Separator />
       </div>
 
       {editing ? (
@@ -216,7 +220,7 @@ export function ProfileEditCard() {
       ) : bio ? (
         <p className="max-w-prose font-reading text-regular leading-reading text-content-secondary">{bio}</p>
       ) : (
-        <p className="font-utility text-compact text-content-muted">No bio added.</p>
+        <p className="text-caption text-content-muted">No bio added.</p>
       )}
 
       <div>
@@ -227,9 +231,9 @@ export function ProfileEditCard() {
               <OverflowText fullText={`User ID: ${user?.user_id ?? "—"}`} className="w-full">
                 <span className="block truncate">
                   <span className="text-content-muted">User ID</span>
-                  <code className="ml-3 font-utility text-compact font-normal text-content-secondary">
+                  <span className="ml-3 font-code text-compact font-normal text-content-secondary">
                     {user?.user_id ?? "—"}
-                  </code>
+                  </span>
                 </span>
               </OverflowText>
             }

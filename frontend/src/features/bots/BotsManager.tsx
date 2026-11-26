@@ -1,20 +1,21 @@
-import { HelpLabel } from "@/components/ui/help-text";
 import { useEffect, useState, useCallback } from "react";
 import { notify, messageOf } from "@/lib/notify";
-import toast from "react-hot-toast";
-import { RefreshCw, Circle, CircleDot, Ban } from "lucide-react";
 import {
   listBots,
 } from "@/api/bots";
 import { ActionButton } from "@/components/ui/action-button";
+import { AsyncContent } from "@/components/ui/async-content";
+import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { BotIcon } from "@/components/ui/editorial-icons";
-import { EntityItem } from "@/components/ui/item";
+import { EmptyState } from "@/components/ui/empty-state";
+import { EntityItem, ItemList } from "@/components/ui/item";
+import { SettingsSection } from "@/components/ui/settings-card";
 import { CreateBotDialog } from "./CreateBotDialog";
 import { CreateHostWizard } from "./CreateHostWizard";
 import { BotDetailPanel } from "./BotDetailPanel";
 import type { BotItem } from "@/types";
-import { avatarSizeClasses } from "@/components/ui/content-size";
-import { IconButton } from "@/components/ui/icon-button";
 
 /** One row of the master bot list (left column). */
 function BotRow({
@@ -31,29 +32,20 @@ function BotRow({
       onClick={onSelect}
       selected={active}
       title={`${bot.display_name || bot.username} · @${bot.username}`}
-      leading={<div className={`flex shrink-0 items-center justify-center rounded-sm bg-indigo-900/50 ${avatarSizeClasses.regular}`}>
-        <BotIcon className="text-accent-300" />
-      </div>}
-      criticalStatus={bot.is_disabled ? (
-        <Ban
-          className="w-3.5 h-3.5 text-danger-400 shrink-0"
-          role="img"
-          aria-label="Disabled"
+      leading={
+        <Avatar
+          name={bot.display_name || bot.username}
+          id={bot.bot_id}
+          src={bot.avatar_url ?? undefined}
+          size="regular"
+          online={bot.is_online}
         />
-      ) : bot.is_online ? (
-        <Circle
-          className="w-3.5 h-3.5 shrink-0 fill-emerald-400 text-success-400"
-          role="img"
-          aria-label="Online"
-        />
-      ) : (
-        <CircleDot
-          className="w-3.5 h-3.5 shrink-0 text-content-muted"
-          role="img"
-          aria-label="Offline"
-        />
-      )}
-      className="border-0"
+      }
+      criticalStatus={
+        bot.is_disabled ? (
+          <Badge tone="danger" indicator>Disabled</Badge>
+        ) : undefined
+      }
     />
   );
 }
@@ -104,74 +96,72 @@ export function BotsManager() {
   const selected = bots.find((b) => b.bot_id === selectedId) ?? null;
 
   return (
-    <section>
-      <h2 className="text-compact font-semibold text-content-muted uppercase tracking-section mb-4 flex items-center gap-2">
-        <BotIcon contentSize="small" />
-        Bots
-        <ActionButton
-          action="add"
-          context="toolbar"
-          accessibleLabel="Add bot"
-          controlSize="compact"
-          className="ml-auto normal-case tracking-normal"
-          onClick={() => {
-            setCreateBotOpen(true);
-          }}
-        />
-        <IconButton
-          label="Refresh bots"
-          onClick={() => void refresh()}
-          className="text-content-primary hover:text-content-strong"
-          title="Refresh"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-        </IconButton>
-      </h2>
-
-      {bots.length === 0 && !loading ? (
-        loadFailed ? (
-          <p className="text-regular text-danger-400 px-1">
-            Couldn't load bots — check the gateway connection, then press refresh.
-          </p>
+    <SettingsSection
+      title="Bots"
+      icon={BotIcon}
+      actions={
+        <ButtonGroup label="Bots actions" controlSize="compact">
+          <ActionButton
+            action="add"
+            context="toolbar"
+            accessibleLabel="Add bot"
+            controlSize="compact"
+            onClick={() => setCreateBotOpen(true)}
+          />
+          <ActionButton
+            action="refresh"
+            context="windowChrome"
+            accessibleLabel="Refresh bots"
+            controlSize="compact"
+            loading={loading}
+            onClick={() => void refresh()}
+          />
+        </ButtonGroup>
+      }
+    >
+      <AsyncContent
+        loading={loading && bots.length === 0}
+        error={loadFailed && bots.length === 0 ? "Couldn't load bots — check the gateway connection, then press refresh." : null}
+        onRetry={() => void refresh()}
+      >
+        {bots.length === 0 ? (
+          <EmptyState
+            icon={BotIcon}
+            title="No bots yet"
+            hint="Click Add bot to create one, then connect it to the machine that will run it."
+          />
         ) : (
-          <p className="text-regular text-content-muted px-1"><HelpLabel help={<>Click Add bot to create one, then connect it to the machine that will run it.</>}>No bots yet.</HelpLabel>
-          </p>
-        )
-      ) : (
-        <div className="flex flex-col sm:flex-row gap-4">
-          {/* Master: bot list */}
-          <div className="sm:w-56 sm:shrink-0 space-y-1">
-            {bots.map((bot) => (
-              <BotRow
-                key={bot.bot_id}
-                bot={bot}
-                active={bot.bot_id === selectedId}
-                onSelect={() => setSelectedId(bot.bot_id)}
-              />
-            ))}
-          </div>
+          <div className="flex flex-col sm:flex-row gap-4">
+            <ItemList presentationLevel="medium" controlSize="regular" className="sm:w-48 sm:shrink-0">
+              {bots.map((bot) => (
+                <BotRow
+                  key={bot.bot_id}
+                  bot={bot}
+                  active={bot.bot_id === selectedId}
+                  onSelect={() => setSelectedId(bot.bot_id)}
+                />
+              ))}
+            </ItemList>
 
-          {/* Detail: selected bot */}
-          <div className="flex-1 min-w-0">
-            {selected ? (
-              <BotDetailPanel
-                key={selected.bot_id}
-                bot={selected}
-                onError={(m) => toast.error(m)}
-                onChanged={refresh}
-                onPoll={pollRefresh}
-                onAddHost={() => {
-                  setHostBotId(selected.bot_id);
-                }}
-              />
-            ) : (
-              <div className="rounded-sm bg-zinc-900/60 p-10 text-center text-regular text-content-muted">
-                Select a bot to manage it.
-              </div>
-            )}
+            <div className="flex-1 min-w-0">
+              {selected ? (
+                <BotDetailPanel
+                  key={selected.bot_id}
+                  bot={selected}
+                  onError={(m) => notify.error(m)}
+                  onChanged={refresh}
+                  onPoll={pollRefresh}
+                  onAddHost={() => {
+                    setHostBotId(selected.bot_id);
+                  }}
+                />
+              ) : (
+                <EmptyState title="Select a bot to manage it." />
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </AsyncContent>
 
       {createBotOpen && <CreateBotDialog onClose={() => setCreateBotOpen(false)} onCreated={(bot) => {
         setCreateBotOpen(false);
@@ -195,6 +185,6 @@ export function BotsManager() {
           onDone={refresh}
         />
       )}
-    </section>
+    </SettingsSection>
   );
 }

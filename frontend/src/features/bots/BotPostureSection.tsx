@@ -2,6 +2,7 @@ import { Button as UiButton } from "@/components/ui/button";
 import { Input as UiInput } from "@/components/ui/input";
 import { Select as UiSelect } from "@/components/ui/select";
 import { Field, SectionHead } from "@/components/ui/field";
+import { Disclosure } from "@/components/ui/disclosure";
 import { useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import {
@@ -116,13 +117,12 @@ export function BotPostureSection({ botId }: { botId: string }) {
       )}
 
       {(!configOptions || configOptions.advertised.length === 0) && (
-        <details className="rounded-sm bg-control/40 px-3 py-2">
-          <summary className="cursor-pointer text-compact text-content-secondary">Advanced configuration override</summary>
-          <div className="mt-3 space-y-3">
+        <Disclosure label="Advanced configuration override" className="rounded-sm bg-control/40 px-3 py-2">
+          <div className="space-y-3">
             {configOptions && Object.keys(configOptions.desired).length > 0 && (
               <div className="space-y-1 text-compact text-content-muted">
                 {Object.entries(configOptions.desired).map(([id, value]) => (
-                  <p key={id}><code title={UUID_RE.test(id) ? id : undefined}>{UUID_RE.test(id) ? `${id.slice(0, 8)}…` : id}</code>: {value}</p>
+                  <p key={id}><code className="font-code" title={UUID_RE.test(id) ? id : undefined}>{UUID_RE.test(id) ? `${id.slice(0, 8)}…` : id}</code>: {value}</p>
                 ))}
               </div>
             )}
@@ -132,7 +132,7 @@ export function BotPostureSection({ botId }: { botId: string }) {
               <UiButton action="update" variant="secondary" type="button" disabled={busy || !manualConfigId.trim() || !manualConfigValue.trim()} onClick={submitManualConfig} controlSize="regular">Set</UiButton>
             </div>
           </div>
-        </details>
+        </Disclosure>
       )}
     </section>
   );

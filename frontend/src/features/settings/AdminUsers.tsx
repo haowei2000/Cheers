@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import {
-  Check,
   Loader2,
   ShieldBan,
   ShieldCheck,
   UserPlus,
-  X,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { CollectionConfirmationItem, CollectionEmptyItem, CollectionManager } from "@/components/ui/collection-manager";
 import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
@@ -18,7 +17,8 @@ import { EntityItem } from "@/components/ui/item";
 import { Input } from "@/components/ui/input";
 import { OverflowText } from "@/components/ui/overflow-text";
 import { Select } from "@/components/ui/select";
-import { SettingsCard, SettingsSection } from "@/components/ui/settings-card";
+import { Separator } from "@/components/ui/separator";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { useIsAdmin } from "@/stores/authStore";
 import {
   listUsers,
@@ -98,11 +98,10 @@ export function AdminUsers() {
   }
 
   return (
-    <SettingsSection title="Members" icon={UserPlus}>
-      <SettingsCard
-        title="Workspace directory"
-        description="Create members, review access, and manage account availability."
-      >
+    <SettingsCard
+      title="Workspace directory"
+      description="Create members, review access, and manage account availability."
+    >
       <CollectionManager
         label="Directory"
         count={users.length}
@@ -197,8 +196,7 @@ export function AdminUsers() {
           <CollectionEmptyItem query={filter} onClear={() => setFilter("")} />
         )}
       </CollectionManager>
-      </SettingsCard>
-    </SettingsSection>
+    </SettingsCard>
   );
 }
 
@@ -235,21 +233,31 @@ function CreateUserItem({ onCreated, onCancel }: { onCreated: () => void; onCanc
   }
 
   return (
-    <form
-      role="listitem"
-      data-collection-mode="add"
-      onSubmit={submit}
-      className="border-b border-zinc-600/70 px-2 py-3"
-    >
-      <div className="mb-2 flex h-9 items-center gap-2">
-        <UserPlus className="h-4 w-4 text-content-muted" />
-        <span className="min-w-0 flex-1 font-utility text-regular font-semibold text-content-primary">New member</span>
-        <IconButton label="Cancel adding member" controlSize="regular" disabled={busy} onClick={onCancel}>
-          <X className="h-4 w-4" />
-        </IconButton>
-        <IconButton label="Create member" tone="success" controlSize="regular" type="submit" disabled={busy}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-        </IconButton>
+    <div role="listitem" data-collection-mode="add" className="px-2 py-3">
+      <form onSubmit={submit}>
+      <div className="mb-3 flex min-w-0 items-center justify-between gap-2">
+        <span className="inline-flex min-w-0 items-center gap-2 text-title">
+          <UserPlus className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
+          New member
+        </span>
+        <ButtonGroup label="New member actions">
+          <ActionButton
+            action="cancel"
+            context="dialog"
+            controlSize="compact"
+            disabled={busy}
+            onClick={onCancel}
+          />
+          <ActionButton
+            action="create"
+            context="form"
+            type="submit"
+            accessibleLabel="Create member"
+            controlSize="compact"
+            loading={busy}
+            disabled={busy}
+          />
+        </ButtonGroup>
       </div>
 
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -293,6 +301,8 @@ function CreateUserItem({ onCreated, onCancel }: { onCreated: () => void; onCanc
           </Select>
         </Field>
       </div>
-    </form>
+      </form>
+      <Separator className="mt-3" />
+    </div>
   );
 }

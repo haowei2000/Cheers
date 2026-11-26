@@ -2,7 +2,7 @@ import { HelpLabel } from "./help-text";
 import { useNearbyContentActions } from "./content-action-scope";
 import { ButtonGroup } from "./button-group";
 import { useId } from "react";
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ComponentType, HTMLAttributes, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { selectedClasses, verticalTabSelectedClasses } from "./selection";
 import {
@@ -123,12 +123,15 @@ export function ItemRow({
     </>
   );
   const classes = cn(
-    "group/item flex w-full min-w-0 items-center gap-2 rounded-none border-b border-l-2 border-b-control/80 px-2 text-left transition-colors duration-150",
+    "group/item flex w-full min-w-0 items-center gap-2 px-2 text-left transition-colors duration-150",
+    kind === "navigation" ? "rounded-sm" : "rounded-none border-b border-l-2 border-b-control/80",
     controlMinHeightClasses[size],
     size === "compact" ? "py-1" : size === "regular" ? "py-1" : "py-2",
     selected
       ? (kind === "navigation" ? verticalTabSelectedClasses : selectedClasses("rail"))
-      : "border-l-transparent text-content-primary hover:bg-control hover:text-content-strong",
+      : kind === "navigation"
+        ? "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
+        : "border-l-transparent text-content-primary hover:bg-control hover:text-content-strong",
     disabled && "pointer-events-none opacity-50",
     className
   );
@@ -227,6 +230,7 @@ export function ItemGroup({ className, ...props }: HTMLAttributes<HTMLDivElement
 
 export function ItemSection({
   label,
+  icon: Icon,
   action,
   description,
   children,
@@ -236,6 +240,7 @@ export function ItemSection({
   presentationLevel,
 }: {
   label: ReactNode;
+  icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   action?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
@@ -255,6 +260,7 @@ export function ItemSection({
       className={cn("min-w-0 space-y-1", className)}
     >
       <header className={cn("flex items-center gap-2 px-1 text-section-label", controlMinHeightClasses[headerControlSize], nearbyActions && "flex-wrap")}>
+        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />}
         <HelpLabel className={cn("min-w-0", !nearbyActions && "flex-1")} help={description}><span className="truncate">{label}</span></HelpLabel>
         {nearbyActions && action ? <ButtonGroup label="Section actions" controlSize={headerControlSize}>{action}</ButtonGroup> : action}
       </header>

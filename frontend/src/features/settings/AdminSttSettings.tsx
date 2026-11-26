@@ -2,12 +2,13 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { useCallback, useEffect, useState } from "react";
 import { ActionButton } from "@/components/ui/action-button";
 import { Banner } from "@/components/ui/banner";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { SettingsCard, SettingsSection } from "@/components/ui/settings-card";
+import { SettingsCard } from "@/components/ui/settings-card";
 import toast from "react-hot-toast";
-import { AlertCircle, AudioLines, CircleCheck } from "lucide-react";
+import { AlertCircle, CircleCheck } from "lucide-react";
 import { useIsAdmin } from "@/stores/authStore";
 import {
   getSttSettings,
@@ -92,117 +93,115 @@ export function AdminSttSettings() {
   }
 
   return (
-    <SettingsSection title="Speech-to-text" icon={AudioLines}>
-      <SettingsCard
-        title="Transcription service"
-        status="Audio leaves this instance, so only configure a service you trust."
-        description={
-          <>
-            Voice messages and audio files are sent to the configured OpenAI-compatible
-            <code className="mx-1 font-utility text-compact text-content-secondary">/audio/transcriptions</code>
-            endpoint.
-          </>
-        }
-      >
-        <AsyncContent loading={loading} error={loadError} onRetry={() => void load()}>
-        {saveError && <Banner severity="error">{saveError}</Banner>}
-        <form className="max-w-lg space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
-          <CheckboxField
-            label="Enable speech-to-text"
-            hint="Transcripts are shown with messages and delivered to bots after you save."
-            checked={enabled}
-            onChange={(e) => setEnabled(e.target.checked)}
+    <SettingsCard
+      title="Transcription service"
+      status="Audio leaves this instance, so only configure a service you trust."
+      description={
+        <>
+          Voice messages and audio files are sent to the configured OpenAI-compatible
+          <span className="mx-1 font-code text-compact text-content-secondary">/audio/transcriptions</span>
+          endpoint.
+        </>
+      }
+    >
+      <AsyncContent loading={loading} error={loadError} onRetry={() => void load()}>
+      {saveError && <Banner severity="error">{saveError}</Banner>}
+      <form className="max-w-lg space-y-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <CheckboxField
+          label="Enable speech-to-text"
+          hint="Transcripts are shown with messages and delivered to bots after you save."
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+          disabled={busy !== null}
+        />
+
+        <Field label="Endpoint" htmlFor="stt-endpoint" hint="Base URL including /v1">
+          <Input
+            id="stt-endpoint"
+            type="url"
+            value={endpoint}
+            onChange={(e) => setEndpoint(e.target.value)}
+            placeholder="https://api.openai.com/v1 or http://cheers-stt:8000/v1"
             disabled={busy !== null}
           />
+        </Field>
 
-          <Field label="Endpoint" htmlFor="stt-endpoint" hint="Base URL including /v1">
-            <Input
-              id="stt-endpoint"
-              type="url"
-              value={endpoint}
-              onChange={(e) => setEndpoint(e.target.value)}
-              placeholder="https://api.openai.com/v1 or http://cheers-stt:8000/v1"
+        <Field label="Model" htmlFor="stt-model">
+          <Input
+            id="stt-model"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder="whisper-1"
+            disabled={busy !== null}
+          />
+        </Field>
+
+        <Field
+          label="API key"
+          htmlFor="stt-api-key"
+          status={loaded?.api_key_set && !clearKey ? `Saved ${loaded.api_key_hint}` : undefined}
+          hint={loaded?.api_key_set && !clearKey
+            ? "Leave blank to keep the saved key."
+            : "Leave blank if the service does not require authentication."}
+        >
+          <Input
+            id="stt-api-key"
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            disabled={clearKey || busy !== null}
+            placeholder={
+              loaded?.api_key_set
+                ? "Enter a new key to replace it"
+                : "sk-…"
+            }
+            autoComplete="off"
+          />
+          {loaded?.api_key_set && (
+            <CheckboxField
+              label="Clear the saved key"
+              checked={clearKey}
+              onChange={(e) => setClearKey(e.target.checked)}
+              controlSize="compact"
               disabled={busy !== null}
             />
-          </Field>
-
-          <Field label="Model" htmlFor="stt-model">
-            <Input
-              id="stt-model"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder="whisper-1"
-              disabled={busy !== null}
-            />
-          </Field>
-
-          <Field
-            label="API key"
-            htmlFor="stt-api-key"
-            status={loaded?.api_key_set && !clearKey ? `Saved ${loaded.api_key_hint}` : undefined}
-            hint={loaded?.api_key_set && !clearKey
-              ? "Leave blank to keep the saved key."
-              : "Leave blank if the service does not require authentication."}
-          >
-            <Input
-              id="stt-api-key"
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              disabled={clearKey || busy !== null}
-              placeholder={
-                loaded?.api_key_set
-                  ? "Enter a new key to replace it"
-                  : "sk-…"
-              }
-              autoComplete="off"
-            />
-            {loaded?.api_key_set && (
-              <CheckboxField
-                label="Clear the saved key"
-                checked={clearKey}
-                onChange={(e) => setClearKey(e.target.checked)}
-                controlSize="compact"
-                disabled={busy !== null}
-              />
-            )}
-          </Field>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <ActionButton
-              action="save"
-              context="settings"
-              type="submit"
-              accessibleLabel="Save speech-to-text settings"
-              disabled={busy !== null || !loaded || loading || Boolean(loadError)}
-              loading={busy === "save"}
-            />
-            <ActionButton
-              action="test"
-              context="settings"
-              accessibleLabel="Test the saved speech-to-text connection"
-              onClick={() => void test()}
-              disabled={busy !== null || !loaded?.configured}
-              loading={busy === "test"}
-              title={
-                loaded?.configured
-                  ? "Send a short test clip using the saved settings"
-                  : "Save the settings before testing"
-              }
-            />
-          </div>
-
-          {testResult && (
-            <Banner
-              severity={testResult.ok ? "success" : "error"}
-              icon={testResult.ok ? CircleCheck : AlertCircle}
-            >
-              {testResult.message}
-            </Banner>
           )}
-        </form>
-        </AsyncContent>
-      </SettingsCard>
-    </SettingsSection>
+        </Field>
+
+        <ButtonGroup label="Speech-to-text actions">
+          <ActionButton
+            action="save"
+            context="settings"
+            type="submit"
+            accessibleLabel="Save speech-to-text settings"
+            disabled={busy !== null || !loaded || loading || Boolean(loadError)}
+            loading={busy === "save"}
+          />
+          <ActionButton
+            action="test"
+            context="settings"
+            accessibleLabel="Test the saved speech-to-text connection"
+            onClick={() => void test()}
+            disabled={busy !== null || !loaded?.configured}
+            loading={busy === "test"}
+            title={
+              loaded?.configured
+                ? "Send a short test clip using the saved settings"
+                : "Save the settings before testing"
+            }
+          />
+        </ButtonGroup>
+
+        {testResult && (
+          <Banner
+            severity={testResult.ok ? "success" : "error"}
+            icon={testResult.ok ? CircleCheck : AlertCircle}
+          >
+            {testResult.message}
+          </Banner>
+        )}
+      </form>
+      </AsyncContent>
+    </SettingsCard>
   );
 }
