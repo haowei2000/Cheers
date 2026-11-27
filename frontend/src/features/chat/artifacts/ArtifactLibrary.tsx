@@ -39,6 +39,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   const [items, setItems] = useState<Artifact[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [selected, setSelected] = useState<Artifact | null>(null);
+  const [currentFolder, setCurrentFolder] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +156,32 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   }, [client, selectedId, ctx.filesTick]);
 
   const targetLocator = target ? parseLocator(target) : null;
+  const { folders, directItems } = useMemo(() => {
+    const prefix = currentFolder ? `${currentFolder}/` : "";
+    const folderCounts = new Map<string, number>();
+    const files: Artifact[] = [];
+    for (const item of items) {
+      const rel = (item.path || item.title).replace(/^\/+/, "");
+      if (prefix && !rel.startsWith(prefix)) continue;
+      const rest = prefix ? rel.slice(prefix.length) : rel;
+      const slash = rest.indexOf("/");
+      if (slash > 0) {
+        const name = rest.slice(0, slash);
+        folderCounts.set(name, (folderCounts.get(name) ?? 0) + 1);
+      } else {
+        files.push(item);
+      }
+    }
+    const sortedFolders = Array.from(folderCounts.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, count]) => ({
+        name,
+        path: prefix ? `${prefix}${name}` : name,
+        count,
+      }));
+    return { folders: sortedFolders, directItems: files };
+  }, [currentFolder, items]);
+
   const chromeRef = useRef(onChromeChange);
   chromeRef.current = onChromeChange;
 
@@ -208,6 +235,21 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
     }
 
     chromeRef.current({
+      context: currentFolder ? (
+        <div className="flex min-w-0 items-center gap-1">
+          <ActionButton
+            action="back"
+            context="windowChrome"
+            controlSize="compact"
+            accessibleLabel="Up one folder"
+            onClick={() => {
+              const idx = currentFolder.lastIndexOf("/");
+              setCurrentFolder(idx > 0 ? currentFolder.slice(0, idx) : "");
+            }}
+          />
+          <span className="min-w-0 truncate font-utility text-regular font-medium text-content-primary">{currentFolder}</span>
+        </div>
+      ) : undefined,
       actions: [
         {
           id: "refresh",
@@ -237,7 +279,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
         },
       ],
     });
-  }, [addContext, ctx.channelId, hasEdits, naming, open, refresh, selected]);
+  }, [addContext, ctx.channelId, currentFolder, hasEdits, naming, open, refresh, selected]);
 
   return <div className="flex h-full min-h-0 flex-col">
     {!onChromeChange && (
@@ -282,7 +324,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       selected.availability !== "ready" ? <Banner severity="warning">
         {availabilityLabel[selected.availability]}. {selected.availability === "expired" ? "Ask the author to deliver a new copy." : "This artifact is not available to open."}
       </Banner> : selected.source_kind === "text" && selected.path ? (
-        <FilePanel key={selected.artifact_id} initialTreeOpen={false} onDirtyChange={reportDirty} ctx={{ ...ctx,
+        <FilePanel key={selected.artifact_id} initialTreeOpen={false} showTree={false} onDirtyChange={reportDirty} ctx={{ ...ctx,
           fs: editorFs,
           artifactId: selected.artifact_id,
           openTarget: selected.path,
@@ -303,16 +345,26 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           onBlur={() => { if (!canvasName.trim() && !creating) setCanvasName(null); }} />
       </div>}
       <ArtifactViewChanges items={items} client={client} ctx={ctx} onRenamed={() => { void refresh(); }} />
-      {items.length > 0 && (
+      {(folders.length > 0 || directItems.length > 0) && (
         <ItemList presentationLevel="medium" controlSize="regular" aria-label="Artifacts">
-          {items.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
+          {folders.map((folder) => (
+            <WorkbenchItem
+              key={`folder:${folder.path}`}
+              title={folder.name}
+              leading={<FileGlyph isDir name={folder.name} size={18} />}
+              status={`${folder.count} ${folder.count === 1 ? "item" : "items"}`}
+              trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
+              onClick={() => setCurrentFolder(folder.path)}
+            />
+          ))}
+          {directItems.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
             leading={artifactType(item) === "Canvas" ? <Workflow className="h-4 w-4" aria-hidden="true" /> : <FileGlyph name={item.title} size={18} />}
             status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
             trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
             onClick={() => { void open(item.uri); }} />)}
         </ItemList>
       )}
-      {loading ? <SurfaceSpinner /> : !items.length && !error ? (
+      {loading ? <SurfaceSpinner /> : folders.length === 0 && directItems.length === 0 && !error ? (
         <EmptyState
           icon={FileText}
           title="No artifacts yet"

@@ -413,7 +413,7 @@ textarea::selection,
     "PingFang SC", sans-serif;
   --font-serif: "Source Serif 4", "Source Han Serif CN", "Noto Serif SC",
     "Songti SC", Georgia, serif;
-  --font-code: "SF Mono", "Fira Code", "Fira Mono", "Roboto Mono", monospace;
+  --font-code: "JetBrains Mono", "SF Mono", "Fira Code", "Fira Mono", "Roboto Mono", monospace;
 
   --type-minimal-size: 0.625rem;
   --type-minimal-leading: 1.4;

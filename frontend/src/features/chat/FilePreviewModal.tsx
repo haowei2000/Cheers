@@ -1,11 +1,10 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
-import hljs from "highlight.js";
 import { apiFetch } from "@/api/client";
 import { getFileStatus } from "@/api/files";
+import { ContentPreview } from "@/components/ui/content-preview";
 import { FloatPage } from "@/components/ui/float-page";
-import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import type { FileInfo } from "@/types";
 import { downloadFile, extOf, formatBytes, previewKind, useDownloadObjectUrl } from "./fileUtils";
 import { FileTypeIcon } from "./fileIcon";
@@ -13,10 +12,6 @@ import { PdfViewer } from "./PdfViewer";
 import { useImageObjectUrl } from "./imageObjectUrl";
 
 const TEXT_CLIP = 256 * 1024; // cap what we highlight/render to keep the UI snappy
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
-}
 
 // Fetch a file's bytes (auth) as text, once, with loading/error state.
 function useFileText(fileId: string): { state: "loading" | "ready" | "error"; text: string } {
@@ -69,8 +64,8 @@ function MarkdownBody({ file }: { file: FileInfo }) {
   if (state === "loading") return <Centered><Loader2 className="h-4 w-4 animate-spin" /> Loading…</Centered>;
   if (state === "error") return <Centered tone="error">Failed to load</Centered>;
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-sm bg-zinc-950/40 p-4">
-      <MarkdownRenderer content={text} />
+    <div className="max-h-[70vh] overflow-auto">
+      <ContentPreview content={text} language="markdown" surface="panel" />
     </div>
   );
 }
@@ -80,19 +75,10 @@ function TextBody({ file }: { file: FileInfo }) {
   if (state === "loading") return <Centered><Loader2 className="h-4 w-4 animate-spin" /> Loading…</Centered>;
   if (state === "error") return <Centered tone="error">Failed to load</Centered>;
   const ext = extOf(file);
-  let html: string;
-  try {
-    html =
-      ext && hljs.getLanguage(ext)
-        ? hljs.highlight(text, { language: ext }).value
-        : hljs.highlightAuto(text).value;
-  } catch {
-    html = escapeHtml(text);
-  }
   return (
-    <pre className="max-h-[70vh] overflow-auto rounded-sm bg-zinc-900 p-4 text-regular leading-reading">
-      <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
-    </pre>
+    <div className="max-h-[70vh] overflow-auto">
+      <ContentPreview content={text} language={ext} filename={file.original_filename} copyable surface="panel" />
+    </div>
   );
 }
 

@@ -138,8 +138,8 @@ function basename(path: string) {
 // switcher appears when several match), RAW (plain <UiTextarea> editor, also the fallback
 // when nothing matches). Raw content is rendered ONLY inside a <UiTextarea> (inert text —
 // no HTML execution), so stored content cannot XSS co-channel users.
-export function FilePanel({ ctx, initialTreeOpen = true, onDirtyChange }: {
-  ctx: WorkbenchContext; initialTreeOpen?: boolean; onDirtyChange?: (dirty: boolean) => void;
+export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirtyChange }: {
+  ctx: WorkbenchContext; initialTreeOpen?: boolean; showTree?: boolean; onDirtyChange?: (dirty: boolean) => void;
 }) {
   const { fs, rendererExtensions, pinned, togglePin } = ctx;
   const [entries, setEntries] = useState<FsEntry[]>([]);
@@ -667,7 +667,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, onDirtyChange }: {
   return (
     <div ref={rootRef} className="relative flex h-full gap-2 p-2 text-regular min-w-0">
       {/* file tree — side column normally; overlay drawer when compact + open */}
-      {treeOpen ? (
+      {showTree && (treeOpen ? (
         treeColumn
       ) : (
         <UiButton action="expand" content="icon" variant="plain"
@@ -679,9 +679,9 @@ export function FilePanel({ ctx, initialTreeOpen = true, onDirtyChange }: {
         >
           <PanelLeftOpen className="w-3.5 h-3.5" />
         </UiButton>
-      )}
+      ))}
       {/* Compact overlay scrim — tap outside the tree to return to the file. */}
-      {compact && treeOpen && (
+      {showTree && compact && treeOpen && (
         <UiButton action="close" variant="plain"
           type="button"
           aria-label="Close file tree"
