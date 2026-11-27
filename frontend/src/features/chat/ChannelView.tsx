@@ -69,7 +69,6 @@ import {
   workspacePreferenceKey,
 } from "./workbench/panelWorkspaceLayout";
 import { panelsFor } from "@/features/chat/panels/registry";
-import { useExtensionPanels } from "@/features/chat/panels/useExtensionPanels";
 import { useChannelProfile } from "@/hooks/useChannelProfile";
 import { ErrorDialog } from "@/components/ui/ErrorDialog";
 import { Banner } from "@/components/ui/banner";
@@ -1603,7 +1602,6 @@ export function ChannelView({
   // Boards for the toolbar's Panels picker — the same list the ViewBoard tab strip
   // renders, so a contributed board is reachable from both. Must sit ABOVE the early
   // returns below: hooks run in the same order on every render.
-  useExtensionPanels();
   // `enabled` gates the fetch until a channel is selected — the hook itself must still
   // run every render, which is why this sits above the guards rather than inside them.
   const laneChannelProfile = useChannelProfile(channelIdForPush ?? "", !!channelIdForPush);

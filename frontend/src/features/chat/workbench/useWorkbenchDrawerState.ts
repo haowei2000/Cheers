@@ -2,11 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FsClient } from "./fsClient";
 import { errMsg } from "./jsonFile";
 import { seedManifest, type TemplateManifest } from "./manifest";
-import { listOfficialScenes } from "./extensions/api";
-import { parsePersonalExtension } from "./extensions/parseOffThread";
-import { isPersonalExtensionDisabled } from "./extensions/runtime";
-import type { RendererExtension } from "./sandbox/rendererExtension";
-import { listPersonalExtensions } from "@/lib/desktop";
+import type { RendererExtension } from "./renderers/registry";
 import { parseLocator } from "../locator";
 import {
   appendCollectionTab,
@@ -97,30 +93,6 @@ export function useWorkbenchDrawerState({
   useEffect(() => {
     setFocus(null);
   }, [channelId]);
-
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    listOfficialScenes()
-      .then((t) => alive && setGlobalTemplates(t))
-      .catch(() => {});
-    listPersonalExtensions()
-      .then((ps) => {
-        if (!alive) return;
-        return Promise.all(ps.map(parsePersonalExtension)).then((extensions) => {
-          if (!alive) return;
-          const enabled = extensions.filter((extension) => !isPersonalExtensionDisabled(extension.manifest.id));
-          setPersonalRendererExtensions(
-            enabled.flatMap((extension) => (extension.rendererExtension ? [extension.rendererExtension] : []))
-          );
-          setPersonalTemplates(enabled.flatMap((extension) => extension.scenes));
-        });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [open, fs, channelId, extensionsRevision]);
 
   const mutateCfg = useCallback(
     async (mutate: (document: WorkbenchDocument) => void | false) => {
