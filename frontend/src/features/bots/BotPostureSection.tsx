@@ -1,5 +1,7 @@
+import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input as UiInput } from "@/components/ui/input";
 import { Select as UiSelect } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
@@ -75,12 +77,24 @@ export function BotPostureSection({ botId }: { botId: string }) {
     <SettingsCardSection
       title="Agent settings"
       description="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
-      actions={posture ? <Badge tone="neutral">Agent: {posture.agent_type}</Badge> : undefined}
+      actions={
+        <ButtonGroup label="Agent settings actions">
+          {posture && <Badge tone="neutral">Agent: {posture.agent_type}</Badge>}
+          <ActionButton
+            action="refresh"
+            context="windowChrome"
+            controlSize="compact"
+            accessibleLabel="Refresh agent options"
+            loading={loading}
+            disabled={loading}
+            onClick={refresh}
+          />
+        </ButtonGroup>
+      }
       className="border-t-0 pt-0"
     >
-      <div className="space-y-5" aria-busy={loading}>
-
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="space-y-4" aria-busy={loading}>
+      <div className={configOptions?.advertised.length ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
         {posture && (
           <Field
             label="Mode"
@@ -112,12 +126,11 @@ export function BotPostureSection({ botId }: { botId: string }) {
       </div>
 
       {(!configOptions || configOptions.advertised.length === 0) && (
-        <AgentOptionsFeedback loading={loading} onRetry={refresh} />
-      )}
-
-      {(!configOptions || configOptions.advertised.length === 0) && (
         <Disclosure label="Advanced configuration override">
           <div className="space-y-3">
+            <p className="text-compact text-content-muted">
+              Dynamic agent options appear after the agent starts a session. You can pre-set an override by config ID below.
+            </p>
             {configOptions && Object.keys(configOptions.desired).length > 0 && (
               <div className="space-y-1 text-compact text-content-muted">
                 {Object.entries(configOptions.desired).map(([id, value]) => (

@@ -3,9 +3,11 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Trash2, LogOut } from "lucide-react";
+import { Building2, Link2, LogOut, Settings, ShieldAlert, Trash2, Users } from "lucide-react";
 import { BotIcon } from "@/components/ui/editorial-icons";
 import { Dialog } from "@/components/ui/dialog";
+import { FloatPage } from "@/components/ui/float-page";
+import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { SettingsSection } from "@/components/ui/settings-card";
@@ -219,49 +221,84 @@ export function WorkspaceSettingsDialog({
     }
   }
 
+  type WorkspaceSettingsSection = "general" | "members" | "links" | "danger";
+  const [section, setSection] = useState<WorkspaceSettingsSection>("general");
+  const canLeave = !canManage || members.some((m) => m.member_type === "user" && m.member_id === me?.user_id);
+  const hasDanger = canManage || canLeave;
+
+  const navItems: SectionNavItem<WorkspaceSettingsSection>[] = useMemo(() => {
+    const items: SectionNavItem<WorkspaceSettingsSection>[] = [
+      { id: "general", label: "General", icon: Settings },
+    ];
+    if (canManage) {
+      items.push({ id: "members", label: "Members", icon: Users, badge: members.length });
+      items.push({ id: "links", label: "Links", icon: Link2 });
+    }
+    if (hasDanger) {
+      items.push({ id: "danger", label: "Danger zone", icon: ShieldAlert });
+    }
+    return items;
+  }, [canManage, members.length, hasDanger]);
+
   return (
     <>
-    <Dialog title={`Workspace settings · ${workspace.name}`} onClose={onClose} maxWidth="max-w-lg">
-      <div className="space-y-5">
-        {!canManage && (
-          <Banner severity="warning">
-            You are not an admin of this workspace, so you can only view its name.
-          </Banner>
+    <FloatPage
+      title={`Workspace settings · ${workspace.name}`}
+      icon={Building2}
+      storageKey="cheers.workspace-settings"
+      onClose={onClose}
+      navigation={
+        <SectionNav
+          ariaLabel="Workspace settings sections"
+          items={navItems}
+          selected={section}
+          onSelect={setSection}
+        />
+      }
+    >
+      <div className="space-y-6">
+        {section === "general" && (
+          <div className="space-y-4">
+            {!canManage && (
+              <Banner severity="warning">
+                You are not an admin of this workspace, so you can only view its name.
+              </Banner>
+            )}
+
+            <SettingsSection
+              title="Name"
+              actions={
+                canManage ? (
+                  <InlineEditActions
+                    label="workspace name"
+                    editing={editingName}
+                    saving={savingMeta}
+                    disabled={!name.trim()}
+                    onEdit={() => { setName(savedName); setEditingName(true); }}
+                    onSave={() => void saveMeta()}
+                    onCancel={() => { setName(savedName); setEditingName(false); }}
+                  />
+                ) : undefined
+              }
+            >
+              {editingName ? (
+                <UiInput
+                  id="workspace-settings-name"
+                  aria-label="Workspace name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  controlSize="regular"
+                />
+              ) : (
+                <p className="flex min-h-9 min-w-0 items-center rounded-sm bg-control/60 px-3 font-utility text-regular text-content-secondary">
+                  <span className="truncate">{savedName}</span>
+                </p>
+              )}
+            </SettingsSection>
+          </div>
         )}
 
-        <SettingsSection
-          title="Name"
-          actions={
-            canManage ? (
-              <InlineEditActions
-                label="workspace name"
-                editing={editingName}
-                saving={savingMeta}
-                disabled={!name.trim()}
-                onEdit={() => { setName(savedName); setEditingName(true); }}
-                onSave={() => void saveMeta()}
-                onCancel={() => { setName(savedName); setEditingName(false); }}
-              />
-            ) : undefined
-          }
-        >
-          {editingName ? (
-            <UiInput
-              id="workspace-settings-name"
-              aria-label="Workspace name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              controlSize="regular"
-            />
-          ) : (
-            <p className="flex min-h-9 min-w-0 items-center rounded-sm bg-control/60 px-3 font-utility text-regular text-content-secondary">
-              <span className="truncate">{savedName}</span>
-            </p>
-          )}
-        </SettingsSection>
-
-        {canManage && (
-          <>
+        {section === "members" && canManage && (
             <CollectionManager
               label="Members"
               count={members.length}
@@ -279,7 +316,6 @@ export function WorkspaceSettingsDialog({
               searchDisabled={memberMode.kind !== "browse"}
               presentationLevel="medium"
               controlSize="regular"
-              className="border-t border-zinc-800 pt-3"
             >
               {memberMode.kind === "add" && (
                 <CollectionPickerItem
@@ -385,59 +421,68 @@ export function WorkspaceSettingsDialog({
                 <CollectionEmptyItem query={memberQuery} onClear={() => setMemberQuery("")} />
               )}
             </CollectionManager>
-
-            <InviteLinksSection workspaceId={workspace.workspace_id} />
-
-            <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
-              <div>
-                <p className="text-regular font-medium text-content-secondary">Delete workspace</p>
-                <p className="text-compact text-content-muted mt-1">Deletes its channels too. This cannot be undone.</p>
-              </div>
-              <Button action="delete" content="iconText"
-                variant="danger"
-                controlSize="compact"
-                onClick={() =>
-                  setConfirmState({
-                    title: "Delete workspace",
-                    message: `Delete "${workspace.name}"? Its channels are deleted too. This cannot be undone.`,
-                    confirmLabel: "Delete",
-                    onConfirm: doDelete,
-                  })
-                }
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </Button>
-            </div>
-          </>
         )}
 
-        {/* Leave — only for actual members (the backend blocks the last owner).
-            Non-admins can't list members but reached this from their own workspace,
-            so they're members; a global admin viewing a workspace they're not in has
-            the member list loaded without themselves in it → hide. */}
-        {(!canManage || members.some((m) => m.member_type === "user" && m.member_id === me?.user_id)) && (
-          <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
-            <div>
-              <p className="text-regular font-medium text-content-secondary"><HelpLabel help="Remove yourself from this workspace.">Leave workspace</HelpLabel></p>
+        {section === "links" && canManage && (
+          <InviteLinksSection workspaceId={workspace.workspace_id} />
+        )}
+
+        {section === "danger" && hasDanger && (
+          <SettingsSection title="Danger zone" icon={ShieldAlert}>
+            <div className="space-y-4">
+              {canManage && (
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-regular font-medium text-content-secondary">Delete workspace</p>
+                    <p className="mt-1 text-compact text-content-muted">Deletes its channels too. This cannot be undone.</p>
+                  </div>
+                  <Button action="delete" content="iconText"
+                    variant="destructive"
+                    controlSize="compact"
+                    onClick={() =>
+                      setConfirmState({
+                        title: "Delete workspace",
+                        message: `Delete "${workspace.name}"? Its channels are deleted too. This cannot be undone.`,
+                        confirmLabel: "Delete",
+                        onConfirm: doDelete,
+                      })
+                    }
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
+
+              {/* Leave — only for actual members (the backend blocks the last owner).
+                  Non-admins can't list members but reached this from their own workspace,
+                  so they're members; a global admin viewing a workspace they're not in has
+                  the member list loaded without themselves in it → hide. */}
+              {canLeave && (
+                <div className={canManage ? "flex items-center justify-between gap-3 border-t border-control/70 pt-4" : "flex items-center justify-between gap-3"}>
+                  <div>
+                    <p className="text-regular font-medium text-content-secondary"><HelpLabel help="Remove yourself from this workspace.">Leave workspace</HelpLabel></p>
+                  </div>
+                  <Button action="leave" content="iconText"
+                    variant="secondary"
+                    controlSize="compact"
+                    onClick={() =>
+                      setConfirmState({
+                        title: "Leave workspace",
+                        message: `Leave "${workspace.name}"? You'll need a new invite to rejoin.`,
+                        confirmLabel: "Leave",
+                        onConfirm: leave,
+                      })
+                    }
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
             </div>
-            <Button action="leave" content="iconText"
-              variant="secondary"
-              controlSize="compact"
-              onClick={() =>
-                setConfirmState({
-                  title: "Leave workspace",
-                  message: `Leave "${workspace.name}"? You'll need a new invite to rejoin.`,
-                  confirmLabel: "Leave",
-                  onConfirm: leave,
-                })
-              }
-            >
-              <LogOut className="w-3.5 h-3.5" />
-            </Button>
-          </div>
+          </SettingsSection>
         )}
       </div>
-    </Dialog>
+    </FloatPage>
 
     {confirmState && (
       <Dialog

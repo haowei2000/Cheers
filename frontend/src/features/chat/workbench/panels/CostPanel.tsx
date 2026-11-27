@@ -12,6 +12,7 @@
 import { Coins, Gauge } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
 import { type PanelContext } from "@/features/chat/panels/registry";
 import { registerDataPanel, channelSessionParams } from "@/features/chat/panels/definePanel";
 import { useMembersIndex, memberLabel } from "../useMembersIndex";
@@ -51,12 +52,22 @@ function UsageBody({ data, ctx }: { data: UsageRead; ctx: PanelContext }) {
   // bot_id → member, so the Bot column reads as avatar + name, not a raw uuid.
   const members = useMembersIndex(ctx.channelId);
   const bots = data.bots ?? [];
+  if (bots.length === 0) {
+    return (
+      <EmptyState
+        icon={Gauge}
+        title="No usage reported yet"
+        hint="Usage appears after an agent reports its first token update."
+        className="h-full"
+      />
+    );
+  }
   const columns: DataTableColumn<BotUsage>[] = [
     {
       id: "bot",
       header: "Bot",
       sortValue: (bot) => memberLabel(members, bot.bot_id),
-      className: "max-w-[130px]",
+      className: "max-w-[140px]",
       cell: (bot) => (
         <span title={bot.bot_id}>
           <span className="flex items-center gap-2 min-w-0">
@@ -78,9 +89,18 @@ function UsageBody({ data, ctx }: { data: UsageRead; ctx: PanelContext }) {
       className: "max-w-[90px] truncate font-code text-content-muted",
       cell: (bot) => <span title={bot.session_id ?? undefined}>{bot.session_id ? bot.session_id.slice(0, 8) : "—"}</span>,
     },
-    { id: "input", header: "Input", align: "right", sortValue: (bot) => bot.input_tokens, className: "tabular-nums text-content-muted", cell: (bot) => fmtInt(bot.input_tokens) },
-    { id: "output", header: "Output", align: "right", sortValue: (bot) => bot.output_tokens, className: "tabular-nums text-content-muted", cell: (bot) => fmtInt(bot.output_tokens) },
-    { id: "total", header: "Total", align: "right", sortValue: (bot) => bot.total_tokens, className: "tabular-nums text-content-secondary", cell: (bot) => fmtInt(bot.total_tokens) },
+    {
+      id: "total",
+      header: "Tokens",
+      align: "right",
+      sortValue: (bot) => bot.total_tokens,
+      className: "tabular-nums text-content-secondary",
+      cell: (bot) => (
+        <span title={`Input: ${fmtInt(bot.input_tokens)} · Output: ${fmtInt(bot.output_tokens)}`}>
+          {fmtInt(bot.total_tokens)}
+        </span>
+      ),
+    },
     {
       id: "context",
       header: "Context",
@@ -97,16 +117,15 @@ function UsageBody({ data, ctx }: { data: UsageRead; ctx: PanelContext }) {
     { id: "cost", header: "Cost", align: "right", sortValue: (bot) => bot.cost_usd, className: "tabular-nums text-success-400", cell: (bot) => fmtUsd(bot.cost_usd) },
   ];
   return (
-    <DataTable
-      label="Usage by bot and session"
-      columns={columns}
-      rows={bots}
-      getRowKey={(bot) => `${bot.bot_id}:${bot.session_id ?? "—"}`}
-      initialSort={{ columnId: "total", direction: "descending" }}
-      emptyIcon={Gauge}
-      emptyTitle="No usage reported yet"
-      emptyHint="Usage appears after an agent reports its first token update."
-    />
+    <div className="h-full overflow-y-auto p-3">
+      <DataTable
+        label="Usage by bot and session"
+        columns={columns}
+        rows={bots}
+        getRowKey={(bot) => `${bot.bot_id}:${bot.session_id ?? "—"}`}
+        initialSort={{ columnId: "total", direction: "descending" }}
+      />
+    </div>
   );
 }
 

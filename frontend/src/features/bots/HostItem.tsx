@@ -305,7 +305,7 @@ export function HostDetailDialog({
         </div>
 
         <SettingsCardSection title="Device & credentials" className="border-t-0 pt-1">
-          <ItemList presentationLevel="max" controlSize="regular">
+          <ItemList presentationLevel="medium" controlSize="regular">
             {item.bot_name && <OperationsItem title="Bot" status={item.bot_name} />}
             <OperationsItem
               title="Key prefix"
@@ -338,7 +338,7 @@ export function HostDetailDialog({
             />
           }
         >
-          <ItemList presentationLevel="max" controlSize="regular">
+          <ItemList presentationLevel="medium" controlSize="regular">
             <OperationsItem title="Last seen" status={dateLabel(host.last_seen_at)} />
             {details && (
               <OperationsItem

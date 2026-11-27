@@ -1,9 +1,7 @@
 import { useManagedPanel } from "@/components/ui/managed-panel";
 import { Banner } from "@/components/ui/banner";
-import { Fragment, memo, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { CollectionIcon } from "@/components/ui/editorial-icons";
-import { Folder, Package } from "lucide-react";
+import { Fragment, memo, useMemo, useState } from "react";
+import { Package } from "lucide-react";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { GlanceRow } from "@/components/ui/glance-row";
@@ -11,9 +9,7 @@ import { type SendResourceReq, type FsClient } from "./fsClient";
 import { workbenchFileClient } from "./channelFileClient";
 import type { WorkbenchContext } from "./context";
 import type { PresenceFocus } from "../hooks/useChatRealtime";
-import { FilePanel } from "./panels/FilePanel";
-import { ArtifactLibrary } from "../artifacts/ArtifactLibrary";
-import { SceneWorkbench } from "./SceneWorkbench";
+import { ArtifactLibrary, type ArtifactLibraryChrome } from "../artifacts/ArtifactLibrary";
 import { useChannelProfile } from "@/hooks/useChannelProfile";
 import { panelsFor, type PanelContext } from "@/features/chat/panels/registry";
 import "@/features/chat/panels/builtin/githubCode";
@@ -81,7 +77,6 @@ function WorkbenchDrawerImpl({
   currentUserId,
   memberNames,
 }: Props) {
-  const navigate = useNavigate();
   const fs = useMemo(() => workbenchFileClient(sendResourceReq, channelId, openFilePath, fileClient),
     [fileClient, sendResourceReq, channelId, openFilePath]);
   const profile = useChannelProfile(channelId, open);
@@ -95,12 +90,8 @@ function WorkbenchDrawerImpl({
   });
 
   const isMobile = useIsMobile();
-  const [collectionsMode, setCollectionsMode] = useState(false);
   const [artifactDirty, setArtifactDirty] = useState(false);
-  const setRawMode = drawerState.setRawMode;
-  useEffect(() => {
-    if (openFilePath && !artifactDirty) { setCollectionsMode(false); setRawMode(false); }
-  }, [openFilePath, setRawMode, artifactDirty]);
+  const [libraryChrome, setLibraryChrome] = useState<ArtifactLibraryChrome>({ actions: [] });
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("cheers.float.workbench.min") === "1"
   );
@@ -163,12 +154,6 @@ function WorkbenchDrawerImpl({
     ]
   );
 
-  // Navigation never discards an unsaved artifact edit.
-  const switchView = (apply: () => void) => {
-    if (artifactDirty) { drawerState.setNotice("Save or discard your changes first."); return; }
-    apply();
-  };
-
   const profilePanels = panelsFor("inline", profile?.profile);
   const panelCtx: PanelContext = useMemo(
     () => ({
@@ -199,16 +184,8 @@ function WorkbenchDrawerImpl({
       className="w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
       defaultPosClassName="top-2 left-2"
       bodyClassName="flex flex-col overflow-hidden p-0 space-y-0"
-      primaryNavigation={{
-        ariaLabel: "Artifacts navigation",
-        presentationOrder: ["collapsed"],
-        collapsedContent: "icon",
-        items: [
-          { id: "artifacts", label: "All artifacts", icon: Package, selected: !drawerState.rawMode && !collectionsMode, onSelect: () => switchView(() => { drawerState.setRawMode(false); setCollectionsMode(false); }) },
-          { id: "collections", label: "Collections", icon: CollectionIcon, selected: !drawerState.rawMode && collectionsMode, onSelect: () => switchView(() => { drawerState.setRawMode(false); setCollectionsMode(true); }) },
-          { id: "raw-workspace-files", label: "Source files", icon: Folder, selected: drawerState.rawMode, onSelect: () => switchView(() => drawerState.setRawMode(true)) },
-        ],
-      }}
+      panelContext={libraryChrome.context}
+      panelActions={libraryChrome.actions}
       collapsedSummary={() => (
         <div className="min-h-0 overflow-y-auto overscroll-contain p-2">
           <GlanceRow
@@ -236,20 +213,7 @@ function WorkbenchDrawerImpl({
       <div className={minimized ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>
         {open && profilePanels.map((panel) => <Fragment key={panel.id}>{panel.render(panelCtx)}</Fragment>)}
         <div className="min-h-0 flex-1 overflow-hidden">
-          {open && (drawerState.rawMode ? (
-            <FilePanel ctx={ctx} onDirtyChange={setArtifactDirty} />
-          ) : collectionsMode ? (
-            <SceneWorkbench
-              ctx={ctx}
-              sceneState={drawerState.cfg.scene_state}
-              legacyEnvironment={drawerState.cfg.environment}
-              templates={drawerState.allEnvs}
-              onAddScene={drawerState.activate}
-              onAddTab={drawerState.addTab}
-              onLoadCollection={() => navigate("/settings/workbench")}
-              onShowRaw={() => drawerState.setRawMode(true)}
-            />
-          ) : <ArtifactLibrary key={channelId} ctx={ctx} target={openFilePath} onDirtyChange={setArtifactDirty} />)}
+          {open && <ArtifactLibrary key={channelId} ctx={ctx} target={openFilePath} onDirtyChange={setArtifactDirty} onChromeChange={setLibraryChrome} />}
         </div>
       </div>
     </FloatingPanel>

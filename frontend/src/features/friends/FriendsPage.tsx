@@ -166,7 +166,7 @@ function FriendsTab() {
           action={<Button action="add" content="iconText" variant="secondary" label="Add friend" onClick={() => navigate("/friends/add")}><UserPlus aria-hidden="true" /></Button>}
         />
       ) : (
-        <ItemList presentationLevel="max" controlSize="regular">
+        <ItemList presentationLevel="medium" controlSize="regular">
           {friends.map((f) => target?.id === f.friend_id ? (
             <CollectionConfirmationItem key={f.friendship_id} title={f.display_name || f.username} description={target.action === "block" ? "This also removes the friendship and blocks future contact." : "This person will be removed from your friends."} action={target.action} prompt={target.action === "block" ? "Block?" : "Remove?"} busy={busy} onCancel={() => { setTarget(null); setActionError(null); }} onConfirm={() => void confirm(f)} />
           ) : (
@@ -279,7 +279,7 @@ function RequestsTab({ onChange }: { onChange: () => void }) {
   return (
     <div className="space-y-4">
       {incoming.length > 0 && (
-        <ItemSection label="Incoming" presentationLevel="max" controlSize="regular">
+        <ItemSection label="Incoming" presentationLevel="medium" controlSize="regular">
           {incoming.map((u) => (
             <EntityItem
               key={u.friendship_id}
@@ -303,7 +303,7 @@ function RequestsTab({ onChange }: { onChange: () => void }) {
         </ItemSection>
       )}
       {outgoing.length > 0 && (
-        <ItemSection label="Sent" presentationLevel="max" controlSize="regular">
+        <ItemSection label="Sent" presentationLevel="medium" controlSize="regular">
           {outgoing.map((u) => (
             <EntityItem
               key={u.friendship_id}
@@ -473,7 +473,7 @@ function AddTab() {
       )}
 
       {!busy && !searchError && results !== null && results.length > 0 && (
-        <ItemList presentationLevel="max" controlSize="regular">
+        <ItemList presentationLevel="medium" controlSize="regular">
           {results.map((u) => {
             const status = u.relationship_status || "none";
             return (
@@ -577,7 +577,7 @@ function BlockedTab() {
   if (!blocked.length) return <EmptyState icon={Ban} title="No blocked users." />;
 
   return (
-    <ItemList presentationLevel="max" controlSize="regular">
+    <ItemList presentationLevel="medium" controlSize="regular">
       {blocked.map((u) => (
         <EntityItem
           key={u.user_id}

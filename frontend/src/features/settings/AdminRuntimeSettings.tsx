@@ -7,6 +7,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { SettingsCard } from "@/components/ui/settings-card";
+import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Textarea } from "@/components/ui/textarea";
 import toast from "react-hot-toast";
 import { History } from "lucide-react";
@@ -45,6 +46,7 @@ function RuntimeSettingCard({
   const [draft, setDraft] = useState(String(setting.override_value ?? ""));
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveState, setSaveState] = useState<AutoSaveState>("idle");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [revisionsLoading, setRevisionsLoading] = useState(true);
   const [revisionsError, setRevisionsError] = useState<string | null>(null);
@@ -65,18 +67,24 @@ function RuntimeSettingCard({
   }, [reloadRevisions]);
 
   const { next, changed, outOfRange } = reviewDraft(draft, setting);
-  const canSave = changed && !outOfRange && reason.trim() !== "" && !busy;
 
-  async function save() {
+  async function save(overrideDraft?: string) {
+    const review = reviewDraft(overrideDraft ?? draft, setting);
+    if (!review.changed || review.outOfRange || busy) return;
     setBusy(true);
+    setSaveState("saving");
     setSaveError(null);
     try {
-      onSaved(await putRuntimeSetting(setting.key, { value: next, reason }));
+      onSaved(await putRuntimeSetting(setting.key, {
+        value: review.next,
+        reason: reason.trim() || "Updated via admin settings",
+      }));
       setReason("");
-      toast.success(`${setting.label} updated`);
+      setSaveState("saved");
       await reloadRevisions();
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : "Failed to save");
+      setSaveState("error");
     } finally {
       setBusy(false);
     }
@@ -85,16 +93,14 @@ function RuntimeSettingCard({
   return (
     <SettingsCard
       title={setting.label}
+      description={setting.description}
       status={`Live value: ${setting.effective_value} ${setting.unit}`}
     >
-      <p className="mb-4 max-w-lg text-caption">{setting.description}</p>
-      {saveError && <Banner severity="error">{saveError}</Banner>}
-      <form
-        className="max-w-lg space-y-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canSave) void save();
-        }}
+      <AutoSaveSection
+        title="Configuration"
+        className="max-w-lg"
+        saveState={saveState}
+        error={saveError}
       >
         <Field
           label={`Value (${setting.unit})`}
@@ -109,12 +115,13 @@ function RuntimeSettingCard({
             max={setting.max}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onBlur={() => void save()}
             placeholder={String(setting.default_value)}
             disabled={busy}
           />
         </Field>
 
-        <Field label="Reason for change" htmlFor={`runtime-${setting.key}-reason`} status="Saved with this change in the history.">
+        <Field label="Reason for change (optional)" htmlFor={`runtime-${setting.key}-reason`} status="Recorded in change history when you edit the value.">
           <Textarea
             id={`runtime-${setting.key}-reason`}
             value={reason}
@@ -127,23 +134,13 @@ function RuntimeSettingCard({
 
         {changed && !outOfRange && (
           <Banner severity="info">
-            Changes {describeValue(setting.override_value, setting)} to {describeValue(next, setting)}.
-            It applies immediately, without a restart.
+            Changes {describeValue(setting.override_value, setting)} to {describeValue(next, setting)} on blur.
           </Banner>
         )}
-
-        <ActionButton
-          action="save"
-          context="settings"
-          type="submit"
-          accessibleLabel={`Save ${setting.label}`}
-          disabled={!canSave}
-          loading={busy}
-        />
-      </form>
+      </AutoSaveSection>
 
       <AsyncContent loading={revisionsLoading} error={revisionsError} onRetry={() => void reloadRevisions()}>
-      <ItemList presentationLevel="max" controlSize="regular" className="mt-4">
+      <ItemList presentationLevel="medium" controlSize="regular" className="mt-4">
         {revisions?.length === 0 && <EmptyState icon={History} title="No changes yet" className="py-4" />}
         {revisions?.map((revision) => (
           <OperationsItem

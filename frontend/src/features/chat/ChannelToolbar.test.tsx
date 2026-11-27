@@ -29,10 +29,13 @@ describe("ChannelToolbar", () => {
     expect(markup).toContain('aria-label="Channel roster: 5 members, 2 online"');
   });
 
-  it("renders panels toggle button with active state when workbench is open", () => {
+  it("renders direct window toggles and boards picker button", () => {
     const markup = renderToStaticMarkup(<ChannelToolbar {...defaultProps} />);
 
-    expect(markup).toContain('aria-label="Panels"');
+    expect(markup).toContain('aria-label="Remote workspace"');
+    expect(markup).toContain('aria-label="ViewBoard"');
+    expect(markup).toContain('aria-label="Artifacts"');
+    expect(markup).toContain('aria-label="Boards"');
     expect(markup).toContain('data-selected="true"');
   });
 
