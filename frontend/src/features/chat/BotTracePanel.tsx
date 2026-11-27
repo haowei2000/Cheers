@@ -1,7 +1,10 @@
-import { EventAnnotationButton } from "@/features/annotations/AnnotationProvider";
+import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
+import { eventTarget, sameTarget } from "@/features/annotations/model";
+import { useContextSurface } from "@/components/ui/context-actions";
+import { EditorialIcon } from "@/components/ui/editorial-icons";
 import { Button as UiButton } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -26,7 +29,10 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { fetchMessageTrace } from "@/api/approval";
+import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
+import { CodeBlock } from "@/components/ui/code-block";
+import { ContentPreview } from "@/components/ui/content-preview";
 import type { Message, PermissionContentData, TraceEvent } from "@/types";
 import { DiffView } from "./DiffView";
 import {
@@ -217,7 +223,7 @@ function GitStatusInspector({ presentation }: { presentation: ToolPresentation }
   ].filter((item): item is [string, number] => typeof item[1] === "number" && item[1] > 0);
 
   return (
-    <div className="rounded-sm bg-zinc-950/45 px-3 py-3">
+    <div className="rounded-sm bg-control/35 px-3 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-2">
         <span className="font-code text-compact text-content-muted">{result.branch ?? "Working tree"}</span>
         {result.clean === true && <span className="text-success-400/80">Clean</span>}
@@ -232,7 +238,7 @@ function GitStatusInspector({ presentation }: { presentation: ToolPresentation }
           {result.files.map((file, index) => {
             const marker = file.state === "untracked" ? "A" : file.index.trim() || file.worktree.trim() || "M";
             return (
-              <div key={`${file.path}-${index}`} className="flex min-w-0 items-center gap-3 rounded-sm px-1 py-2 hover:bg-zinc-900/60">
+              <div key={`${file.path}-${index}`} className="flex min-w-0 items-center gap-3 rounded-sm px-1 py-2 hover:bg-control-hover">
                 <span className={cn(
                   "w-4 shrink-0 font-code text-minimal",
                   file.state === "conflicted" ? "text-danger-300/80" : file.state === "untracked" ? "text-success-400/80" : "text-content-muted",
@@ -275,16 +281,17 @@ function DetailValue({ value }: { value: unknown }) {
 }
 
 function RawEventData({ metadata, data }: { metadata: JsonRecord; data: JsonRecord | null }) {
-  const [open, setOpen] = useState(false);
+  const rawJson = useMemo(
+    () => JSON.stringify({ ...metadata, ...(data ? { data } : {}) }, null, 2),
+    [metadata, data],
+  );
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer select-none text-content-muted hover:text-content-secondary">Raw event data</summary>
-      {open && (
-        <div className="mt-2 max-h-64 overflow-auto">
-          <DetailValue value={{ ...metadata, ...(data ? { data } : {}) }} />
-        </div>
-      )}
-    </details>
+    <div className="space-y-1">
+      <div className="text-minimal font-medium uppercase tracking-label text-content-muted">Raw event data</div>
+      <div className="max-h-64 overflow-auto">
+        <ContentPreview content={rawJson} language="json" copyable copyLabel="Copy raw event data" surface="canvas" />
+      </div>
+    </div>
   );
 }
 
@@ -334,7 +341,7 @@ function FileEditInspector({ diffs }: { diffs: FileDiff[] }) {
             );
           })}
         </div>
-        <DiffView diff={fileDiffPreview(selected)} className="max-h-80 rounded-sm bg-zinc-950" />
+        <DiffView diff={fileDiffPreview(selected)} className="max-h-80 rounded-sm bg-panel" />
       </div>
     </div>
   );
@@ -342,7 +349,7 @@ function FileEditInspector({ diffs }: { diffs: FileDiff[] }) {
 
 function FileEditEmptyState({ path }: { path: string | null }) {
   return (
-    <div className="rounded-sm bg-zinc-950/45 px-3 py-3">
+    <div className="rounded-sm bg-control/35 px-3 py-3">
       <div className="text-compact text-content-secondary">No file changes</div>
       {path && (
         <div className="mt-1 truncate font-code text-compact text-content-muted" title={path}>
@@ -456,7 +463,7 @@ function TraceEventInspector({ event }: { event: TraceEvent }) {
     <div className="space-y-3 p-3 text-compact text-content-muted">
       {isMcpStartupError(event) && <McpStartupErrorCard server={mcpStartupServer(event)} />}
       {presentation && (
-        <div className="rounded-sm bg-zinc-950/45 px-3 py-3">
+        <div className="rounded-sm bg-control/35 px-3 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-content-secondary">
               {TOOL_EVENT_META[presentation.event_type].label}
@@ -484,7 +491,7 @@ function TraceEventInspector({ event }: { event: TraceEvent }) {
       {showFileEditEmpty && (
         <FileEditEmptyState path={presentation?.path ?? presentation?.target ?? filePath} />
       )}
-      {outputDiff && <DiffView diff={outputDiff} className="max-h-80 rounded-sm bg-zinc-950" />}
+      {outputDiff && <DiffView diff={outputDiff} className="max-h-80 rounded-sm bg-panel" />}
       {presentation && hasGitStatus && <GitStatusInspector presentation={presentation} />}
       {planEntries && (
         <div className="space-y-2">
@@ -531,7 +538,7 @@ function TraceEventInspector({ event }: { event: TraceEvent }) {
       {output != null && !outputDiff && !hasGitStatus && !showFileEditEmpty && (
         <div>
           <div className="mb-1 text-minimal font-medium uppercase tracking-label text-content-muted">Output</div>
-          <div className="max-h-56 overflow-auto rounded-sm bg-zinc-950 px-3 py-2 text-content-secondary"><DetailValue value={output} /></div>
+          <div className="max-h-56 overflow-auto rounded-sm bg-panel px-3 py-2 text-content-secondary"><DetailValue value={output} /></div>
         </div>
       )}
       <RawEventData metadata={metadata} data={data} />
@@ -564,8 +571,8 @@ function ApprovalEventCard({ event }: { event: TraceEvent }) {
   const expired = event.approval_kind === "expired" || event.status === "expired";
 
   return (
-    <div className="overflow-hidden rounded-sm bg-zinc-950/45">
-      <header className="flex items-start justify-between gap-3 px-3 py-3 border-b border-zinc-800">
+    <div className="overflow-hidden rounded-sm bg-control/35">
+      <header className="flex items-start justify-between gap-3 px-3 py-3 border-b border-control/70">
         <div className="min-w-0">
           <p className="text-regular font-medium text-content-secondary">{title}</p>
           <p className="mt-1 text-compact text-content-muted">
@@ -580,27 +587,19 @@ function ApprovalEventCard({ event }: { event: TraceEvent }) {
                     : statusLabel(event.status ?? event.approval_kind ?? "done")}
           </p>
         </div>
-        <span
-          className={cn(
-            "shrink-0 font-code text-minimal uppercase tracking-label px-2 py-1 rounded-sm",
-            pending
-              ? "bg-warning-950/40 text-warning-300"
-              : ok
-                ? "bg-zinc-800 text-content-primary"
-                : denied || expired
-                  ? "bg-danger-900/30 text-danger-300"
-                  : "bg-zinc-800/40 text-content-muted",
-          )}
+        <Badge
+          tone={pending ? "warning" : ok ? "success" : denied || expired ? "danger" : "neutral"}
+          className="shrink-0"
         >
           {pending ? "Needs approval" : expired ? "Expired" : ok ? "✓ Approved" : denied ? "✕ Denied" : statusLabel(event.status ?? "Done")}
-        </span>
+        </Badge>
       </header>
       {command && (
-        <div className="border-b border-zinc-800 bg-zinc-950/40 px-3 py-3">
+        <div className="border-b border-control/70 bg-panel/40 px-3 py-3">
           <p className="mb-2 text-minimal uppercase tracking-label text-content-muted">Command</p>
-          <pre className="m-0 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-black/40 px-2 py-2 font-code text-compact text-content-secondary">
-            {command}
-          </pre>
+          <div className="max-h-32 overflow-auto">
+            <CodeBlock code={command} copyable copyLabel="Copy command" surface="canvas" />
+          </div>
           {cwd && (
             <p className="mt-2 truncate font-code text-compact text-content-muted" title={cwd}>
               {cwd}
@@ -663,6 +662,25 @@ function TraceItem({
       ? statusLabel(event.status)
       : null;
 
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const annotationSurface = useAnnotationSurface();
+  const contextSurface = useContextSurface({
+    surfaceRef,
+    actions: () => {
+      if (!annotationSurface) return [];
+      const target = eventTarget(event);
+      const count = annotationSurface.notes.filter((n) => sameTarget(n.target, target)).length;
+      return [
+        {
+          id: "annotate-event",
+          label: count > 0 ? `Annotate (${count})` : "Annotate",
+          icon: <EditorialIcon name="annotation" contentSize="small" />,
+          run: () => annotationSurface.open({ target, label: event.title ?? event.phase }),
+        },
+      ];
+    },
+  });
+
   // Escape collapses the selected event card, unless a nested control consumed it.
   useEffect(() => {
     if (!active) return;
@@ -677,7 +695,19 @@ function TraceItem({
 
   if (view === "inline" && needsAction && pendingApproval) {
     return (
-      <div className="w-full min-w-0" id={`trace-source-${event.msg_id}-${event.event_id ?? event.id}`}>
+      <div
+        ref={surfaceRef}
+        className="w-full min-w-0"
+        id={`trace-source-${event.msg_id}-${event.event_id ?? event.id}`}
+        onContextMenu={contextSurface.onContextMenu}
+        onKeyDown={contextSurface.onKeyDown}
+        onPointerDown={contextSurface.onPointerDown}
+        onPointerMove={contextSurface.onPointerMove}
+        onPointerUp={contextSurface.onPointerUp}
+        onPointerCancel={contextSurface.onPointerCancel}
+        onPointerLeave={contextSurface.onPointerLeave}
+        onClickCapture={contextSurface.onClickCapture}
+      >
         <PermissionCard
           message={pendingApproval}
           channelId={channelId}
@@ -686,14 +716,24 @@ function TraceItem({
           embedded
           compact
         />
-        <EventAnnotationButton event={event} />
       </div>
     );
   }
 
   return (
-    <div className="w-full min-w-0" id={`trace-source-${event.msg_id}-${event.event_id ?? event.id}`}>
-      <div className="flex items-center gap-2">
+    <div
+      ref={surfaceRef}
+      className="w-full min-w-0"
+      id={`trace-source-${event.msg_id}-${event.event_id ?? event.id}`}
+      onContextMenu={contextSurface.onContextMenu}
+      onKeyDown={contextSurface.onKeyDown}
+      onPointerDown={contextSurface.onPointerDown}
+      onPointerMove={contextSurface.onPointerMove}
+      onPointerUp={contextSurface.onPointerUp}
+      onPointerCancel={contextSurface.onPointerCancel}
+      onPointerLeave={contextSurface.onPointerLeave}
+      onClickCapture={contextSurface.onClickCapture}
+    >
       <ControlTrigger controlWidth="fill"
         aria-controls={active ? `trace-event-${event.id}` : undefined}
         type="button"
@@ -712,9 +752,9 @@ function TraceItem({
           </span>
         )}
         {statusText && (
-          <span className={cn("shrink-0 font-code text-minimal uppercase tracking-label px-1 py-1 rounded-sm bg-zinc-900/50", statusTone)}>
+          <Badge tone={statusTone.includes("danger") ? "danger" : statusTone.includes("warning") ? "warning" : statusTone.includes("success") ? "success" : statusTone.includes("accent") ? "accent" : "neutral"}>
             {statusText}
-          </span>
+          </Badge>
         )}
         <ChevronRight
           className={cn(
@@ -723,13 +763,11 @@ function TraceItem({
           )}
         />
       </ControlTrigger>
-      <EventAnnotationButton event={event} />
-      </div>
       {active && (
         <section
           id={`trace-event-${event.id}`}
           aria-label={`${displayTitle} details`}
-          className="mt-1 w-full min-w-0 overflow-hidden rounded-sm bg-panel/60 ring-1 ring-inset ring-zinc-800/80"
+          className="mt-2 w-full min-w-0 overflow-hidden rounded-sm bg-control/35"
         >
           {pendingApproval ? (
             <PermissionCard
@@ -967,7 +1005,7 @@ export function BotTracePanel({
           aria-expanded={expanded}
           aria-label={expanded ? "Hide agent steps" : "Show agent steps"}
           title={expanded ? "Hide agent steps" : "Show agent steps"}
-          className="w-auto justify-start text-content-primary transition-colors hover:bg-zinc-900/70 hover:text-content-strong"
+          className="w-auto justify-start text-content-primary transition-colors hover:bg-control-hover hover:text-content-strong"
         >
           {expanded ? (
             <ChevronDown className="w-3.5 h-3.5" />
@@ -1034,7 +1072,7 @@ export function BotTracePanel({
               type="button"
               onClick={() => setShowAll(true)}
               aria-label={`Show all ${timeline.length} agent steps`}
-              className="mt-1 w-auto self-start justify-start text-content-primary transition-colors hover:bg-zinc-900/70 hover:text-content-strong"
+              className="mt-1 w-auto self-start justify-start text-content-primary transition-colors hover:bg-control-hover hover:text-content-strong"
             >
               Show all {timeline.length} steps
             </ControlTrigger>
@@ -1044,7 +1082,7 @@ export function BotTracePanel({
               type="button"
               onClick={() => setShowAll(false)}
               aria-label="Show the latest agent step only"
-              className="mt-1 w-auto self-start justify-start text-content-primary transition-colors hover:bg-zinc-900/70 hover:text-content-strong"
+              className="mt-1 w-auto self-start justify-start text-content-primary transition-colors hover:bg-control-hover hover:text-content-strong"
             >
               Show latest only
             </ControlTrigger>

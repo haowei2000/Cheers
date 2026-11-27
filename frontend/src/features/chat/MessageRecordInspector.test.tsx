@@ -32,17 +32,12 @@ describe("MessageRecordInspector", () => {
       />,
     );
 
-    // Shell is flex flex-col overflow-hidden
+    // Shell is FloatPage -> FloatingPanel (flex flex-col overflow-hidden with close button)
     expect(markup).toContain("flex flex-col overflow-hidden");
-
-    // Header has shrink-0, is draggable with cursor-grab, and contains close button
-    expect(markup).toContain("shrink-0 px-5 pt-3 md:px-6 md:pt-4");
-    expect(markup).toContain("cursor-grab");
-    expect(markup).toContain('aria-label="Close message record"');
+    expect(markup).toContain('aria-label="Close panel"');
     expect(markup).toContain("Test message");
-
-    // Body has min-h-0 flex-1 overflow-y-auto overscroll-contain
-    expect(markup).toContain("min-h-0 flex-1 overflow-y-auto overscroll-contain");
+    expect(markup).toContain("Agent record");
+    expect(markup).toContain("References");
   });
 
   it("displays message content as the core header and omits redundant top metadata", () => {
