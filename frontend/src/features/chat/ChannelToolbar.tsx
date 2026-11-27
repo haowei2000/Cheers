@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { Check, LayoutGrid, Settings, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
-import { controlIconClasses, useControlSize } from "@/components/ui/control-size";
+import { controlIconClasses } from "@/components/ui/control-size";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePopoverDismiss } from "@/components/ui/popover";
 import { MembersPopover } from "./MembersPopover";
@@ -41,7 +41,7 @@ type Props = {
 export function ChannelToolbar(props: Props) {
   // Size comes from the host bar (window titlebar or inline channel header), so
   // these controls match its navigation buttons instead of picking their own.
-  const iconClass = controlIconClasses[useControlSize()];
+  const iconClass = controlIconClasses.compact;
   const [membersOpen, setMembersOpen] = useState(false);
   const membersRootRef = useRef<HTMLDivElement>(null);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
@@ -164,6 +164,7 @@ export function ChannelToolbar(props: Props) {
       ))}
       <div className="relative hidden md:block" ref={membersRootRef}>
         <ControlTrigger
+          controlSize="compact"
           controlWidth="content"
           type="button"
           onClick={() => setMembersOpen((open) => !open)}
@@ -284,16 +285,14 @@ export function ChannelToolbar(props: Props) {
       </div>
 
       {!props.isDm && (
-        <Button
-          variant="plain"
-          onClick={props.onManage}
+        <IconButton
+          label="Channel settings"
           title="Channel settings"
-          aria-label="Channel settings"
-          content="icon"
-          className="ml-2"
+          controlSize="compact"
+          onClick={props.onManage}
         >
           <Settings className={iconClass} aria-hidden="true" />
-        </Button>
+        </IconButton>
       )}
     </>
   );

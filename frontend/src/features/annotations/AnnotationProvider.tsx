@@ -469,7 +469,7 @@ export function AnnotationsLauncher() {
       label={`Annotations (${surface.notes.length})`}
       onClick={() => surface.open()}
     >
-      <EditorialIcon name="annotation" />
+      <EditorialIcon name="annotation" contentSize="small" />
     </IconButton>
   ) : null;
 }
@@ -488,7 +488,7 @@ export function EventAnnotationButton({ event }: { event: TraceEvent }) {
         surface.open({ target, label: event.title ?? event.phase })
       }
     >
-      <EditorialIcon name="annotation" />
+      <EditorialIcon name="annotation" contentSize="small" />
       {count > 0 && <span className="text-compact">{count}</span>}
     </IconButton>
   );

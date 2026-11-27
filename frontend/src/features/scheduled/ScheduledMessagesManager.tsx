@@ -2,7 +2,7 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Banner } from "@/components/ui/banner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
-import { CalendarClock, CirclePause, CirclePlay, History, Plus, Trash2 } from "lucide-react";
+import { CalendarClock, CirclePause, CirclePlay, History, Pencil, Plus, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { listChannels, listChannelMembers } from "@/api/channels";
 import {
@@ -23,7 +23,6 @@ import { ButtonGroup } from "@/components/ui/button-group";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
-import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { Input as UiInput } from "@/components/ui/input";
 import { ItemSection, WorkbenchItem } from "@/components/ui/item";
 import { Select as UiSelect } from "@/components/ui/select";
@@ -266,14 +265,7 @@ export function ScheduledMessagesManager() {
               <IconButton label={`Run ${task.title} now`} controlSize="compact" onClick={async () => { try { await runScheduledMessageNow(task.id); toast.success("Message sent"); await reload(); } catch (error) { toast.error(errorText(error)); } }}><CirclePlay className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
               <IconButton label={`Run history for ${task.title}`} controlSize="compact" onClick={async () => { try { setHistory({ task, runs: await listScheduledMessageRuns(task.id) }); } catch (error) { toast.error(errorText(error)); } }}><History className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
               {!(task.schedule.kind === "once" && !task.nextRunAt && task.lastRunAt) && <IconButton label={`${task.enabled ? "Pause" : "Resume"} ${task.title}`} controlSize="compact" onClick={() => void toggle(task)}>{task.enabled ? <CirclePause className="h-3.5 w-3.5" aria-hidden="true" /> : <CirclePlay className="h-3.5 w-3.5" aria-hidden="true" />}</IconButton>}
-              <InlineEditActions
-                label={task.title}
-                editing={false}
-                controlSize="compact"
-                onEdit={() => openForm(editForm(task))}
-                onSave={() => undefined}
-                onCancel={() => undefined}
-              />
+              <IconButton label={`Edit ${task.title}`} controlSize="compact" onClick={() => openForm(editForm(task))}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
               <Button action="delete" content="icon" variant="danger" controlSize="compact" title="Delete" aria-label={`Delete ${task.title}`} disabled={deleteBusy} onClick={() => { setDeletingId(task.id); setActionError(null); }}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
             </ButtonGroup>}
           />

@@ -11,10 +11,10 @@ import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { SettingsSection } from "@/components/ui/settings-card";
+import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Avatar } from "@/components/ui/avatar";
 import { EntityItem, OperationsItem } from "@/components/ui/item";
 import { IconButton } from "@/components/ui/icon-button";
-import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { controlIconClasses } from "@/components/ui/control-size";
 import {
   CollectionDeleteItem,
@@ -60,10 +60,11 @@ export function WorkspaceSettingsDialog({
 
   const [name, setName] = useState(workspace.name);
   const [savedName, setSavedName] = useState(workspace.name);
-  const [editingName, setEditingName] = useState(false);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [canManage, setCanManage] = useState(false);
   const [savingMeta, setSavingMeta] = useState(false);
+  const [saveState, setSaveState] = useState<AutoSaveState>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [memberQuery, setMemberQuery] = useState("");
@@ -109,7 +110,6 @@ export function WorkspaceSettingsDialog({
   useEffect(() => {
     setName(workspace.name);
     setSavedName(workspace.name);
-    setEditingName(false);
   }, [workspace.workspace_id, workspace.name]);
 
   // Candidate search: friends by substring, anyone by exact username/email — the
@@ -133,18 +133,21 @@ export function WorkspaceSettingsDialog({
 
   async function saveMeta() {
     const trimmed = name.trim();
-    if (!trimmed || savingMeta) return;
+    if (!trimmed) { setName(savedName); return; }
+    if (trimmed === savedName || savingMeta) return;
     setSavingMeta(true);
+    setSaveState("saving");
+    setSaveError(null);
     try {
       const updated = await updateWorkspace(workspace.workspace_id, { name: trimmed });
       setWorkspaces(
         workspaces.map((w) => (w.workspace_id === workspace.workspace_id ? { ...w, ...updated } : w))
       );
       setSavedName(trimmed);
-      setEditingName(false);
-      toast.success("Saved");
+      setSaveState("saved");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to save");
+      setSaveError(e instanceof Error ? e.message : "Failed to save");
+      setSaveState("error");
     } finally {
       setSavingMeta(false);
     }
@@ -265,28 +268,23 @@ export function WorkspaceSettingsDialog({
               </Banner>
             )}
 
-            <SettingsSection
+            <AutoSaveSection
               title="Name"
-              actions={
-                canManage ? (
-                  <InlineEditActions
-                    label="workspace name"
-                    editing={editingName}
-                    saving={savingMeta}
-                    disabled={!name.trim()}
-                    onEdit={() => { setName(savedName); setEditingName(true); }}
-                    onSave={() => void saveMeta()}
-                    onCancel={() => { setName(savedName); setEditingName(false); }}
-                  />
-                ) : undefined
-              }
+              saveState={saveState}
+              error={saveError}
             >
-              {editingName ? (
+              {canManage ? (
                 <UiInput
                   id="workspace-settings-name"
                   aria-label="Workspace name"
                   value={name}
+                  disabled={savingMeta}
                   onChange={(e) => setName(e.target.value)}
+                  onBlur={() => void saveMeta()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") { e.currentTarget.blur(); }
+                    if (e.key === "Escape") { setName(savedName); e.currentTarget.blur(); }
+                  }}
                   controlSize="regular"
                 />
               ) : (
@@ -294,7 +292,7 @@ export function WorkspaceSettingsDialog({
                   <span className="truncate">{savedName}</span>
                 </p>
               )}
-            </SettingsSection>
+            </AutoSaveSection>
           </div>
         )}
 
