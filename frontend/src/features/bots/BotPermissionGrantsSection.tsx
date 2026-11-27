@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
@@ -308,6 +309,7 @@ export function BotPermissionGrantsSection({ botId }: { botId: string }) {
       )}
       presentationLevel="medium"
       controlSize="regular"
+      maxItems={query.trim() || mode.kind !== "browse" ? undefined : 6}
     >
       {mode.kind === "add" && editor("add")}
       {/* Custom assignable grants */}
@@ -357,22 +359,15 @@ export function BotPermissionGrantsSection({ botId }: { botId: string }) {
             leading={<Lock className={cn(controlIconClasses.regular, "text-content-muted")} />}
             title={
               <span className="flex items-center gap-2">
-                <span className="text-content-secondary">{gl.label}</span>
-                <span className="rounded bg-zinc-800/80 px-2 py-1 text-minimal text-content-muted">
-                  Immutable
-                </span>
+                <span>{gl.label}</span>
+                <Badge tone="neutral">Immutable</Badge>
               </span>
             }
             subtitle={`Bot-wide default · ${audience}`}
             status={
-              <span
-                className={cn(
-                  "font-utility text-compact uppercase font-medium",
-                  isAllow ? "text-content-muted" : "text-danger-400/80"
-                )}
-              >
-                {isAllow ? "allow" : "deny"}
-              </span>
+              <Badge tone={isAllow ? "success" : "danger"}>
+                {isAllow ? "Allow" : "Deny"}
+              </Badge>
             }
             actions={
               <Tip content={gl.desc || "Baseline permission configured by host environment."}>

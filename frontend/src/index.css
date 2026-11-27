@@ -501,10 +501,10 @@ textarea::selection,
 
   /* Semantic foreground hierarchy. Components describe meaning instead of
      selecting a zinc shade; state colors are registered beside these tokens. */
-  --text-strong: 244 243 240;
-  --text-primary: 232 231 228;
-  --text-secondary: 204 203 199;
-  --text-muted: 156 156 162;
+  --text-strong: 246 245 242;
+  --text-primary: 236 235 232;
+  --text-secondary: 196 196 202;
+  --text-muted: 144 145 152;
   --text-on-light: 15 16 18;
   --text-on-accent: 255 255 255;
   --syntax-keyword: 196 181 165;
@@ -665,10 +665,10 @@ textarea::selection,
   --surface-emphasis-hover: 58 59 64;
   --surface-emphasis-active: 24 25 28;
 
-  --text-strong: 15 16 18;
-  --text-primary: 28 29 32;
-  --text-secondary: 68 68 74;
-  --text-muted: 92 92 98;
+  --text-strong: 12 13 15;
+  --text-primary: 24 25 28;
+  --text-secondary: 76 76 84;
+  --text-muted: 104 104 112;
   --text-on-light: 255 255 255;
   --text-on-accent: 255 255 255;
 

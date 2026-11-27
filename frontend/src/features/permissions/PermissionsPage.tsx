@@ -53,7 +53,8 @@ export default function PermissionsPage() {
   }, [selectedSocialId]);
   const mountedSocialIds = [...new Set([...socialBotIds, ...(selectedSocialId ? [selectedSocialId] : [])])];
   function selectParam(key: string, value: string) { setParams(current => { const next = new URLSearchParams(current); next.set(key, value); return next; }); }
-  return <PageLayout title="Permissions" icon={Shield} description="Social discovery and operational approvals for your bots" navigation={
+  const activeSection = sections.find((item) => item.id === tab);
+  return <PageLayout title="Permissions" icon={Shield} description="Social discovery and operational approvals for your bots" sectionLabel={activeSection?.label} onRootClick={() => selectParam("tab", "social")} navigation={
     <SectionNav ariaLabel="Permission sections" items={[...sections]} selected={tab} onSelect={id => selectParam("tab", id)} />
   }>
     <AsyncContent loading={loading} error={error} onRetry={() => void load()}>

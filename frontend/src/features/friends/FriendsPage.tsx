@@ -78,8 +78,17 @@ export default function FriendsPage() {
     ? (requested as Tab)
     : "friends";
 
+  const activeTab = TABS.find((t) => t.id === tab);
+
   return (
-    <PageLayout title="Friends" icon={Users} description="Direct connections and member requests" navigation={<SectionNav
+    <PageLayout
+      title="Friends"
+      icon={Users}
+      description="Direct connections and member requests"
+      sectionLabel={activeTab?.label}
+      onRootClick={() => navigate("/friends")}
+      navigation={
+        <SectionNav
           ariaLabel="Friends sections"
           items={TABS.map((item) => ({
             ...item,
@@ -89,12 +98,14 @@ export default function FriendsPage() {
           }))}
           selected={tab}
           onSelect={(id) => navigate(id === "friends" ? "/friends" : `/friends/${id}`)}
-        />}>
-<SettingsSection title={TABS.find(item => item.id === tab)?.label ?? "Friends"} icon={TABS.find(item => item.id === tab)?.icon}>
-{tab === "friends" && <FriendsTab />}
-          {tab === "requests" && <RequestsTab onChange={refreshIncoming} />}
-          {tab === "add" && <AddTab />}
-          {tab === "blocked" && <BlockedTab />}
+        />
+      }
+    >
+      <SettingsSection title={activeTab?.label ?? "Friends"} icon={activeTab?.icon}>
+        {tab === "friends" && <FriendsTab />}
+        {tab === "requests" && <RequestsTab onChange={refreshIncoming} />}
+        {tab === "add" && <AddTab />}
+        {tab === "blocked" && <BlockedTab />}
       </SettingsSection>
     </PageLayout>
   );
@@ -152,10 +163,10 @@ function FriendsTab() {
         <EmptyState
           icon={Users}
           title="No friends yet"
-          action={<Button action="add" content="iconText" variant="secondary" onClick={() => navigate("/friends/add")}><UserPlus /></Button>}
+          action={<Button action="add" content="iconText" variant="secondary" label="Add friend" onClick={() => navigate("/friends/add")}><UserPlus aria-hidden="true" /></Button>}
         />
       ) : (
-        <ItemList presentationLevel="medium" controlSize="regular">
+        <ItemList presentationLevel="max" controlSize="regular">
           {friends.map((f) => target?.id === f.friend_id ? (
             <CollectionConfirmationItem key={f.friendship_id} title={f.display_name || f.username} description={target.action === "block" ? "This also removes the friendship and blocks future contact." : "This person will be removed from your friends."} action={target.action} prompt={target.action === "block" ? "Block?" : "Remove?"} busy={busy} onCancel={() => { setTarget(null); setActionError(null); }} onConfirm={() => void confirm(f)} />
           ) : (
@@ -263,7 +274,7 @@ function RequestsTab({ onChange }: { onChange: () => void }) {
 
   if (loading || loadError) return <AsyncContent loading={loading} error={loadError} onRetry={load}>{null}</AsyncContent>;
   if (!incoming.length && !outgoing.length)
-    return <EmptyState title="No pending requests." />;
+    return <EmptyState icon={Clock} title="No pending requests." />;
 
   return (
     <div className="space-y-4">
@@ -454,15 +465,15 @@ function AddTab() {
       )}
 
       {!busy && !searchError && results === null && (
-        <EmptyState title="Type a name or ID to search for people." />
+        <EmptyState icon={Users} title="Type a name or ID to search for people." />
       )}
 
       {!busy && !searchError && results !== null && results.length === 0 && (
-        <EmptyState title={`No users found matching "${query}".`} />
+        <EmptyState icon={Users} title={`No users found matching "${query}".`} />
       )}
 
       {!busy && !searchError && results !== null && results.length > 0 && (
-        <ItemList presentationLevel="medium" controlSize="regular">
+        <ItemList presentationLevel="max" controlSize="regular">
           {results.map((u) => {
             const status = u.relationship_status || "none";
             return (
@@ -563,10 +574,10 @@ function BlockedTab() {
   }
 
   if (loading || loadError) return <AsyncContent loading={loading} error={loadError} onRetry={load}>{null}</AsyncContent>;
-  if (!blocked.length) return <EmptyState title="No blocked users." />;
+  if (!blocked.length) return <EmptyState icon={Ban} title="No blocked users." />;
 
   return (
-    <ItemList presentationLevel="medium" controlSize="regular">
+    <ItemList presentationLevel="max" controlSize="regular">
       {blocked.map((u) => (
         <EntityItem
           key={u.user_id}

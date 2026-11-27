@@ -6,7 +6,6 @@ import { ContentActionScope } from "@/components/ui/content-action-scope";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  CircleGauge,
   History,
   Laptop,
   ShieldAlert,
@@ -18,28 +17,24 @@ import { Dialog } from "@/components/ui/dialog";
 import { BotIcon, FleetIcon } from "@/components/ui/editorial-icons";
 import { MenuOption } from "@/components/ui/menu-option";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
-import { UnreadBadge } from "@/components/ui/unread-badge";
 import {
   getAllFleet, getFleetAudit, getFleetHosts,
-  type FleetApproval, type FleetAuditEvent, type FleetBot, type FleetHost,
+  type FleetAuditEvent, type FleetBot, type FleetHost,
 } from "@/api/fleet";
 import { listBots } from "@/api/bots";
 import { useFleetLive } from "./useFleetLive";
 import { CreateBotDialog } from "@/features/bots/CreateBotDialog";
 import { CreateHostWizard } from "@/features/bots/CreateHostWizard";
 import { BotDetailPanel } from "@/features/bots/BotDetailPanel";
-import { mcpStateTone } from "@/features/bots/hostLifecycle";
 import type { BotItem } from "@/types";
 import { FleetAudit } from "./FleetAudit";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
-import { FleetOverview } from "./FleetOverview";
 
 const POLL_MS = 30_000;
-type Section = "overview" | "bots" | "hosts" | "audit";
+type Section = "bots" | "hosts" | "audit";
 
 const sections: Array<{ id: Section; label: string; icon: ComponentType<{ className?: string }> }> = [
-  { id: "overview", label: "Overview", icon: CircleGauge },
   { id: "bots", label: "Bots", icon: BotIcon },
   { id: "hosts", label: "Hosts", icon: Laptop },
   { id: "audit", label: "Audit", icon: History },
@@ -47,7 +42,7 @@ const sections: Array<{ id: Section; label: string; icon: ComponentType<{ classN
 
 function sectionFromPath(pathname: string): Section {
   const value = pathname.split("/")[2];
-  return value === "bots" || value === "hosts" || value === "audit" ? value : "overview";
+  return value === "hosts" || value === "audit" ? value : "bots";
 }
 function botRoute(pathname: string): { botId?: string; tab?: string } {
   const [, , section, botId, tab] = pathname.split("/");
@@ -81,9 +76,7 @@ export default function FleetPage() {
   const location = useLocation();
   const section = sectionFromPath(location.pathname);
   const route = botRoute(location.pathname);
-  const [approvals, setApprovals] = useState<FleetApproval[]>([]);
   const [bots, setBots] = useState<FleetBot[]>([]);
-  const [summary, setSummary] = useState({ online: 0, working: 0, offline: 0, waiting: 0 });
   const [hosts, setHosts] = useState<FleetHost[]>([]);
   const [audit, setAudit] = useState<FleetAuditEvent[]>([]);
   const [catalog, setCatalog] = useState<BotItem[]>([]);
@@ -95,14 +88,7 @@ export default function FleetPage() {
   const [hostBotId, setHostBotId] = useState<string | undefined>();
 
   const applyFleet = useCallback((fleet: Awaited<ReturnType<typeof getAllFleet>>) => {
-    setApprovals(fleet.approvals);
     setBots(fleet.bots);
-    setSummary(fleet.summary ?? {
-      online: fleet.bots.filter((bot) => bot.online && bot.busy_sessions === 0).length,
-      working: fleet.bots.filter((bot) => bot.online && bot.busy_sessions > 0).length,
-      offline: fleet.bots.filter((bot) => !bot.online).length,
-      waiting: fleet.approvals.filter((approval) => approval.actionable).length,
-    });
   }, []);
 
   const refresh = useCallback(async (quiet = false) => {
@@ -141,8 +127,6 @@ export default function FleetPage() {
   const liveChannelIds = useMemo(() => [...new Set(bots.flatMap((bot) => bot.channels?.map((item) => item.channel_id) ?? (bot.channel_id ? [bot.channel_id] : [])))], [bots]);
   useFleetLive(liveChannelIds, () => void refreshLive());
   const selectedBot = catalog.find((bot) => bot.bot_id === route.botId);
-  const actionableCount = approvals.filter((approval) => approval.actionable).length;
-  const hostIssues = hosts.filter((item) => !item.revoked_at && mcpStateTone(item.mcp_connection_state) === "warning").length;
   const manageableBots = catalog.filter((bot) => bot.can_manage);
 
   function openBot(botId: string, tab = "overview") { navigate(`/fleet/bots/${botId}/${tab}`); }
@@ -165,35 +149,19 @@ export default function FleetPage() {
     </>
   );
 
-  return <PageLayout title="Fleet" icon={FleetIcon} description="Personal bot cockpit" navigation={<SectionNav
+  const activeSection = sections.find((item) => item.id === section);
+
+  return <PageLayout title="Fleet" icon={FleetIcon} description="Personal bot cockpit" sectionLabel={activeSection?.label} onRootClick={() => navigate("/fleet")} navigation={<SectionNav
         ariaLabel="Fleet sections"
-        items={sections.map((item) => ({
-          ...item,
-          badge: item.id === "overview" && actionableCount > 0 ? (
-            <UnreadBadge tone="approval" contentSize="small">{actionableCount}</UnreadBadge>
-          ) : undefined,
-        }))}
+        items={sections}
         selected={section}
-        onSelect={(id) => navigate(id === "overview" ? "/fleet" : `/fleet/${id}`)}
+        onSelect={(id) => navigate(id === "bots" ? "/fleet" : `/fleet/${id}`)}
       />}>
 <ContentActionScope>
-        <SettingsSection title={sections.find(item => item.id === section)?.label ?? "Fleet"} icon={sections.find(item => item.id === section)?.icon} actions={headerActions}>
+        <SettingsSection title={activeSection?.label ?? "Fleet"} icon={activeSection?.icon} actions={headerActions}>
         <div className="space-y-7">
         <AsyncContent loading={loading} error={loadError} onRetry={() => void refresh()}>
-        {section === "overview" ? (
-          <FleetOverview
-            summary={summary}
-            actionableCount={actionableCount}
-            hostIssues={hostIssues}
-            bots={bots}
-            audit={audit}
-            onOpenBot={openBot}
-            onOpenAllBots={() => navigate("/fleet/bots")}
-            onOpenActivity={() => navigate("/activity")}
-            onOpenHosts={() => navigate("/fleet/hosts")}
-            onCreateBot={() => setCreateBotOpen(true)}
-            />
-        ) : section === "bots" ? (
+        {section === "bots" ? (
           <FleetBots bots={bots} onOpenBot={openBot} onCreateBot={() => setCreateBotOpen(true)} />
         ) : section === "hosts" ? (
           <FleetHosts items={hosts} refresh={async () => { await refresh(true); }} onAddHost={() => openHost()} />

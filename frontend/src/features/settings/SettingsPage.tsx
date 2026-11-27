@@ -116,21 +116,6 @@ export default function SettingsPage() {
     subRequested === "security" || subRequested === "sessions" ? subRequested : "credentials";
   const activeNav = items.find((n) => n.id === section);
   const activeAccountTab = ACCOUNT_TABS.find((t) => t.id === accountTab);
-  const breadcrumb = [
-    { id: "settings", label: "Settings", onClick: () => navigate("/settings") },
-    ...(activeNav
-      ? [
-          {
-            id: activeNav.id,
-            label: activeNav.label,
-            ...(section === "account" ? { onClick: () => navigate("/settings/account/credentials") } : {}),
-          },
-        ]
-      : []),
-    ...(section === "account" && activeAccountTab
-      ? [{ id: activeAccountTab.id, label: activeAccountTab.label }]
-      : []),
-  ];
   useEffect(() => {
     if (section === "bots") navigate("/fleet", { replace: true });
   }, [navigate, section]);
@@ -145,7 +130,10 @@ export default function SettingsPage() {
       title="Settings"
       icon={Sliders}
       description="Preferences and workspace configuration"
-      breadcrumb={breadcrumb}
+      sectionLabel={activeNav?.label}
+      subSectionLabel={section === "account" ? activeAccountTab?.label : undefined}
+      onRootClick={() => navigate("/settings")}
+      onSectionClick={() => navigate("/settings/account/credentials")}
       navigation={
         <SectionNav
           ariaLabel="Settings sections"

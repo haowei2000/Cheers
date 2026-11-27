@@ -45,6 +45,7 @@ export function CollectionManager({
   tabs,
   presentationLevel = "medium",
   controlSize = "regular",
+  maxItems,
   children,
   className,
 }: {
@@ -63,6 +64,7 @@ export function CollectionManager({
   tabs?: ReactNode;
   presentationLevel?: PresentationLevel;
   controlSize?: ControlSize;
+  maxItems?: number;
   children: ReactNode;
   className?: string;
 } & CollectionAddProps) {
@@ -156,7 +158,7 @@ export function CollectionManager({
         </div>
       )}
 
-      <ItemList presentationLevel={presentationLevel} controlSize={controlSize}>
+      <ItemList presentationLevel={presentationLevel} controlSize={controlSize} maxItems={maxItems}>
         {children}
       </ItemList>
     </section>

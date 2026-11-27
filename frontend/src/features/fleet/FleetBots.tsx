@@ -1,10 +1,11 @@
 import { BotIcon } from "@/components/ui/editorial-icons";
 
 import { Plus } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
-import { EntityItem, ItemSection } from "@/components/ui/item";
+import { EntityItem, ItemList } from "@/components/ui/item";
 import { OverflowText } from "@/components/ui/overflow-text";
 import { UnreadBadge } from "@/components/ui/unread-badge";
 import type { FleetBot } from "@/api/fleet";
@@ -15,6 +16,13 @@ function statusText(bot: FleetBot) {
   if (bot.pending_count > 0) return "Waiting approval";
   if (bot.busy_sessions > 0) return "Working";
   return "Idle";
+}
+
+function statusTone(bot: FleetBot) {
+  if (bot.is_disabled || !bot.online) return "neutral" as const;
+  if (bot.pending_count > 0) return "warning" as const;
+  if (bot.busy_sessions > 0) return "accent" as const;
+  return "success" as const;
 }
 
 export function BotRow({ bot, onSelect }: { bot: FleetBot; onSelect: () => void }) {
@@ -45,7 +53,7 @@ export function BotRow({ bot, onSelect }: { bot: FleetBot; onSelect: () => void 
           </UnreadBadge>
         ) : undefined
       }
-      status={<span className="text-compact text-content-muted">{statusText(bot)}</span>}
+      status={<Badge tone={statusTone(bot)} indicator={bot.online && !bot.is_disabled}>{statusText(bot)}</Badge>}
       trailing={
         <span className="flex items-center gap-2 text-compact text-content-muted">
           <span>{bot.can_manage ? "Mine" : "Shared"}</span>
@@ -70,23 +78,22 @@ export function FleetBots({
   onOpenBot: (botId: string) => void;
   onCreateBot: () => void;
 }) {
+  if (!bots.length) {
+    return (
+      <EmptyState
+        icon={BotIcon}
+        title="No bots yet"
+        hint="Create a bot, then connect it on the device that will run it."
+        action={<Button action="create" content="iconText" variant="secondary" label="Create bot" onClick={onCreateBot}><Plus aria-hidden="true" /></Button>}
+      />
+    );
+  }
+
   return (
-    <ItemSection
-      label={`Bots ${bots.length}`}
-      description="All bots you own or share a channel with. Workspace and channel are context, not navigation."
-      presentationLevel="max"
-      controlSize="regular"
-    >
-      {bots.length ? (
-        bots.map((bot) => <BotRow key={bot.bot_id} bot={bot} onSelect={() => onOpenBot(bot.bot_id)} />)
-      ) : (
-        <EmptyState
-          icon={BotIcon}
-          title="No bots yet"
-          hint="Create a bot, then connect it on the device that will run it."
-          action={<Button action="create" content="iconText" variant="secondary" onClick={onCreateBot}><Plus /></Button>}
-        />
-      )}
-    </ItemSection>
+    <ItemList presentationLevel="max" controlSize="regular">
+      {bots.map((bot) => (
+        <BotRow key={bot.bot_id} bot={bot} onSelect={() => onOpenBot(bot.bot_id)} />
+      ))}
+    </ItemList>
   );
 }
