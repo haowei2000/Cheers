@@ -1,4 +1,5 @@
 pub mod acp_capability;
+pub mod activity_stacks;
 pub mod acp_events;
 pub mod acp_policy;
 pub mod acp_registry;

@@ -229,6 +229,228 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
+    "description": "List typed activity stacks, items, links, and custom types in a channel.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_activity_stacks",
+    "title": "List channel activity stacks"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Read one activity stack with its attached nodes and cross-stack links.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "stack_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "stack_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_activity_stack",
+    "title": "Get activity stack detail"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:task-claims:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a typed activity stack (e.g. requirement, development, discussion, or custom) in a channel.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "meta_json": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type_key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "type_key",
+        "title"
+      ],
+      "type": "object"
+    },
+    "name": "create_activity_stack",
+    "title": "Create activity stack"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:task-claims:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Patch metadata (JSON object string), title, status, or type on an activity stack.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "type": "integer"
+        },
+        "meta_json": {
+          "type": "string"
+        },
+        "stack_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type_key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "stack_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_activity_stack_meta",
+    "title": "Update activity stack metadata"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:task-claims:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Attach a message, trace, artifact, discussion, session, or note to an activity stack.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "meta_json": {
+          "type": "string"
+        },
+        "node_kind": {
+          "type": "string"
+        },
+        "stack_id": {
+          "type": "string"
+        },
+        "target_id": {
+          "type": "string"
+        },
+        "title_override": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "stack_id",
+        "node_kind",
+        "target_id"
+      ],
+      "type": "object"
+    },
+    "name": "attach_activity_stack_node",
+    "title": "Attach node to activity stack"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:task-claims:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a semantic link (e.g. implements, blocks, derives_from, references) between two stack items.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "relation": {
+          "type": "string"
+        },
+        "source_item_id": {
+          "type": "string"
+        },
+        "target_item_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "source_item_id",
+        "target_item_id"
+      ],
+      "type": "object"
+    },
+    "name": "link_activity_stack_nodes",
+    "title": "Link activity stack nodes"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
     "description": "Read the condensed channel context.",
     "inputSchema": {
       "additionalProperties": false,

@@ -2,6 +2,7 @@ import { Button as UiButton } from "@/components/ui/button";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ClipboardList, Coins, Layers, ShieldCheck } from "lucide-react";
 import { listApprovalAudit, type AuditEvent } from "@/api/approval";
+import { listActivityStacks } from "@/api/activityStacks";
 import { GlanceRow, DetailLine } from "@/components/ui/glance-row";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
 import { PermissionCard } from "@/features/chat/PermissionCard";
@@ -55,9 +56,9 @@ interface SessionLite {
   status?: string;
 }
 interface LatestActivity {
-  sender_id?: string;
-  created_at?: string | null;
-  preview?: string;
+  activeCount: number;
+  title?: string;
+  typeLabel?: string;
 }
 
 interface Summary {
@@ -69,9 +70,6 @@ interface Summary {
   /** member_id → display label, for naming bots/users in the glance. */
   names: Record<string, string> | null;
 }
-
-// channel.activity.read is windowed; only the newest event feeds the glance.
-const ACTIVITY_WINDOW = 1;
 
 // Same decision classification the Audit board uses (AuditPanel.meta), reduced to counts.
 function classifyAudit(e: AuditEvent): "allowed" | "denied" | "expired" | "pending" {
@@ -287,27 +285,28 @@ function ViewBoardMinimizedImpl({
       .catch(() => cidRef.current === cid && setS((p) => ({ ...p, audit: null })));
   }, [ctx.channelId]);
 
-  const loadActivity = useCallback(
-    () => readInto("latest", "channel.activity.read", { limit: ACTIVITY_WINDOW, desc: true }, (r) => {
-      const ev = (
-        (r as {
-          events?: {
-            created_at?: string | null;
-            data?: { sender_id?: string; content?: string; created_at?: string };
-          }[];
-        }).events ?? []
-      )[0];
-      return ev
-        ? {
-            sender_id: ev.data?.sender_id,
-            created_at: ev.created_at ?? ev.data?.created_at ?? null,
-            // Agent-authored content: rendered as inert, truncated text only.
-            preview: (ev.data?.content ?? "").slice(0, 80),
-          }
-        : null;
-    }),
-    [readInto]
-  );
+  const loadActivity = useCallback(() => {
+    const cid = ctx.channelId;
+    if (!cid) return;
+    listActivityStacks(cid)
+      .then((snap) => {
+        if (cidRef.current !== cid) return;
+        const activeStacks = snap.stacks.filter((st) => st.status === "active");
+        const top = activeStacks[0] ?? snap.stacks[0];
+        const typeLabel = top
+          ? snap.types.find((t) => t.key === top.type_key)?.label ?? top.type_key
+          : undefined;
+        setS((p) => ({
+          ...p,
+          latest: {
+            activeCount: activeStacks.length,
+            title: top?.title,
+            typeLabel,
+          },
+        }));
+      })
+      .catch(() => cidRef.current === cid && setS((p) => ({ ...p, latest: null })));
+  }, [ctx.channelId]);
 
   const loadNames = useCallback(
     () => readInto("names", "channel.members", {}, (r) => {
@@ -468,16 +467,16 @@ function ViewBoardMinimizedImpl({
       />
       <GlanceRow
         Icon={Activity}
-        label="Activity"
-        value={s.latest ? fmtAgo(s.latest.created_at) : "—"}
+        label="Stacks"
+        value={s.latest ? String(s.latest.activeCount) : "—"}
         onClick={() => onExpand("activity")}
       >
-        {s.latest && (
+        {s.latest?.title && (
           <DetailLine
             name={
-              s.latest.preview
-                ? `${label(s.latest.sender_id)}: ${s.latest.preview}`
-                : label(s.latest.sender_id)
+              s.latest.typeLabel
+                ? `${s.latest.typeLabel}: ${s.latest.title}`
+                : s.latest.title
             }
           />
         )}

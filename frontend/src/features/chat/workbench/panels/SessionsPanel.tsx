@@ -243,10 +243,9 @@ function SessionCard({
       {/* Drop affordance: a pill over the primary card while a drag hovers it. */}
       {showHot && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <span className="inline-flex items-center gap-1 rounded-sm bg-zinc-200 px-2 py-1 text-minimal font-medium text-content-on-light">
-            <ArrowUp className="h-3.5 w-3.5" />
+          <Badge tone="accent" icon={ArrowUp}>
             Make primary
-          </span>
+          </Badge>
         </div>
       )}
 
@@ -659,7 +658,7 @@ function SessionsBody({
             onClick={() => setDialogOpen(true)}
             accessibleLabel="New session"
             controlSize="regular"
-            className="rounded-sm bg-control text-content-primary ring-1 ring-inset ring-zinc-300/80 dark:ring-zinc-700/80 hover:bg-control-hover hover:text-content-strong active:bg-control-active"
+            className="rounded-sm bg-control text-content-primary ring-1 ring-inset ring-control hover:bg-control-hover hover:text-content-strong active:bg-control-active"
           />
         )}
       </div>

@@ -620,7 +620,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         "flex flex-col rounded-sm bg-panel/50",
         // Compact: overlay drawer over the editor so reading width isn't halved.
         compact
-          ? "absolute inset-y-1.5 left-1.5 z-10 w-[min(16rem,calc(100%-1.5rem))] elevation-overlay ring-1 ring-zinc-700/80"
+          ? "absolute inset-y-1.5 left-1.5 z-10 w-[min(16rem,calc(100%-1.5rem))] elevation-overlay ring-1 ring-control"
           : "w-52 shrink-0"
       )}
     >

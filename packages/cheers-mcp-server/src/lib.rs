@@ -456,7 +456,8 @@ mod tests {
             // Resolves a cheers: URI. SCOPE_READ grants nothing the tools above did not
             // already: every resource a locator can name is one of them. Asserted by
             // locator::tests::the_locator_tool_grants_no_more_than_the_tools_it_stands_in_for.
-            | "read_ui_contract" | "read_locator" | "artifact_list" | "artifact_get" | "artifact_read" => Some(SCOPE_READ),
+            | "read_ui_contract" | "read_locator" | "artifact_list" | "artifact_get" | "artifact_read"
+            | "list_activity_stacks" | "get_activity_stack" => Some(SCOPE_READ),
 
             "post_message" | "set_suggested_questions" | "set_resource_cards" => Some(SCOPE_MESSAGES_WRITE),
             "inbox_deliver" | "artifact_deliver" | "artifact_upload_prepare"
@@ -473,7 +474,11 @@ mod tests {
             | "report_code_workspace" => Some(SCOPE_WORKSPACE_WRITE),
             "set_status" => Some(SCOPE_PROFILE_WRITE),
             "leave_channel" | "open_direct_message" => Some(SCOPE_MEMBERSHIP_WRITE),
-            "respond_to_task_claim_evaluation" => Some(SCOPE_TASK_CLAIMS_WRITE),
+            "respond_to_task_claim_evaluation"
+            | "create_activity_stack"
+            | "update_activity_stack_meta"
+            | "attach_activity_stack_node"
+            | "link_activity_stack_nodes" => Some(SCOPE_TASK_CLAIMS_WRITE),
             _ => None,
         }
     }

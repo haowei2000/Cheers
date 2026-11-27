@@ -311,6 +311,93 @@ pub fn catalog() -> &'static [ResourceSpec] {
             ),
         ),
         db(
+            "channel.stacks.list",
+            read_tool(
+                "list_activity_stacks",
+                "List channel activity stacks",
+                "List typed activity stacks, items, links, and custom types in a channel.",
+                CHANNEL_ONLY,
+            ),
+        ),
+        db(
+            "channel.stacks.get",
+            read_tool(
+                "get_activity_stack",
+                "Get activity stack detail",
+                "Read one activity stack with its attached nodes and cross-stack links.",
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("stack_id", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "channel.stacks.create",
+            write_tool(
+                "create_activity_stack",
+                "Create activity stack",
+                "Create a typed activity stack (e.g. requirement, development, discussion, or custom) in a channel.",
+                SCOPE_TASK_CLAIMS_WRITE,
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("type_key", ParamKind::String),
+                    Param::req("title", ParamKind::String),
+                    Param::opt("status", ParamKind::String),
+                    Param::opt("meta_json", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "channel.stacks.update_meta",
+            write_tool(
+                "update_activity_stack_meta",
+                "Update activity stack metadata",
+                "Patch metadata (JSON object string), title, status, or type on an activity stack.",
+                SCOPE_TASK_CLAIMS_WRITE,
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("stack_id", ParamKind::String),
+                    Param::opt("title", ParamKind::String),
+                    Param::opt("status", ParamKind::String),
+                    Param::opt("type_key", ParamKind::String),
+                    Param::opt("meta_json", ParamKind::String),
+                    Param::opt("expected_revision", ParamKind::Integer),
+                ],
+            ),
+        ),
+        db(
+            "channel.stacks.attach_node",
+            write_tool(
+                "attach_activity_stack_node",
+                "Attach node to activity stack",
+                "Attach a message, trace, artifact, discussion, session, or note to an activity stack.",
+                SCOPE_TASK_CLAIMS_WRITE,
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("stack_id", ParamKind::String),
+                    Param::req("node_kind", ParamKind::String),
+                    Param::req("target_id", ParamKind::String),
+                    Param::opt("title_override", ParamKind::String),
+                    Param::opt("meta_json", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "channel.stacks.link_nodes",
+            write_tool(
+                "link_activity_stack_nodes",
+                "Link activity stack nodes",
+                "Create a semantic link (e.g. implements, blocks, derives_from, references) between two stack items.",
+                SCOPE_TASK_CLAIMS_WRITE,
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("source_item_id", ParamKind::String),
+                    Param::req("target_item_id", ParamKind::String),
+                    Param::opt("relation", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
             "channel.context",
             read_tool(
                 "get_context",

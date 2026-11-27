@@ -1,778 +1,415 @@
-import { Button as UiButton } from "@/components/ui/button";
-import { SearchInput } from "@/components/ui/search-input";
-// Activity — the channel's collaboration history as a FLOW LIST. One row per
-// episode (a causal unit: a human's @mention plus the bot turns / approvals /
-// file writes that follow — see activityEpisodes.ts). The collapsed row is a
-// single line: a relay chain of avatars (trigger human → the bots involved),
-// the trigger excerpt, and the time — so scanning the column reads as "who
-// asked which bots to do what, when". Exactly one episode expands inline
-// (indigo-tinted block): a muted outcome summary plus the message rows hung on
-// a left rule; hovering a message row reveals a jump arrow that scrolls the
-// chat to the original message (ctx.onJumpToMessage). Three lenses: Flow
-// (newest auto-expanded), Highlights (only episodes with a decision/artifact),
-// All (every episode expanded). Sourced from `channel.activity.read`
-// (messages ∪ operations) + REST listChannelMembers. All content is inert text.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+/**
+ * Activity Stacks — unified Visio-style topology canvas for typed, human + AI
+ * collaborative workstreams. Stack type management lives in Channel Settings.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, Bot, CircleDot, Plus, Search, SlidersHorizontal, UserRound } from "lucide-react";
 import {
-  AlertCircle,
-  Activity,
-  ArrowRight,
-  ArrowUpRight,
-  ChevronDown,
-  Filter,
-  Paperclip,
-  Pencil,
-  ShieldCheck,
-  X,
-} from "lucide-react";
-import { EmptyState } from "@/components/ui/empty-state";
-import { PageSubTabs } from "@/components/ui/page-layout";
-import { SurfaceSpinner } from "@/components/ui/spinner";
-import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
-import { BallotCheckbox } from "@/components/ui/ballot-checkbox";
-import { cn } from "@/lib/cn";
-import { FLOATING_CHROME_CONTROL_SIZE } from "@/components/ui/control-size";
-import { listChannelMembers } from "@/api/channels";
-import type { MemberItem } from "@/types";
+  attachActivityStackItem,
+  createActivityStack,
+  deleteActivityStack,
+  detachActivityStackItem,
+  linkActivityStackNodes,
+  listActivityStacks,
+  unlinkActivityStackNodes,
+  updateActivityStack,
+  type ChannelStacksSnapshot,
+} from "@/api/activityStacks";
+import { AsyncContent } from "@/components/ui/async-content";
 import { Avatar } from "@/components/ui/avatar";
-import { WorkbenchItem } from "@/components/ui/item";
-import { agentIconFor } from "@/components/ui/agentIcons";
+import { Button as UiButton } from "@/components/ui/button";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { FloatingPanelActionPortal, type FloatingPanelAction } from "@/components/ui/floating-panel";
+import { SearchInput } from "@/components/ui/search-input";
+import { PanelShell, usePanelTickRefetch } from "@/features/chat/panels/definePanel";
 import { registerPanel, type PanelContext } from "@/features/chat/panels/registry";
-import { usePanelTickRefetch, PanelShell } from "@/features/chat/panels/definePanel";
-import {
-  buildEpisodes,
-  isNotableEpisode,
-  type ActivityEvent,
-  type Episode,
-  type NormEvent,
-} from "./activityEpisodes";
+import { useMembersIndex } from "../useMembersIndex";
+import { ActivityStackTopology, stackTypeIcon } from "./ActivityStackTopology";
 
-function short(id?: string | null): string {
-  return typeof id === "string" && id ? id.slice(0, 8) : "";
-}
+const STATUS_OPTIONS = [
+  { value: "active", label: "Active", leading: <CircleDot className="h-3.5 w-3.5 text-accent-400" /> },
+  { value: "blocked", label: "Blocked", leading: <CircleDot className="h-3.5 w-3.5 text-danger-400" /> },
+  { value: "done", label: "Done", leading: <CircleDot className="h-3.5 w-3.5 text-success-400" /> },
+  { value: "archived", label: "Archived", leading: <CircleDot className="h-3.5 w-3.5 text-content-muted" /> },
+];
 
-function fmtTime(ts?: string | null): string {
-  if (!ts) return "";
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
+const PRIORITY_OPTIONS = [
+  { value: "P0", label: "P0 · Urgent", leading: <CircleDot className="h-3.5 w-3.5 text-danger-400" /> },
+  { value: "P1", label: "P1 · High", leading: <CircleDot className="h-3.5 w-3.5 text-warning-400" /> },
+  { value: "P2", label: "P2 · Normal", leading: <CircleDot className="h-3.5 w-3.5 text-accent-400" /> },
+  { value: "P3", label: "P3 · Low", leading: <CircleDot className="h-3.5 w-3.5 text-content-muted" /> },
+];
 
-/** Span between two ISO stamps at a readable unit: "8 min" / "3 h" / "6 d"
- *  ("" if <1min). Long-running episodes (a bot thread spanning days) would
- *  otherwise read as "8213 min". */
-function fmtSpan(a?: string | null, b?: string | null): string {
-  if (!a || !b) return "";
-  const t0 = Date.parse(a);
-  const t1 = Date.parse(b);
-  if (Number.isNaN(t0) || Number.isNaN(t1)) return "";
-  const min = Math.round(Math.abs(t1 - t0) / 60000);
-  if (min < 1) return "";
-  if (min < 120) return `${min} min`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h} h`;
-  return `${Math.round(h / 24)} d`;
-}
+const ACTOR_OPTIONS = [
+  { value: "all", label: "All actors" },
+  { value: "human", label: "Human", leading: <UserRound className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "bot", label: "Bot", leading: <Bot className="h-3.5 w-3.5 text-accent-300" /> },
+];
 
-type MemberLookup = (id?: string | null) => MemberItem | undefined;
-
-function nameOf(member: MemberItem | undefined, id?: string | null): string {
-  return member?.display_name || member?.username || short(id) || "unknown";
-}
-
-type Lens = "flow" | "highlights" | "all";
-
-// ── episode helpers that need the member map (kept out of the pure module) ──
-function episodeTitle(ep: Episode, memberOf: MemberLookup): string {
-  if (ep.title) return ep.title;
-  const dom = memberOf(ep.dominantActorId);
-  return `${nameOf(dom, ep.dominantActorId)} activity`;
-}
-
-/** Outcome one-liner for the expanded header: "6 messages · 2 approvals · 10 writes · 12 min". */
-function episodeSummary(ep: Episode): string {
-  const p: string[] = [];
-  if (ep.counts.messages) p.push(`${ep.counts.messages} message${ep.counts.messages > 1 ? "s" : ""}`);
-  if (ep.counts.approvals) p.push(`${ep.counts.approvals} approval${ep.counts.approvals > 1 ? "s" : ""}`);
-  if (ep.counts.writes) p.push(`${ep.counts.writes} write${ep.counts.writes > 1 ? "s" : ""}`);
-  if (ep.counts.files) p.push(`${ep.counts.files} file${ep.counts.files > 1 ? "s" : ""}`);
-  const span = fmtSpan(ep.startTs, ep.endTs);
-  if (span) p.push(span);
-  return p.join(" · ");
-}
-
-/** Does this episode touch ANY of the selected member ids (participant or @)? */
-function episodeTouches(ep: Episode, selected: Set<string>): boolean {
-  for (const id of ep.participants) if (selected.has(id)) return true;
-  for (const n of ep.events) for (const m of n.mentions) if (selected.has(m.member_id)) return true;
-  return false;
-}
-
-/** The bots in this episode's relay chain, in order of first appearance —
- *  mentioned-by-the-trigger first (intent), then whoever actually spoke/acted.
- *  Uses the events' own type tags so a bot that already left the channel
- *  (missing from the member map) still shows in the chain. */
-function episodeBots(ep: Episode): string[] {
-  const bots: string[] = [];
-  const push = (id?: string | null) => {
-    if (id && !bots.includes(id)) bots.push(id);
-  };
-  for (const n of ep.events) {
-    if (n.kind === "trigger") {
-      for (const m of n.mentions) if (m.member_type === "bot") push(m.member_id);
-    } else if (n.actorType === "bot") {
-      push(n.actorId);
-    }
-  }
-  return bots;
-}
-
-// ── relay chain: trigger avatar → the bots involved ────────────────────────
-const CHAIN_BOT_CAP = 3;
-
-function ChainAvatars({ ep, memberOf }: { ep: Episode; memberOf: MemberLookup }) {
-  const lead = ep.triggerActorId ?? ep.dominantActorId;
-  const bots = episodeBots(ep).filter((id) => id !== lead);
-  const shown = bots.slice(0, CHAIN_BOT_CAP);
-  const leadMember = memberOf(lead);
-  return (
-    <span className="flex items-center shrink-0">
-      <Avatar
-        name={nameOf(leadMember, lead)}
-        src={leadMember?.avatar_url ?? undefined}
-        id={lead ?? ep.id}
-        size="small"
-      />
-      {shown.length > 0 && <ArrowRight className="w-3.5 h-3.5 text-content-muted shrink-0" />}
-      {shown.map((id, i) => {
-        const mem = memberOf(id);
-        return (
-          <Avatar
-            key={id}
-            name={nameOf(mem, id)}
-            src={mem?.avatar_url ?? undefined}
-            id={id}
-            size="small"
-            className={cn(i > 0 && "-ml-1 ring-1 ring-panel")}
-          />
-        );
-      })}
-      {bots.length > shown.length && (
-        <span className="ml-1 text-minimal text-content-muted">+{bots.length - shown.length}</span>
-      )}
-    </span>
-  );
-}
-
-// ── expanded detail: the episode's events hung on a left rule ───────────────
-interface MutedItem {
-  kind: "write" | "approval";
-  actorId?: string | null;
-  count: number;
-}
-type DetailRow =
-  | { type: "event"; n: NormEvent }
-  | { type: "claim"; n: NormEvent }
-  | { type: "muted"; items: MutedItem[]; seq: number };
-
-/** Fold consecutive non-message events (writes/ops + approvals) into ONE muted
- *  summary row — "claude wrote 10 files · haowei approved ×2" — and keep
- *  messages individually rendered (each stays jump-to-able). Chronological —
- *  the flow reads top-down like the conversation it summarizes. */
-function detailRows(ep: Episode): DetailRow[] {
-  const rows: DetailRow[] = [];
-  for (const n of ep.events) {
-    // Claims are operational outcomes, but unlike routine file writes they need
-    // their own readable row — especially failures that otherwise have no chat
-    // message and would be hidden inside the generic muted summary.
-    if (n.opType?.startsWith("task_claim_")) {
-      rows.push({ type: "claim", n });
-      continue;
-    }
-    if (n.kind === "write" || n.kind === "op" || n.kind === "approval") {
-      const kind: MutedItem["kind"] = n.kind === "approval" ? "approval" : "write";
-      const last = rows[rows.length - 1];
-      if (last && last.type === "muted") {
-        const item = last.items.find((it) => it.kind === kind && it.actorId === n.actorId);
-        if (item) item.count += 1;
-        else last.items.push({ kind, actorId: n.actorId, count: 1 });
-        last.seq = n.seq;
-      } else {
-        rows.push({ type: "muted", items: [{ kind, actorId: n.actorId, count: 1 }], seq: n.seq });
-      }
-    } else {
-      rows.push({ type: "event", n });
-    }
-  }
-  return rows;
-}
-
-/** Bot senders read by brand color (claude clay, codex green, …) so a
- *  multi-bot thread scans by name color without repeating avatars per row.
- *  Lightened toward white so the darker brand hues clear the contrast floor
- *  on the zinc-900 surface. */
-function senderColor(name: string): string | undefined {
-  const bg = agentIconFor(name)?.bg;
-  return bg ? `color-mix(in srgb, ${bg} 62%, white)` : undefined;
-}
-
-/** Inline-highlight @mentions inside an excerpt (the handoff cue: a bot
- *  @-ing another bot reads at a glance). Pure text styling — still inert. */
-const MENTION_RE = /(@[\p{L}\p{N}_.-]+)/gu;
-function renderExcerpt(text: string): ReactNode {
-  if (!text.includes("@")) return text;
-  return text.split(MENTION_RE).map((part, i) =>
-    part.startsWith("@") ? (
-      <span key={i} className="text-accent-300">
-        {part}
-      </span>
-    ) : (
-      part
-    )
-  );
-}
-
-function MessageRow({
-  n,
-  memberOf,
-  onJump,
-}: {
-  n: NormEvent;
-  memberOf: MemberLookup;
-  onJump?: (msgId: string) => void;
-}) {
-  const actor = memberOf(n.actorId);
-  const name = nameOf(actor, n.actorId);
-  const brand = n.actorType === "bot" ? senderColor(name) : undefined;
-  const clickable = Boolean(n.msgId && onJump);
-
-  return (
-    <WorkbenchItem
-      presentationLevel="minimal"
-      onClick={clickable ? () => n.msgId && onJump?.(n.msgId) : undefined}
-      leading={<span
-        className={cn("text-compact font-medium shrink-0", !brand && "text-content-secondary")}
-        style={brand ? { color: brand } : undefined}
-      >
-        {name}
-      </span>}
-      title={<span className="text-compact font-normal text-content-muted">{renderExcerpt(n.excerpt)}</span>}
-      status={n.fileCount > 0 ? (
-        <span className="inline-flex items-center gap-1 text-minimal text-content-muted shrink-0">
-          <Paperclip className="h-3.5 w-3.5" />
-          {n.fileCount}
-        </span>
-      ) : undefined}
-      trailing={<span
-        className={cn(
-          "text-minimal text-content-muted tabular-nums shrink-0",
-          clickable && "group-hover/item:hidden"
-        )}
-      >
-        {fmtTime(n.ts)}
-      </span>}
-      criticalStatus={clickable ? <ArrowUpRight className="hidden h-3.5 w-3.5 shrink-0 text-accent-300 group-hover/item:block" /> : undefined}
-      className="border-b-0"
-    />
-  );
-}
-
-function EpisodeDetail({
-  ep,
-  memberOf,
-  onJump,
-}: {
-  ep: Episode;
-  memberOf: MemberLookup;
-  onJump?: (msgId: string) => void;
-}) {
-  const rows = useMemo(() => detailRows(ep), [ep]);
-  const summary = episodeSummary(ep);
-  return (
-    <div className="px-3 pb-2">
-      {summary && <div className="pl-[26px] pb-1 text-minimal text-content-muted">{summary}</div>}
-      <div className="ml-[7px] border-l-2 border-control pl-3">
-        {rows.map((row, i) => {
-          if (row.type === "claim") {
-            const failed = row.n.opType === "task_claim_failed";
-            return (
-              <div
-                key={`claim-${row.n.seq}-${i}`}
-                className={cn(
-                  "flex items-start gap-2 rounded-sm px-1 py-1 text-compact",
-                  failed ? "bg-red-950/30 text-danger-200" : "text-content-muted"
-                )}
-              >
-                {failed ? (
-                  <AlertCircle className="mt-1 h-3.5 w-3.5 shrink-0 text-danger-400" />
-                ) : (
-                  <Activity className="mt-1 h-3.5 w-3.5 shrink-0 text-accent-300" />
-                )}
-                <span className="min-w-0 flex-1">{row.n.excerpt}</span>
-                <span className="shrink-0 text-minimal text-content-muted">{fmtTime(row.n.ts)}</span>
-              </div>
-            );
-          }
-          if (row.type === "muted") {
-            const Icon = row.items.some((it) => it.kind === "write") ? Pencil : ShieldCheck;
-            return (
-              <div key={`m-${row.seq}-${i}`} className="flex items-baseline gap-2 py-[3px]">
-                <Icon className="w-3.5 h-3.5 text-content-muted self-center shrink-0" />
-                <span className="min-w-0 truncate text-minimal text-content-muted">
-                  {row.items.map((it, j) => (
-                    <span key={j}>
-                      {j > 0 && " · "}
-                      <span className="text-content-secondary">{nameOf(memberOf(it.actorId), it.actorId)}</span>{" "}
-                      {it.kind === "write"
-                        ? `wrote ${it.count} file${it.count > 1 ? "s" : ""}`
-                        : `approved${it.count > 1 ? ` ×${it.count}` : ""}`}
-                    </span>
-                  ))}
-                </span>
-              </div>
-            );
-          }
-          return <MessageRow key={row.n.msgId ?? `e-${row.n.seq}-${i}`} n={row.n} memberOf={memberOf} onJump={onJump} />;
-        })}
-      </div>
-    </div>
-  );
-}
-
-// ── one episode in the flow list: collapsed line + inline expansion ─────────
-function FlowEpisode({
-  ep,
-  memberOf,
-  expanded,
-  onToggle,
-  onJump,
-}: {
-  ep: Episode;
-  memberOf: MemberLookup;
-  expanded: boolean;
-  onToggle?: () => void;
-  onJump?: (msgId: string) => void;
-}) {
-  return (
-    <div className={cn(expanded && "bg-selected/70")}>
-      <UiButton controlWidth="fill" variant="plain" role="option" aria-selected={expanded} selected={expanded}
-        type="button"
-        onClick={onToggle}
-        controlSize="regular" className={cn(
- "flex items-center gap-2 text-left transition-colors",
- !expanded && "hover:bg-control/40"
- )}
-      >
-        <ChainAvatars ep={ep} memberOf={memberOf} />
-        <span
-          className={cn(
-            "flex-1 min-w-0 truncate text-compact",
-            expanded ? "text-content-primary" : "text-content-muted"
-          )}
-        >
-          {episodeTitle(ep, memberOf)}
-        </span>
-        <span className="text-minimal text-content-muted tabular-nums shrink-0">{fmtTime(ep.startTs)}</span>
-      </UiButton>
-      {expanded && <EpisodeDetail ep={ep} memberOf={memberOf} onJump={onJump} />}
-    </div>
-  );
-}
-
-// ── participant strip: "who's here", recency-ordered avatar stack ──────────
-// A collaboration-focused overview the flow list alone doesn't give you: every
-// human/bot that's touched this channel, most-recently-active first, with
-// presence — and a one-click way to spotlight just their activity (reuses the
-// same `selected` filter the list/MemberFilter already read).
-const PARTICIPANT_STRIP_CAP = 10;
-
-function ParticipantStrip({
-  ids,
-  memberOf,
-  selected,
-  onToggle,
-}: {
-  ids: string[];
-  memberOf: MemberLookup;
-  selected: Set<string>;
-  onToggle: (id: string) => void;
-}) {
-  const shown = ids.slice(0, PARTICIPANT_STRIP_CAP);
-  const overflow = ids.length - shown.length;
-  const dim = selected.size > 0;
-  const online = ids.reduce((n, id) => n + (memberOf(id)?.is_online ? 1 : 0), 0);
-
-  return (
-    <div className="mx-2 mt-2 flex shrink-0 items-center gap-1 rounded-sm bg-panel/50 px-2 py-2">
-      <div className="flex items-center -space-x-2">
-        {shown.map((id) => {
-          const mem = memberOf(id);
-          const name = nameOf(mem, id);
-          const active = selected.has(id);
-          return (
-            <UiButton variant="plain"
-              key={id}
-              type="button"
-              onClick={() => onToggle(id)}
-              title={`${name}${mem?.is_online != null ? (mem.is_online ? " · online" : " · offline") : ""}`}
-              aria-label={`Filter by ${name}`}
-              aria-pressed={active}
-              data-design-system-exempt="identity"
-              content="icon"
-              controlSize="compact"
-              className={cn(
-                "relative rounded-full ring-2 transition-[box-shadow,opacity]",
-                active ? "ring-selected-indicator": "ring-panel",
-                dim && !active && "opacity-50 hover:opacity-100"
-              )}
-            >
-              <Avatar
-                name={name}
-                src={mem?.avatar_url ?? undefined}
-                id={id}
-                online={mem?.is_online ?? undefined}
-                size="small"
-              />
-            </UiButton>
-          );
-        })}
-      </div>
-      {overflow > 0 && (
-        <span className="ml-1 text-minimal text-content-muted shrink-0">+{overflow}</span>
-      )}
-      {online > 0 && <span className="ml-2 text-minimal text-content-muted shrink-0">{online} online</span>}
-    </div>
-  );
-}
-
-// ── the board ────────────────────────────────────────────────────────────────
 function ActivityBody({ ctx }: { ctx: PanelContext }) {
-  const [events, setEvents] = useState<ActivityEvent[] | null>(null);
-  const [members, setMembers] = useState<MemberItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [lens, setLens] = useState<Lens>("flow");
-  // undefined = auto (newest episode expanded); null = user collapsed everything.
-  const [expandedId, setExpandedId] = useState<string | null | undefined>(undefined);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [snapshot, setSnapshot] = useState<ChannelStacksSnapshot | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("active");
+  const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [ownerFilter, setOwnerFilter] = useState<string>("all");
+  const [tagFilter, setTagFilter] = useState<string>("all");
+  const [actorFilter, setActorFilter] = useState<string>("all");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [creatingStack, setCreatingStack] = useState(false);
+  const membersIndex = useMembersIndex(ctx.channelId);
 
-  const toggleMember = useCallback((id: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-  const clearSelection = useCallback(() => setSelected(new Set()), []);
-
-  const send = ctx.sendResourceReq;
   const load = useCallback(async () => {
-    if (!send) return; // lane-only panel; a surface without a resource client shows nothing
-    setLoading(true);
-    const [activityRes, membersRes] = await Promise.allSettled([
-      send("channel.activity.read", {
-        channel_id: ctx.channelId,
-        limit: 200,
-        desc: true,
-      }),
-      listChannelMembers(ctx.channelId),
-    ]);
-    setEvents(
-      activityRes.status === "fulfilled"
-        ? ((activityRes.value as { events?: ActivityEvent[] })?.events ?? [])
-        : []
-    );
-    if (membersRes.status === "fulfilled") setMembers(membersRes.value ?? []);
-    setLoading(false);
-  }, [ctx.channelId, send]);
+    setLoadError(null);
+    try {
+      const data = await listActivityStacks(ctx.channelId);
+      setSnapshot(data);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load activity stacks");
+    } finally {
+      setLoading(false);
+    }
+  }, [ctx.channelId]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
   usePanelTickRefetch(ctx, "activity", load);
 
-  const byId = useMemo(() => {
-    const m = new Map<string, MemberItem>();
-    for (const mem of members) m.set(mem.member_id, mem);
-    return m;
-  }, [members]);
-  const memberOf: MemberLookup = useCallback((id) => (id ? byId.get(id) : undefined), [byId]);
-  const isBot = useCallback((id?: string | null) => memberOf(id)?.member_type === "bot", [memberOf]);
+  const types = snapshot?.types ?? [];
+  const stacks = snapshot?.stacks ?? [];
+  const items = snapshot?.items ?? [];
+  const links = snapshot?.links ?? [];
 
-  const allEpisodes = useMemo(
-    () => (events ? buildEpisodes(events, isBot) : []),
-    [events, isBot]
+  const typeMap = useMemo(() => new Map(types.map((t) => [t.key, t])), [types]);
+  const stackTypeOptions = useMemo(
+    () =>
+      types.map((t) => {
+        const Icon = stackTypeIcon(t.icon);
+        return {
+          value: t.key,
+          label: t.label,
+          leading: Icon ? <Icon className="h-3.5 w-3.5 text-content-muted" /> : undefined,
+        };
+      }),
+    [types],
   );
 
-  // Distinct participants across the WHOLE channel (not lens-filtered), most-
-  // recently-active first — episodes are already newest-first, so the first
-  // time an id shows up while walking them is its most recent activity.
-  const participantIds = useMemo(() => {
-    const seen = new Set<string>();
-    const order: string[] = [];
-    for (const ep of allEpisodes) {
-      for (const id of ep.participants) {
-        if (!seen.has(id)) {
-          seen.add(id);
-          order.push(id);
+  const ownerOptions = useMemo(() => {
+    const map = new Map<string, { value: string; label: string; leading?: React.ReactNode }>();
+    for (const m of membersIndex.values()) {
+      const name = m.display_name || m.username || m.member_id.slice(0, 8);
+      map.set(name, {
+        value: name,
+        label: `${name}${m.member_type === "bot" ? " (Bot)" : ""}`,
+        leading: <Avatar name={name} src={m.avatar_url ?? undefined} id={m.member_id} size="small" />,
+      });
+    }
+    for (const s of stacks) {
+      const owner = typeof s.meta?.owner === "string" ? s.meta.owner.trim() : "";
+      if (owner && !map.has(owner)) {
+        map.set(owner, { value: owner, label: owner, leading: <Avatar name={owner} id={owner} size="small" /> });
+      }
+    }
+    return Array.from(map.values());
+  }, [membersIndex, stacks]);
+
+  const tagOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of stacks) {
+      if (Array.isArray(s.meta?.tags)) {
+        for (const t of s.meta.tags) {
+          if (typeof t === "string" && t.trim()) set.add(t.trim());
         }
       }
     }
-    return order;
-  }, [allEpisodes]);
+    return Array.from(set)
+      .sort()
+      .map((t) => ({ value: t, label: `#${t}` }));
+  }, [stacks]);
 
-  // Member filter → then the lens filter (Highlights drops chatter-only episodes).
-  const episodes = useMemo(() => {
-    let eps = allEpisodes;
-    if (selected.size) eps = eps.filter((ep) => episodeTouches(ep, selected));
-    if (lens === "highlights") eps = eps.filter(isNotableEpisode);
-    return eps;
-  }, [allEpisodes, selected, lens]);
+  const hasActiveFilters =
+    typeFilter !== "all" ||
+    statusFilter !== "active" ||
+    priorityFilter !== "all" ||
+    ownerFilter !== "all" ||
+    tagFilter !== "all" ||
+    actorFilter !== "all";
 
-  // Auto-expand the newest episode until the user picks/collapses one themselves.
-  const effectiveExpanded =
-    lens === "all" ? null : expandedId === undefined ? (episodes[0]?.id ?? null) : expandedId;
-  const toggleEpisode = useCallback(
-    (id: string) => setExpandedId((prev) => {
-      const cur = prev === undefined ? (episodes[0]?.id ?? null) : prev;
-      return cur === id ? null : id;
+  const filteredStacks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return stacks.filter((s) => {
+      const effectiveStatus =
+        typeof s.meta?.status === "string" && s.meta.status.trim()
+          ? s.meta.status.trim()
+          : s.status;
+      if (typeFilter !== "all" && s.type_key !== typeFilter) return false;
+      if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
+      if (priorityFilter !== "all" && s.meta?.priority !== priorityFilter) return false;
+      if (ownerFilter !== "all" && s.meta?.owner !== ownerFilter) return false;
+      if (actorFilter !== "all" && s.updated_by_type !== actorFilter) return false;
+      if (tagFilter !== "all") {
+        const tags = Array.isArray(s.meta?.tags) ? s.meta.tags : [];
+        if (!tags.includes(tagFilter)) return false;
+      }
+      if (
+        q &&
+        !s.title.toLowerCase().includes(q) &&
+        !JSON.stringify(s.meta ?? {}).toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [stacks, typeFilter, statusFilter, priorityFilter, ownerFilter, tagFilter, actorFilter, searchQuery]);
+
+  const searchAction = useMemo<FloatingPanelAction>(
+    () => ({
+      id: "activity-stacks-search",
+      label: "Search stacks",
+      icon: Search,
+      priority: "primary",
+      selected: searchOpen,
+      onSelect: () => setSearchOpen((v) => !v),
     }),
-    [episodes]
+    [searchOpen],
   );
+
+  const filterAction = useMemo<FloatingPanelAction>(
+    () => ({
+      id: "activity-stacks-filter",
+      label: "Filter stacks",
+      icon: SlidersHorizontal,
+      priority: "primary",
+      selected: filterOpen || hasActiveFilters,
+      onSelect: () => setFilterOpen((v) => !v),
+    }),
+    [filterOpen, hasActiveFilters],
+  );
+
+  const addAction = useMemo<FloatingPanelAction>(
+    () => ({
+      id: "activity-stacks-add",
+      label: "New Stack",
+      icon: Plus,
+      priority: "primary",
+      onSelect: () => setCreatingStack((v) => !v),
+    }),
+    [],
+  );
+
+  const visibleStackIds = useMemo(
+    () => new Set(filteredStacks.map((s) => s.id)),
+    [filteredStacks],
+  );
+  const filteredItems = useMemo(
+    () => items.filter((i) => visibleStackIds.has(i.stack_id)),
+    [items, visibleStackIds],
+  );
+  const visibleItemIds = useMemo(
+    () => new Set(filteredItems.map((i) => i.id)),
+    [filteredItems],
+  );
+  const filteredLinks = useMemo(
+    () =>
+      links.filter(
+        (l) => visibleItemIds.has(l.source_item_id) && visibleItemIds.has(l.target_item_id),
+      ),
+    [links, visibleItemIds],
+  );
+
+  const panelActive = ctx.visible !== false;
 
   return (
     <PanelShell
-      title="Activity"
+      title="Activity Stacks"
       icon={Activity}
       loading={loading}
-      onRefresh={load}
-      active={ctx.visible !== false}
+      onRefresh={() => void load()}
+      active={panelActive}
     >
-      <div className="relative flex h-full min-h-0 flex-col">
-        {participantIds.length > 1 && (
-          <ParticipantStrip
-            ids={participantIds}
-            memberOf={memberOf}
-            selected={selected}
-            onToggle={toggleMember}
-          />
-        )}
-        {events == null ? (
-          <div className="flex-1">
-            <SurfaceSpinner />
-          </div>
-        ) : episodes.length === 0 ? (
-          <div className="flex-1">
-            <EmptyState
-              icon={Activity}
-              title={
-                selected.size || lens === "highlights"
-                  ? "No activity matches this view."
-                  : "No activity yet"
-              }
-              hint={
-                selected.size || lens === "highlights"
-                  ? undefined
-                  : "Messages and operations will appear here."
-              }
-            />
-          </div>
-        ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto pb-16 pt-1">
-            {episodes.map((ep) => (
-              <FlowEpisode
-                key={ep.id}
-                ep={ep}
-                memberOf={memberOf}
-                expanded={lens === "all" || effectiveExpanded === ep.id}
-                onToggle={lens === "all" ? undefined : () => toggleEpisode(ep.id)}
-                onJump={ctx.onJumpToMessage}
+      <FloatingPanelActionPortal action={searchAction} active={panelActive} />
+      <FloatingPanelActionPortal action={filterAction} active={panelActive} />
+      <FloatingPanelActionPortal action={addAction} active={panelActive} />
+      <div className="flex h-full flex-col">
+        {(searchOpen || filterOpen) && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-control/50 px-3 py-2">
+            {searchOpen && (
+              <SearchInput
+                aria-label="Search stacks"
+                controlSize="compact"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search stacks or metadata…"
+                className="min-w-44 flex-1"
               />
-            ))}
+            )}
+            {filterOpen && (
+              <div className="flex flex-wrap items-center gap-2">
+                <DropdownSelect
+                  controlSize="compact"
+                  controlWidth="content"
+                  ariaLabel="Filter by type"
+                  label={typeFilter === "all" ? "All types" : (typeMap.get(typeFilter)?.label ?? typeFilter)}
+                  value={typeFilter}
+                  onSelect={setTypeFilter}
+                  options={[{ value: "all", label: "All types" }, ...stackTypeOptions]}
+                />
+                <DropdownSelect
+                  controlSize="compact"
+                  controlWidth="content"
+                  ariaLabel="Filter by status"
+                  label={
+                    statusFilter === "all"
+                      ? "All statuses"
+                      : (STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label ?? statusFilter)
+                  }
+                  value={statusFilter}
+                  onSelect={setStatusFilter}
+                  options={[{ value: "all", label: "All statuses" }, ...STATUS_OPTIONS]}
+                />
+                <DropdownSelect
+                  controlSize="compact"
+                  controlWidth="content"
+                  ariaLabel="Filter by priority"
+                  label={priorityFilter === "all" ? "All priorities" : priorityFilter}
+                  value={priorityFilter}
+                  onSelect={setPriorityFilter}
+                  options={[{ value: "all", label: "All priorities" }, ...PRIORITY_OPTIONS]}
+                />
+                {ownerOptions.length > 0 && (
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    ariaLabel="Filter by owner"
+                    label={ownerFilter === "all" ? "All owners" : ownerFilter}
+                    value={ownerFilter}
+                    onSelect={setOwnerFilter}
+                    options={[{ value: "all", label: "All owners" }, ...ownerOptions]}
+                  />
+                )}
+                {tagOptions.length > 0 && (
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    ariaLabel="Filter by tag"
+                    label={tagFilter === "all" ? "All tags" : `#${tagFilter}`}
+                    value={tagFilter}
+                    onSelect={setTagFilter}
+                    options={[{ value: "all", label: "All tags" }, ...tagOptions]}
+                  />
+                )}
+                <DropdownSelect
+                  controlSize="compact"
+                  controlWidth="content"
+                  align="end"
+                  ariaLabel="Filter by actor"
+                  label={ACTOR_OPTIONS.find((o) => o.value === actorFilter)?.label ?? actorFilter}
+                  value={actorFilter}
+                  onSelect={setActorFilter}
+                  options={ACTOR_OPTIONS}
+                />
+                {hasActiveFilters && (
+                  <UiButton
+                    type="button"
+                    action="clear"
+                    variant="plain"
+                    controlSize="compact"
+                    onClick={() => {
+                      setTypeFilter("all");
+                      setStatusFilter("active");
+                      setPriorityFilter("all");
+                      setOwnerFilter("all");
+                      setTagFilter("all");
+                      setActorFilter("all");
+                    }}
+                  >
+                    Clear
+                  </UiButton>
+                )}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Content-local controls float over the Board; list padding keeps the final row reachable. */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 z-10 flex items-center gap-2 opacity-0 transition-opacity duration-150 group-hover/floating-panel:opacity-100 group-focus-within/floating-panel:opacity-100 max-md:opacity-100">
-          <PageSubTabs
-            ariaLabel="Activity views"
-            selected={lens}
-            onSelect={setLens}
-            controlSize={FLOATING_CHROME_CONTROL_SIZE}
-            className="pointer-events-auto"
-            items={[
-              { id: "flow", label: "Flow" },
-              { id: "highlights", label: "Highlights" },
-              { id: "all", label: "All" },
-            ]}
-          />
-          <div className="flex-1" />
-          {members.length > 0 && (
-            <div className="pointer-events-auto">
-              <MemberFilter
-                members={members}
-                memberOf={memberOf}
-                selected={selected}
-                onToggle={toggleMember}
-                onClear={clearSelection}
-                openUp
-              />
-            </div>
-          )}
+        <div className="flex min-h-0 flex-1 flex-col p-3">
+          <AsyncContent loading={loading && snapshot === null} error={loadError} onRetry={() => void load()}>
+            <ActivityStackTopology
+              stacks={filteredStacks}
+              types={types}
+              items={filteredItems}
+              links={filteredLinks}
+              ownerOptions={ownerOptions}
+              creatingStack={creatingStack}
+              onCloseCreateStack={() => setCreatingStack(false)}
+              onCreateStack={async (input) => {
+                await createActivityStack(ctx.channelId, input);
+                await load();
+              }}
+              onUpdateStack={async (stackId, input) => {
+                await updateActivityStack(ctx.channelId, stackId, input);
+                await load();
+              }}
+              onDeleteStack={async (stackId) => {
+                await deleteActivityStack(ctx.channelId, stackId);
+                await load();
+              }}
+              onAttachNode={async (stackId, input) => {
+                await attachActivityStackItem(ctx.channelId, stackId, input);
+                await load();
+              }}
+              onDetachNode={async (stackId, itemId) => {
+                await detachActivityStackItem(ctx.channelId, stackId, itemId);
+                await load();
+              }}
+              onConnectStacks={async (sourceStackId, targetStackId) => {
+                let sourceItem = items.find((i) => i.stack_id === sourceStackId);
+                if (!sourceItem) {
+                  const srcStack = stacks.find((s) => s.id === sourceStackId);
+                  const res = await attachActivityStackItem(ctx.channelId, sourceStackId, {
+                    node_kind: "note",
+                    target_id: `anchor-${sourceStackId.slice(0, 8)}`,
+                    title_override: srcStack?.title,
+                  });
+                  sourceItem = res.item;
+                }
+                let targetItem = items.find((i) => i.stack_id === targetStackId);
+                if (!targetItem) {
+                  const dstStack = stacks.find((s) => s.id === targetStackId);
+                  const res = await attachActivityStackItem(ctx.channelId, targetStackId, {
+                    node_kind: "note",
+                    target_id: `anchor-${targetStackId.slice(0, 8)}`,
+                    title_override: dstStack?.title,
+                  });
+                  targetItem = res.item;
+                }
+                await linkActivityStackNodes(ctx.channelId, {
+                  source_item_id: sourceItem.id,
+                  target_item_id: targetItem.id,
+                  relation: "references",
+                });
+                await load();
+              }}
+              onDeleteLink={async (linkId) => {
+                await unlinkActivityStackNodes(ctx.channelId, linkId);
+                await load();
+              }}
+            />
+          </AsyncContent>
         </div>
       </div>
     </PanelShell>
   );
 }
 
-// ── member filter (shared popover primitive; avatars with presence) ─────────
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <UiButton
-      variant="plain"
-      role="option"
-      aria-selected={active}
-      selected={active}
-      onClick={onClick}
-      controlSize="regular"
-      className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-sm text-content-primary transition-colors hover:text-content-strong"
-    >
-      {children}
-    </UiButton>
-  );
-}
-
-function MemberFilter({
-  members,
-  memberOf,
-  selected,
-  onToggle,
-  onClear,
-  openUp,
-}: {
-  members: MemberItem[];
-  memberOf: MemberLookup;
-  selected: Set<string>;
-  onToggle: (id: string) => void;
-  onClear: () => void;
-  openUp?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [q, setQ] = useState("");
-  const rootRef = useRef<HTMLDivElement>(null);
-  usePopoverDismiss(open, () => setOpen(false), rootRef);
-
-  const ql = q.trim().toLowerCase();
-  const shown = useMemo(
-    () =>
-      members.filter((m) => {
-        if (!ql) return true;
-        const name = (m.display_name || m.username || m.member_id).toLowerCase();
-        return name.includes(ql);
-      }),
-    [members, ql]
-  );
-
-  return (
-    <div ref={rootRef} className="relative shrink-0">
-      <UiButton
-        action="search"
-        variant="plain"
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        selected={open || selected.size > 0}
-        title="Filter activity by member"
-        controlSize="compact"
-        className="inline-flex items-center gap-2 rounded-sm text-content-primary transition-colors hover:text-content-strong"
-      >
-        <Filter className="w-3.5 h-3.5" />
-        <span>{selected.size ? `${selected.size}` : "Filter"}</span>
-        <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", open && "rotate-180")} />
-      </UiButton>
-
-      {open && (
-        <PopoverPanel placement={openUp ? "up" : "down"} align="end" className="w-60 max-w-[calc(100vw-2rem)]">
-          <SearchInput
-            containerClassName="m-1 w-auto"
-            aria-label="Search members"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search members…"
-            className="bg-control/50 text-content-secondary placeholder:text-content-muted"
-          />
-          <div className="max-h-56 overflow-y-auto py-1">
-            {shown.length === 0 ? (
-              <div className="px-3 py-3 text-center text-compact text-content-muted">No members match.</div>
-            ) : (
-              shown.map((mem) => {
-                const on = selected.has(mem.member_id);
-                return (
-                  <UiButton content="iconText" controlWidth="fill" variant="plain" role="option" aria-selected={on} selected={on}
-                    key={mem.member_id}
-                    type="button"
-                    onClick={() => onToggle(mem.member_id)}
-                    controlSize="regular" className="flex items-center gap-2 text-left hover:bg-control/70 transition-colors"
-                  >
-                    <BallotCheckbox checked={on} size="compact" />
-                    <Avatar
-                      name={nameOf(memberOf(mem.member_id), mem.member_id)}
-                      src={mem.avatar_url ?? undefined}
-                      id={mem.member_id}
-                      online={mem.is_online ?? undefined}
-                      size="small"
-                    />
-                    <span className="flex-1 truncate text-compact text-content-secondary">
-                      {mem.display_name || mem.username || short(mem.member_id)}
-                    </span>
-                    {mem.member_type === "bot" && (
-                      <span className="text-minimal uppercase tracking-label text-content-muted shrink-0">bot</span>
-                    )}
-                  </UiButton>
-                );
-              })
-            )}
-          </div>
-          {selected.size > 0 && (
-            <div className="m-1 mt-2 flex items-center gap-2 rounded-sm bg-control/50 px-2 py-2">
-              <div className="flex-1 flex flex-wrap gap-1">
-                {members
-                  .filter((mem) => selected.has(mem.member_id))
-                  .map((mem) => (
-                    <FilterChip key={mem.member_id} active onClick={() => onToggle(mem.member_id)}>
-                      <span className="truncate max-w-[70px]">
-                        {nameOf(memberOf(mem.member_id), mem.member_id)}
-                      </span>
-                      <X className="h-3.5 w-3.5 opacity-60" />
-                    </FilterChip>
-                  ))}
-              </div>
-              <UiButton action="clear" variant="plain"
-                type="button"
-                onClick={onClear}
-                className=" text-content-primary hover:text-content-strong transition-colors shrink-0"
-              >
-                Clear
-              </UiButton>
-            </div>
-          )}
-        </PopoverPanel>
-      )}
-    </div>
-  );
-}
-
 registerPanel({
   id: "activity",
-  title: "Activity",
+  title: "Activity Stacks",
   icon: Activity,
   surface: "lane",
   render: (ctx) => <ActivityBody ctx={ctx} />,

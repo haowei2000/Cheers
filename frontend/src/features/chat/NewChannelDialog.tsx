@@ -15,6 +15,7 @@ import {
 } from "@/api/integrations";
 import { useChatStore } from "@/stores/chatStore";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { ActionButton } from "@/components/ui/action-button";
 import { ChoiceGroup } from "@/components/ui/choice-button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
@@ -230,10 +231,7 @@ export function NewChannelDialog({
           controlSize="regular"
         />
 
-        <div className="space-y-2">
-          <p className="text-compact font-medium uppercase tracking-label text-content-muted">
-            Visibility
-          </p>
+        <Field label="Visibility">
           <ChoiceGroup
             ariaLabel="Channel visibility"
             value={type}
@@ -243,12 +241,9 @@ export function NewChannelDialog({
               { value: "private", label: "Private", leading: <Lock /> },
             ]}
           />
-        </div>
+        </Field>
 
-        <div className="space-y-2">
-          <p className="text-compact font-medium uppercase tracking-label text-content-muted">
-            Channel type
-          </p>
+        <Field label="Channel type">
           <ChoiceGroup
             ariaLabel="Channel type"
             value={channelType}
@@ -260,7 +255,7 @@ export function NewChannelDialog({
               { value: "code", label: "Code", leading: <GitFork /> },
             ]}
           />
-        </div>
+        </Field>
 
         <CheckboxField
           label={<span className="inline-flex items-center gap-2"><Volume2 className="h-4 w-4" />Enable Voice</span>}
@@ -269,17 +264,18 @@ export function NewChannelDialog({
         />
 
         {profile === "code" && (
-          <div className="space-y-2 border-t border-zinc-800 pt-3">
-            <p className="text-compact font-medium uppercase tracking-label text-content-muted">Repository source</p>
-            <ChoiceGroup
-              ariaLabel="Repository source"
-              value={sourceMode}
-              onChange={setSourceMode}
-              options={[
-                { value: "local", label: "Local", leading: <FolderGit2 /> },
-                { value: "github", label: "GitHub", leading: <GitHubMark /> },
-              ]}
-            />
+          <div className="space-y-2 border-t border-control/60 pt-3">
+            <Field label="Repository source">
+              <ChoiceGroup
+                ariaLabel="Repository source"
+                value={sourceMode}
+                onChange={setSourceMode}
+                options={[
+                  { value: "local", label: "Local", leading: <FolderGit2 /> },
+                  { value: "github", label: "GitHub", leading: <GitHubMark /> },
+                ]}
+              />
+            </Field>
 
             {sourceMode === "github" && (
               <div className="space-y-2">
