@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { controlIconClasses, useControlSize, type ControlSize } from "./control-size";
@@ -28,6 +28,17 @@ export function Disclosure({
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isOpen = controlledOpen ?? uncontrolledOpen;
   const panelId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const wasOpen = useRef(isOpen);
+
+  useEffect(() => {
+    if (!wasOpen.current && isOpen) {
+      window.requestAnimationFrame(() => {
+        panelRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      });
+    }
+    wasOpen.current = isOpen;
+  }, [isOpen]);
 
   function toggle() {
     const next = !isOpen;
@@ -53,7 +64,7 @@ export function Disclosure({
         )}
         <span>{label}</span>
       </ControlTrigger>
-      <div id={panelId} hidden={!isOpen} className="pt-2">
+      <div ref={panelRef} id={panelId} hidden={!isOpen} className="pt-2">
         {children}
       </div>
     </div>

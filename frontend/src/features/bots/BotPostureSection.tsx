@@ -1,8 +1,10 @@
+import { Badge } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
 import { Input as UiInput } from "@/components/ui/input";
 import { Select as UiSelect } from "@/components/ui/select";
-import { Field, SectionHead } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { Disclosure } from "@/components/ui/disclosure";
+import { SettingsCardSection } from "@/components/ui/settings-card";
 import { useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import {
@@ -70,16 +72,13 @@ export function BotPostureSection({ botId }: { botId: string }) {
   const configOptions = perms.config_options;
 
   return (
-    <section className="space-y-5" aria-busy={loading}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <SectionHead
-          className="mb-0"
-          tip="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
-        >
-          Agent settings
-        </SectionHead>
-        {posture && <span className="text-compact text-content-muted">Agent: {posture.agent_type}</span>}
-      </div>
+    <SettingsCardSection
+      title="Agent settings"
+      description="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
+      actions={posture ? <Badge tone="neutral">Agent: {posture.agent_type}</Badge> : undefined}
+      className="border-t-0 pt-0"
+    >
+      <div className="space-y-5" aria-busy={loading}>
 
       <div className="grid gap-4 sm:grid-cols-2">
         {posture && (
@@ -117,7 +116,7 @@ export function BotPostureSection({ botId }: { botId: string }) {
       )}
 
       {(!configOptions || configOptions.advertised.length === 0) && (
-        <Disclosure label="Advanced configuration override" className="rounded-sm bg-control/40 px-3 py-2">
+        <Disclosure label="Advanced configuration override">
           <div className="space-y-3">
             {configOptions && Object.keys(configOptions.desired).length > 0 && (
               <div className="space-y-1 text-compact text-content-muted">
@@ -134,6 +133,7 @@ export function BotPostureSection({ botId }: { botId: string }) {
           </div>
         </Disclosure>
       )}
-    </section>
+      </div>
+    </SettingsCardSection>
   );
 }

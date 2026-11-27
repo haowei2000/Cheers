@@ -58,4 +58,25 @@ describe("PageLayout", () => {
     expect(html).toContain("Credentials");
     expect(html).toContain('aria-current="page"');
   });
+
+  it("derives the header Breadcrumb automatically from sectionLabel and subSectionLabel", () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <PageLayout
+          title="Friends"
+          icon={Settings}
+          sectionLabel="Requests"
+          subSectionLabel="Incoming"
+          onRootClick={() => {}}
+          onSectionClick={() => {}}
+        >
+          <div>Requests list</div>
+        </PageLayout>
+      </MemoryRouter>,
+    );
+    expect(html).toContain('aria-label="Breadcrumb"');
+    expect(html).toContain("Friends");
+    expect(html).toContain("Requests");
+    expect(html).toContain("Incoming");
+  });
 });

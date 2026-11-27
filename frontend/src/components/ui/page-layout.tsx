@@ -59,7 +59,21 @@ export function PageSubTabs<Id extends string>({
 }
 
 /** Route pages share one header, navigation boundary, optional second-level tabs, content width and scroll owner. */
-export function PageLayout({ title, description, icon: Icon, actions, navigation, subNavigation, breadcrumb, onBack, children }: {
+export function PageLayout({
+  title,
+  description,
+  icon: Icon,
+  actions,
+  navigation,
+  subNavigation,
+  breadcrumb,
+  sectionLabel,
+  subSectionLabel,
+  onRootClick,
+  onSectionClick,
+  onBack,
+  children,
+}: {
   title: string;
   description?: ReactNode;
   icon: ComponentType<{ className?: string }>;
@@ -69,10 +83,30 @@ export function PageLayout({ title, description, icon: Icon, actions, navigation
   subNavigation?: ReactNode;
   /** Optional hierarchical path rendered in the top bar instead of the plain title. */
   breadcrumb?: readonly BreadcrumbItem[];
+  /** Current first-level section label; when set, PageLayout derives the header breadcrumb automatically. */
+  sectionLabel?: ReactNode;
+  /** Current second-level tab label; appended to the derived breadcrumb after `sectionLabel`. */
+  subSectionLabel?: ReactNode;
+  onRootClick?: () => void;
+  onSectionClick?: () => void;
   onBack?: () => void;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
+  const resolvedBreadcrumb: readonly BreadcrumbItem[] | undefined =
+    breadcrumb && breadcrumb.length > 0
+      ? breadcrumb
+      : sectionLabel
+        ? [
+            { id: "root", label: title, onClick: onRootClick },
+            {
+              id: "section",
+              label: sectionLabel,
+              ...(subSectionLabel && onSectionClick ? { onClick: onSectionClick } : {}),
+            },
+            ...(subSectionLabel ? [{ id: "subSection", label: subSectionLabel }] : []),
+          ]
+        : undefined;
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas text-content-primary">
       <div className="shrink-0">
@@ -80,10 +114,10 @@ export function PageLayout({ title, description, icon: Icon, actions, navigation
           <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-6 py-5 max-md:px-4">
             <ActionButton action="back" context="windowChrome" accessibleLabel="Back to chat" onClick={onBack ?? (() => navigate("/chat"))} />
             <Icon className={`${contentIconClasses.regular} shrink-0 text-content-primary`} />
-            {breadcrumb && breadcrumb.length > 0 ? (
+            {resolvedBreadcrumb && resolvedBreadcrumb.length > 0 ? (
               <div className="min-w-0 flex-1">
                 <h1 className="sr-only">{title}</h1>
-                <Breadcrumb items={breadcrumb} controlSize="regular" />
+                <Breadcrumb items={resolvedBreadcrumb} controlSize="regular" />
               </div>
             ) : (
               <h1 className="min-w-0 flex-1 font-display text-regular font-semibold text-content-strong">

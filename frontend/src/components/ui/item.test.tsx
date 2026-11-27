@@ -90,6 +90,21 @@ describe("ItemRow presentation levels", () => {
     expect(markup).toContain("min-h-7");
   });
 
+  it("truncates items past maxItems and renders a Show more toggle", () => {
+    const markup = renderToStaticMarkup(
+      <ItemList maxItems={2}>
+        <EntityItem title="One" />
+        <EntityItem title="Two" />
+        <EntityItem title="Three" />
+        <EntityItem title="Four" />
+      </ItemList>,
+    );
+    expect(markup).toContain("One");
+    expect(markup).toContain("Two");
+    expect(markup).not.toContain("Three");
+    expect(markup).toContain("Show 2 more");
+  });
+
   it.each(["max", "medium", "minimal"] as const)(
     "lets an ItemList provide the %s anatomy to its rows",
     (level) => {
