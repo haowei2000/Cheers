@@ -13,11 +13,11 @@ import { ActionButton } from "@/components/ui/action-button";
 import { ChoiceGroup } from "@/components/ui/choice-button";
 import { CollectionManager, CollectionConfirmationItem, CollectionEmptyItem } from "@/components/ui/collection-manager";
 import { EntityItem, ItemList, OperationsItem } from "@/components/ui/item";
-import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { SectionNav } from "@/components/ui/section-nav";
 import { Select } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
 import { SettingsCard, SettingsCardSection, SettingsSection } from "@/components/ui/settings-card";
+import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { BotPostureSection } from "@/features/bots/BotPostureSection";
 import { BotPermissionGrantsSection } from "@/features/bots/BotPermissionGrantsSection";
 
@@ -80,46 +80,51 @@ export default function PermissionsPage() {
 }
 
 function SocialPermissionsTab({ botId, hidden }: { botId: string; hidden: boolean }) {
-  const [saved, setSaved] = useState<BotSocialPolicy | null>(null);
   const [draft, setDraft] = useState<BotSocialPolicy | null>(null);
-  const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<AutoSaveState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
-    try { const value = await getBotSocialPolicy(botId); setSaved(value); setDraft(value); setError(null); }
+    try { const value = await getBotSocialPolicy(botId); setDraft(value); setError(null); setSaveState("idle"); }
     catch (error) { setError(error instanceof Error ? error.message : "Couldn't load social policy"); }
     finally { setLoading(false); }
   }, [botId]);
   useEffect(() => { void load(); }, [load]);
-  async function save() {
+  async function updatePolicy(patch: Partial<BotSocialPolicy>) {
     if (!draft || saving) return;
-    setSaving(true); setSaveError(null);
-    try { const value = await updateBotSocialPolicy(botId, { visibility: draft.visibility, friend_policy: draft.friend_policy, invite_policy: draft.invite_policy }); setSaved(value); setDraft(value); setEditing(false); }
-    catch (error) { setSaveError(error instanceof Error ? error.message : "Couldn't save social policy"); }
-    finally { setSaving(false); }
+    const next = { ...draft, ...patch };
+    setDraft(next);
+    setSaving(true); setSaveState("saving"); setSaveError(null);
+    try {
+      const value = await updateBotSocialPolicy(botId, {
+        visibility: next.visibility,
+        friend_policy: next.friend_policy,
+        invite_policy: next.invite_policy,
+      });
+      setDraft(value);
+      setSaveState("saved");
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Couldn't save social policy");
+      setSaveState("error");
+    } finally { setSaving(false); }
   }
   return <div hidden={hidden}><AsyncContent loading={loading} error={error} onRetry={() => void load()}>
-    {draft && <SettingsCardSection title="Social policy" actions={<InlineEditActions label="social policy" editing={editing} saving={saving} onEdit={() => setEditing(true)} onSave={() => void save()} onCancel={() => { setDraft(saved); setEditing(false); setSaveError(null); }} />}>
-      {saveError && <Banner severity="error">{saveError}</Banner>}
-      {editing ? <div className="space-y-4">
-        <Field label="Discovery" hint="Choose who can find this bot in search."><ChoiceGroup ariaLabel="Bot discovery" disabled={saving} value={draft.visibility} onChange={visibility => setDraft({ ...draft, visibility })} className="sm:grid-cols-3" options={[
+    {draft && <AutoSaveSection title="Social policy" saveState={saveState} error={saveError}>
+      <div className="space-y-4">
+        <Field label="Discovery" hint="Choose who can find this bot in search."><ChoiceGroup ariaLabel="Bot discovery" disabled={saving} value={draft.visibility} onChange={visibility => void updatePolicy({ visibility })} className="sm:grid-cols-3" options={[
           { value: "public", label: "Public", leading: <Globe /> }, { value: "friends", label: "Friends", leading: <Users /> }, { value: "private", label: "Private", leading: <Lock /> },
         ]} /></Field>
-        <Field label="Friend requests"><ChoiceGroup ariaLabel="Friend request policy" disabled={saving} value={draft.friend_policy} onChange={friend_policy => setDraft({ ...draft, friend_policy })} className="sm:grid-cols-3" options={[
+        <Field label="Friend requests"><ChoiceGroup ariaLabel="Friend request policy" disabled={saving} value={draft.friend_policy} onChange={friend_policy => void updatePolicy({ friend_policy })} className="sm:grid-cols-3" options={[
           { value: "open", label: "Open", leading: <UserPlus /> }, { value: "require_approval", label: "Approval", leading: <UserCheck /> }, { value: "disabled", label: "Disabled", leading: <Lock /> },
         ]} /></Field>
-        <Field label="Channel invitations"><ChoiceGroup ariaLabel="Channel invitation policy" disabled={saving} value={draft.invite_policy} onChange={invite_policy => setDraft({ ...draft, invite_policy })} options={[
+        <Field label="Channel invitations"><ChoiceGroup ariaLabel="Channel invitation policy" disabled={saving} value={draft.invite_policy} onChange={invite_policy => void updatePolicy({ invite_policy })} options={[
           { value: "open", label: "Direct", leading: <UserPlus /> }, { value: "require_approval", label: "Approval", leading: <Shield /> },
         ]} /></Field>
-      </div> : <ItemList presentationLevel="medium" controlSize="regular">
-        <OperationsItem title="Discovery" status={draft.visibility} />
-        <OperationsItem title="Friend requests" status={draft.friend_policy.replaceAll("_", " ")} />
-        <OperationsItem title="Channel invitations" status={draft.invite_policy.replaceAll("_", " ")} />
-      </ItemList>}
-    </SettingsCardSection>}
+      </div>
+    </AutoSaveSection>}
   </AsyncContent></div>;
 }
 

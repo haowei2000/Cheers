@@ -1,5 +1,6 @@
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { BrandIcon } from "@/components/ui/brand-icons";
 import { Button as UiButton } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input as UiInput } from "@/components/ui/input";
@@ -79,7 +80,12 @@ export function BotPostureSection({ botId }: { botId: string }) {
       description="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
       actions={
         <ButtonGroup label="Agent settings actions">
-          {posture && <Badge tone="neutral">Agent: {posture.agent_type}</Badge>}
+          {posture && (
+            <Badge tone="neutral">
+              <BrandIcon name={posture.agent_type} className="h-3.5 w-3.5" />
+              <span>Agent: {posture.agent_type}</span>
+            </Badge>
+          )}
           <ActionButton
             action="refresh"
             context="windowChrome"

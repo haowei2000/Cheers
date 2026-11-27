@@ -158,8 +158,15 @@ export function useComposerDictation({
         discardDictationRef.current = true;
         dictationChunksRef.current = [];
       }
-      recorder.stop();
-    } else if (discard) {
+      try {
+        recorder.stop();
+      } catch {
+        dictationRecorderRef.current = null;
+        releaseDictationStream();
+        setDictating(false);
+      }
+    } else {
+      dictationRecorderRef.current = null;
       releaseDictationStream();
       setDictating(false);
     }
@@ -237,7 +244,12 @@ export function useComposerDictation({
           )
           .finally(() => setTranscribingDictation(false));
       };
-      recorder.onerror = () => toast.error("Dictation recording failed");
+      recorder.onerror = () => {
+        dictationRecorderRef.current = null;
+        releaseDictationStream();
+        setDictating(false);
+        toast.error("Dictation recording failed");
+      };
       dictationRecorderRef.current = recorder;
       recorder.start(1_000);
       setDictating(true);

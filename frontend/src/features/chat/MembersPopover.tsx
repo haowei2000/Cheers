@@ -5,6 +5,7 @@ import { BotIcon } from "@/components/ui/editorial-icons";
 import { listChannelMembers } from "@/api/channels";
 import { Avatar } from "@/components/ui/avatar";
 import { PopoverPanel } from "@/components/ui/popover";
+import { MenuOption } from "@/components/ui/menu-option";
 import { EntityItem, ItemList, OperationsItem } from "@/components/ui/item";
 import { useProfileCard } from "./ProfileHovercard";
 import type { MemberItem } from "@/types";
@@ -106,15 +107,13 @@ export function MembersPopover({
 
   return (
     <>
-      <PopoverPanel placement="down" align="end" className="w-72 overflow-hidden">
-        <div className="flex items-center gap-2 px-3 py-2 border-b border-zinc-800 bg-zinc-950/60">
-          <Users className="w-3.5 h-3.5 text-content-muted" />
-          <span className="text-compact font-medium text-content-secondary">
-            Members{members ? ` · ${members.length}` : ""}
-          </span>
+      <PopoverPanel placement="down" align="end" className="w-72 p-1">
+        <div className="flex items-center gap-2 px-2 pb-1 pt-1 text-minimal uppercase tracking-label text-content-muted">
+          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Members{members ? ` · ${members.length}` : ""}</span>
         </div>
 
-        <ItemList presentationLevel="medium" controlSize="regular" className="max-h-72 overflow-y-auto py-1">
+        <ItemList presentationLevel="medium" controlSize="regular" className="max-h-72 overflow-y-auto">
           {members === null ? (
             <OperationsItem title="Loading members…" />
           ) : members.length === 0 ? (
@@ -139,16 +138,17 @@ export function MembersPopover({
         </ItemList>
 
         {!isDm && (
-          <UiButton action="manage" content="iconText" controlWidth="fill" variant="plain"
-            type="button"
-            onClick={() => {
-              onClose();
-              onManage();
-            }}
-            controlSize="regular" className="flex items-center gap-2  text-content-primary hover:text-content-strong hover:bg-zinc-800 border-t border-zinc-800"
-          >
-            <Settings className="w-3.5 h-3.5" />
-          </UiButton>
+          <div className="mt-1 border-t border-control/60 pt-1">
+            <MenuOption
+              controlSize="regular"
+              label="Manage"
+              leading={<Settings className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => {
+                onClose();
+                onManage();
+              }}
+            />
+          </div>
         )}
       </PopoverPanel>
     </>

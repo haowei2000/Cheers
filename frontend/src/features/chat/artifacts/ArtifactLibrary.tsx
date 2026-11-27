@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Copy, FileText, Plus, RefreshCw, Workflow } from "lucide-react";
+import { FileGlyph } from "@/components/ui/file-icon";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
@@ -305,7 +306,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       {items.length > 0 && (
         <ItemList presentationLevel="medium" controlSize="regular" aria-label="Artifacts">
           {items.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
-            leading={artifactType(item) === "Canvas" ? <Workflow className="h-4 w-4" aria-hidden="true" /> : <FileText className="h-4 w-4" aria-hidden="true" />}
+            leading={artifactType(item) === "Canvas" ? <Workflow className="h-4 w-4" aria-hidden="true" /> : <FileGlyph name={item.title} size={18} />}
             status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
             trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
             onClick={() => { void open(item.uri); }} />)}
