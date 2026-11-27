@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export type BadgeTone =
@@ -23,6 +24,7 @@ const toneClasses: Record<BadgeTone, string> = {
 export interface BadgeProps extends Omit<HTMLAttributes<HTMLSpanElement>, "children"> {
   children: ReactNode;
   tone?: BadgeTone;
+  icon?: LucideIcon;
   /** Adds a same-color dot so status is never communicated by hue alone. */
   indicator?: boolean;
   disabled?: boolean;
@@ -35,6 +37,7 @@ export interface BadgeProps extends Omit<HTMLAttributes<HTMLSpanElement>, "child
 export function Badge({
   children,
   tone = "neutral",
+  icon: Icon,
   indicator = false,
   disabled = false,
   className,
@@ -59,7 +62,8 @@ export function Badge({
           className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"
         />
       )}
-      <span className="truncate">{children}</span>
+      {Icon && <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+      <span className="inline-flex min-w-0 items-center gap-1 truncate">{children}</span>
     </span>
   );
 }

@@ -12,8 +12,11 @@
 import { useMemo } from "react";
 import { CircleDot, Circle, CheckCircle2, ClipboardList } from "lucide-react";
 import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";
 import { EmptyState } from "@/components/ui/empty-state";
+import { SectionHead } from "@/components/ui/field";
+import { ProgressBar } from "@/components/ui/progress-bar";
 import { type PanelContext } from "@/features/chat/panels/registry";
 import { registerDataPanel, channelSessionParams } from "@/features/chat/panels/definePanel";
 import { useMembersIndex, memberLabel, type MembersIndex } from "../useMembersIndex";
@@ -97,13 +100,12 @@ function PlanCard({ plan, members }: { plan: BotPlan; members: MembersIndex }) {
             {completed}/{total}
           </span>
         </div>
-        <div data-design-system-exempt="progress" className="mt-2 h-1.5 w-full rounded-full bg-control overflow-hidden">
-          <div
-            data-design-system-exempt="progress"
-            className="h-full rounded-full bg-emerald-500 transition-[width]"
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+        <ProgressBar
+          value={pct}
+          label="Plan completion"
+          tone="success"
+          className="mt-2"
+        />
       </div>
 
       <div className="p-2">
@@ -112,18 +114,24 @@ function PlanCard({ plan, members }: { plan: BotPlan; members: MembersIndex }) {
           if (items.length === 0) return null;
           return (
             <div key={g.key} className="mb-2 last:mb-0">
-              <div className="px-1 mb-1 text-minimal uppercase tracking-label text-content-muted">
+              <SectionHead className="mb-1 px-1">
                 {g.label} · {items.length}
-              </div>
+              </SectionHead>
               <ItemList presentationLevel="medium" controlSize="regular">
                 {items.map((e, i) => (
                   <WorkbenchItem
                     key={`${g.key}-${i}`}
                     title={e.content}
                     leading={<StatusIcon group={g.key} />}
-                    trailing={e.priority ? <span className="text-minimal text-content-muted">{e.priority}</span> : undefined}
+                    trailing={
+                      e.priority ? (
+                        <Badge tone={e.priority === "high" ? "warning" : "neutral"}>
+                          {e.priority}
+                        </Badge>
+                      ) : undefined
+                    }
                     presentationLevel="minimal"
-                    className={g.key === "completed"? "border-0 text-content-muted line-through" : "border-0"}
+                    className={g.key === "completed" ? "border-0 text-content-muted line-through" : "border-0"}
                   />
                 ))}
               </ItemList>

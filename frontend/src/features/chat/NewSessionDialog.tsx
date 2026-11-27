@@ -11,7 +11,7 @@ import { createChannelBotSession } from "@/api/sessionControl";
 import { getWorkspaceMeta, type WorkspaceMeta } from "@/api/workspace";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field } from "@/components/ui/field";
+import { Field, PropertyRow } from "@/components/ui/field";
 import { bustBotControls } from "./sessionControlsCache";
 import { isComposing } from "@/lib/ime";
 import { isTauri } from "@/lib/serverConfig";
@@ -117,29 +117,27 @@ export function NewSessionDialog({
   return (
     <Dialog title="New session" onClose={onClose} maxWidth="max-w-md">
       <div className="space-y-3">
-        <div className="space-y-1">
-          <span id="new-session-bot-label" className="text-compact font-medium text-content-muted uppercase tracking-label">Bot</span>
+        <PropertyRow label="Bot">
           <DropdownSelect
             ariaLabel="Bot"
-            ariaLabelledBy="new-session-bot-label"
             leading={<BotIcon contentSize="small" className="shrink-0 text-content-muted" />}
             label={bots.find((b) => b.id === botId)?.label ?? "Select a bot"}
             value={botId}
             options={bots.map((b) => ({ value: b.id, label: b.label }))}
             onSelect={(value) => setBotId(value)}
-            controlSize="regular"
+            controlSize="compact"
             controlWidth="fill"
             disabled={busy}
-            className="w-full justify-between rounded-sm bg-control/60 px-3 ring-1 ring-inset ring-zinc-700/60 focus:ring-1 focus:ring-content-strong/50"
+            className="w-full justify-between"
             menuClassName="w-full"
           />
-        </div>
+        </PropertyRow>
 
         {visibleRecents.length > 0 && (
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-compact font-medium text-content-muted uppercase tracking-label">
+            <div className="flex items-center justify-between text-compact font-medium text-content-secondary">
               <span>Recent projects on this Bot</span>
-              <span className="text-minimal font-normal lowercase text-content-muted">
+              <span className="text-minimal font-normal text-content-muted">
                 {visibleRecents.length} saved
               </span>
             </div>

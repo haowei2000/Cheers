@@ -3,7 +3,15 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Hash, Link2, Loader2, LogOut, Mic, MicOff, Settings, ShieldAlert, Trash2, Users } from "lucide-react";
+import { AlertTriangle, Bug, ClipboardList, Code2, Hash, Layers, Link2, Loader2, LogOut, MessageSquare, Mic, MicOff, Plus, Rocket, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Users, Wrench } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import {
+  createActivityStackType,
+  deleteActivityStackType,
+  listActivityStacks,
+  type ActivityStackType,
+} from "@/api/activityStacks";
 import { FloatPage } from "@/components/ui/float-page";
 import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
 import { SettingsSection } from "@/components/ui/settings-card";
@@ -313,8 +321,19 @@ export function ChannelSettingsDialog({
     }
   }
 
-  type ChannelSettingsSection = "general" | "members" | "links" | "danger";
+  type ChannelSettingsSection = "general" | "members" | "stacks" | "links" | "danger";
   const [section, setSection] = useState<ChannelSettingsSection>("general");
+  const [stackTypes, setStackTypes] = useState<ActivityStackType[]>([]);
+  const [newStackTypeLabel, setNewStackTypeLabel] = useState("");
+  const [newStackTypeTone, setNewStackTypeTone] = useState("accent");
+  const [newStackTypeIcon, setNewStackTypeIcon] = useState("layers");
+
+  useEffect(() => {
+    if (section !== "stacks") return;
+    listActivityStacks(channel.channel_id)
+      .then((snap) => setStackTypes(snap.types))
+      .catch(() => undefined);
+  }, [section, channel.channel_id]);
 
   const hasLinks = canManage && channel.type === "public" && Boolean(channel.workspace_id);
   const hasDanger = canManage || Boolean(myRole);
@@ -322,6 +341,7 @@ export function ChannelSettingsDialog({
     const items: SectionNavItem<ChannelSettingsSection>[] = [
       { id: "general", label: "General", icon: Settings },
       { id: "members", label: "Members", icon: Users, badge: members.length },
+      { id: "stacks", label: "Activity Stacks", icon: Layers },
     ];
     if (hasLinks) items.push({ id: "links", label: "Links", icon: Link2 });
     if (hasDanger) items.push({ id: "danger", label: "Danger zone", icon: ShieldAlert });
@@ -589,6 +609,142 @@ export function ChannelSettingsDialog({
             <CollectionEmptyItem query={memberQuery} onClear={() => setMemberQuery("")} />
           )}
         </CollectionManager>
+        )}
+
+        {section === "stacks" && (
+          <SettingsSection title="Activity stack types" icon={Layers}>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                {stackTypes.map((st) => (
+                  <OperationsItem
+                    key={st.id}
+                    title={st.label}
+                    subtitle={st.key}
+                    trailing={
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          tone={
+                            st.color_tone === "accent" ||
+                            st.color_tone === "success" ||
+                            st.color_tone === "warning" ||
+                            st.color_tone === "danger"
+                              ? st.color_tone
+                              : "neutral"
+                          }
+                        >
+                          {st.is_default ? "Default" : "Custom"}
+                        </Badge>
+                        {!st.is_default && canManage && (
+                          <IconButton
+                            label={`Delete ${st.label}`}
+                            controlSize="compact"
+                            onClick={async () => {
+                              try {
+                                await deleteActivityStackType(channel.channel_id, st.key);
+                                setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
+                              } catch {
+                                toast.error("Failed to delete stack type");
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconButton>
+                        )}
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+
+              {canManage && (
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <UiInput
+                    controlSize="compact"
+                    value={newStackTypeLabel}
+                    onChange={(e) => setNewStackTypeLabel(e.target.value)}
+                    placeholder="Custom type label (e.g. QA, Design)"
+                    className="min-w-44 flex-1"
+                  />
+                  <div className="w-24">
+                    <UiInput
+                      controlSize="compact"
+                      value={newStackTypeIcon}
+                      onChange={(e) => setNewStackTypeIcon(e.target.value)}
+                      placeholder="Emoji/icon"
+                    />
+                  </div>
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    align="end"
+                    ariaLabel="Type icon"
+                    label={newStackTypeIcon}
+                    value={newStackTypeIcon}
+                    onSelect={setNewStackTypeIcon}
+                    options={[
+                      { value: "layers", label: "Layers", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "clipboard-list", label: "Clipboard", leading: <ClipboardList className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "code-2", label: "Code", leading: <Code2 className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "message-square", label: "Discussion", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "shield-check", label: "Review", leading: <ShieldCheck className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "alert-triangle", label: "Incident", leading: <AlertTriangle className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "bug", label: "Bug", leading: <Bug className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "rocket", label: "Release", leading: <Rocket className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "sparkles", label: "Feature", leading: <Sparkles className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "wrench", label: "Ops", leading: <Wrench className="h-3.5 w-3.5 text-content-muted" /> },
+                    ]}
+                  />
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    align="end"
+                    ariaLabel="Type tone"
+                    label={newStackTypeTone}
+                    value={newStackTypeTone}
+                    onSelect={setNewStackTypeTone}
+                    options={[
+                      { value: "accent", label: "Accent" },
+                      { value: "success", label: "Success" },
+                      { value: "warning", label: "Warning" },
+                      { value: "danger", label: "Danger" },
+                      { value: "neutral", label: "Neutral" },
+                    ]}
+                  />
+                  <Button
+                    type="button"
+                    action="add"
+                    variant="primary"
+                    controlSize="compact"
+                    disabled={!newStackTypeLabel.trim()}
+                    onClick={async () => {
+                      const label = newStackTypeLabel.trim();
+                      if (!label) return;
+                      const key =
+                        label
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "_")
+                          .replace(/^_|_$/g, "") || `custom_${Date.now()}`;
+                      try {
+                        const res = await createActivityStackType(channel.channel_id, {
+                          key,
+                          label,
+                          color_tone: newStackTypeTone,
+                          icon: newStackTypeIcon,
+                        });
+                        setStackTypes((prev) => [...prev, res.type]);
+                        setNewStackTypeLabel("");
+                      } catch {
+                        toast.error("Failed to create stack type");
+                      }
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Type
+                  </Button>
+                </div>
+              )}
+            </div>
+          </SettingsSection>
         )}
 
         {/* Shareable invite links — public channels only (a link joiner enters the
