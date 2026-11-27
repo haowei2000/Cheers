@@ -1,5 +1,33 @@
 import table from "../../../../../../shared/view-suffixes.json";
-import type { RendererExtension } from "../sandbox/rendererExtension";
+
+export interface RendererMatchRule {
+  suffix?: string;
+  format?: string | string[];
+  glob?: string;
+  requireAll?: string[];
+  requireAny?: string[];
+  jsonHas?: string[];
+  dataHas?: string[];
+  dataKind?: "object" | "array";
+  requiredKeys?: string[];
+  arrayRoot?: boolean;
+}
+
+export type RendererMatch = RendererMatchRule;
+
+export interface RendererExtension {
+  extensionId: string;
+  title?: string;
+  manifest: {
+    renderers?: Array<{
+      id: string;
+      title: string;
+      entry?: string;
+      format?: string[];
+      match?: RendererMatch;
+    }>;
+  };
+}
 
 export interface RendererDesc {
   id: string;

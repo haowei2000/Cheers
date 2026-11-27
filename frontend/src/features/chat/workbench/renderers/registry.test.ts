@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { builtinView, viewFor, VIEW_SUFFIXES } from "./registry";
 import { viewChange } from "./viewChanges";
-import type { RendererExtension } from "../sandbox/rendererExtension";
+import type { RendererExtension } from "./registry";
 const extension = (id: string, suffix?: string): RendererExtension => ({ extensionId: id, title: id,
   manifest: { renderers: [{ id: "view", title: id, match: suffix ? { suffix } : { format: "yaml" } }] } });
 

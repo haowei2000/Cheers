@@ -1,5 +1,5 @@
 import type { FsClient, SendResourceReq } from "./fsClient";
-import type { RendererExtension } from "./sandbox/rendererExtension";
+import type { RendererExtension } from "./renderers/registry";
 import type { ChannelProfile } from "@/api/channelProfiles";
 import type { PresenceFocus } from "../hooks/useChatRealtime";
 import type { ResourceInteraction } from "./interaction";

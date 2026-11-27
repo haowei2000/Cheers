@@ -30,18 +30,7 @@ import { Select as UiSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
 import { SettingsCard } from "@/components/ui/settings-card";
-import { listExtensions, type ExtensionSummary } from "@/features/chat/workbench/extensions/api";
-import type { AutomationContribution } from "@/features/chat/workbench/extensions/package";
-import { parsePersonalExtension } from "@/features/chat/workbench/extensions/parseOffThread";
-import { listPersonalExtensions } from "@/lib/desktop";
-import { isTauri } from "@/lib/serverConfig";
 import type { Channel, MemberItem } from "@/types";
-
-interface TemplateOption {
-  extensionId: string;
-  extensionTitle: string;
-  automation: AutomationContribution;
-}
 
 interface FormState {
   id?: string;
@@ -137,8 +126,6 @@ export function scheduleLabel(task: ScheduledMessage): string {
 export function ScheduledMessagesManager() {
   const [tasks, setTasks] = useState<ScheduledMessage[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [extensions, setExtensions] = useState<ExtensionSummary[]>([]);
-  const [personalTemplates, setPersonalTemplates] = useState<TemplateOption[]>([]);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [form, setForm] = useState<FormState | null>(null);
   const initialForm = useRef<FormState | null>(null);
@@ -156,25 +143,12 @@ export function ScheduledMessagesManager() {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-    const [nextTasks, nextChannels, nextExtensions, nextPersonal] = await Promise.all([
+    const [nextTasks, nextChannels] = await Promise.all([
       listScheduledMessages(),
       listChannels(),
-      listExtensions().catch(() => []),
-      isTauri()
-        ? listPersonalExtensions().then(async (stored) => Promise.all(stored.map(async (entry) => {
-            const extension = await parsePersonalExtension(entry);
-            return (extension.manifest.contributes.automations ?? []).map((automation) => ({
-              extensionId: extension.manifest.id,
-              extensionTitle: `${extension.manifest.title} (This Mac)`,
-              automation,
-            }));
-          }))).then((groups) => groups.flat()).catch(() => [])
-        : Promise.resolve([]),
     ]);
     setTasks(nextTasks);
     setChannels(nextChannels.filter((channel) => channel.is_member !== false));
-    setExtensions(nextExtensions);
-    setPersonalTemplates(nextPersonal);
     setLoadError(null);
     } catch (error) { setLoadError(errorText(error)); }
     finally { setLoading(false); }
@@ -188,14 +162,6 @@ export function ScheduledMessagesManager() {
       .catch((error) => toast.error(String(error)));
   }, [form?.channelId]);
 
-  const templates = useMemo<TemplateOption[]>(() => [
-    ...extensions.flatMap((extension) => extension.automations.map((automation) => ({
-      extensionId: extension.id,
-      extensionTitle: extension.title,
-      automation,
-    }))),
-    ...personalTemplates,
-  ], [extensions, personalTemplates]);
   const bots = members.filter((member) => member.member_type === "bot" && member.status !== "pending");
   const timezoneOptions = useMemo(() => Array.from(new Set([
     form?.timezone,
@@ -321,26 +287,6 @@ export function ScheduledMessagesManager() {
       {form && <Dialog title={form.id ? "Edit scheduled task" : "New scheduled task"} onClose={() => setForm(null)} dirty={JSON.stringify(form) !== JSON.stringify(initialForm.current)} busy={saving} maxWidth="max-w-lg">
         <div className="space-y-4 p-5">
           {formError && <Banner severity="error">{formError}</Banner>}
-          {!form.id && templates.length > 0 && <Field label="Extension template">
-            <UiSelect defaultValue="" onChange={(event) => {
-              const template = templates.find((item) => `${item.extensionId}:${item.automation.id}` === event.target.value);
-              if (!template) return;
-              setForm((current) => current && ({
-                ...current,
-                title: template.automation.title,
-                content: template.automation.message,
-                kind: template.automation.defaultSchedule.kind,
-                everyMinutes: template.automation.defaultSchedule.kind === "interval" ? template.automation.defaultSchedule.everyMinutes : current.everyMinutes,
-                localTime: template.automation.defaultSchedule.kind === "daily" ? template.automation.defaultSchedule.localTime : current.localTime,
-                timezone: template.automation.defaultSchedule.kind === "daily" ? template.automation.defaultSchedule.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC" : current.timezone,
-                sourceExtensionId: template.extensionId,
-                sourceAutomationId: template.automation.id,
-              }));
-            }}>
-              <option value="">Blank task</option>
-              {templates.map((template) => <option key={`${template.extensionId}:${template.automation.id}`} value={`${template.extensionId}:${template.automation.id}`}>{template.extensionTitle} · {template.automation.title}</option>)}
-            </UiSelect>
-          </Field>}
           <Field label="Title" htmlFor="scheduled-title"><UiInput id="scheduled-title" value={form.title} maxLength={120} onChange={(event) => setForm({ ...form, title: event.target.value })} /></Field>
           <Field label="Channel" htmlFor="scheduled-channel"><UiSelect id="scheduled-channel" value={form.channelId} onChange={(event) => setForm({ ...form, channelId: event.target.value, botId: "" })}><option value="">Select channel</option>{channels.map((channel) => <option key={channel.channel_id} value={channel.channel_id}>{channel.name}</option>)}</UiSelect></Field>
           <Field label="Bot" htmlFor="scheduled-bot" hint="Optional. Selecting a bot mentions it and starts its normal channel workflow."><UiSelect id="scheduled-bot" value={form.botId} disabled={!form.channelId} onChange={(event) => setForm({ ...form, botId: event.target.value })}><option value="">No bot mention</option>{bots.map((bot) => <option key={bot.member_id} value={bot.member_id}>{bot.display_name || bot.username || bot.member_id}</option>)}</UiSelect></Field>

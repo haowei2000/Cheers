@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   User,
-  Blocks,
   Users,
   LogOut,
   AudioLines,
@@ -21,7 +20,6 @@ import { useAuthStore, useIsAdmin } from "@/stores/authStore";
 import { logout as logoutApi } from "@/api/auth";
 import { disablePush } from "@/lib/push";
 import { isTauri } from "@/lib/serverConfig";
-import { WorkbenchManager } from "@/features/workbench/WorkbenchManager";
 import { ScheduledMessagesManager } from "@/features/scheduled/ScheduledMessagesManager";
 import { AdminUsers } from "./AdminUsers";
 import { AdminSttSettings } from "./AdminSttSettings";
@@ -56,7 +54,6 @@ type SectionId =
   | "bots"
   | "server"
   | "about"
-  | "workbench"
   | "scheduled"
   | "members"
   | "speech"
@@ -76,7 +73,6 @@ const NAV: {
   { id: "general", label: "General", icon: Sliders },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "about", label: "About", icon: Info, desktopOnly: true },
-  { id: "workbench", label: "Workbench extensions", icon: Blocks },
   { id: "scheduled", label: "Scheduled tasks", icon: CalendarClock },
   { id: "members", label: "Members", icon: Users, adminOnly: true },
   { id: "speech", label: "Speech-to-text", icon: AudioLines, adminOnly: true },
@@ -185,7 +181,6 @@ export default function SettingsPage() {
           )}
 
           {/* Admin-only; each self-gates (renders null for non-admins). */}
-          {section === "workbench" && <WorkbenchManager />}
           {section === "scheduled" && <ScheduledMessagesManager />}
           {section === "members" && <AdminUsers />}
           {section === "reports" && <AdminReports />}

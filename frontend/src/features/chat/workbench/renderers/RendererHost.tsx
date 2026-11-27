@@ -17,9 +17,7 @@ import type { AnnotationDoc } from "../annotations";
 import { annotationsFor } from "../annotations";
 import type { LensContextTarget } from "../lens/registry";
 import { LensPanel, LensView } from "../lens/LensPanel";
-import { SandboxRenderer } from "../sandbox/SandboxRenderer";
 import type { RendererDesc } from "./registry";
-import { EXTENSION_CHANNEL_RESOURCES } from "../extensions/package";
 import toast from "react-hot-toast";
 import { createResourceInteractionDispatcher } from "../nativeResource";
 import { artifactReferenceStore } from "../../artifacts/referenceStore";
@@ -37,7 +35,7 @@ const CodeEditor = lazy(() => import("../CodeEditor").then((module) => ({ defaul
 // install time — but it is the manifest vocabulary itself, not a fourth copy of those
 // names. A permission that could be declared, consented to, and then refused here would
 // be a promise the host does not keep.
-const CHANNEL_READ_WHITELIST = new Set<string>(EXTENSION_CHANNEL_RESOURCES);
+
 
 interface ErrorBoundaryProps {
   renderer: RendererDesc;
@@ -239,11 +237,7 @@ export function RendererHost({
     [onFailure]
   );
 
-  const extension = renderer.source === "extension"
-    ? ctx.rendererExtensions.find((p) => p.extensionId === renderer.extensionId)
-    : undefined;
-
-  const missingExtension = renderer.source === "extension" && !extension;
+  const missingExtension = renderer.source === "extension";
 
   useEffect(() => {
     if (missingExtension) {
@@ -265,47 +259,6 @@ export function RendererHost({
         onSelectAnnotation={onSelectAnnotation}
         onRetry={handleRetry}
       />
-    );
-  }
-
-  if (extension) {
-    // whitelisted, channel-scoped reader handed to the extension (host API)
-    const readChannel = (resource: string, params: Record<string, unknown>) => {
-      if (!CHANNEL_READ_WHITELIST.has(resource)) {
-        return Promise.reject(new Error(`resource not allowed: ${resource}`));
-      }
-      return ctx.sendResourceReq(resource, { ...params, channel_id: ctx.channelId });
-    };
-    return (
-      <RendererErrorBoundary
-        key={`${renderer.id}:${path}:${retryKey}`}
-        renderer={renderer}
-        path={path}
-        session={session}
-        annotations={annotations}
-        activeAnnotationId={activeAnnotationId}
-        onSelectAnnotation={onSelectAnnotation}
-        onFailure={handleFailure}
-        retryKey={retryKey}
-        onRetry={handleRetry}
-      >
-        <SandboxRenderer
-          key={`${renderer.id}:${path}:${retryKey}`}
-          fs={ctx.fs}
-          extension={extension}
-          rendererId={renderer.rendererId ?? ""}
-          path={path}
-          channelId={ctx.channelId}
-          readChannel={readChannel}
-          onOpen={openResource}
-          onCompose={ctx.composeMessage}
-          onFailure={(reason) => handleFailure(renderer.id, reason)}
-          onAnnotate={annotations?.onAnnotate}
-          onFormSubmit={submitForm}
-          inspectorActive={inspectorActive}
-          active={ctx.active}
-        />
-      </RendererErrorBoundary>
     );
   }
 

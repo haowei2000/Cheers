@@ -15,7 +15,7 @@ import type { WorkbenchContext } from "../workbench/context";
 import { FilePanel } from "../workbench/panels/FilePanel";
 import { ArtifactLens } from "../workbench/lens/ArtifactLens";
 import { formatOf } from "../workbench/renderers/formats";
-import { FileGrid } from "../fileView";
+import { FileContentPreview } from "../FilePreviewModal";
 import { locatorToContextItem, useContextPickStore } from "../context/contextPick";
 import { parseLocator } from "../locator";
 import { artifactEditorClient, makeArtifactClient, type Artifact, type ArtifactContent } from "./client";
@@ -342,10 +342,13 @@ function AttachmentContent({ artifact, ctx }: { artifact: Artifact; ctx: Workben
     data={content.content} path={artifact.title} mode={format === "html" ? "html" : "react"}
     config={undefined} readOnly onChange={() => {}} openLocator={ctx.openLocator}
     onFormSubmit={({ actionId, formData }) => ctx.composeMessage?.(`[Action ${actionId}] ${JSON.stringify(formData)}`)} />;
-  return <div className="min-h-0 flex-1 overflow-y-auto p-4">
-    {interactive && <Banner severity="warning">{content?.note ?? "Preview unavailable. Download the complete file."}</Banner>}
-    <FileGrid channelId={ctx.channelId} files={[{ file_id: artifact.source_id,
-      original_filename: artifact.title, content_type: artifact.content_type ?? undefined,
-      size_bytes: artifact.size_bytes }]} />
+  return <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+    {interactive && <Banner severity="warning" className="mb-3 shrink-0">{content?.note ?? "Preview unavailable. Download the complete file."}</Banner>}
+    <FileContentPreview file={{
+      file_id: artifact.source_id,
+      original_filename: artifact.title,
+      content_type: artifact.content_type ?? undefined,
+      size_bytes: artifact.size_bytes,
+    }} />
   </div>;
 }

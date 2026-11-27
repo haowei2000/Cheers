@@ -1,7 +1,6 @@
 /** Read-only migration diagnostics. Legacy matching never controls rendering. */
 import { candidatesFor, getRenderer } from "./legacyViews";
-import { viewFor, VIEW_SUFFIXES, extensionRenderers } from "./registry";
-import type { RendererExtension } from "../sandbox/rendererExtension";
+import { viewFor, VIEW_SUFFIXES, extensionRenderers, type RendererExtension } from "./registry";
 
 export interface ViewChange { previous: string; current: string; suggestedPath?: string }
 export function viewChange(path: string, content: string, extensions: RendererExtension[], bound?: string): ViewChange | undefined {
