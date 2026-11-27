@@ -251,7 +251,7 @@ export function WorkbenchManager() {
       >
       <ItemSection
         label="Installed extensions"
-        presentationLevel="max"
+        presentationLevel="medium"
         controlSize="regular"
         description="Official Workbench from this Gateway release, plus extensions installed on this Mac."
         action={<ButtonGroup label="Installed extension actions">
@@ -338,7 +338,7 @@ export function WorkbenchManager() {
 
       <ItemSection
         label="Official catalog"
-        presentationLevel="max"
+        presentationLevel="medium"
         controlSize="regular"
         className="mt-6"
         description="Verified extensions from the official Cheers catalog."

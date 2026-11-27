@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import toast from "react-hot-toast";
 import { listReports, updateReport, type ContentReport } from "@/api/reports";
-import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { controlIconClasses } from "@/components/ui/control-size";
+import { IconButton } from "@/components/ui/icon-button";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { SettingsCard } from "@/components/ui/settings-card";
-import { ShieldAlert } from "lucide-react";
+import { Check, Eye, ShieldAlert, X } from "lucide-react";
 
 export function AdminReports() {
   const [reports, setReports] = useState<ContentReport[]>([]);
@@ -43,11 +45,19 @@ export function AdminReports() {
           {report.reason} · {report.target_type}
         </span>}
         status={<Badge tone={report.status === "resolved" ? "success" : report.status === "dismissed" ? "neutral" : "warning"} indicator={report.status === "reviewing"}>{report.status}</Badge>}
-        actions={<>
-          <ActionButton action="review" context="settings" accessibleLabel={`Review report ${report.report_id}`} controlSize="compact" onClick={() => void setStatus(report, "reviewing")} />
-          <ActionButton action="resolve" context="settings" accessibleLabel={`Resolve report ${report.report_id}`} controlSize="compact" onClick={() => void setStatus(report, "resolved")} />
-          <ActionButton action="dismiss" context="settings" accessibleLabel={`Dismiss report ${report.report_id}`} controlSize="compact" onClick={() => void setStatus(report, "dismissed")} />
-        </>}
+        actions={
+          <ButtonGroup label={`Actions for report ${report.report_id}`} controlSize="compact">
+            <IconButton label={`Review report ${report.report_id}`} onClick={() => void setStatus(report, "reviewing")}>
+              <Eye className={controlIconClasses.compact} />
+            </IconButton>
+            <IconButton label={`Resolve report ${report.report_id}`} tone="success" onClick={() => void setStatus(report, "resolved")}>
+              <Check className={controlIconClasses.compact} />
+            </IconButton>
+            <IconButton label={`Dismiss report ${report.report_id}`} onClick={() => void setStatus(report, "dismissed")}>
+              <X className={controlIconClasses.compact} />
+            </IconButton>
+          </ButtonGroup>
+        }
       />
         ))}
       </ItemList>

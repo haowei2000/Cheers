@@ -1,5 +1,6 @@
 import { RemoteTerminal } from "./RemoteTerminal";
 import { Button as UiButton } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { AddContextIcon } from "@/components/ui/editorial-icons";
 import { cn } from "@/lib/cn";
 import { DropdownSelect, type DropdownSelectOption } from "@/components/ui/dropdown-select";
@@ -1486,24 +1487,20 @@ export function RemoteWorkspaceDialog({
           { id: "history", label: "History", icon: History, selected: leftView === "history", onSelect: () => selectPrimaryView("history") },
         ],
       } : undefined}
-      panelActions={[...(botId?[{id:"terminal",label:terminalOpen?"Return to files":"Open remote terminal",icon:TerminalIcon,priority:"secondary" as const,onSelect:()=>setTerminalOpen(open=>!open),control:<UiButton action="open" content="icon" controlSize="compact" aria-label="Open remote terminal" onClick={()=>setTerminalOpen(open=>!open)}><TerminalIcon className="h-4 w-4"/></UiButton>}]:[]),{
+      panelActions={[...(botId?[{id:"terminal",label:terminalOpen?"Return to files":"Open remote terminal",icon:TerminalIcon,priority:"secondary" as const,onSelect:()=>setTerminalOpen(open=>!open),control:<IconButton label={terminalOpen?"Return to files":"Open remote terminal"} controlSize="compact" selected={terminalOpen} onClick={()=>setTerminalOpen(open=>!open)}><TerminalIcon className="h-3.5 w-3.5"/></IconButton>}]:[]),{
         id: "refresh",
         label: "Refresh workspace",
         priority: "secondary",
         icon: RefreshCw,
         onSelect: () => void refreshAll(),
         control: (
-          <UiButton
-            variant="plain"
-            content="icon"
+          <IconButton
+            label="Refresh workspace"
             controlSize="compact"
             onClick={() => void refreshAll()}
-            title="Refresh workspace"
-            aria-label="Refresh workspace"
-            className="rounded-sm text-content-primary hover:bg-control hover:text-content-strong"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-          </UiButton>
+          </IconButton>
         ),
       }]}
       // Minimized glance: which bot, the open file (with unsaved marker), and the

@@ -46,6 +46,7 @@ import { Badge } from "@/components/ui/badge";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { ItemList } from "@/components/ui/item";
 import { SettingsCardSection } from "@/components/ui/settings-card";
+import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { cn } from "@/lib/cn";
 import { messageOf } from "@/lib/notify";
 import { HostItem } from "./HostItem";
@@ -313,7 +314,7 @@ export function BotDetailPanel({
           <BotSocialAccessSection botId={bot.bot_id} />
         )}
         {tab === "agent" && (
-          <div className="space-y-6">
+          <div className="space-y-2">
             <BotPostureSection botId={bot.bot_id} />
             {bot.can_manage && <BotMcpPolicySection botId={bot.bot_id} />}
             <BotPermissionGrantsSection botId={bot.bot_id} />
@@ -500,7 +501,8 @@ function BotStatusEditor({
   const [interval, setIntervalMin] = useState(
     bot.status_update_interval_minutes != null ? String(bot.status_update_interval_minutes) : "60"
   );
-  const [busy, setBusy] = useState(false);
+  const [saveState, setSaveState] = useState<AutoSaveState>("idle");
+  const savedTimerRef = useRef<number | null>(null);
   const [toggleBusy, setToggleBusy] = useState<"external" | "auto" | null>(null);
   const [externalDialogOpen, setExternalDialogOpen] = useState(false);
   const [externalDialogError, setExternalDialogError] = useState<string | null>(null);
@@ -518,14 +520,16 @@ function BotStatusEditor({
     setAuto(bot.status_auto_update ?? false); setPrompt(bot.status_update_prompt ?? "");
     setIntervalMin(String(bot.status_update_interval_minutes ?? 60));
     setSaveError(null);
+    setSaveState("idle");
   }, [bot.status_text, bot.description, bot.external_processor, bot.processor_name,
     bot.processor_privacy_url, bot.processor_data_use, bot.processor_policy_version,
     bot.status_auto_update, bot.status_update_prompt, bot.status_update_interval_minutes]);
   useEffect(() => { resetDraft(); }, [bot.bot_id, resetDraft]);
-  const dirty = JSON.stringify([statusText, description]) !== JSON.stringify([
-    bot.status_text ?? "",
-    bot.description ?? "",
-  ]);
+  useEffect(() => () => {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+  }, []);
+  const busy = saveState === "saving";
+  const dirty = description.trim() !== (bot.description ?? "").trim();
   useEffect(() => { onEditorStateChange?.({ dirty, busy }); }, [dirty, busy, onEditorStateChange]);
   useEffect(() => () => onEditorStateChange?.({ dirty: false, busy: false }), [onEditorStateChange]);
 
@@ -603,23 +607,33 @@ function BotStatusEditor({
     timersRef.current.push(window.setTimeout(poll, POLL_INTERVAL_MS));
   }
 
-  async function save() {
-    if (!dirty || busy) return;
-    setBusy(true);
+  async function autoSaveProfile(patch: { status_emoji?: string; status_text?: string; description?: string }) {
+    if (savedTimerRef.current !== null) {
+      window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = null;
+    }
+    setSaveState("saving");
     setSaveError(null);
     try {
-      await updateBotProfile(bot.bot_id, {
-        status_emoji: "",
-        status_text: statusText.trim(),
-        description: description.trim(),
-      });
-      toast.success("Bot profile saved");
+      await updateBotProfile(bot.bot_id, patch);
+      setSaveState("saved");
+      savedTimerRef.current = window.setTimeout(() => setSaveState("idle"), 2000);
       onChanged();
     } catch (e) {
+      setSaveState("error");
       setSaveError(e instanceof Error ? e.message : "Couldn't save bot profile");
-    } finally {
-      setBusy(false);
     }
+  }
+
+  function handleStatusChange(next: string) {
+    setStatusText(next);
+    void autoSaveProfile({ status_emoji: "", status_text: next.trim() });
+  }
+
+  function handleDescriptionBlur() {
+    const trimmed = description.trim();
+    if (trimmed === (bot.description ?? "").trim()) return;
+    void autoSaveProfile({ description: trimmed });
   }
 
   async function saveExternalConfig() {
@@ -730,8 +744,10 @@ function BotStatusEditor({
 
   return (
     <div className="space-y-2">
-      <SettingsCardSection
+      <AutoSaveSection
         title="Profile"
+        saveState={saveState}
+        error={saveError}
         className="border-t-0 pt-0"
         actions={
           <Tip align="end" content={refreshPhase === "waiting" ? "Waiting for the agent to update its status…" : refreshPhase === "done" ? "Status updated" : "Update status now — ask the bot to refresh its status using the saved prompt."}>
@@ -741,66 +757,45 @@ function BotStatusEditor({
           </Tip>
         }
       >
-        <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="space-y-4">
-          {saveError && <Banner severity="error">{saveError}</Banner>}
-          <fieldset disabled={busy} className="min-w-0 space-y-4">
-            <Field label="Status" htmlFor="bot-status-select">
-              <Select
-                id="bot-status-select"
-                value={statusText}
-                onChange={(e) => setStatusText(e.target.value)}
-                aria-label="Bot status"
-              >
-                {BOT_STATUS_OPTIONS.map((option) => (
-                  <option key={option.value || "none"} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-                {statusText && !BOT_STATUS_OPTIONS.some((option) => option.value === statusText) && (
-                  <option value={statusText}>{statusText}</option>
-                )}
-              </Select>
-            </Field>
-
-            <Field label="Description">
-              <Textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="What this bot does"
-                rows={3}
-                className="resize-y"
-                aria-label="Bot description"
-              />
-            </Field>
-
-            {refreshPhase === "timeout" && (
-              <p className="text-compact text-warning-400/80 leading-heading">
-                The agent hasn't responded yet — it may still be working. Its status will update
-                here on its own once it writes back.
-              </p>
+        <Field label="Status" htmlFor="bot-status-select">
+          <Select
+            id="bot-status-select"
+            value={statusText}
+            disabled={busy}
+            onChange={(e) => handleStatusChange(e.target.value)}
+            aria-label="Bot status"
+          >
+            {BOT_STATUS_OPTIONS.map((option) => (
+              <option key={option.value || "none"} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+            {statusText && !BOT_STATUS_OPTIONS.some((option) => option.value === statusText) && (
+              <option value={statusText}>{statusText}</option>
             )}
-          </fieldset>
-          <ButtonGroup label="Bot profile actions" className="justify-end">
-            {dirty && (
-              <ActionButton
-                action="cancel"
-                context="dialog"
-                accessibleLabel="Discard profile changes"
-                disabled={busy}
-                onClick={resetDraft}
-              />
-            )}
-            <ActionButton
-              action="save"
-              context="settings"
-              type="submit"
-              accessibleLabel="Save bot profile"
-              disabled={!dirty || busy}
-              loading={busy}
-            />
-          </ButtonGroup>
-        </form>
-      </SettingsCardSection>
+          </Select>
+        </Field>
+
+        <Field label="Description" hint="Saves automatically when you finish editing.">
+          <Textarea
+            value={description}
+            disabled={busy}
+            onChange={(e) => setDescription(e.target.value)}
+            onBlur={handleDescriptionBlur}
+            placeholder="What this bot does"
+            rows={3}
+            className="resize-y"
+            aria-label="Bot description"
+          />
+        </Field>
+
+        {refreshPhase === "timeout" && (
+          <p className="text-compact text-warning-400/80 leading-heading">
+            The agent hasn't responded yet — it may still be working. Its status will update
+            here on its own once it writes back.
+          </p>
+        )}
+      </AutoSaveSection>
 
       <SettingsCardSection title="Automation & disclosure">
         <div className="space-y-4">

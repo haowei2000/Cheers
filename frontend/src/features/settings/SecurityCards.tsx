@@ -351,7 +351,7 @@ export function TwoFactorCard() {
           {phase === "overview" && (
             <div className="space-y-3">
 
-              <ItemList presentationLevel="max" controlSize="regular">
+              <ItemList presentationLevel="medium" controlSize="regular">
                 <OperationsItem
                   leading={<Fingerprint className="h-4 w-4 text-content-muted" />}
                   title="Passkey"

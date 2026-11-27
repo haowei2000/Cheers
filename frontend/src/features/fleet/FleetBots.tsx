@@ -90,7 +90,7 @@ export function FleetBots({
   }
 
   return (
-    <ItemList presentationLevel="max" controlSize="regular">
+    <ItemList presentationLevel="medium" controlSize="regular">
       {bots.map((bot) => (
         <BotRow key={bot.bot_id} bot={bot} onSelect={() => onOpenBot(bot.bot_id)} />
       ))}

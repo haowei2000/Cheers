@@ -99,8 +99,7 @@ export function ItemRow({
         <span className="flex min-w-0 items-center gap-2">
           <span
             className={cn(
-              "truncate font-utility font-medium tracking-normal",
-              kind === "operations" && status ? "text-content-muted" : "text-current",
+              "truncate font-utility font-medium tracking-normal text-current",
               controlTextClasses[size]
             )}
           >
@@ -108,7 +107,7 @@ export function ItemRow({
           </span>
           {criticalStatus}
           {level !== "minimal" && status && (
-            <span className={cn("min-w-0 truncate", kind === "operations" ? "text-compact text-content-primary" : "text-compact text-content-muted")}>
+            <span className={cn("shrink-0", kind === "operations" ? "text-compact text-content-secondary" : "text-compact text-content-muted")}>
               {status}
             </span>
           )}

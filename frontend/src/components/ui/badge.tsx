@@ -45,7 +45,7 @@ export function Badge({
       data-badge-tone={tone}
       aria-disabled={disabled || undefined}
       className={cn(
-        "inline-flex h-5 max-w-full shrink-0 items-center gap-1 rounded-sm px-2 font-utility text-minimal font-medium leading-none tracking-label whitespace-nowrap",
+        "inline-flex h-5 max-w-full shrink-0 items-center gap-1 rounded-sm px-2 font-utility text-minimal font-medium leading-normal tracking-label whitespace-nowrap",
         toneClasses[tone],
         disabled && "opacity-50",
         className,

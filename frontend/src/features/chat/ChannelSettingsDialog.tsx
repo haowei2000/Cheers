@@ -3,8 +3,10 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Trash2, LogOut, Mic, MicOff, Loader2 } from "lucide-react";
-import { Dialog } from "@/components/ui/dialog";
+import { Hash, Link2, Loader2, LogOut, Mic, MicOff, Settings, ShieldAlert, Trash2, Users } from "lucide-react";
+import { FloatPage } from "@/components/ui/float-page";
+import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
+import { SettingsSection } from "@/components/ui/settings-card";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { EntityItem, OperationsItem } from "@/components/ui/item";
@@ -332,11 +334,41 @@ export function ChannelSettingsDialog({
     }
   }
 
+  type ChannelSettingsSection = "general" | "members" | "links" | "danger";
+  const [section, setSection] = useState<ChannelSettingsSection>("general");
+
+  const hasLinks = canManage && channel.type === "public" && Boolean(channel.workspace_id);
+  const hasDanger = canManage || Boolean(myRole);
+  const navItems: SectionNavItem<ChannelSettingsSection>[] = useMemo(() => {
+    const items: SectionNavItem<ChannelSettingsSection>[] = [
+      { id: "general", label: "General", icon: Settings },
+      { id: "members", label: "Members", icon: Users, badge: members.length },
+    ];
+    if (hasLinks) items.push({ id: "links", label: "Links", icon: Link2 });
+    if (hasDanger) items.push({ id: "danger", label: "Danger zone", icon: ShieldAlert });
+    return items;
+  }, [members.length, hasLinks, hasDanger]);
+
   return (
-    <Dialog title={`Channel settings · ${channel.name}`} onClose={onClose} maxWidth="max-w-lg">
-      <div className="space-y-5">
-        {/* Channel Info Card */}
-        <div className="rounded-sm bg-zinc-900/60 p-3">
+    <FloatPage
+      title={`Channel settings · ${channel.name}`}
+      icon={Hash}
+      storageKey="cheers.channel-settings"
+      onClose={onClose}
+      navigation={
+        <SectionNav
+          ariaLabel="Channel settings sections"
+          items={navItems}
+          selected={section}
+          onSelect={setSection}
+        />
+      }
+    >
+      <div className="space-y-6">
+        {section === "general" && (
+          <div className="space-y-6">
+            {/* Channel Info Card */}
+            <div className="rounded-sm bg-control/40 p-4">
           <div className="flex items-start gap-3">
             {/* Avatar / Icon: click to edit */}
             <div className="shrink-0">
@@ -517,9 +549,17 @@ export function ChannelSettingsDialog({
               )}
             </div>
           </div>
-        </div>
+            </div>
+            {canManage && (
+              <TaskClaimSettings
+                channelId={channel.channel_id}
+                bots={members.filter((m) => m.member_type === "bot" && m.status === "active")}
+              />
+            )}
+          </div>
+        )}
 
-        {/* Members use the same browse/add/delete collection anatomy as Claims and Links. */}
+        {section === "members" && (
         <CollectionManager
           label="Members"
           count={members.length}
@@ -537,7 +577,6 @@ export function ChannelSettingsDialog({
           searchDisabled={memberMode.kind !== "browse"}
           presentationLevel="medium"
           controlSize="regular"
-          className="border-t border-zinc-800 pt-3"
         >
           {memberMode.kind === "add" && (
             <CollectionPickerItem
@@ -643,18 +682,12 @@ export function ChannelSettingsDialog({
             <CollectionEmptyItem query={memberQuery} onClear={() => setMemberQuery("")} />
           )}
         </CollectionManager>
-
-        {canManage && (
-          <TaskClaimSettings
-            channelId={channel.channel_id}
-            bots={members.filter((m) => m.member_type === "bot" && m.status === "active")}
-          />
         )}
 
         {/* Shareable invite links — public channels only (a link joiner enters the
             workspace + this channel). The section hides itself for non-workspace-
             admins, since links admit people into the whole workspace. */}
-        {canManage && channel.type === "public" && channel.workspace_id && (
+        {section === "links" && hasLinks && channel.workspace_id && (
           <InviteLinksSection
             workspaceId={channel.workspace_id}
             channelId={channel.channel_id}
@@ -664,51 +697,57 @@ export function ChannelSettingsDialog({
         {/* Danger zone — a two-step inline confirm (no native confirm(), whose
             Enter default runs the destructive "OK"). Cancel leads and takes
             focus; the delete action is never the keyboard default. */}
-        {canManage && (
-          <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-regular font-medium text-content-secondary">Delete channel</p>
-              <p className="text-compact text-content-muted mt-1">Deletes its messages and members too. This cannot be undone.</p>
-            </div>
-            {confirmingDelete ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  action="cancel"
-                  variant="secondary"
-                  controlSize="compact"
-                  disabled={deleting}
-                  onClick={() => setConfirmingDelete(false)}
-                />
-                <Button action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" loading={deleting} onClick={() => void doDelete()} />
-              </div>
-            ) : (
-              <Button content="iconText" action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" className="shrink-0" onClick={() => setConfirmingDelete(true)}>
-                <Trash2 className="w-3.5 h-3.5" />
-              </Button>
-            )}
-          </div>
-        )}
+        {section === "danger" && (
+          <SettingsSection title="Danger zone" icon={ShieldAlert}>
+            <div className="space-y-4">
+              {canManage && (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-regular font-medium text-content-secondary">Delete channel</p>
+                    <p className="mt-1 text-compact text-content-muted">Deletes its messages and members too. This cannot be undone.</p>
+                  </div>
+                  {confirmingDelete ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        action="cancel"
+                        variant="secondary"
+                        controlSize="compact"
+                        disabled={deleting}
+                        onClick={() => setConfirmingDelete(false)}
+                      />
+                      <Button action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" loading={deleting} onClick={() => void doDelete()} />
+                    </div>
+                  ) : (
+                    <Button content="iconText" action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" className="shrink-0" onClick={() => setConfirmingDelete(true)}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              )}
 
-        {/* Leave — only for actual members (the backend blocks the last owner).
-            myRole is undefined for a global admin viewing a channel they're not in. */}
-        {myRole && (
-          <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-regular font-medium text-content-secondary"><HelpLabel help="Remove yourself from this channel.">Leave channel</HelpLabel></p>
+              {/* Leave — only for actual members (the backend blocks the last owner).
+                  myRole is undefined for a global admin viewing a channel they're not in. */}
+              {myRole && (
+                <div className={cn("flex items-center justify-between gap-3", canManage && "border-t border-control/70 pt-4")}>
+                  <div className="min-w-0">
+                    <p className="text-regular font-medium text-content-secondary"><HelpLabel help="Remove yourself from this channel.">Leave channel</HelpLabel></p>
+                  </div>
+                  {confirmingLeave ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button action="cancel" variant="ghost" controlSize="compact" onClick={() => setConfirmingLeave(false)} />
+                      <Button action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" onClick={() => void leave()} />
+                    </div>
+                  ) : (
+                    <Button content="iconText" action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" className="shrink-0" onClick={() => setConfirmingLeave(true)}>
+                      <LogOut className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
-            {confirmingLeave ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <Button action="cancel" variant="ghost" controlSize="compact" onClick={() => setConfirmingLeave(false)} />
-                <Button action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" onClick={() => void leave()} />
-              </div>
-            ) : (
-              <Button content="iconText" action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" className="shrink-0" onClick={() => setConfirmingLeave(true)}>
-                <LogOut className="w-3.5 h-3.5" />
-              </Button>
-            )}
-          </div>
+          </SettingsSection>
         )}
       </div>
-    </Dialog>
+    </FloatPage>
   );
 }

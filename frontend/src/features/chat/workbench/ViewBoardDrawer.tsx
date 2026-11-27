@@ -239,8 +239,8 @@ function ViewBoardDrawerImpl({
       collapsed={state.minimal}
       onToggleCollapsed={state.toggleMinimal}
       spawnKind="viewboard"
-      className="w-[420px] h-[70%]"
-      defaultPosClassName="top-2 left-2"
+      className="w-[min(92vw,680px)] h-[min(78vh,620px)]"
+      defaultPosClassName="top-2 right-2"
       bodyClassName="flex flex-col overflow-hidden p-0 space-y-0"
       primaryNavigation={{
         ariaLabel: "ViewBoard sections",

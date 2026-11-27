@@ -1,5 +1,3 @@
-import { Button as UiButton } from "@/components/ui/button";
-import { ControlTrigger } from "@/components/ui/control-trigger";
 import { useRef, useState } from "react";
 import { FolderOpen, Hash, Lock, LogOut, Mail, Menu, Plus, Radio, Settings } from "lucide-react";
 import toast from "react-hot-toast";
@@ -208,41 +206,39 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
       {/* Workspace header with editorial typography and channel action */}
       <div className="flex h-11 shrink-0 items-center justify-between border-b border-control/80 px-3">
         {onOpenNav && (
-          <UiButton
-            variant="plain"
+          <IconButton
             onClick={onOpenNav}
+            label="Open navigation"
             title="Workspaces & navigation"
-            aria-label="Open navigation"
-            content="icon"
             controlSize="comfortable"
-            className="-ml-2 mr-1 flex items-center justify-center rounded-sm text-content-primary hover:text-content-strong hover:bg-control-hover transition-colors shrink-0"
+            className="-ml-2 mr-1"
           >
             <Menu className={controlIconClasses.comfortable} />
-          </UiButton>
+          </IconButton>
         )}
-        <ControlTrigger
-          controlWidth="fill"
-          onClick={() => canOpenSettings && setWsSettingsOpen(true)}
-          title={canOpenSettings ? "Workspace settings" : undefined}
-          controlSize="regular"
-          className="group flex min-w-0 flex-1 items-center justify-start gap-2 rounded-sm text-left transition-colors hover:bg-control-hover"
-        >
-          <span className="font-serif font-bold tracking-tight truncate text-left text-regular text-content-strong">
-            {workspace?.name ?? "Workspace"}
-          </span>
+        <span className="min-w-0 flex-1 truncate font-serif text-regular font-bold tracking-tight text-content-strong">
+          {workspace?.name ?? "Workspace"}
+        </span>
+        <div className="ml-1 flex shrink-0 items-center gap-1">
           {canOpenSettings && (
-            <Settings className={cn(controlIconClasses.regular, "text-content-muted/70 group-hover:text-content-strong shrink-0 transition-colors")} />
+            <IconButton
+              controlSize="compact"
+              onClick={() => setWsSettingsOpen(true)}
+              label="Workspace settings"
+              title="Workspace settings"
+            >
+              <Settings className={controlIconClasses.compact} />
+            </IconButton>
           )}
-        </ControlTrigger>
-        <IconButton
-          controlSize="compact"
-          onClick={() => setChannelOpen(true)}
-          label="New channel"
-          title="New channel"
-          className="ml-1 text-content-primary hover:text-content-strong hover:bg-control-hover shrink-0"
-        >
-          <Plus className={controlIconClasses.compact} />
-        </IconButton>
+          <IconButton
+            controlSize="compact"
+            onClick={() => setChannelOpen(true)}
+            label="New channel"
+            title="New channel"
+          >
+            <Plus className={controlIconClasses.compact} />
+          </IconButton>
+        </div>
       </div>
 
       {/* Channel and DM list */}

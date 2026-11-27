@@ -51,6 +51,7 @@ import { SectionNav } from "./section-nav";
 import { Select } from "./select";
 import { Separator } from "./separator";
 import { SettingsSection } from "./settings-card";
+import { AutoSaveSection, ExplicitSaveForm } from "./settings-form";
 import { Skeleton } from "./skeleton";
 import { Spinner } from "./spinner";
 import { Stepper } from "./stepper";
@@ -543,6 +544,14 @@ export function UiPyramidGallery() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       <EmptyState icon={Inbox} title="No pending requests" hint="New requests will appear here." />
                       <ErrorState title="Failed to load items" description="Check your network connection." />
+                    </div>
+                    <div className="grid gap-4 md:grid-cols-2 rounded-sm bg-canvas/40 p-4">
+                      <AutoSaveSection title="AutoSaveSection (Default)" saveState="saved" className="border-t-0 pt-0">
+                        <Input defaultValue="Instant save on change / blur" aria-label="Auto-save sample" />
+                      </AutoSaveSection>
+                      <ExplicitSaveForm title="ExplicitSaveForm (High-risk)" dirty onSave={() => {}} onDiscard={() => {}} className="border-t-0 pt-0">
+                        <Input defaultValue="Commits only on Save" aria-label="Explicit save sample" />
+                      </ExplicitSaveForm>
                     </div>
                   </div>
                 </div>

@@ -19,8 +19,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
       className={cn(
         "w-full text-content-primary placeholder:text-content-muted transition-shadow",
         variant === "plain"
-          ? "bg-transparent ring-0 border-0 rounded-none px-2 focus:bg-control/40 focus:ring-1 focus:ring-content-strong/40"
-          : "rounded-sm px-3 bg-control/60 ring-1 ring-inset ring-zinc-700/60 focus:ring-1 focus:ring-content-strong/50",
+          ? "bg-transparent ring-0 border-0 rounded-none px-2 focus:bg-control/40 focus:ring-1 focus:ring-inset focus:ring-content-strong/40"
+          : "rounded-sm border-0 px-3 bg-control/60 ring-0 hover:bg-control-hover focus:ring-1 focus:ring-inset focus:ring-content-strong/50",
         controlHeightClasses[size],
         "text-comfortable md:text-regular",
         "focus:outline-none",

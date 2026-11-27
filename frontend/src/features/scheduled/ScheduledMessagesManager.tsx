@@ -263,7 +263,7 @@ export function ScheduledMessagesManager() {
       <AsyncContent loading={loading} error={loadError} onRetry={() => void reload()}>
       <ItemSection
         label="Tasks"
-        presentationLevel="max"
+        presentationLevel="medium"
         controlSize="regular"
         action={<IconButton label="New scheduled task" controlSize="compact" onClick={() => openForm(emptyForm())}><Plus className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>}
       >
@@ -376,7 +376,7 @@ export function ScheduledMessagesManager() {
 
       {history && <Dialog title={`${history.task.title} · Run history`} onClose={() => setHistory(null)} maxWidth="max-w-lg">
         <div className="p-5">
-          <ItemSection label="Recent runs" presentationLevel="max" controlSize="regular">
+          <ItemSection label="Recent runs" presentationLevel="medium" controlSize="regular">
             {history.runs.map((run) => <WorkbenchItem
               key={run.id}
               title={run.status === "succeeded" ? "Message sent" : run.status === "failed" ? "Run failed" : "Running"}

@@ -309,6 +309,7 @@ export function BotPermissionGrantsSection({ botId }: { botId: string }) {
       )}
       presentationLevel="medium"
       controlSize="regular"
+      className="border-t border-zinc-600/70 pt-5"
       maxItems={query.trim() || mode.kind !== "browse" ? undefined : 6}
     >
       {mode.kind === "add" && editor("add")}
