@@ -255,10 +255,7 @@ export function ActivityStackTopology({
         const rawShape = stack.meta?.shape;
         const shape: TopologyNodeShape =
           rawShape === "card" || rawShape === "outline" ? rawShape : "badge";
-        const effectiveStatus =
-          typeof stack.meta?.status === "string" && stack.meta.status.trim()
-            ? stack.meta.status.trim()
-            : stack.status;
+        const effectiveStatus = stack.status;
         return {
           id: stack.id,
           label: stack.title,
@@ -642,7 +639,7 @@ export function ActivityStackTopology({
                 ]),
               ).map((key) => {
                 const rawExisting =
-                  key === "status" && !activeStack.meta?.status
+                  key === "status"
                     ? activeStack.status
                     : activeStack.meta?.[key];
                 const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
@@ -737,11 +734,29 @@ export function ActivityStackTopology({
                         setMetaDrafts((d) => ({ ...d, [key]: e.target.value }))
                       }
                       onBlur={async () => {
-                        const raw = (metaDrafts[key] ?? formatMetaValue(rawExisting)).trim();
-                        const parsed: unknown =
-                          key === "tags"
-                            ? raw.split(",").map((s) => s.trim()).filter(Boolean)
-                            : raw || null;
+                        const existingFormatted = formatMetaValue(rawExisting).trim();
+                        if (metaDrafts[key] === undefined) return;
+                        const raw = metaDrafts[key].trim();
+                        if (raw === existingFormatted) return;
+                        let parsed: unknown;
+                        if (key === "tags") {
+                          parsed = raw.split(",").map((s) => s.trim()).filter(Boolean);
+                        } else if (!raw) {
+                          parsed = null;
+                        } else if (typeof rawExisting === "number") {
+                          const num = Number(raw);
+                          parsed = Number.isFinite(num) ? num : raw;
+                        } else if (typeof rawExisting === "boolean") {
+                          parsed = raw === "true" ? true : raw === "false" ? false : raw;
+                        } else if (typeof rawExisting === "object" && rawExisting !== null) {
+                          try {
+                            parsed = JSON.parse(raw);
+                          } catch {
+                            parsed = raw;
+                          }
+                        } else {
+                          parsed = raw;
+                        }
                         await onUpdateStack(activeStack.id, {
                           meta_patch: { [key]: parsed },
                           expected_revision: activeStack.revision,

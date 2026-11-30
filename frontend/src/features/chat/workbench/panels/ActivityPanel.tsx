@@ -144,10 +144,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   const filteredStacks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stacks.filter((s) => {
-      const effectiveStatus =
-        typeof s.meta?.status === "string" && s.meta.status.trim()
-          ? s.meta.status.trim()
-          : s.status;
+      const effectiveStatus = s.status;
       if (typeFilter !== "all" && s.type_key !== typeFilter) return false;
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
       if (priorityFilter !== "all" && s.meta?.priority !== priorityFilter) return false;

@@ -1,7 +1,7 @@
 import { Input as UiInput } from "@/components/ui/input";
 import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { AlertTriangle, Bug, ClipboardList, Code2, Hash, Layers, Link2, Loader2, LogOut, MessageSquare, Mic, MicOff, Plus, Rocket, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Users, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -164,6 +164,8 @@ export function ChannelSettingsDialog({
     }, 250);
     return () => clearTimeout(t);
   }, [query, channel.channel_id]);
+
+  const skipBlurSaveRef = useRef(false);
 
   async function saveName() {
     const trimmed = name.trim();
@@ -403,10 +405,20 @@ export function ChannelSettingsDialog({
                         value={name}
                         disabled={savingMeta}
                         onChange={(e) => setName(e.target.value)}
-                        onBlur={() => void saveName()}
+                        onBlur={() => {
+                          if (skipBlurSaveRef.current) {
+                            skipBlurSaveRef.current = false;
+                            return;
+                          }
+                          void saveName();
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") e.currentTarget.blur();
-                          if (e.key === "Escape") { setName(savedMeta.name); e.currentTarget.blur(); }
+                          if (e.key === "Escape") {
+                            skipBlurSaveRef.current = true;
+                            setName(savedMeta.name);
+                            e.currentTarget.blur();
+                          }
                         }}
                         controlSize="compact"
                         className="min-w-0 flex-1"
@@ -462,10 +474,20 @@ export function ChannelSettingsDialog({
                       placeholder="Add a purpose…"
                       disabled={savingMeta}
                       onChange={(e) => setPurpose(e.target.value)}
-                      onBlur={() => void savePurpose()}
+                      onBlur={() => {
+                        if (skipBlurSaveRef.current) {
+                          skipBlurSaveRef.current = false;
+                          return;
+                        }
+                        void savePurpose();
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") e.currentTarget.blur();
-                        if (e.key === "Escape") { setPurpose(savedMeta.purpose); e.currentTarget.blur(); }
+                        if (e.key === "Escape") {
+                          skipBlurSaveRef.current = true;
+                          setPurpose(savedMeta.purpose);
+                          e.currentTarget.blur();
+                        }
                       }}
                       controlSize="compact"
                     />
