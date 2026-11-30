@@ -139,24 +139,21 @@ test("Activity page and dialog share the invitation view, and audit failure is n
 });
 
 
-test("permission drafts survive section and bot switching, and cancel resets them", async ({ page }) => {
+test("permission sections and bot switching load independent social access policies", async ({ page }) => {
   const state = await installFixture(page);
   await page.goto(fixture("/permissions"));
-  await page.getByRole("button", { name: "Edit social policy", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Public", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.getByRole("radio", { name: "Private", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "Private", exact: true })).toHaveAttribute("aria-checked", "true");
   const nav = page.getByRole("navigation", { name: "Permission sections" });
   await nav.getByRole("button", { name: "Operational", exact: true }).click();
   await nav.getByRole("button", { name: "Social", exact: true }).click();
-  await expect(page.getByRole("radio", { name: "Private", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radiogroup", { name: "Bot discovery", exact: true })).toBeVisible();
   await page.getByLabel("Bot", { exact: true }).selectOption("bot-2");
-  await page.getByRole("button", { name: "Edit social policy", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Public", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.getByLabel("Bot", { exact: true }).selectOption("bot-1");
-  await expect(page.getByRole("radio", { name: "Private", exact: true })).toHaveAttribute("aria-checked", "true");
-  await page.getByRole("button", { name: "Cancel editing social policy", exact: true }).click();
-  await page.getByRole("button", { name: "Edit social policy", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Public", exact: true })).toHaveAttribute("aria-checked", "true");
-  expect(state.writes).toEqual([]);
+  expect(state.writes.some((w) => w.endsWith("/bots/bot-1/social-policy"))).toBe(true);
   expect(state.errors).toEqual([]);
 });
 
