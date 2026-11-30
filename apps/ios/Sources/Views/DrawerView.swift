@@ -90,7 +90,10 @@ struct DrawerView: View {
             }
         }
         .sheet(isPresented: $showNew) {
-            NewConversationSheet(startAsDM: newAsDM)
+            NewConversationSheet(startAsDM: newAsDM) { channel in
+                let workspaceName = shell.workspaces.first(where: { $0.workspaceId == channel.workspaceId })?.name
+                convo.insert(channel, workspaceName: workspaceName)
+            }
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }

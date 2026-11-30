@@ -19,26 +19,23 @@ struct SettingsView: View {
     @State private var showDeleteAccount = false
     @State private var showWorkspaceAdmin = false
     @State private var showAccountSessions = false
-    @State private var showProfileEdit = false
     @State private var showSwitchServerConfirm = false
     @State private var appleIdentity: ExternalIdentityStatusDto?
     @State private var googleIdentity: ExternalIdentityStatusDto?
     @State private var githubIdentity: ExternalIdentityStatusDto?
 
     var body: some View {
-        List {
-            profileSection
-            serverSection
-            securitySection
-            signInMethodsSection
-            privacySection
-            sessionSection
-            legalSection
+        ScreenScaffold(title: "Settings", titleDisplayMode: .inline) {
+            CheersGroupedList {
+                ProfileSectionView(header: sectionHeader("Profile"))
+                serverSection
+                securitySection
+                signInMethodsSection
+                privacySection
+                sessionSection
+                legalSection
+            }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgApp)
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog(
             "Sign out of Cheers?",
             isPresented: $showSignOutConfirm,
@@ -81,25 +78,12 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showAccountSessions) { AccountSessionsSheet() }
-        .sheet(isPresented: $showProfileEdit) { ProfileEditSheet() }
         .task {
-            await refreshProfileSummary()
             await refreshSignInMethodsSummary()
         }
         .onAppear {
             Task { await refreshSignInMethodsSummary() }
         }
-    }
-
-    private var displayName: String {
-        let session = app.session
-        if let name = session?.displayName, !name.isEmpty { return name }
-        return session?.username ?? "Unknown"
-    }
-
-    private func refreshProfileSummary() async {
-        guard let api = app.api, let profile = try? await api.getMe() else { return }
-        app.applyProfile(displayName: profile.displayName, avatarURL: profile.avatarURL)
     }
 
     private func refreshSignInMethodsSummary() async {
@@ -122,55 +106,6 @@ struct SettingsView: View {
             return (appleIdentity == nil && googleIdentity == nil && githubIdentity == nil) ? "" : "None"
         }
         return linked.joined(separator: ", ")
-    }
-
-    private var profileSection: some View {
-        Section {
-            Button { showProfileEdit = true } label: {
-                HStack(spacing: 14) {
-                    AvatarView(
-                        seedId: app.session?.userId ?? "?",
-                        name: displayName,
-                        size: 52,
-                        imageURL: app.resolveServerResourceURL(app.session?.avatarURL)
-                    )
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(displayName)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                        if let username = app.session?.username {
-                            Text(username)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.textMuted)
-                        }
-                        Text("Edit profile")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.accent)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.textFaint)
-                }
-                .padding(.vertical, 4)
-            }
-            .listRowBackground(Theme.bgSurface)
-
-            LabeledContent {
-                Text(app.session?.userId ?? "—")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            } label: {
-                Text("User ID")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textBody)
-            }
-            .listRowBackground(Theme.bgSurface)
-        } header: {
-            sectionHeader("Profile")
-        }
     }
 
     private var serverSection: some View {
@@ -405,90 +340,185 @@ extension PhotosPickerItem {
 
 // MARK: - Profile edit
 
-private struct ProfileEditSheet: View {
+private struct ProfileSectionView<Header: View>: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
+    let header: Header
+
+    private enum Field: Hashable {
+        case displayName, statusEmoji, statusText, bio
+    }
+
+    private struct SavedFields: Equatable {
+        var displayName = ""
+        var statusEmoji = ""
+        var statusText = ""
+        var bio = ""
+    }
 
     @State private var displayName = ""
     @State private var statusEmoji = ""
     @State private var statusText = ""
     @State private var bio = ""
+    @State private var savedFields = SavedFields()
+    @State private var hasLoaded = false
     @State private var avatarURL: URL?
     @State private var pickerItem: PhotosPickerItem?
-    @State private var isLoading = true
-    @State private var isSaving = false
     @State private var isUploadingAvatar = false
+    @State private var isSaving = false
+    @State private var savedRecently = false
+    @State private var copiedUserId = false
     @State private var errorText: String?
+    @FocusState private var focusedField: Field?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if isLoading {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else {
-                    Section {
-                        HStack(spacing: 14) {
-                            AvatarView(
-                                seedId: app.session?.userId ?? "?",
-                                name: displayName.isEmpty ? app.session?.username : displayName,
-                                size: 64,
-                                imageURL: avatarURL
-                            )
-                            VStack(alignment: .leading, spacing: 8) {
-                                PhotosPicker(selection: $pickerItem, matching: .images) {
-                                    Text(isUploadingAvatar ? "Uploading…" : "Change photo")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.accent)
-                                }
-                                .disabled(isUploadingAvatar)
-                                .helpExplanation("JPEG or PNG, used across Cheers clients.")
-
-                            }
-                        }
-                        .padding(.vertical, 4)
-
-                        TextField("Display name", text: $displayName)
-                        TextField("Status emoji", text: $statusEmoji)
-                            .textInputAutocapitalization(.never)
-                        TextField("Status text", text: $statusText)
-                        TextField("Bio", text: $bio, axis: .vertical)
-                            .lineLimit(3...6)
+        Section {
+            HStack(spacing: 14) {
+                AvatarView(
+                    seedId: app.session?.userId ?? "?",
+                    name: resolvedDisplayName,
+                    size: 52,
+                    imageURL: avatarURL ?? app.resolveServerResourceURL(app.session?.avatarURL)
+                )
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(resolvedDisplayName)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                    if let username = app.session?.username {
+                        Text(username)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textMuted)
                     }
-                    if let errorText {
-                        Section {
-                            Text(errorText).foregroundStyle(Theme.danger)
-                        }
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        Text(isUploadingAvatar ? "Uploading…" : "Change photo")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Theme.accent)
                     }
+                    .disabled(isUploadingAvatar)
+                    .helpExplanation("JPEG or PNG, used across Cheers clients.")
+                }
+                Spacer()
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(Theme.bgSurface)
+
+            LabeledContent("Display name") {
+                TextField("Display name", text: $displayName)
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .displayName)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            LabeledContent("Status emoji") {
+                TextField("Optional", text: $statusEmoji)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .focused($focusedField, equals: .statusEmoji)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            LabeledContent("Status") {
+                TextField("What's on your mind?", text: $statusText)
+                    .multilineTextAlignment(.trailing)
+                    .focused($focusedField, equals: .statusText)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Bio")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                TextField("A short note about you", text: $bio, axis: .vertical)
+                    .lineLimit(2...5)
+                    .focused($focusedField, equals: .bio)
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            Button {
+                guard let userId = app.session?.userId else { return }
+                UIPasteboard.general.string = userId
+                copiedUserId = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copiedUserId = false
+                }
+            } label: {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Text(app.session?.userId ?? "—")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Image(systemName: copiedUserId ? "checkmark" : "doc.on.doc")
+                            .font(.caption)
+                            .foregroundStyle(copiedUserId ? Theme.online : Theme.textFaint)
+                    }
+                } label: {
+                    Text("User ID")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textBody)
                 }
             }
-            .navigationTitle("Edit profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await save() } }
-                        .disabled(isLoading || isSaving || isUploadingAvatar)
-                }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Copy User ID")
+            .listRowBackground(Theme.bgSurface)
+        } header: {
+            header
+        } footer: {
+            if let errorText {
+                Text(errorText)
+                    .font(.caption)
+                    .foregroundStyle(Theme.danger)
+            } else if isSaving {
+                Text("Saving…")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textFaint)
+            } else if savedRecently {
+                Text("Saved")
+                    .font(.caption)
+                    .foregroundStyle(Theme.online)
             }
-            .task { await load() }
-            .onChange(of: pickerItem) { _, item in
-                guard let item else { return }
-                Task { await uploadAvatar(from: item) }
+        }
+        .task { await load() }
+        .onChange(of: focusedField) { previous, next in
+            if previous != nil && next != previous {
+                Task { await saveIfChanged() }
             }
+        }
+        .onChange(of: pickerItem) { _, item in
+            guard let item else { return }
+            Task { await uploadAvatar(from: item) }
         }
     }
 
+    private var resolvedDisplayName: String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let name = app.session?.displayName, !name.isEmpty { return name }
+        return app.session?.username ?? "Unknown"
+    }
+
     private func load() async {
-        isLoading = true
-        defer { isLoading = false }
         do {
             let me = try await app.api?.getMe()
-            displayName = me?.displayName ?? app.session?.displayName ?? ""
-            statusEmoji = me?.statusEmoji ?? ""
-            statusText = me?.statusText ?? ""
-            bio = me?.bio ?? ""
+            let loaded = SavedFields(
+                displayName: me?.displayName ?? app.session?.displayName ?? "",
+                statusEmoji: me?.statusEmoji ?? "",
+                statusText: me?.statusText ?? "",
+                bio: me?.bio ?? ""
+            )
+            displayName = loaded.displayName
+            statusEmoji = loaded.statusEmoji
+            statusText = loaded.statusText
+            bio = loaded.bio
+            savedFields = loaded
+            hasLoaded = true
             avatarURL = app.resolveServerResourceURL(me?.avatarURL)
             if let me {
                 app.applyProfile(displayName: me.displayName, avatarURL: me.avatarURL)
@@ -519,23 +549,37 @@ private struct ProfileEditSheet: View {
         }
     }
 
-    private func save() async {
+    private func saveIfChanged() async {
+        guard hasLoaded, !isSaving else { return }
+        let next = SavedFields(
+            displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+            statusEmoji: statusEmoji.trimmingCharacters(in: .whitespacesAndNewlines),
+            statusText: statusText.trimmingCharacters(in: .whitespacesAndNewlines),
+            bio: bio.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        guard next != savedFields else { return }
         isSaving = true
+        errorText = nil
         defer { isSaving = false }
         do {
             let me = try await app.api?.updateMe(
-                displayName: displayName,
-                bio: bio,
-                statusText: statusText,
-                statusEmoji: statusEmoji
+                displayName: next.displayName,
+                bio: next.bio,
+                statusText: next.statusText,
+                statusEmoji: next.statusEmoji
             )
+            savedFields = next
             app.applyProfile(
-                displayName: me?.displayName ?? displayName,
+                displayName: me?.displayName ?? next.displayName,
                 avatarURL: me?.avatarURL ?? app.session?.avatarURL
             )
-            dismiss()
+            savedRecently = true
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                savedRecently = false
+            }
         } catch {
-            errorText = error.localizedDescription
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 /// Fleet — bot roster + create/manage. Approvals live in Activity
 /// (`docs/arch/CLIENT_NAV_IA.md` §5); this screen deep-links when any are pending.
 struct FleetView: View {
-    private enum Section: String, CaseIterable, Identifiable {
+    private enum FleetTab: String, CaseIterable, Identifiable {
         case overview = "Overview", bots = "Bots", hosts = "Hosts", audit = "Audit"
         var id: String { rawValue }
     }
@@ -15,7 +15,7 @@ struct FleetView: View {
     @State private var selectedBot: BotDto?
     @State private var searchText = ""
     @State private var searchPresented = false
-    @State private var section: Section = .overview
+    @State private var section: FleetTab = .overview
 
     private var filteredBots: [BotDto] {
         guard !searchText.isEmpty else { return model.bots }
@@ -27,9 +27,9 @@ struct FleetView: View {
 
     var body: some View {
         ScreenScaffold(title: "Fleet", titleDisplayMode: .inline) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if activity.pending.count > 0 {
+            CheersGroupedList {
+                if activity.pending.count > 0 {
+                    Section {
                         Button { shell.push(.activity) } label: {
                             CheersOperationsItem(row: CheersItemRow(
                                 title: "\(activity.pending.count) waiting on you",
@@ -41,38 +41,38 @@ struct FleetView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                }
 
-                    Picker("Fleet section", selection: $section) {
-                        ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.vertical, 4)
-
-                    switch section {
-                    case .overview:
-                        sectionHeader("Status")
+                switch section {
+                case .overview:
+                    Section("Status") {
                         summaryStrip.padding(.vertical, 2)
-                        sectionHeader("Recent bots")
+                    }
+                    Section("Recent bots") {
                         botList(Array(filteredBots.prefix(5)))
-                        if !model.auditEvents.isEmpty {
-                            sectionHeader("Recent events")
+                    }
+                    if !model.auditEvents.isEmpty {
+                        Section("Recent events") {
                             ForEach(model.auditEvents.prefix(5)) { auditRow($0) }
                         }
-                    case .bots:
-                        sectionHeader("Bots")
+                    }
+                case .bots:
+                    Section("Bots") {
                         botList(filteredBots)
-                    case .hosts:
-                        sectionHeader("Registered hosts")
+                    }
+                case .hosts:
+                    Section("Registered hosts") {
                         if model.hosts.isEmpty {
                             ContentUnavailableView {
                                 Label("No hosts", systemImage: "laptopcomputer")
                                     .helpExplanation("Add one to choose where a bot runs.")
-                }
+                            }
                         } else {
                             ForEach(model.hosts) { hostRow($0) }
                         }
-                    case .audit:
-                        sectionHeader("Audit timeline")
+                    }
+                case .audit:
+                    Section("Audit timeline") {
                         if model.auditEvents.isEmpty {
                             ContentUnavailableView("No audit events", systemImage: "clock.arrow.circlepath")
                         } else {
@@ -80,10 +80,16 @@ struct FleetView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
             }
             .refreshable { await model.load(); await activity.loadInvites() }
+        } header: {
+            Picker("Fleet section", selection: $section) {
+                ForEach(FleetTab.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Theme.space4)
+            .padding(.top, Theme.space2)
+            .padding(.bottom, Theme.space1)
         }
         .searchable(
             text: $searchText,

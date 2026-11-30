@@ -4,6 +4,7 @@ import SwiftUI
 /// (pick a friend or bot → POST /channels/dm). On success it opens the conversation.
 struct NewConversationSheet: View {
     let startAsDM: Bool
+    var onCreated: ((ChannelDto) -> Void)? = nil
     @Environment(AppModel.self) private var app
     @Environment(ShellModel.self) private var shell
     @Environment(\.dismiss) private var dismiss
@@ -99,6 +100,7 @@ struct NewConversationSheet: View {
         Task {
             do {
                 let channel = try await create(api)
+                onCreated?(channel)
                 dismiss()
                 shell.openChat(channel)
             } catch {
