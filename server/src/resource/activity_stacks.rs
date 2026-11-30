@@ -9,7 +9,9 @@ use crate::domain::activity_stacks::{
 };
 use crate::errors::AppError;
 
-use super::{authorize_channel_read, authorize_channel_write, resource_error, Principal, ResourceResult};
+use super::{
+    authorize_channel_read, authorize_channel_write, resource_error, Principal, ResourceResult,
+};
 
 fn map_app_error(err: AppError) -> (String, String) {
     match err {
@@ -41,7 +43,10 @@ fn parse_meta_value(v: Option<&Value>) -> Result<Option<Value>, (String, String)
             }
             Ok(Some(parsed))
         }
-        Some(_) => Err(resource_error("BAD_REQUEST", "meta must be a JSON object or JSON string")),
+        Some(_) => Err(resource_error(
+            "BAD_REQUEST",
+            "meta must be a JSON object or JSON string",
+        )),
     }
 }
 

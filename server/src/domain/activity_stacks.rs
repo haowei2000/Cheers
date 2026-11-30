@@ -155,7 +155,14 @@ fn default_relation() -> String {
 
 const VALID_STATUSES: &[&str] = &["active", "blocked", "done", "archived"];
 const VALID_TONES: &[&str] = &["neutral", "accent", "success", "warning", "danger"];
-const VALID_NODE_KINDS: &[&str] = &["message", "trace", "artifact", "discussion", "session", "note"];
+const VALID_NODE_KINDS: &[&str] = &[
+    "message",
+    "trace",
+    "artifact",
+    "discussion",
+    "session",
+    "note",
+];
 const VALID_ATTRIBUTION_SOURCES: &[&str] = &["manual", "ai_tool", "auto"];
 
 /// Apply an RFC 7396 JSON Merge Patch onto a JSON object.
@@ -167,7 +174,9 @@ pub fn merge_meta_object(existing: &Value, patch: &Value) -> Result<Value, AppEr
     for (k, v) in patch_obj {
         let key = k.trim();
         if key.is_empty() || key.len() > 64 {
-            return Err(AppError::BadRequest("meta key must be 1..64 characters".into()));
+            return Err(AppError::BadRequest(
+                "meta key must be 1..64 characters".into(),
+            ));
         }
         if v.is_null() {
             base.remove(key);
@@ -177,7 +186,9 @@ pub fn merge_meta_object(existing: &Value, patch: &Value) -> Result<Value, AppEr
     }
     let out = Value::Object(base);
     if out.to_string().len() > 32_768 {
-        return Err(AppError::BadRequest("meta payload exceeds 32 KB limit".into()));
+        return Err(AppError::BadRequest(
+            "meta payload exceeds 32 KB limit".into(),
+        ));
     }
     Ok(out)
 }
@@ -190,7 +201,9 @@ fn validate_meta_object(meta: Option<Value>) -> Result<Value, AppError> {
                 return Err(AppError::BadRequest("meta must be a JSON object".into()));
             }
             if v.to_string().len() > 32_768 {
-                return Err(AppError::BadRequest("meta payload exceeds 32 KB limit".into()));
+                return Err(AppError::BadRequest(
+                    "meta payload exceeds 32 KB limit".into(),
+                ));
             }
             Ok(v)
         }
@@ -219,7 +232,9 @@ pub async fn create_type(
     let key = input.key.trim().to_lowercase();
     if key.is_empty()
         || key.len() > 64
-        || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        || !key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
     {
         return Err(AppError::BadRequest(
             "type key must be 1..64 ASCII alphanumeric, '_' or '-' characters".into(),
@@ -227,7 +242,9 @@ pub async fn create_type(
     }
     let label = input.label.trim();
     if label.is_empty() || label.len() > 128 {
-        return Err(AppError::BadRequest("type label must be 1..128 characters".into()));
+        return Err(AppError::BadRequest(
+            "type label must be 1..128 characters".into(),
+        ));
     }
     let tone = input.color_tone.trim().to_lowercase();
     if !VALID_TONES.contains(&tone.as_str()) {
@@ -237,9 +254,12 @@ pub async fn create_type(
     if icon.is_empty() || icon.len() > 64 {
         return Err(AppError::BadRequest("invalid icon".into()));
     }
-    let meta_keys = json!(input
-        .recommended_meta_keys
-        .unwrap_or_else(|| vec!["owner".into(), "priority".into(), "tags".into(), "summary".into()]));
+    let meta_keys = json!(input.recommended_meta_keys.unwrap_or_else(|| vec![
+        "owner".into(),
+        "priority".into(),
+        "tags".into(),
+        "summary".into()
+    ]));
 
     let id = Uuid::new_v4().to_string();
     let row = sqlx::query_as::<_, StackTypeRow>(
@@ -375,7 +395,9 @@ pub async fn create_stack(
     }
     let title = input.title.trim();
     if title.is_empty() || title.len() > 256 {
-        return Err(AppError::BadRequest("stack title must be 1..256 characters".into()));
+        return Err(AppError::BadRequest(
+            "stack title must be 1..256 characters".into(),
+        ));
     }
     let status = input.status.trim().to_lowercase();
     if !VALID_STATUSES.contains(&status.as_str()) {
@@ -433,7 +455,9 @@ pub async fn update_stack(
         Some(t) => {
             let trimmed = t.trim().to_string();
             if trimmed.is_empty() || trimmed.len() > 256 {
-                return Err(AppError::BadRequest("stack title must be 1..256 characters".into()));
+                return Err(AppError::BadRequest(
+                    "stack title must be 1..256 characters".into(),
+                ));
             }
             trimmed
         }
@@ -515,7 +539,9 @@ pub async fn attach_item(
     }
     let target_id = input.target_id.trim();
     if target_id.is_empty() || target_id.len() > 128 {
-        return Err(AppError::BadRequest("target_id must be 1..128 characters".into()));
+        return Err(AppError::BadRequest(
+            "target_id must be 1..128 characters".into(),
+        ));
     }
     let attr = input.attribution_source.trim().to_lowercase();
     if !VALID_ATTRIBUTION_SOURCES.contains(&attr.as_str()) {
@@ -524,13 +550,12 @@ pub async fn attach_item(
     let meta = validate_meta_object(input.meta)?;
 
     // Verify stack exists in channel.
-    let exists: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM activity_stacks WHERE channel_id = $1 AND id = $2",
-    )
-    .bind(channel_id)
-    .bind(stack_id)
-    .fetch_optional(db)
-    .await?;
+    let exists: Option<String> =
+        sqlx::query_scalar("SELECT id FROM activity_stacks WHERE channel_id = $1 AND id = $2")
+            .bind(channel_id)
+            .bind(stack_id)
+            .fetch_optional(db)
+            .await?;
     if exists.is_none() {
         return Err(AppError::NotFound);
     }
@@ -597,7 +622,9 @@ pub async fn link_items(
     }
     let relation = input.relation.trim().to_lowercase();
     if relation.is_empty() || relation.len() > 64 {
-        return Err(AppError::BadRequest("relation must be 1..64 characters".into()));
+        return Err(AppError::BadRequest(
+            "relation must be 1..64 characters".into(),
+        ));
     }
     let meta = validate_meta_object(input.meta)?;
 
@@ -633,18 +660,12 @@ pub async fn link_items(
     Ok(row)
 }
 
-pub async fn unlink_items(
-    db: &PgPool,
-    channel_id: &str,
-    link_id: &str,
-) -> Result<(), AppError> {
-    let result = sqlx::query(
-        "DELETE FROM activity_stack_links WHERE channel_id = $1 AND id = $2",
-    )
-    .bind(channel_id)
-    .bind(link_id)
-    .execute(db)
-    .await?;
+pub async fn unlink_items(db: &PgPool, channel_id: &str, link_id: &str) -> Result<(), AppError> {
+    let result = sqlx::query("DELETE FROM activity_stack_links WHERE channel_id = $1 AND id = $2")
+        .bind(channel_id)
+        .bind(link_id)
+        .execute(db)
+        .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
@@ -652,10 +673,7 @@ pub async fn unlink_items(
 }
 
 /// Pure matcher for deterministic auto-attribution based on active stack titles or `meta.tags`.
-pub fn match_stack_ids_by_text(
-    text: &str,
-    stacks: &[(String, String, Value)],
-) -> Vec<String> {
+pub fn match_stack_ids_by_text(text: &str, stacks: &[(String, String, Value)]) -> Vec<String> {
     let lower = text.to_lowercase();
     if lower.trim().is_empty() {
         return Vec::new();
@@ -671,7 +689,10 @@ pub fn match_stack_ids_by_text(
                 arr.iter()
                     .filter_map(|t| t.as_str())
                     .map(|t| t.trim().to_lowercase())
-                    .any(|tag| tag.chars().count() >= 3 && (lower.contains(&format!("#{tag}")) || lower.contains(&tag)))
+                    .any(|tag| {
+                        tag.chars().count() >= 3
+                            && (lower.contains(&format!("#{tag}")) || lower.contains(&tag))
+                    })
             });
         if title_hit || tag_hit {
             matched.push(id.clone());
