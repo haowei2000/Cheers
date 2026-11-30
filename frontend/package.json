@@ -57,7 +57,7 @@
     "react-router-dom": "^7.18.2",
     "remark-gfm": "^4.0.0",
     "simple-icons": "^16.38.1",
-    "tailwind-merge": "^3.7.0",
+    "tailwind-merge": "^3.7.1",
     "workbox-window": "^7.4.1",
     "yaml": "^2.9.0",
     "zod": "^4.6.7",
