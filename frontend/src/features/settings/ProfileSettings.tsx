@@ -8,10 +8,11 @@ import { AvatarUpload } from "@/components/ui/AvatarUpload";
 import { ErrorState } from "@/components/ui/error-state";
 import { Field, SectionHead } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
-import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { Input } from "@/components/ui/input";
-import { ItemList, OperationsItem } from "@/components/ui/item";
+import { EntityItem, ItemList, OperationsItem } from "@/components/ui/item";
 import { OverflowText } from "@/components/ui/overflow-text";
+import { Separator } from "@/components/ui/separator";
+import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuthStore } from "@/stores/authStore";
 import { queryKeys } from "@/lib/queryClient";
@@ -50,7 +51,8 @@ export function ProfileEditCard() {
   const [statusText, setStatusText] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [saveState, setSaveState] = useState<AutoSaveState>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [savedProfile, setSavedProfile] = useState({
     displayName: "",
@@ -61,7 +63,7 @@ export function ProfileEditCard() {
 
   useEffect(() => {
     const me = profile.data;
-    if (!me || editing) return;
+    if (!me) return;
     setDisplayName(me.display_name ?? "");
     setStatusEmoji(me.status_emoji ?? "");
     setStatusText(me.status_text ?? "");
@@ -69,7 +71,7 @@ export function ProfileEditCard() {
     setSavedProfile(savedFields(me));
     setAvatarUrl(me.avatar_url ?? null);
     syncAuthUser(me, setAuth, token);
-  }, [editing, profile.data, setAuth, token]);
+  }, [profile.data, setAuth, token]);
 
   const saveProfile = useMutation({
     mutationFn: updateMe,
@@ -80,18 +82,30 @@ export function ProfileEditCard() {
   });
 
   async function save() {
+    if (!profile.isSuccess || saveProfile.isPending) return;
+    const next = {
+      display_name: displayName.trim(),
+      status_emoji: statusEmoji.trim(),
+      status_text: statusText.trim(),
+      bio: bio.trim(),
+    };
+    if (
+      next.display_name === savedProfile.displayName &&
+      next.status_emoji === savedProfile.statusEmoji &&
+      next.status_text === savedProfile.statusText &&
+      next.bio === savedProfile.bio
+    ) {
+      return;
+    }
+    setSaveState("saving");
+    setSaveError(null);
     try {
-      const me = await saveProfile.mutateAsync({
-        display_name: displayName.trim(),
-        status_emoji: statusEmoji.trim(),
-        status_text: statusText.trim(),
-        bio: bio.trim(),
-      });
+      const me = await saveProfile.mutateAsync(next);
       setSavedProfile(savedFields(me));
-      setEditing(false);
-      toast.success("Profile saved");
+      setSaveState("saved");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to save profile");
+      setSaveError(e instanceof Error ? e.message : "Failed to save profile");
+      setSaveState("error");
     }
   }
 
@@ -111,7 +125,6 @@ export function ProfileEditCard() {
   if (profile.isError) {
     return (
       <ErrorState
-        className="rounded-sm bg-zinc-900"
         title="Couldn't load your profile"
         description="Editing is disabled until it loads so your saved details aren't overwritten. Check your connection and try again."
         action={{ label: "Retry", onClick: () => void profile.refetch() }}
@@ -120,14 +133,6 @@ export function ProfileEditCard() {
   }
 
   const handle = user?.username ?? user?.user_id?.slice(0, 8);
-
-  function cancelEditing() {
-    setDisplayName(savedProfile.displayName);
-    setStatusEmoji(savedProfile.statusEmoji);
-    setStatusText(savedProfile.statusText);
-    setBio(savedProfile.bio);
-    setEditing(false);
-  }
 
   async function copyUserId() {
     if (!user?.user_id) return;
@@ -142,43 +147,37 @@ export function ProfileEditCard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex min-w-0 items-center gap-3 border-b border-zinc-600/70 pb-4">
-        <AvatarUpload
-          name={displayName || user?.username}
-          id={user?.user_id}
-          src={avatarUrl}
-          size="regular"
-          onUpload={handleAvatarUpload}
+      <div className="space-y-2">
+        <EntityItem
+          leading={
+            <AvatarUpload
+              name={displayName || user?.username}
+              id={user?.user_id}
+              src={avatarUrl}
+              size="regular"
+              onUpload={handleAvatarUpload}
+            />
+          }
+          title={
+            <>
+              {statusEmoji && <span className="mr-1">{statusEmoji}</span>}
+              {displayName || user?.username || "Unknown"}
+            </>
+          }
+          subtitle={`@${handle}${statusText ? ` · ${statusText}` : ""}`}
         />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-utility text-regular font-semibold text-content-primary">
-            {statusEmoji && <span className="mr-1">{statusEmoji}</span>}
-            {displayName || user?.username || "Unknown"}
-          </p>
-          <p className="truncate font-utility text-compact text-content-muted">
-            @{handle}
-            {statusText ? ` · ${statusText}` : ""}
-          </p>
-        </div>
-        <InlineEditActions
-          label="profile"
-          editing={editing}
-          saving={saveProfile.isPending}
-          disabled={!profile.isSuccess}
-          controlSize="regular"
-          onEdit={() => setEditing(true)}
-          onSave={() => void save()}
-          onCancel={cancelEditing}
-        />
+        <Separator />
       </div>
 
-      {editing ? (
+      <AutoSaveSection title="Profile details" saveState={saveState} error={saveError}>
         <div className="space-y-4">
           <Field label="Display name" htmlFor="pf-name">
             <Input
               id="pf-name"
               value={displayName}
+              disabled={!profile.isSuccess}
               onChange={(e) => setDisplayName(e.target.value)}
+              onBlur={() => void save()}
               placeholder="Your name"
             />
           </Field>
@@ -187,14 +186,18 @@ export function ProfileEditCard() {
             <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] gap-2 max-sm:grid-cols-1">
               <Input
                 value={statusEmoji}
+                disabled={!profile.isSuccess}
                 onChange={(e) => setStatusEmoji(e.target.value)}
+                onBlur={() => void save()}
                 placeholder="Emoji"
                 maxLength={8}
                 aria-label="Status emoji"
               />
               <Input
                 value={statusText}
+                disabled={!profile.isSuccess}
                 onChange={(e) => setStatusText(e.target.value)}
+                onBlur={() => void save()}
                 placeholder="What you're up to"
                 maxLength={140}
                 aria-label="Status text"
@@ -206,18 +209,16 @@ export function ProfileEditCard() {
             <Textarea
               id="pf-bio"
               value={bio}
+              disabled={!profile.isSuccess}
               onChange={(e) => setBio(e.target.value)}
+              onBlur={() => void save()}
               placeholder="A little about you"
               rows={3}
               className="resize-y"
             />
           </Field>
         </div>
-      ) : bio ? (
-        <p className="max-w-prose font-reading text-regular leading-reading text-content-secondary">{bio}</p>
-      ) : (
-        <p className="font-utility text-compact text-content-muted">No bio added.</p>
-      )}
+      </AutoSaveSection>
 
       <div>
         <SectionHead className="mb-2">Details</SectionHead>
@@ -227,9 +228,9 @@ export function ProfileEditCard() {
               <OverflowText fullText={`User ID: ${user?.user_id ?? "—"}`} className="w-full">
                 <span className="block truncate">
                   <span className="text-content-muted">User ID</span>
-                  <code className="ml-3 font-utility text-compact font-normal text-content-secondary">
+                  <span className="ml-3 font-code text-compact font-normal text-content-secondary">
                     {user?.user_id ?? "—"}
-                  </code>
+                  </span>
                 </span>
               </OverflowText>
             }

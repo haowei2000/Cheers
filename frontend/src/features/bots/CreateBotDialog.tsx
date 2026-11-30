@@ -1,8 +1,10 @@
 import { useId, useState } from "react";
 import { BotIcon } from "@/components/ui/editorial-icons";
 import { createBot } from "@/api/bots";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { messageOf } from "@/lib/notify";
@@ -58,30 +60,29 @@ export function CreateBotDialog({
       maxWidth="max-w-lg"
     >
       <div className="space-y-4">
-        {error && <p className="text-body-error" role="alert">{error}</p>}
+        {error && <Banner severity="error">{error}</Banner>}
         <Field label="Bot name" htmlFor={displayNameId} hint="Choose a name. Next, connect your agent and project on the computer that will run this bot.">
           <Input id={displayNameId} value={displayName} onChange={(event) => setDisplayName(event.target.value)} controlSize="regular" />
         </Field>
-        <details>
-          <summary className="cursor-pointer text-body-secondary">Customize the @mention username</summary>
-        <Field
-          label="Username"
-          htmlFor={usernameId}
-          error={showUsernameProblem ? usernameProblem : undefined}
-          hint="Used as @mention and as the connector's account id — letters, digits, hyphen, underscore."
-        >
-          <Input
-            id={usernameId}
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            onBlur={() => setTouched(true)}
-            placeholder="research-assistant"
-            controlSize="regular"
-            error={showUsernameProblem}
-            aria-invalid={showUsernameProblem || undefined}
-          />
-        </Field>
-        </details>
+        <Disclosure label="Customize the @mention username">
+          <Field
+            label="Username"
+            htmlFor={usernameId}
+            error={showUsernameProblem ? usernameProblem : undefined}
+            hint="Used as @mention and as the connector's account id — letters, digits, hyphen, underscore."
+          >
+            <Input
+              id={usernameId}
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              onBlur={() => setTouched(true)}
+              placeholder="research-assistant"
+              controlSize="regular"
+              error={showUsernameProblem}
+              aria-invalid={showUsernameProblem || undefined}
+            />
+          </Field>
+        </Disclosure>
         <div className="flex justify-end gap-2">
           <Button action="cancel" variant="secondary" onClick={onClose} disabled={busy} />
           <Button action="create" onClick={() => void submit()} disabled={busy || usernameProblem !== null} loading={busy} />

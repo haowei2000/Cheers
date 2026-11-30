@@ -11,8 +11,10 @@ import {
   verifyStepUpPassword,
   type StepUpFlowResponse,
 } from "@/api/auth";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   cancelStepUp,
@@ -136,15 +138,21 @@ export function StepUpDialog() {
             <Button action="sendCode" type="button" variant="secondary" controlWidth="fill" onClick={sendEmail} loading={busy} />
           ) : (
             <>
-              <Input
-                type={method === "password" ? "password" : "text"}
-                inputMode={method === "totp" || method === "email" ? "numeric" : undefined}
-                autoComplete={method === "password" ? "current-password" : "one-time-code"}
-                placeholder={method === "password" ? "Password" : "Verification or recovery code"}
-                value={value}
-                onChange={(event) => setValue(event.target.value)}
-                disabled={busy}
-              />
+              <Field
+                label={method === "password" ? "Password" : "Verification or recovery code"}
+                htmlFor="step-up-code"
+              >
+                <Input
+                  id="step-up-code"
+                  type={method === "password" ? "password" : "text"}
+                  inputMode={method === "totp" || method === "email" ? "numeric" : undefined}
+                  autoComplete={method === "password" ? "current-password" : "one-time-code"}
+                  placeholder={method === "password" ? "Password" : "Verification or recovery code"}
+                  value={value}
+                  onChange={(event) => setValue(event.target.value)}
+                  disabled={busy}
+                />
+              </Field>
               <Button action="continue" type="submit" variant="emphasis" controlWidth="fill" disabled={!value.trim()} loading={busy} />
             </>
           )}
@@ -152,7 +160,7 @@ export function StepUpDialog() {
         </form>
       )}
 
-      {error && <p role="alert" className="text-regular text-danger-400">{error}</p>}
+      {error && <Banner severity="error">{error}</Banner>}
     </Dialog>
   );
 }

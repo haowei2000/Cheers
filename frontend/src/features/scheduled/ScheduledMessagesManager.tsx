@@ -2,7 +2,7 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Banner } from "@/components/ui/banner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
-import { CalendarClock, CirclePause, CirclePlay, History, Plus, Trash2 } from "lucide-react";
+import { CalendarClock, CirclePause, CirclePlay, History, Pencil, Plus, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { listChannels, listChannelMembers } from "@/api/channels";
 import {
@@ -16,28 +16,20 @@ import {
   type ScheduledMessageInput,
   type ScheduledMessageRun,
 } from "@/api/scheduledMessages";
-import { Button as UiButton } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { InlineEditActions } from "@/components/ui/inline-edit-actions";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input as UiInput } from "@/components/ui/input";
 import { ItemSection, WorkbenchItem } from "@/components/ui/item";
 import { Select as UiSelect } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
-import { SettingsCard, SettingsSection } from "@/components/ui/settings-card";
-import { listExtensions, type ExtensionSummary } from "@/features/chat/workbench/extensions/api";
-import type { AutomationContribution } from "@/features/chat/workbench/extensions/package";
-import { parsePersonalExtension } from "@/features/chat/workbench/extensions/parseOffThread";
-import { listPersonalExtensions } from "@/lib/desktop";
-import { isTauri } from "@/lib/serverConfig";
+import { SettingsCard } from "@/components/ui/settings-card";
 import type { Channel, MemberItem } from "@/types";
-
-interface TemplateOption {
-  extensionId: string;
-  extensionTitle: string;
-  automation: AutomationContribution;
-}
 
 interface FormState {
   id?: string;
@@ -133,8 +125,6 @@ export function scheduleLabel(task: ScheduledMessage): string {
 export function ScheduledMessagesManager() {
   const [tasks, setTasks] = useState<ScheduledMessage[]>([]);
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [extensions, setExtensions] = useState<ExtensionSummary[]>([]);
-  const [personalTemplates, setPersonalTemplates] = useState<TemplateOption[]>([]);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [form, setForm] = useState<FormState | null>(null);
   const initialForm = useRef<FormState | null>(null);
@@ -152,25 +142,12 @@ export function ScheduledMessagesManager() {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-    const [nextTasks, nextChannels, nextExtensions, nextPersonal] = await Promise.all([
+    const [nextTasks, nextChannels] = await Promise.all([
       listScheduledMessages(),
       listChannels(),
-      listExtensions().catch(() => []),
-      isTauri()
-        ? listPersonalExtensions().then(async (stored) => Promise.all(stored.map(async (entry) => {
-            const extension = await parsePersonalExtension(entry);
-            return (extension.manifest.contributes.automations ?? []).map((automation) => ({
-              extensionId: extension.manifest.id,
-              extensionTitle: `${extension.manifest.title} (This Mac)`,
-              automation,
-            }));
-          }))).then((groups) => groups.flat()).catch(() => [])
-        : Promise.resolve([]),
     ]);
     setTasks(nextTasks);
     setChannels(nextChannels.filter((channel) => channel.is_member !== false));
-    setExtensions(nextExtensions);
-    setPersonalTemplates(nextPersonal);
     setLoadError(null);
     } catch (error) { setLoadError(errorText(error)); }
     finally { setLoading(false); }
@@ -184,14 +161,6 @@ export function ScheduledMessagesManager() {
       .catch((error) => toast.error(String(error)));
   }, [form?.channelId]);
 
-  const templates = useMemo<TemplateOption[]>(() => [
-    ...extensions.flatMap((extension) => extension.automations.map((automation) => ({
-      extensionId: extension.id,
-      extensionTitle: extension.title,
-      automation,
-    }))),
-    ...personalTemplates,
-  ], [extensions, personalTemplates]);
   const bots = members.filter((member) => member.member_type === "bot" && member.status !== "pending");
   const timezoneOptions = useMemo(() => Array.from(new Set([
     form?.timezone,
@@ -250,7 +219,7 @@ export function ScheduledMessagesManager() {
   };
 
   return (
-    <SettingsSection title="Scheduled tasks" icon={CalendarClock}>
+    <>
       <SettingsCard
         title="Channel messages"
         description="Create, pause, and inspect recurring or one-time channel messages."
@@ -259,9 +228,9 @@ export function ScheduledMessagesManager() {
       <AsyncContent loading={loading} error={loadError} onRetry={() => void reload()}>
       <ItemSection
         label="Tasks"
-        presentationLevel="max"
+        presentationLevel="medium"
         controlSize="regular"
-        action={<UiButton action="create" content="iconText" variant="plain" controlSize="compact" onClick={() => openForm(emptyForm())}><Plus className="h-3.5 w-3.5" /></UiButton>}
+        action={<IconButton label="New scheduled task" controlSize="compact" onClick={() => openForm(emptyForm())}><Plus className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>}
       >
         {tasks.map((task) => deletingId === task.id ? (
           <CollectionConfirmationItem
@@ -274,29 +243,34 @@ export function ScheduledMessagesManager() {
             onCancel={() => { setDeletingId(null); setActionError(null); }}
             onConfirm={() => void confirmDelete(task.id)}
           />
-        ) : (
+        ) : (() => {
+          const isCompletedOnce = task.schedule.kind === "once" && !task.nextRunAt && Boolean(task.lastRunAt);
+          const taskBadge = task.lastError
+            ? { label: "Failed", tone: "danger" as const }
+            : isCompletedOnce || !task.nextRunAt
+              ? { label: "Completed", tone: "success" as const }
+              : !task.enabled
+                ? { label: "Paused", tone: "neutral" as const }
+                : { label: "Active", tone: "accent" as const };
+          return (
           <WorkbenchItem
             key={task.id}
             title={task.title}
             subtitle={`#${task.channelName}`}
             preview={task.content}
-            status={<span className={task.lastError ? "text-danger-400" : "text-content-muted"}>{scheduleLabel(task)}</span>}
+            criticalStatus={<Badge tone={taskBadge.tone}>{taskBadge.label}</Badge>}
+            status={scheduleLabel(task)}
             metadata={task.sourceExtensionId ? `Extension: ${task.sourceExtensionId}:${task.sourceAutomationId}` : undefined}
-            actions={<>
-              <UiButton action="start" content="icon" variant="plain" title="Run now" aria-label={`Run ${task.title} now`} onClick={async () => { try { await runScheduledMessageNow(task.id); toast.success("Message sent"); await reload(); } catch (error) { toast.error(errorText(error)); } }}><CirclePlay className="h-3.5 w-3.5" /></UiButton>
-              <UiButton action="review" content="icon" variant="plain" title="Run history" aria-label={`Run history for ${task.title}`} onClick={async () => { try { setHistory({ task, runs: await listScheduledMessageRuns(task.id) }); } catch (error) { toast.error(errorText(error)); } }}><History className="h-3.5 w-3.5" /></UiButton>
-              {!(task.schedule.kind === "once" && !task.nextRunAt && task.lastRunAt) && <UiButton action={task.enabled ? "disable" : "enable"} content="icon" variant="plain" title={task.enabled ? "Pause" : "Resume"} aria-label={`${task.enabled ? "Pause" : "Resume"} ${task.title}`} onClick={() => void toggle(task)}>{task.enabled ? <CirclePause className="h-3.5 w-3.5" /> : <CirclePlay className="h-3.5 w-3.5" />}</UiButton>}
-              <InlineEditActions
-                label={task.title}
-                editing={false}
-                onEdit={() => openForm(editForm(task))}
-                onSave={() => undefined}
-                onCancel={() => undefined}
-              />
-              <UiButton action="delete" content="icon" variant="plain" title="Delete" aria-label={`Delete ${task.title}`} className="hover:text-danger-400" disabled={deleteBusy} onClick={() => { setDeletingId(task.id); setActionError(null); }}><Trash2 className="h-3.5 w-3.5" /></UiButton>
-            </>}
+            actions={<ButtonGroup label={`${task.title} actions`}>
+              <IconButton label={`Run ${task.title} now`} controlSize="compact" onClick={async () => { try { await runScheduledMessageNow(task.id); toast.success("Message sent"); await reload(); } catch (error) { toast.error(errorText(error)); } }}><CirclePlay className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
+              <IconButton label={`Run history for ${task.title}`} controlSize="compact" onClick={async () => { try { setHistory({ task, runs: await listScheduledMessageRuns(task.id) }); } catch (error) { toast.error(errorText(error)); } }}><History className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
+              {!(task.schedule.kind === "once" && !task.nextRunAt && task.lastRunAt) && <IconButton label={`${task.enabled ? "Pause" : "Resume"} ${task.title}`} controlSize="compact" onClick={() => void toggle(task)}>{task.enabled ? <CirclePause className="h-3.5 w-3.5" aria-hidden="true" /> : <CirclePlay className="h-3.5 w-3.5" aria-hidden="true" />}</IconButton>}
+              <IconButton label={`Edit ${task.title}`} controlSize="compact" onClick={() => openForm(editForm(task))}><Pencil className="h-3.5 w-3.5" aria-hidden="true" /></IconButton>
+              <Button action="delete" content="icon" variant="danger" controlSize="compact" title="Delete" aria-label={`Delete ${task.title}`} disabled={deleteBusy} onClick={() => { setDeletingId(task.id); setActionError(null); }}><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></Button>
+            </ButtonGroup>}
           />
-        ))}
+          );
+        })())}
         {tasks.length === 0 && <EmptyState icon={CalendarClock} title="No scheduled tasks" className="py-4" />}
       </ItemSection>
       </AsyncContent>
@@ -305,26 +279,6 @@ export function ScheduledMessagesManager() {
       {form && <Dialog title={form.id ? "Edit scheduled task" : "New scheduled task"} onClose={() => setForm(null)} dirty={JSON.stringify(form) !== JSON.stringify(initialForm.current)} busy={saving} maxWidth="max-w-lg">
         <div className="space-y-4 p-5">
           {formError && <Banner severity="error">{formError}</Banner>}
-          {!form.id && templates.length > 0 && <Field label="Extension template">
-            <UiSelect defaultValue="" onChange={(event) => {
-              const template = templates.find((item) => `${item.extensionId}:${item.automation.id}` === event.target.value);
-              if (!template) return;
-              setForm((current) => current && ({
-                ...current,
-                title: template.automation.title,
-                content: template.automation.message,
-                kind: template.automation.defaultSchedule.kind,
-                everyMinutes: template.automation.defaultSchedule.kind === "interval" ? template.automation.defaultSchedule.everyMinutes : current.everyMinutes,
-                localTime: template.automation.defaultSchedule.kind === "daily" ? template.automation.defaultSchedule.localTime : current.localTime,
-                timezone: template.automation.defaultSchedule.kind === "daily" ? template.automation.defaultSchedule.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC" : current.timezone,
-                sourceExtensionId: template.extensionId,
-                sourceAutomationId: template.automation.id,
-              }));
-            }}>
-              <option value="">Blank task</option>
-              {templates.map((template) => <option key={`${template.extensionId}:${template.automation.id}`} value={`${template.extensionId}:${template.automation.id}`}>{template.extensionTitle} · {template.automation.title}</option>)}
-            </UiSelect>
-          </Field>}
           <Field label="Title" htmlFor="scheduled-title"><UiInput id="scheduled-title" value={form.title} maxLength={120} onChange={(event) => setForm({ ...form, title: event.target.value })} /></Field>
           <Field label="Channel" htmlFor="scheduled-channel"><UiSelect id="scheduled-channel" value={form.channelId} onChange={(event) => setForm({ ...form, channelId: event.target.value, botId: "" })}><option value="">Select channel</option>{channels.map((channel) => <option key={channel.channel_id} value={channel.channel_id}>{channel.name}</option>)}</UiSelect></Field>
           <Field label="Bot" htmlFor="scheduled-bot" hint="Optional. Selecting a bot mentions it and starts its normal channel workflow."><UiSelect id="scheduled-bot" value={form.botId} disabled={!form.channelId} onChange={(event) => setForm({ ...form, botId: event.target.value })}><option value="">No bot mention</option>{bots.map((bot) => <option key={bot.member_id} value={bot.member_id}>{bot.display_name || bot.username || bot.member_id}</option>)}</UiSelect></Field>
@@ -339,33 +293,44 @@ export function ScheduledMessagesManager() {
           </div>
           {form.kind === "daily" && <Field label="Timezone"><UiSelect value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })}>{timezoneOptions.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}</UiSelect></Field>}
           <div className="flex justify-end pt-2">
-            <InlineEditActions
-              label="scheduled task"
-              editing
-              saving={saving}
-              onEdit={() => undefined}
-              onSave={() => void save()}
-              onCancel={() => setForm(null)}
-            />
+            <ButtonGroup label="Scheduled task form actions">
+              <ActionButton
+                action="cancel"
+                context="dialog"
+                disabled={saving}
+                onClick={() => setForm(null)}
+              />
+              <ActionButton
+                action="save"
+                context="settings"
+                loading={saving}
+                disabled={saving}
+                onClick={() => void save()}
+              />
+            </ButtonGroup>
           </div>
         </div>
       </Dialog>}
 
       {history && <Dialog title={`${history.task.title} · Run history`} onClose={() => setHistory(null)} maxWidth="max-w-lg">
         <div className="p-5">
-          <ItemSection label="Recent runs" presentationLevel="max" controlSize="regular">
+          <ItemSection label="Recent runs" presentationLevel="medium" controlSize="regular">
             {history.runs.map((run) => <WorkbenchItem
               key={run.id}
               title={run.status === "succeeded" ? "Message sent" : run.status === "failed" ? "Run failed" : "Running"}
               subtitle={`${run.trigger === "manual" ? "Manual" : "Scheduled"} · Attempt ${run.attempt} · ${new Date(run.scheduledFor).toLocaleString()}`}
               metadata={run.messageId ? `Message ${run.messageId}` : undefined}
               preview={run.error ?? undefined}
-              status={<span className={run.status === "failed" ? "text-danger-400" : run.status === "succeeded" ? "text-success-400" : "text-warning-400"}>{run.status}</span>}
+              criticalStatus={
+                <Badge tone={run.status === "failed" ? "danger" : run.status === "succeeded" ? "success" : "warning"}>
+                  {run.status}
+                </Badge>
+              }
             />)}
-            {history.runs.length === 0 && <WorkbenchItem title="No runs yet" />}
+            {history.runs.length === 0 && <EmptyState icon={History} title="No runs yet" className="py-4" />}
           </ItemSection>
         </div>
       </Dialog>}
-    </SettingsSection>
+    </>
   );
 }

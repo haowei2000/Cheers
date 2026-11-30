@@ -20,6 +20,7 @@ import type { MemberItem } from "@/types";
 import { Avatar } from "@/components/ui/avatar";
 import { WorkbenchItem } from "@/components/ui/item";
 import { EmptyState } from "@/components/ui/empty-state";
+import { PropertyRow } from "@/components/ui/field";
 import { registerPanel, type PanelContext } from "@/features/chat/panels/registry";
 import { usePanelTickRefetch, PanelShell } from "@/features/chat/panels/definePanel";
 
@@ -194,10 +195,9 @@ function MemberChip({ id, member }: { id?: string | null; member?: MemberItem })
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex gap-2">
-      <span className="text-minimal uppercase tracking-label text-content-muted w-14 shrink-0 pt-px">{label}</span>
-      <span className="min-w-0 flex-1 text-compact text-content-muted wrap-break-word">{children}</span>
-    </div>
+    <PropertyRow label={label}>
+      <span className="text-compact text-content-muted wrap-break-word">{children}</span>
+    </PropertyRow>
   );
 }
 

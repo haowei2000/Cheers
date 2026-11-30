@@ -53,13 +53,16 @@ export function AgentRunOverview({ message, channelId, approvalCount = 0, expand
   const text = [label, summary.detail].filter(Boolean).join(" · ");
   return (
     <div
-      className={cn("flex min-w-0 max-w-full items-center gap-1 font-utility text-regular", summary.tone === "danger" ? "text-danger-400" : "text-content-primary")}
+      className={cn(
+        "inline-flex min-w-0 max-w-full items-center gap-2 rounded-sm bg-control/50 px-2 py-1 font-utility text-compact",
+        summary.tone === "danger" ? "text-danger-400" : "text-content-muted",
+      )}
     >
-      <Icon className={cn(controlIconClasses.regular, "shrink-0")} aria-hidden="true" />
+      <Icon className={cn(controlIconClasses.compact, "shrink-0")} aria-hidden="true" />
       <span className="min-w-0 wrap-break-word" aria-live="polite">{text}</span>
       <ControlTrigger
         ref={triggerRef}
-        controlSize="regular"
+        controlSize="compact"
         square
         aria-label={`Open message record: ${text}`}
         aria-haspopup="dialog"
@@ -68,7 +71,7 @@ export function AgentRunOverview({ message, channelId, approvalCount = 0, expand
         onClick={event => onOpen(event.currentTarget)}
         className="shrink-0"
       >
-        <ListTree className={controlIconClasses.regular} aria-hidden="true" />
+        <ListTree className={controlIconClasses.compact} aria-hidden="true" />
       </ControlTrigger>
     </div>
   );

@@ -1,5 +1,7 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { ActionButton } from "@/components/ui/action-button";
+import { Badge } from "@/components/ui/badge";
+import { Banner } from "@/components/ui/banner";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
@@ -14,7 +16,7 @@ import { DiffView } from "./DiffView";
 import { looksLikeGitCommit } from "./workspaceLink";
 import type { Message, PermissionContentData, PermissionOption } from "@/types";
 import { OverflowText } from "@/components/ui/overflow-text";
-import { ShieldCheck } from "lucide-react";
+import { ChevronDown, ShieldCheck } from "lucide-react";
 
 interface Props {
   message: Message;
@@ -266,18 +268,9 @@ export function PermissionCard({
     const ok = isAllow(chosenKind);
     return (
       <div className="flex items-center gap-2 py-1 text-compact">
-        <span
-          className={cn(
-            "inline-flex items-center font-code text-minimal uppercase tracking-label px-2 py-1 rounded-sm",
-            expired
-              ? "bg-zinc-800/50 text-content-muted"
-              : ok
-                ? "bg-zinc-800 text-content-primary"
-                : "bg-danger-900/30 text-danger-300"
-          )}
-        >
-          {expired ? "⏱ Expired" : ok ? "✓ Approved" : "✕ Denied"}
-        </span>
+        <Badge tone={expired ? "neutral" : ok ? "success" : "danger"} indicator>
+          {expired ? "Expired" : ok ? "Approved" : "Denied"}
+        </Badge>
         {command && (
           <code className="font-code text-content-muted truncate min-w-0">
             {command}
@@ -301,8 +294,8 @@ export function PermissionCard({
   }
 
   const shell = embedded
-    ? "overflow-hidden rounded-sm bg-zinc-900/60"
-    : "max-w-md overflow-hidden rounded-sm bg-zinc-900/50";
+    ? "overflow-hidden rounded-sm bg-panel"
+    : "max-w-md overflow-hidden rounded-sm bg-panel";
 
   // ── Pending, not an approver: quiet waiting line ──────────────────────────
   if (!amApprover) {
@@ -316,12 +309,15 @@ export function PermissionCard({
             </p>
           )}
         </div>
-        <UiButton action="request" variant="plain"
+        <UiButton
+          action="request"
+          variant="secondary"
           disabled={busy || requested}
           onClick={onRequestAccess}
-          controlSize="compact" className="shrink-0 rounded-sm bg-zinc-800  text-content-primary transition-colors hover:bg-zinc-700 hover:text-content-strong disabled:opacity-50"
+          controlSize="compact"
+          className="shrink-0"
         >
-          {requested ? "Requested" : "Request access"}
+          {requested ? "Requested" : "Request"}
         </UiButton>
       </div>
     );
@@ -336,7 +332,7 @@ export function PermissionCard({
         title="Show approval details"
         controlSize="regular" className={cn(
  shell,
- "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-left transition-colors hover:bg-zinc-900/70")}
+ "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-left transition-colors hover:bg-control-hover")}
       >
         <div className="min-w-0">
           <p className="text-compact font-medium text-content-secondary">{title}</p>
@@ -347,7 +343,7 @@ export function PermissionCard({
           )}
         </div>
         <span className="flex items-center gap-2 whitespace-nowrap text-compact text-content-muted">
-          Details <span className="text-content-muted">⌄</span>
+          Details <ChevronDown className="h-4 w-4 text-content-muted" aria-hidden="true" />
         </span>
       </ControlTrigger>
     );
@@ -364,9 +360,9 @@ export function PermissionCard({
           touchDisclosure={false}
         />
         {compact && (
-          <span className="shrink-0 rounded-sm bg-warning-950/40 px-2 py-1 font-code text-minimal uppercase tracking-label text-warning-300">
+          <Badge tone="warning" indicator className="shrink-0">
             Needs approval
-          </span>
+          </Badge>
         )}
         {!embedded && (
           <ActionButton action="collapse" context="disclosure"
@@ -382,33 +378,33 @@ export function PermissionCard({
           {compact ? (
             <OverflowText
               fullText={command}
-              className="w-full rounded-sm bg-zinc-950 px-3 py-2 font-code text-compact text-content-secondary"
+              className="w-full rounded-sm bg-canvas px-3 py-2 font-code text-compact text-content-secondary"
               touchDisclosure={false}
             />
           ) : (
-            <pre className="m-0 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-zinc-950 px-3 py-2 font-code text-compact leading-reading text-content-secondary">
+            <pre className="m-0 max-h-28 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-canvas px-3 py-2 font-code text-compact leading-reading text-content-secondary">
               {command}
             </pre>
           )}
           {!compact && impact && <p className="mt-2 text-compact text-content-muted">{impact}</p>}
           {!compact && agentDiff && (
-            <div className="mt-2 overflow-hidden rounded-sm bg-zinc-950">
+            <div className="mt-2 overflow-hidden rounded-sm bg-canvas">
               <DiffView diff={agentDiff} className="max-h-72" />
             </div>
           )}
           {!compact && canViewStagedDiff && (
             <div className="mt-2">
-              <UiButton action={diffOpen ? "collapse" : "preview"} content="iconText" variant="plain"
+              <UiButton action={diffOpen ? "collapse" : "preview"} content="iconText" variant="secondary"
                 type="button"
                 onClick={onToggleStagedDiff}
                 loading={diffLoading}
                 title="Preview what this commit will include (git diff --staged)"
-                controlSize="compact" className="inline-flex items-center gap-2 rounded-sm bg-zinc-800/60  text-content-primary transition-colors hover:bg-zinc-800 hover:text-content-strong"
+                controlSize="compact"
               >
                 <span className="text-content-muted">±</span>
               </UiButton>
               {diffOpen && (
-                <div className="mt-2 overflow-hidden rounded-sm bg-zinc-950">
+                <div className="mt-2 overflow-hidden rounded-sm bg-canvas">
                   {diffLoading ? (
                     <div className="px-3 py-3 text-compact text-content-muted">
                       Loading staged diff…
@@ -462,11 +458,7 @@ export function PermissionCard({
         })}
       </div>
 
-      {error && (
-        <p role="alert" className="text-compact text-danger-400">
-          {error}
-        </p>
-      )}
+      {error && <Banner severity="error">{error}</Banner>}
     </div>
   );
 }

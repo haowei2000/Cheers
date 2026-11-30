@@ -4,7 +4,7 @@ import { Button } from "./button";
 import { ControlTrigger } from "./control-trigger";
 import { ChoiceButton } from "./choice-button";
 import { IconButton } from "./icon-button";
-import { NavigationItem } from "./item";
+import { EntityItem, NavigationItem } from "./item";
 import { MenuOption } from "./menu-option";
 import { highlightedClasses, selectedLabelClasses } from "./selection";
 import { TabOption } from "./tab-option";
@@ -34,18 +34,16 @@ describe("shared control selection state", () => {
     expect(markup).toContain('aria-selected="true"');
     expect(markup).not.toContain("aria-pressed");
     expect(markup).toContain('data-selected="true"');
-    expect(markup).toContain("border-b-2");
-    expect(markup).toContain("border-content-strong");
+    expect(markup).toContain("bg-selected");
     expect(markup).not.toContain("ring-selected-indicator/70");
   });
 
-  it("styles tab options with canonical epistolary underline", () => {
+  it("styles tab options like borderless selectable buttons", () => {
     const markup = renderToStaticMarkup(<TabOption label="Active" selected />);
 
     expect(markup).toContain('aria-selected="true"');
     expect(markup).toContain('data-selected="true"');
-    expect(markup).toContain("border-b-2");
-    expect(markup).toContain("border-content-strong");
+    expect(markup).toContain("bg-selected");
     expect(markup).not.toContain("ring-selected-indicator/70");
   });
 
@@ -78,7 +76,7 @@ describe("shared control selection state", () => {
       renderToStaticMarkup(<ChoiceButton label="Light" leading={<span />} selected />),
       renderToStaticMarkup(<MenuOption label="Files" selected />),
       renderToStaticMarkup(<IconButton label="Split" selected><span /></IconButton>),
-      renderToStaticMarkup(<NavigationItem title="general" selected onClick={() => undefined} />),
+      renderToStaticMarkup(<EntityItem title="general" selected onClick={() => undefined} />),
     ];
     for (const markup of markups) {
       expect(markup).toContain("bg-selected");
@@ -100,16 +98,21 @@ describe("shared control selection state", () => {
     expect(markup).not.toContain("bg-selected");
   });
 
-  it("gives vertical tabs the row rail instead of an underline", () => {
-    const markup = renderToStaticMarkup(
+  it("gives vertical tabs and navigation items button-like selected surface", () => {
+    const tabMarkup = renderToStaticMarkup(
       <Button role="tab" tabOrientation="vertical" selected aria-selected="true">
         main.rs
       </Button>,
     );
-    expect(markup).toContain("border-l-2");
-    expect(markup).toContain("border-l-selected-indicator");
-    expect(markup).toContain("bg-selected");
-    expect(markup).not.toContain("border-b-2");
-    expect(markup).not.toContain("aria-pressed");
+    const navMarkup = renderToStaticMarkup(
+      <NavigationItem title="general" selected onClick={() => undefined} />,
+    );
+    for (const markup of [tabMarkup, navMarkup]) {
+      expect(markup).toContain("rounded-sm");
+      expect(markup).toContain("bg-selected");
+      expect(markup).not.toContain("ring-selected-indicator/70");
+      expect(markup).not.toContain("border-b-2");
+    }
+    expect(tabMarkup).not.toContain("aria-pressed");
   });
 });

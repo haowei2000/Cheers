@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { Check, LayoutGrid, Settings, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
-import { controlIconClasses, useControlSize } from "@/components/ui/control-size";
+import { controlIconClasses } from "@/components/ui/control-size";
+import { IconButton } from "@/components/ui/icon-button";
 import { usePopoverDismiss } from "@/components/ui/popover";
 import { MembersPopover } from "./MembersPopover";
 import { PopoverPanel } from "@/components/ui/popover";
@@ -40,7 +41,7 @@ type Props = {
 export function ChannelToolbar(props: Props) {
   // Size comes from the host bar (window titlebar or inline channel header), so
   // these controls match its navigation buttons instead of picking their own.
-  const iconClass = controlIconClasses[useControlSize()];
+  const iconClass = controlIconClasses.compact;
   const [membersOpen, setMembersOpen] = useState(false);
   const membersRootRef = useRef<HTMLDivElement>(null);
   const closeMembers = useCallback(() => setMembersOpen(false), []);
@@ -105,7 +106,6 @@ export function ChannelToolbar(props: Props) {
     viewboard: props.onToggleViewBoard,
     workbench: props.onToggleWorkbench,
   };
-  const openCount = LANE_WINDOWS.filter((w) => windowOpen[w.id]).length;
   const panelContextSurface = useContextSurface({
     surfaceRef: panelsButtonRef,
     actions: () => {
@@ -149,8 +149,22 @@ export function ChannelToolbar(props: Props) {
   return (
     <>
       <AnnotationsLauncher />
+      {LANE_WINDOWS.map(({ id, title, icon: Icon }) => (
+        <IconButton
+          key={id}
+          label={title}
+          title={title}
+          selected={windowOpen[id]}
+          aria-pressed={windowOpen[id]}
+          onClick={toggleWindow[id]}
+          className="hidden md:inline-flex"
+        >
+          <Icon className={iconClass} aria-hidden="true" />
+        </IconButton>
+      ))}
       <div className="relative hidden md:block" ref={membersRootRef}>
         <ControlTrigger
+          controlSize="compact"
           controlWidth="content"
           type="button"
           onClick={() => setMembersOpen((open) => !open)}
@@ -186,10 +200,7 @@ export function ChannelToolbar(props: Props) {
         )}
       </div>
 
-      {/* One control for every lane surface. Windows are containers ChannelView renders
-          with their own props; boards are content inside the ViewBoard — listing both
-          here is what makes a package-contributed board reachable without knowing it
-          lives behind the ViewBoard tab strip. */}
+      {/* Boards picker (desktop promotes Windows directly to the toolbar; mobile keeps Windows here). */}
       <div className="relative" ref={panelsRootRef}>
         <Button
           ref={panelsButtonRef}
@@ -203,12 +214,12 @@ export function ChannelToolbar(props: Props) {
           onPointerCancel={panelContextSurface.onPointerCancel}
           onPointerLeave={panelContextSurface.onPointerLeave}
           onClickCapture={panelContextSurface.onClickCapture}
-          title="Panels"
-          aria-label="Panels"
+          title="Boards"
+          aria-label="Boards"
           aria-expanded={panelsOpen}
           aria-haspopup="menu"
           content="icon"
-          selected={panelsOpen || openCount > 0}
+          selected={panelsOpen}
         >
           <LayoutGrid className={iconClass} aria-hidden="true" />
         </Button>
@@ -222,36 +233,33 @@ export function ChannelToolbar(props: Props) {
               ref={panelsMenuRef}
               role="menu"
               tabIndex={-1}
-              aria-label="Panels"
+              aria-label="Boards"
               onKeyDown={onPanelsMenuKeyDown}
             >
-              <div className="px-2 pb-1 pt-1 text-minimal uppercase tracking-label text-content-muted">
-                Windows
+              <div className="md:hidden">
+                <div className="px-2 pb-1 pt-1 text-minimal uppercase tracking-label text-content-muted">
+                  Windows
+                </div>
+                {LANE_WINDOWS.map(({ id, title, icon: Icon, description }) => (
+                  <MenuOption
+                    key={id}
+                    controlSize="regular"
+                    label={title}
+                    trailing={<span className="text-minimal text-content-muted">{description}</span>}
+                    selected={windowOpen[id]}
+                    role="menuitemcheckbox"
+                    aria-checked={windowOpen[id]}
+                    leading={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => {
+                      toggleWindow[id]();
+                      closePanels();
+                    }}
+                  />
+                ))}
               </div>
-              {LANE_WINDOWS.map(({ id, title, icon: Icon, description }) => (
-                <MenuOption
-                  key={id}
-                  controlSize="regular"
-                  label={title}
-                  trailing={<span className="text-minimal text-content-muted">{description}</span>}
-                  selected={windowOpen[id]}
-                  // A window row toggles something on and off, so it is a checkbox item,
-                  // not a plain action. MenuOption paints `selected` but sets no ARIA,
-                  // and spreads props after its own role — so this is where the state
-                  // becomes announceable. Board rows below stay plain menuitems: they
-                  // navigate, they do not toggle.
-                  role="menuitemcheckbox"
-                  aria-checked={windowOpen[id]}
-                  leading={<Icon className="h-3.5 w-3.5" aria-hidden="true" />}
-                  onClick={() => {
-                    toggleWindow[id]();
-                    closePanels();
-                  }}
-                />
-              ))}
               {props.boards.length > 0 && (
                 <>
-                  <div className="mt-1 px-2 pb-1 pt-1 text-minimal uppercase tracking-label text-content-muted">
+                  <div className="mt-1 px-2 pb-1 pt-1 text-minimal uppercase tracking-label text-content-muted md:mt-0">
                     Boards
                   </div>
                   {props.boards.map((board) => {
@@ -277,16 +285,14 @@ export function ChannelToolbar(props: Props) {
       </div>
 
       {!props.isDm && (
-        <Button
-          variant="plain"
-          onClick={props.onManage}
+        <IconButton
+          label="Channel settings"
           title="Channel settings"
-          aria-label="Channel settings"
-          content="icon"
-          className="ml-2"
+          controlSize="compact"
+          onClick={props.onManage}
         >
           <Settings className={iconClass} aria-hidden="true" />
-        </Button>
+        </IconButton>
       )}
     </>
   );

@@ -2,9 +2,9 @@ import { memo, useMemo } from "react";
 import { Button as UiButton } from "@/components/ui/button";
 import { AddContextIcon } from "@/components/ui/editorial-icons";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { cn } from "@/lib/cn";
 import { workbenchControlSize } from "./workbench-control";
 import { FloatingPanel } from "@/components/ui/floating-panel";
+import { PageSubTabs } from "@/components/ui/page-layout";
 import { LayoutDashboard, ListFilter } from "lucide-react";
 import { addToContextTitle } from "@/features/chat/context/contextLabels";
 import { sessionTag } from "@/features/chat/sessionLabel";
@@ -149,33 +149,18 @@ export const ViewBoardMobileTabs = memo(function ViewBoardMobileTabs({
   onSelect,
 }: ViewBoardMobileTabsProps) {
   return (
-    <div
-      className="mx-3 mb-2 flex shrink-0 items-center gap-1 overflow-x-auto border-b border-control/80 px-0 py-1 md:hidden"
-      role="tablist"
-      aria-label="ViewBoard sections"
-    >
-      {boards.map((b) => {
-        const isActive = activeId === b.id;
-        const Icon = b.icon;
-        return (
-          <UiButton
-            variant="plain"
-            role="tab"
-            aria-selected={isActive}
-            selected={isActive}
-            key={b.id}
-            onClick={() => onSelect(b.id)}
-            controlSize="regular"
-            className={cn(
-              "inline-flex shrink-0 items-center gap-2 whitespace-nowrap transition-colors -mb-px",
-            )}
-          >
-            {Icon && <Icon className="w-3.5 h-3.5" />}
-            {b.title}
-          </UiButton>
-        );
-      })}
-    </div>
+    <PageSubTabs
+      ariaLabel="ViewBoard sections"
+      selected={activeId ?? boards[0]?.id ?? ""}
+      onSelect={onSelect}
+      controlSize="regular"
+      className="mx-3 mb-2 shrink-0 md:hidden"
+      items={boards.map((b) => ({
+        id: b.id,
+        label: b.title,
+        leading: b.icon ? <b.icon className="h-3.5 w-3.5" aria-hidden="true" /> : undefined,
+      }))}
+    />
   );
 });
 
@@ -254,8 +239,8 @@ function ViewBoardDrawerImpl({
       collapsed={state.minimal}
       onToggleCollapsed={state.toggleMinimal}
       spawnKind="viewboard"
-      className="w-[420px] h-[70%]"
-      defaultPosClassName="top-2 left-2"
+      className="w-[min(92vw,680px)] h-[min(78vh,620px)]"
+      defaultPosClassName="top-2 right-2"
       bodyClassName="flex flex-col overflow-hidden p-0 space-y-0"
       primaryNavigation={{
         ariaLabel: "ViewBoard sections",

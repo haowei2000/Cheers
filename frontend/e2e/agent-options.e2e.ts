@@ -9,7 +9,7 @@ function fixture(scenario: string, theme = "light") {
 
 test("mounted settings and model label recover from an initially empty advertisement", async ({ page }) => {
   await page.goto(fixture("discovery"), { waitUntil: "domcontentloaded" });
-  await expect(page.getByText("No agent options available yet.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Advanced configuration override" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
 
   // No reload, focus change, or explicit refresh: the existing observers must

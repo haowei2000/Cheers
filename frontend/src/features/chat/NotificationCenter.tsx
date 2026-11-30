@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Bell } from "lucide-react";
+import { controlIconClasses, useControlSize } from "@/components/ui/control-size";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { UnreadBadge } from "@/components/ui/unread-badge";
@@ -12,6 +13,8 @@ import { ActivityInbox } from "@/features/activity/ActivityInbox";
 /** The rail owns its badge; inbox content and actions are shared with /activity. */
 export function ActivityCenter() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const size = useControlSize();
   const open = useActivityUiStore(state => state.open);
   const setOpen = useActivityUiStore(state => state.setOpen);
   const [approvalCount, setApprovalCount] = useState(0);
@@ -32,10 +35,25 @@ export function ActivityCenter() {
     return () => { alive = false; window.clearInterval(timer); window.removeEventListener("focus", load); };
   }, []);
   const badge = inviteCount + approvalCount;
+  const label = badge > 0 ? `Activity — ${badge} pending` : "Activity — approvals & invites";
   return <>
-    <IconButton onClick={() => navigate("/activity")} label="Activity — approvals & invites" className="relative text-content-primary">
-      <Bell className="h-4 w-4" />
-      {badge > 0 && <UnreadBadge contentSize="small" tone={approvalCount > 0 ? "approval" : "unread"} className="absolute -right-0.5 -top-0.5" title={`${badge} pending activities`} aria-label={`${badge} pending activities`}>{badge}</UnreadBadge>}
+    <IconButton
+      onClick={() => navigate("/activity")}
+      label={label}
+      selected={open || location.pathname === "/activity"}
+      className="relative"
+    >
+      <Bell className={controlIconClasses[size]} aria-hidden="true" />
+      {badge > 0 && (
+        <UnreadBadge
+          contentSize="small"
+          tone={approvalCount > 0 ? "approval" : "unread"}
+          className="absolute right-1 top-1"
+          aria-hidden="true"
+        >
+          {badge}
+        </UnreadBadge>
+      )}
     </IconButton>
     {open && <Dialog title="Activity" onClose={() => setOpen(false)}><ActivityInbox onResolved={() => void refreshBadge()} /></Dialog>}
   </>;

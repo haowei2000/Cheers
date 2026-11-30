@@ -7,21 +7,26 @@ import { Select } from "./select";
 import { ControlTrigger } from "./control-trigger";
 
 describe("shared control geometry", () => {
-  it("maps icon, text, and icon+text buttons to the three registered widths", () => {
+  it("defaults buttons to compact content-width geometry and supports explicit slot widths", () => {
     const short = renderToStaticMarkup(<Button>OK</Button>);
-    const long = renderToStaticMarkup(<Button>A much longer action label</Button>);
+    const slotText = renderToStaticMarkup(<Button controlWidth="slot" controlSize="regular">OK</Button>);
     const iconText = renderToStaticMarkup(<Button content="iconText"><span aria-hidden>+</span>Add</Button>);
+    const slotIconText = renderToStaticMarkup(<Button content="iconText" controlWidth="slot"><span aria-hidden>+</span>Add</Button>);
     const icon = renderToStaticMarkup(<Button content="icon" aria-label="Add"><span aria-hidden>+</span></Button>);
 
-    expect(short).toContain("w-24");
-    expect(long).toContain("w-24");
-    expect(iconText).toContain("w-32");
+    expect(short).toContain("w-auto");
+    expect(short).toContain("h-7");
+    expect(short).toContain("justify-center");
+    expect(slotText).toContain("w-24");
+    expect(slotText).toContain("h-9");
+    expect(iconText).toContain("w-auto");
     expect(iconText).toContain('data-button-slot="icon"');
     expect(iconText).toContain('data-button-slot="label"');
-    expect(iconText).toContain("h-9 w-9");
+    expect(iconText).toContain("h-7 w-7");
     expect(iconText).toContain("pl-1 pr-3");
     expect(iconText).toContain("gap-0");
-    expect(icon).toContain("h-9 w-9");
+    expect(slotIconText).toContain("w-32");
+    expect(icon).toContain("h-7 w-7");
     expect(short).toContain("text-regular");
     expect(iconText).toContain("text-regular");
     expect(icon).toContain("text-regular");
@@ -100,13 +105,13 @@ describe("shared control geometry", () => {
     expect(markup).not.toContain("w-32");
   });
 
-  it("keeps resting selects unboxed and reveals outline on hover and focus", () => {
+  it("keeps resting selects filled without a border and reveals outline on focus", () => {
     const markup = renderToStaticMarkup(
       <Select aria-label="Role"><option>Member</option></Select>,
     );
-    expect(markup).toContain("bg-transparent");
-    expect(markup).toContain("ring-transparent");
-    expect(markup).toContain("hover:ring-zinc-300/80");
+    expect(markup).toContain("bg-control/60");
+    expect(markup).toContain("ring-0");
+    expect(markup).toContain("hover:bg-control-hover");
     expect(markup).toContain("focus:ring-1");
   });
 

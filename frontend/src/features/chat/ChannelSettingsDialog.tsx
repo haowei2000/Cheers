@@ -3,13 +3,23 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Trash2, LogOut, Mic, MicOff, Loader2 } from "lucide-react";
-import { Dialog } from "@/components/ui/dialog";
+import { AlertTriangle, Bug, ClipboardList, Code2, Hash, Layers, Link2, Loader2, LogOut, MessageSquare, Mic, MicOff, Plus, Rocket, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Users, Wrench } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import {
+  createActivityStackType,
+  deleteActivityStackType,
+  listActivityStacks,
+  type ActivityStackType,
+} from "@/api/activityStacks";
+import { FloatPage } from "@/components/ui/float-page";
+import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
+import { SettingsSection } from "@/components/ui/settings-card";
+import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { EntityItem, OperationsItem } from "@/components/ui/item";
 import { IconButton } from "@/components/ui/icon-button";
-import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { controlIconClasses } from "@/components/ui/control-size";
 import { cn } from "@/lib/cn";
 import {
@@ -82,9 +92,10 @@ export function ChannelSettingsDialog({
     purpose: channel.purpose ?? "",
     conversationMode: channel.conversation_mode ?? "chat" as ConversationMode,
   });
-  const [editingMeta, setEditingMeta] = useState<"name" | "purpose" | null>(null);
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [savingMeta, setSavingMeta] = useState(false);
+  const [saveState, setSaveState] = useState<AutoSaveState>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [savingVoice, setSavingVoice] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -136,7 +147,6 @@ export function ChannelSettingsDialog({
     setName(next.name);
     setPurpose(next.purpose);
     setConversationMode(next.conversationMode);
-    setEditingMeta(null);
   }, [channel.channel_id, channel.name, channel.purpose, channel.conversation_mode]);
 
   useEffect(() => {
@@ -155,44 +165,24 @@ export function ChannelSettingsDialog({
     return () => clearTimeout(t);
   }, [query, channel.channel_id]);
 
-  function resetMetaDrafts() {
-    setName(savedMeta.name);
-    setPurpose(savedMeta.purpose);
-    setConversationMode(savedMeta.conversationMode);
-  }
-
-  function beginMetaEdit(field: "name" | "purpose") {
-    resetMetaDrafts();
-    setEditingMeta(field);
-  }
-
-  function cancelMetaEdit() {
-    resetMetaDrafts();
-    setEditingMeta(null);
-  }
-
   async function saveName() {
     const trimmed = name.trim();
     if (!trimmed) {
-      toast.error("Channel name cannot be empty");
+      setName(savedMeta.name);
       return;
     }
-    if (trimmed === savedMeta.name) {
-      setEditingMeta(null);
-      return;
-    }
-    if (savingMeta) return;
+    if (trimmed === savedMeta.name || savingMeta) return;
     setSavingMeta(true);
+    setSaveState("saving");
+    setSaveError(null);
     try {
-      const updated = await updateChannel(channel.channel_id, {
-        name: trimmed,
-      });
+      const updated = await updateChannel(channel.channel_id, { name: trimmed });
       patchChannel(channel.channel_id, updated);
       setSavedMeta((prev) => ({ ...prev, name: trimmed }));
-      setEditingMeta(null);
-      toast.success("Channel name updated");
+      setSaveState("saved");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to update channel name");
+      setSaveError(e instanceof Error ? e.message : "Failed to update channel name");
+      setSaveState("error");
     } finally {
       setSavingMeta(false);
     }
@@ -200,22 +190,18 @@ export function ChannelSettingsDialog({
 
   async function savePurpose() {
     const trimmed = purpose.trim();
-    if (trimmed === savedMeta.purpose) {
-      setEditingMeta(null);
-      return;
-    }
-    if (savingMeta) return;
+    if (trimmed === savedMeta.purpose || savingMeta) return;
     setSavingMeta(true);
+    setSaveState("saving");
+    setSaveError(null);
     try {
-      const updated = await updateChannel(channel.channel_id, {
-        purpose: trimmed || null,
-      });
+      const updated = await updateChannel(channel.channel_id, { purpose: trimmed || null });
       patchChannel(channel.channel_id, updated);
       setSavedMeta((prev) => ({ ...prev, purpose: trimmed }));
-      setEditingMeta(null);
-      toast.success("Purpose updated");
+      setSaveState("saved");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to update purpose");
+      setSaveError(e instanceof Error ? e.message : "Failed to update purpose");
+      setSaveState("error");
     } finally {
       setSavingMeta(false);
     }
@@ -224,6 +210,8 @@ export function ChannelSettingsDialog({
   async function handleModeChange(newMode: ConversationMode) {
     if (newMode === conversationMode || savingMeta) return;
     setSavingMeta(true);
+    setSaveState("saving");
+    setSaveError(null);
     try {
       const updated = await updateChannel(channel.channel_id, {
         conversation_mode: newMode,
@@ -231,9 +219,10 @@ export function ChannelSettingsDialog({
       patchChannel(channel.channel_id, updated);
       setConversationMode(newMode);
       setSavedMeta((prev) => ({ ...prev, conversationMode: newMode }));
-      toast.success("Conversation layout updated");
+      setSaveState("saved");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to update layout");
+      setSaveError(e instanceof Error ? e.message : "Failed to update layout");
+      setSaveState("error");
     } finally {
       setSavingMeta(false);
     }
@@ -332,194 +321,172 @@ export function ChannelSettingsDialog({
     }
   }
 
+  type ChannelSettingsSection = "general" | "members" | "stacks" | "links" | "danger";
+  const [section, setSection] = useState<ChannelSettingsSection>("general");
+  const [stackTypes, setStackTypes] = useState<ActivityStackType[]>([]);
+  const [newStackTypeLabel, setNewStackTypeLabel] = useState("");
+  const [newStackTypeTone, setNewStackTypeTone] = useState("accent");
+  const [newStackTypeIcon, setNewStackTypeIcon] = useState("layers");
+
+  useEffect(() => {
+    if (section !== "stacks") return;
+    listActivityStacks(channel.channel_id)
+      .then((snap) => setStackTypes(snap.types))
+      .catch(() => undefined);
+  }, [section, channel.channel_id]);
+
+  const hasLinks = canManage && channel.type === "public" && Boolean(channel.workspace_id);
+  const hasDanger = canManage || Boolean(myRole);
+  const navItems: SectionNavItem<ChannelSettingsSection>[] = useMemo(() => {
+    const items: SectionNavItem<ChannelSettingsSection>[] = [
+      { id: "general", label: "General", icon: Settings },
+      { id: "members", label: "Members", icon: Users, badge: members.length },
+      { id: "stacks", label: "Activity Stacks", icon: Layers },
+    ];
+    if (hasLinks) items.push({ id: "links", label: "Links", icon: Link2 });
+    if (hasDanger) items.push({ id: "danger", label: "Danger zone", icon: ShieldAlert });
+    return items;
+  }, [members.length, hasLinks, hasDanger]);
+
   return (
-    <Dialog title={`Channel settings · ${channel.name}`} onClose={onClose} maxWidth="max-w-lg">
-      <div className="space-y-5">
-        {/* Channel Info Card */}
-        <div className="rounded-sm bg-zinc-900/60 p-3">
-          <div className="flex items-start gap-3">
-            {/* Avatar / Icon: click to edit */}
-            <div className="shrink-0">
-              {channel.type !== "dm" && canManage ? (
-                <AvatarUpload
-                  name={savedMeta.name}
-                  id={channel.channel_id}
-                  src={channel.avatar_url}
-                  size="large"
-                  onUpload={uploadAvatar}
-                />
-              ) : (
-                <Avatar
-                  name={savedMeta.name}
-                  id={channel.channel_id}
-                  src={channel.avatar_url}
-                  size="large"
-                />
-              )}
-            </div>
-
-            {/* Details */}
-            <div className="min-w-0 flex-1 space-y-2">
-              {/* Header row: Name (left) & Channel Type + Voice (right) */}
-              <div className="flex items-center justify-between gap-2">
-                {editingMeta === "name" ? (
-                  <div className="flex min-w-0 flex-1 items-center gap-1">
-                    <UiInput
-                      id="channel-settings-name"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void saveName();
-                        if (e.key === "Escape") cancelMetaEdit();
-                      }}
-                      controlSize="compact"
-                      className="min-w-0 flex-1"
+    <FloatPage
+      title={`Channel settings · ${channel.name}`}
+      icon={Hash}
+      storageKey="cheers.channel-settings"
+      onClose={onClose}
+      navigation={
+        <SectionNav
+          ariaLabel="Channel settings sections"
+          items={navItems}
+          selected={section}
+          onSelect={setSection}
+        />
+      }
+    >
+      <div className="space-y-6">
+        {section === "general" && (
+          <div className="space-y-6">
+            <AutoSaveSection
+              title="Channel profile"
+              saveState={saveState}
+              error={saveError}
+            >
+              <div className="flex items-start gap-3">
+                {/* Avatar / Icon: click to edit */}
+                <div className="shrink-0">
+                  {channel.type !== "dm" && canManage ? (
+                    <AvatarUpload
+                      name={savedMeta.name}
+                      id={channel.channel_id}
+                      src={channel.avatar_url}
+                      size="large"
+                      onUpload={uploadAvatar}
                     />
-                    <InlineEditActions
-                      label="channel name"
-                      editing
-                      saving={savingMeta}
-                      disabled={!name.trim()}
-                      controlSize="compact"
-                      onEdit={() => beginMetaEdit("name")}
-                      onSave={() => void saveName()}
-                      onCancel={cancelMetaEdit}
-                    />
-                  </div>
-                ) : (
-                  <div className="flex min-w-0 items-center gap-1">
-                    <span
-                      role="button"
-                      tabIndex={canManage ? 0 : undefined}
-                      onClick={() => canManage && beginMetaEdit("name")}
-                      onKeyDown={(e) => {
-                        if (canManage && (e.key === "Enter" || e.key === " ")) {
-                          e.preventDefault();
-                          beginMetaEdit("name");
-                        }
-                      }}
-                      className={cn(
-                        "flex min-w-0 items-center font-serif text-regular font-bold text-content-primary",
-                        canManage && "cursor-pointer hover:text-content-strong transition-colors",
-                      )}
-                      title={canManage ? "Click to edit name" : undefined}
-                    >
-                      {channel.type !== "dm" && <span className="text-content-muted select-none">#</span>}
-                      <span className="truncate">{savedMeta.name}</span>
-                    </span>
-                    {canManage && (
-                      <InlineEditActions
-                        label="channel name"
-                        editing={false}
-                        controlSize="compact"
-                        onEdit={() => beginMetaEdit("name")}
-                        onSave={() => void saveName()}
-                        onCancel={cancelMetaEdit}
-                      />
-                    )}
-                  </div>
-                )}
-
-                {/* Right controls: Channel type + Voice (non-DM) */}
-                {channel.type !== "dm" && (
-                  <div className="flex shrink-0 items-center gap-1">
-                    <UiSelect
-                      value={conversationMode}
-                      disabled={!canManage || savingMeta}
-                      onChange={(e) => void handleModeChange(e.target.value as ConversationMode)}
-                      controlSize="compact"
-                      aria-label="Channel type"
-                      title="Channel type"
-                    >
-                      <option value="chat">Chat</option>
-                      <option value="discuss">Discuss</option>
-                    </UiSelect>
-
-                    <IconButton
-                      label={voiceToggleLabel}
-                      title={voiceToggleLabel}
-                      controlSize="compact"
-                      tone={hasVoice ? "success" : "neutral"}
-                      disabled={!canManage || savingVoice}
-                      onClick={() => void setVoiceEnabled(!hasVoice)}
-                    >
-                      {savingVoice ? (
-                        <Loader2 className={cn("animate-spin", controlIconClasses.compact)} />
-                      ) : hasVoice ? (
-                        <Mic className={controlIconClasses.compact} />
-                      ) : (
-                        <MicOff className={cn(controlIconClasses.compact, "text-content-muted/60")} />
-                      )}
-                    </IconButton>
-                  </div>
-                )}
-              </div>
-
-              {/* Purpose row */}
-              {editingMeta === "purpose" ? (
-                <div className="flex min-w-0 items-center gap-1">
-                  <UiInput
-                    id="channel-settings-purpose"
-                    value={purpose}
-                    placeholder="(Optional) what this channel is for…"
-                    onChange={(e) => setPurpose(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") void savePurpose();
-                      if (e.key === "Escape") cancelMetaEdit();
-                    }}
-                    controlSize="compact"
-                    className="min-w-0 flex-1"
-                  />
-                  <InlineEditActions
-                    label="channel purpose"
-                    editing
-                    saving={savingMeta}
-                    controlSize="compact"
-                    onEdit={() => beginMetaEdit("purpose")}
-                    onSave={() => void savePurpose()}
-                    onCancel={cancelMetaEdit}
-                  />
-                </div>
-              ) : (
-                <div className="flex min-w-0 items-center gap-1">
-                  <span
-                    role="button"
-                    tabIndex={canManage ? 0 : undefined}
-                    onClick={() => canManage && beginMetaEdit("purpose")}
-                    onKeyDown={(e) => {
-                      if (canManage && (e.key === "Enter" || e.key === " ")) {
-                        e.preventDefault();
-                        beginMetaEdit("purpose");
-                      }
-                    }}
-                    className={cn(
-                      "flex min-w-0 items-center font-reading text-compact italic",
-                      savedMeta.purpose ? "text-content-secondary" : "text-content-muted",
-                      canManage && "cursor-pointer hover:text-content-primary transition-colors",
-                    )}
-                    title={canManage ? "Click to edit purpose" : undefined}
-                  >
-                    <span className="truncate">
-                      {savedMeta.purpose || (canManage ? "Add a purpose…" : "No purpose set")}
-                    </span>
-                  </span>
-                  {canManage && (
-                    <InlineEditActions
-                      label="channel purpose"
-                      editing={false}
-                      controlSize="compact"
-                      onEdit={() => beginMetaEdit("purpose")}
-                      onSave={() => void savePurpose()}
-                      onCancel={cancelMetaEdit}
+                  ) : (
+                    <Avatar
+                      name={savedMeta.name}
+                      id={channel.channel_id}
+                      src={channel.avatar_url}
+                      size="large"
                     />
                   )}
                 </div>
-              )}
-            </div>
-          </div>
-        </div>
 
-        {/* Members use the same browse/add/delete collection anatomy as Claims and Links. */}
+                {/* Details */}
+                <div className="min-w-0 flex-1 space-y-2">
+                  {/* Header row: Name (left) & Channel Type + Voice (right) */}
+                  <div className="flex items-center justify-between gap-2">
+                    {canManage ? (
+                      <UiInput
+                        id="channel-settings-name"
+                        aria-label="Channel name"
+                        value={name}
+                        disabled={savingMeta}
+                        onChange={(e) => setName(e.target.value)}
+                        onBlur={() => void saveName()}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                          if (e.key === "Escape") { setName(savedMeta.name); e.currentTarget.blur(); }
+                        }}
+                        controlSize="compact"
+                        className="min-w-0 flex-1"
+                      />
+                    ) : (
+                      <span className="flex min-w-0 items-center font-serif text-regular font-bold text-content-primary">
+                        {channel.type !== "dm" && <span className="select-none text-content-muted">#</span>}
+                        <span className="truncate">{savedMeta.name}</span>
+                      </span>
+                    )}
+
+                    {/* Right controls: Channel type + Voice (non-DM) */}
+                    {channel.type !== "dm" && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <UiSelect
+                          value={conversationMode}
+                          disabled={!canManage || savingMeta}
+                          onChange={(e) => void handleModeChange(e.target.value as ConversationMode)}
+                          controlSize="compact"
+                          aria-label="Channel type"
+                          title="Channel type"
+                        >
+                          <option value="chat">Chat</option>
+                          <option value="discuss">Discuss</option>
+                        </UiSelect>
+
+                        <IconButton
+                          label={voiceToggleLabel}
+                          title={voiceToggleLabel}
+                          controlSize="compact"
+                          tone={hasVoice ? "success" : "neutral"}
+                          disabled={!canManage || savingVoice}
+                          onClick={() => void setVoiceEnabled(!hasVoice)}
+                        >
+                          {savingVoice ? (
+                            <Loader2 className={cn("animate-spin", controlIconClasses.compact)} />
+                          ) : hasVoice ? (
+                            <Mic className={controlIconClasses.compact} />
+                          ) : (
+                            <MicOff className={cn(controlIconClasses.compact, "text-content-muted/60")} />
+                          )}
+                        </IconButton>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Purpose row */}
+                  {canManage ? (
+                    <UiInput
+                      id="channel-settings-purpose"
+                      aria-label="Channel purpose"
+                      value={purpose}
+                      placeholder="Add a purpose…"
+                      disabled={savingMeta}
+                      onChange={(e) => setPurpose(e.target.value)}
+                      onBlur={() => void savePurpose()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") e.currentTarget.blur();
+                        if (e.key === "Escape") { setPurpose(savedMeta.purpose); e.currentTarget.blur(); }
+                      }}
+                      controlSize="compact"
+                    />
+                  ) : (
+                    <p className={cn("truncate font-reading text-compact italic", savedMeta.purpose ? "text-content-secondary" : "text-content-muted")}>
+                      {savedMeta.purpose || "No purpose set"}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </AutoSaveSection>
+            {canManage && (
+              <TaskClaimSettings
+                channelId={channel.channel_id}
+                bots={members.filter((m) => m.member_type === "bot" && m.status === "active")}
+              />
+            )}
+          </div>
+        )}
+
+        {section === "members" && (
         <CollectionManager
           label="Members"
           count={members.length}
@@ -537,7 +504,6 @@ export function ChannelSettingsDialog({
           searchDisabled={memberMode.kind !== "browse"}
           presentationLevel="medium"
           controlSize="regular"
-          className="border-t border-zinc-800 pt-3"
         >
           {memberMode.kind === "add" && (
             <CollectionPickerItem
@@ -643,18 +609,148 @@ export function ChannelSettingsDialog({
             <CollectionEmptyItem query={memberQuery} onClear={() => setMemberQuery("")} />
           )}
         </CollectionManager>
+        )}
 
-        {canManage && (
-          <TaskClaimSettings
-            channelId={channel.channel_id}
-            bots={members.filter((m) => m.member_type === "bot" && m.status === "active")}
-          />
+        {section === "stacks" && (
+          <SettingsSection title="Activity stack types" icon={Layers}>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                {stackTypes.map((st) => (
+                  <OperationsItem
+                    key={st.id}
+                    title={st.label}
+                    subtitle={st.key}
+                    trailing={
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          tone={
+                            st.color_tone === "accent" ||
+                            st.color_tone === "success" ||
+                            st.color_tone === "warning" ||
+                            st.color_tone === "danger"
+                              ? st.color_tone
+                              : "neutral"
+                          }
+                        >
+                          {st.is_default ? "Default" : "Custom"}
+                        </Badge>
+                        {!st.is_default && canManage && (
+                          <IconButton
+                            label={`Delete ${st.label}`}
+                            controlSize="compact"
+                            onClick={async () => {
+                              try {
+                                await deleteActivityStackType(channel.channel_id, st.key);
+                                setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
+                              } catch {
+                                toast.error("Failed to delete stack type");
+                              }
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconButton>
+                        )}
+                      </div>
+                    }
+                  />
+                ))}
+              </div>
+
+              {canManage && (
+                <div className="flex flex-wrap items-center gap-2 pt-2">
+                  <UiInput
+                    controlSize="compact"
+                    value={newStackTypeLabel}
+                    onChange={(e) => setNewStackTypeLabel(e.target.value)}
+                    placeholder="Custom type label (e.g. QA, Design)"
+                    className="min-w-44 flex-1"
+                  />
+                  <div className="w-24">
+                    <UiInput
+                      controlSize="compact"
+                      value={newStackTypeIcon}
+                      onChange={(e) => setNewStackTypeIcon(e.target.value)}
+                      placeholder="Emoji/icon"
+                    />
+                  </div>
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    align="end"
+                    ariaLabel="Type icon"
+                    label={newStackTypeIcon}
+                    value={newStackTypeIcon}
+                    onSelect={setNewStackTypeIcon}
+                    options={[
+                      { value: "layers", label: "Layers", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "clipboard-list", label: "Clipboard", leading: <ClipboardList className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "code-2", label: "Code", leading: <Code2 className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "message-square", label: "Discussion", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "shield-check", label: "Review", leading: <ShieldCheck className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "alert-triangle", label: "Incident", leading: <AlertTriangle className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "bug", label: "Bug", leading: <Bug className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "rocket", label: "Release", leading: <Rocket className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "sparkles", label: "Feature", leading: <Sparkles className="h-3.5 w-3.5 text-content-muted" /> },
+                      { value: "wrench", label: "Ops", leading: <Wrench className="h-3.5 w-3.5 text-content-muted" /> },
+                    ]}
+                  />
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    align="end"
+                    ariaLabel="Type tone"
+                    label={newStackTypeTone}
+                    value={newStackTypeTone}
+                    onSelect={setNewStackTypeTone}
+                    options={[
+                      { value: "accent", label: "Accent" },
+                      { value: "success", label: "Success" },
+                      { value: "warning", label: "Warning" },
+                      { value: "danger", label: "Danger" },
+                      { value: "neutral", label: "Neutral" },
+                    ]}
+                  />
+                  <Button
+                    type="button"
+                    action="add"
+                    variant="primary"
+                    controlSize="compact"
+                    disabled={!newStackTypeLabel.trim()}
+                    onClick={async () => {
+                      const label = newStackTypeLabel.trim();
+                      if (!label) return;
+                      const key =
+                        label
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, "_")
+                          .replace(/^_|_$/g, "") || `custom_${Date.now()}`;
+                      try {
+                        const res = await createActivityStackType(channel.channel_id, {
+                          key,
+                          label,
+                          color_tone: newStackTypeTone,
+                          icon: newStackTypeIcon,
+                        });
+                        setStackTypes((prev) => [...prev, res.type]);
+                        setNewStackTypeLabel("");
+                      } catch {
+                        toast.error("Failed to create stack type");
+                      }
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Type
+                  </Button>
+                </div>
+              )}
+            </div>
+          </SettingsSection>
         )}
 
         {/* Shareable invite links — public channels only (a link joiner enters the
             workspace + this channel). The section hides itself for non-workspace-
             admins, since links admit people into the whole workspace. */}
-        {canManage && channel.type === "public" && channel.workspace_id && (
+        {section === "links" && hasLinks && channel.workspace_id && (
           <InviteLinksSection
             workspaceId={channel.workspace_id}
             channelId={channel.channel_id}
@@ -664,51 +760,57 @@ export function ChannelSettingsDialog({
         {/* Danger zone — a two-step inline confirm (no native confirm(), whose
             Enter default runs the destructive "OK"). Cancel leads and takes
             focus; the delete action is never the keyboard default. */}
-        {canManage && (
-          <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-regular font-medium text-content-secondary">Delete channel</p>
-              <p className="text-compact text-content-muted mt-1">Deletes its messages and members too. This cannot be undone.</p>
-            </div>
-            {confirmingDelete ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <Button
-                  action="cancel"
-                  variant="secondary"
-                  controlSize="compact"
-                  disabled={deleting}
-                  onClick={() => setConfirmingDelete(false)}
-                />
-                <Button action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" loading={deleting} onClick={() => void doDelete()} />
-              </div>
-            ) : (
-              <Button content="iconText" action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" className="shrink-0" onClick={() => setConfirmingDelete(true)}>
-                <Trash2 className="w-3.5 h-3.5" />
-              </Button>
-            )}
-          </div>
-        )}
+        {section === "danger" && (
+          <SettingsSection title="Danger zone" icon={ShieldAlert}>
+            <div className="space-y-4">
+              {canManage && (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-regular font-medium text-content-secondary">Delete channel</p>
+                    <p className="mt-1 text-compact text-content-muted">Deletes its messages and members too. This cannot be undone.</p>
+                  </div>
+                  {confirmingDelete ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        action="cancel"
+                        variant="secondary"
+                        controlSize="compact"
+                        disabled={deleting}
+                        onClick={() => setConfirmingDelete(false)}
+                      />
+                      <Button action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" loading={deleting} onClick={() => void doDelete()} />
+                    </div>
+                  ) : (
+                    <Button content="iconText" action="delete" aria-label="Delete channel" variant="destructive" controlSize="compact" className="shrink-0" onClick={() => setConfirmingDelete(true)}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              )}
 
-        {/* Leave — only for actual members (the backend blocks the last owner).
-            myRole is undefined for a global admin viewing a channel they're not in. */}
-        {myRole && (
-          <div className="pt-2 border-t border-zinc-800 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-regular font-medium text-content-secondary"><HelpLabel help="Remove yourself from this channel.">Leave channel</HelpLabel></p>
+              {/* Leave — only for actual members (the backend blocks the last owner).
+                  myRole is undefined for a global admin viewing a channel they're not in. */}
+              {myRole && (
+                <div className={cn("flex items-center justify-between gap-3", canManage && "border-t border-control/70 pt-4")}>
+                  <div className="min-w-0">
+                    <p className="text-regular font-medium text-content-secondary"><HelpLabel help="Remove yourself from this channel.">Leave channel</HelpLabel></p>
+                  </div>
+                  {confirmingLeave ? (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button action="cancel" variant="ghost" controlSize="compact" onClick={() => setConfirmingLeave(false)} />
+                      <Button action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" onClick={() => void leave()} />
+                    </div>
+                  ) : (
+                    <Button content="iconText" action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" className="shrink-0" onClick={() => setConfirmingLeave(true)}>
+                      <LogOut className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
-            {confirmingLeave ? (
-              <div className="flex items-center gap-2 shrink-0">
-                <Button action="cancel" variant="ghost" controlSize="compact" onClick={() => setConfirmingLeave(false)} />
-                <Button action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" onClick={() => void leave()} />
-              </div>
-            ) : (
-              <Button content="iconText" action="leave" aria-label="Leave channel" variant="secondary" controlSize="compact" className="shrink-0" onClick={() => setConfirmingLeave(true)}>
-                <LogOut className="w-3.5 h-3.5" />
-              </Button>
-            )}
-          </div>
+          </SettingsSection>
         )}
       </div>
-    </Dialog>
+    </FloatPage>
   );
 }

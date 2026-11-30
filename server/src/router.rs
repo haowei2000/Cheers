@@ -230,6 +230,40 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             axum::routing::patch(api::annotations::edit).delete(api::annotations::remove),
         )
         .route(
+            "/api/v1/channels/:channel_id/activity-stacks",
+            get(api::activity_stacks::list_stacks).post(api::activity_stacks::create_stack),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/types",
+            get(api::activity_stacks::list_types).post(api::activity_stacks::create_type),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/types/:key",
+            delete(api::activity_stacks::delete_type),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/links",
+            post(api::activity_stacks::link_items),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/links/:link_id",
+            delete(api::activity_stacks::unlink_items),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/:stack_id",
+            get(api::activity_stacks::get_stack)
+                .patch(api::activity_stacks::update_stack)
+                .delete(api::activity_stacks::delete_stack),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/:stack_id/items",
+            post(api::activity_stacks::attach_item),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/activity-stacks/:stack_id/items/:item_id",
+            delete(api::activity_stacks::detach_item),
+        )
+        .route(
             "/api/v1/workbench/extensions",
             get(api::workbench::list_extensions),
         )

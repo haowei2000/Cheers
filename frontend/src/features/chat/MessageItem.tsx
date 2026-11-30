@@ -785,7 +785,7 @@ function RegularMessageItem({
     </UiButton>
   ) : null;
   const detailsSection = detailsMeta.hasDetails && hasOperationalDetails ? (
-    <div className={cn("flex max-w-full flex-col", isOwnAlignedRight && "items-end")}>
+    <div className={cn("mt-2 flex max-w-full flex-col border-t border-control/50 pt-2", isOwnAlignedRight && "items-end")}>
       {showRunOverview && (
         <div className="flex min-w-0 max-w-full items-center gap-1">
           <AgentRunOverview

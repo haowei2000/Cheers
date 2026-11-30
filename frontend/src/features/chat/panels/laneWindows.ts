@@ -1,4 +1,4 @@
-import { FolderTree, LayoutDashboard, PanelRight, type LucideIcon } from "lucide-react";
+import { Files, FolderTree, LayoutDashboard, type LucideIcon } from "lucide-react";
 import type { SpawnKind } from "@/features/chat/workbench/laneSnap";
 
 // The four windows the work lane can host.
@@ -25,6 +25,6 @@ export interface LaneWindowDescriptor {
 export const LANE_WINDOWS: readonly LaneWindowDescriptor[] = [
   { id: "workspace", title: "Remote workspace", icon: FolderTree, description: "Host filesystem" },
   { id: "viewboard", title: "ViewBoard", icon: LayoutDashboard, description: "Plan & metrics" },
-  { id: "workbench", title: "Artifacts", icon: PanelRight, description: "Documents, pages & files" },
+  { id: "workbench", title: "Artifacts", icon: Files, description: "Documents, pages & files" },
 ];
 

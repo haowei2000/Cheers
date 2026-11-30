@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { RendererExtension } from "../sandbox/rendererExtension";
+import type { RendererExtension } from "./registry";
 import { accepts, canDiscover, candidatesFor, formatOf, getRenderer, previewOptions, specificity } from "./legacyViews";
 
 describe("discovery uses renderer acceptance", () => {

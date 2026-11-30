@@ -132,6 +132,7 @@ export function DropdownSelect({
   };
 
   const iconOnly = content === "icon";
+  const effectiveLeading = leading ?? options.find((o) => o.value === value)?.leading;
 
   /* eslint-disable jsx-a11y/no-static-element-interactions -- Composite menu/listbox routes keyboard navigation through its focusable popup and option buttons. */
   return (
@@ -173,7 +174,7 @@ export function DropdownSelect({
           className,
         )}
       >
-        {leading && <span className="flex shrink-0 items-center">{leading}</span>}
+        {effectiveLeading && <span className="flex shrink-0 items-center">{effectiveLeading}</span>}
         {!iconOnly && (
           <>
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>

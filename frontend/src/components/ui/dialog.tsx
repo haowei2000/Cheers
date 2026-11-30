@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { ActionButton } from "./action-button";
 import { disarmHover } from "@/lib/hoverIntent";
 import { Button } from "./button";
+import { PageSubTabs, type PageSubTabItem } from "./page-layout";
 
 const DialogCloseContext = createContext<(() => void) | null>(null);
 /** Nested detail headers must use the same guarded close as dialog chrome. */
@@ -133,8 +134,11 @@ export function Dialog({
       disarmHover();
       card.removeEventListener("keydown", onKeyDown);
       // Return focus to whatever opened the dialog, so keyboard users resume in place.
-      // Guard isConnected so a since-unmounted trigger doesn't throw / strand focus.
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      // Defer to the next frame so focus isn't lost while the portal/card unmounts,
+      // and guard isConnected so a since-unmounted trigger doesn't throw / strand focus.
+      window.requestAnimationFrame(() => {
+        if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      });
     };
   }, [previouslyFocused]);
 
@@ -211,4 +215,43 @@ export function Dialog({
   }
 
   return createPortal(content, document.body);
+}
+
+/**
+ * Standard multi-section modal dialog combining `Dialog` with `PageSubTabs`
+ * so inspector/detail forms stay compact without vertical scroll walls.
+ */
+export function TabbedDialog<TabId extends string>({
+  title,
+  tabs,
+  selectedTab,
+  onSelectTab,
+  tabsAriaLabel = "Dialog sections",
+  onClose,
+  maxWidth = "max-w-lg",
+  children,
+}: {
+  title: ReactNode;
+  tabs: readonly PageSubTabItem<TabId>[];
+  selectedTab: TabId;
+  onSelectTab: (id: TabId) => void;
+  tabsAriaLabel?: string;
+  onClose: () => void;
+  maxWidth?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog title={title} onClose={onClose} maxWidth={maxWidth}>
+      <div className="space-y-4">
+        <PageSubTabs
+          ariaLabel={tabsAriaLabel}
+          controlSize="compact"
+          selected={selectedTab}
+          onSelect={onSelectTab}
+          items={tabs}
+        />
+        {children}
+      </div>
+    </Dialog>
+  );
 }

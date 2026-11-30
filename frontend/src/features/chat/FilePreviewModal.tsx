@@ -1,11 +1,10 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
-import hljs from "highlight.js";
 import { apiFetch } from "@/api/client";
 import { getFileStatus } from "@/api/files";
-import { Dialog } from "@/components/ui/dialog";
-import { MarkdownRenderer } from "@/components/MarkdownRenderer";
+import { ContentPreview } from "@/components/ui/content-preview";
+import { FloatPage } from "@/components/ui/float-page";
 import type { FileInfo } from "@/types";
 import { downloadFile, extOf, formatBytes, previewKind, useDownloadObjectUrl } from "./fileUtils";
 import { FileTypeIcon } from "./fileIcon";
@@ -13,10 +12,6 @@ import { PdfViewer } from "./PdfViewer";
 import { useImageObjectUrl } from "./imageObjectUrl";
 
 const TEXT_CLIP = 256 * 1024; // cap what we highlight/render to keep the UI snappy
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c] ?? c);
-}
 
 // Fetch a file's bytes (auth) as text, once, with loading/error state.
 function useFileText(fileId: string): { state: "loading" | "ready" | "error"; text: string } {
@@ -69,8 +64,8 @@ function MarkdownBody({ file }: { file: FileInfo }) {
   if (state === "loading") return <Centered><Loader2 className="h-4 w-4 animate-spin" /> Loading…</Centered>;
   if (state === "error") return <Centered tone="error">Failed to load</Centered>;
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-sm bg-zinc-950/40 p-4">
-      <MarkdownRenderer content={text} />
+    <div className="max-h-[70vh] overflow-auto">
+      <ContentPreview content={text} language="markdown" surface="panel" />
     </div>
   );
 }
@@ -80,19 +75,10 @@ function TextBody({ file }: { file: FileInfo }) {
   if (state === "loading") return <Centered><Loader2 className="h-4 w-4 animate-spin" /> Loading…</Centered>;
   if (state === "error") return <Centered tone="error">Failed to load</Centered>;
   const ext = extOf(file);
-  let html: string;
-  try {
-    html =
-      ext && hljs.getLanguage(ext)
-        ? hljs.highlight(text, { language: ext }).value
-        : hljs.highlightAuto(text).value;
-  } catch {
-    html = escapeHtml(text);
-  }
   return (
-    <pre className="max-h-[70vh] overflow-auto rounded-sm bg-zinc-900 p-4 text-regular leading-reading">
-      <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
-    </pre>
+    <div className="max-h-[70vh] overflow-auto">
+      <ContentPreview content={text} language={ext} filename={file.original_filename} copyable surface="panel" />
+    </div>
   );
 }
 
@@ -174,8 +160,39 @@ function UnsupportedBody({ file, office = false }: { file: FileInfo; office?: bo
   );
 }
 
-export function FilePreviewModal({ file, onClose }: { file: FileInfo; onClose: () => void }) {
+/** Shared file preview body used by both FilePreviewModal and ArtifactLibrary. */
+export function FileContentPreview({ file }: { file: FileInfo }) {
   const kind = previewKind(file);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {kind === "image" && <ImageBody file={file} />}
+        {kind === "pdf" && <PdfViewer path={`/files/${file.file_id}/preview`} />}
+        {kind === "markdown" && <MarkdownBody file={file} />}
+        {kind === "text" && <TextBody file={file} />}
+        {kind === "audio" && <AudioBody file={file} />}
+        {kind === "office" && <OfficeBody file={file} />}
+        {kind === "none" && <UnsupportedBody file={file} />}
+      </div>
+      <div className="flex shrink-0 items-center justify-between border-t border-control/60 pt-2 text-compact text-content-muted">
+        <span>{typeof file.size_bytes === "number" ? formatBytes(file.size_bytes) : ""}</span>
+        <UiButton
+          action="download"
+          content="iconText"
+          variant="secondary"
+          controlSize="compact"
+          type="button"
+          onClick={() => downloadFile(file)}
+          title="Download this file"
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        </UiButton>
+      </div>
+    </div>
+  );
+}
+
+export function FilePreviewModal({ file, onClose }: { file: FileInfo; onClose: () => void }) {
   const title = (
     <span className="flex min-w-0 items-center gap-2">
       <FileTypeIcon file={file} size={16} />
@@ -185,25 +202,14 @@ export function FilePreviewModal({ file, onClose }: { file: FileInfo; onClose: (
     </span>
   );
   return (
-    <Dialog title={title} onClose={onClose} maxWidth="max-w-4xl">
-      {kind === "image" && <ImageBody file={file} />}
-      {kind === "pdf" && <PdfViewer path={`/files/${file.file_id}/preview`} />}
-      {kind === "markdown" && <MarkdownBody file={file} />}
-      {kind === "text" && <TextBody file={file} />}
-      {kind === "audio" && <AudioBody file={file} />}
-      {kind === "office" && <OfficeBody file={file} />}
-      {kind === "none" && <UnsupportedBody file={file} />}
-      <div className="flex items-center justify-between border-t border-zinc-800 pt-2 text-compact text-content-muted">
-        <span>{typeof file.size_bytes === "number" ? formatBytes(file.size_bytes) : ""}</span>
-        <UiButton action="download" content="iconText" variant="plain"
-          type="button"
-          onClick={() => downloadFile(file)}
-          title="Download this file"
-          controlSize="regular" className="inline-flex items-center gap-2 rounded-sm bg-zinc-800 text-content-primary hover:bg-zinc-700"
-        >
-          <Download className="h-3.5 w-3.5" />
-        </UiButton>
-      </div>
-    </Dialog>
+    <FloatPage
+      title={title}
+      storageKey="cheers.file-preview"
+      onClose={onClose}
+      className="w-[min(92vw,56rem)] h-[min(85vh,46rem)]"
+      bodyClassName="flex flex-col overflow-hidden p-5 max-md:p-4"
+    >
+      <FileContentPreview file={file} />
+    </FloatPage>
   );
 }

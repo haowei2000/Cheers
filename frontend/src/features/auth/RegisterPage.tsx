@@ -186,8 +186,7 @@ export default function RegisterPage() {
           <div className="space-y-2">
             <Field label="Display name (optional)" htmlFor="register-display-name"><Input id="register-display-name" type="text" placeholder="Jane Doe" value={form.display_name} onChange={set("display_name")} /></Field>
           </div>
-          <div className="space-y-2">
-            <Field label="Email" htmlFor="register-email">
+          <Field label="Email" htmlFor="register-email" error={errors.email}>
             <div className="flex gap-2">
               <Input
                 id="register-email"
@@ -198,8 +197,6 @@ export default function RegisterPage() {
                 onChange={set("email")}
                 onBlur={validateEmail}
                 error={!!errors.email}
-                aria-invalid={!!errors.email}
-                aria-describedby={errors.email ? "email-error" : undefined}
               />
               <Button action="send"
                 type="button"
@@ -212,15 +209,8 @@ export default function RegisterPage() {
                 {cooldown > 0 ? `Resend ${cooldown}s` : "Send code"}
               </Button>
             </div>
-            </Field>
-            {errors.email && (
-              <p id="email-error" role="alert" className="text-compact text-danger-400">
-                {errors.email}
-              </p>
-            )}
-          </div>
-          <div className="space-y-2">
-            <Field label="Verification code" htmlFor="register-code">
+          </Field>
+          <Field label="Verification code" htmlFor="register-code">
             <Input
               id="register-code"
               type="text"
@@ -229,10 +219,8 @@ export default function RegisterPage() {
               value={form.code}
               onChange={set("code")}
             />
-            </Field>
-          </div>
-          <div className="space-y-2">
-            <Field label="Password" htmlFor="register-password">
+          </Field>
+          <Field label="Password" htmlFor="register-password" error={errors.password}>
             <Input
               id="register-password"
               type="password"
@@ -242,18 +230,9 @@ export default function RegisterPage() {
               onChange={set("password")}
               onBlur={validatePassword}
               error={!!errors.password}
-              aria-invalid={!!errors.password}
-              aria-describedby={errors.password ? "password-error" : undefined}
             />
-            </Field>
-            {errors.password && (
-              <p id="password-error" role="alert" className="text-compact text-danger-400">
-                {errors.password}
-              </p>
-            )}
-          </div>
-          <div className="space-y-2">
-            <Field label="Confirm password" htmlFor="register-confirm-password">
+          </Field>
+          <Field label="Confirm password" htmlFor="register-confirm-password" error={errors.confirm}>
             <Input
               id="register-confirm-password"
               type="password"
@@ -263,16 +242,8 @@ export default function RegisterPage() {
               onChange={set("confirm")}
               onBlur={validateConfirm}
               error={!!errors.confirm}
-              aria-invalid={!!errors.confirm}
-              aria-describedby={errors.confirm ? "confirm-error" : undefined}
             />
-            </Field>
-            {errors.confirm && (
-              <p id="confirm-error" role="alert" className="text-compact text-danger-400">
-                {errors.confirm}
-              </p>
-            )}
-          </div>
+          </Field>
 
           <Button action="create" controlWidth="fill"
             type="submit"

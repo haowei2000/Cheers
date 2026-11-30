@@ -35,14 +35,33 @@ export function Field({
         <HelpLabel helpLabel={typeof label === "string" ? `About ${label}` : undefined} help={tip && hint ? <>{tip}<br />{hint}</> : tip ?? hint}>
           {htmlFor ? (
             /* eslint-disable-next-line jsx-a11y/label-has-for -- Custom Input children expose the matching id through this field API. */
-            <label id={labelId} htmlFor={htmlFor} className="text-label uppercase">{label}</label>
-          ) : <span id={labelId} className="text-label uppercase">{label}</span>}
+            <label id={labelId} htmlFor={htmlFor} className="text-compact font-medium text-content-secondary">{label}</label>
+          ) : <span id={labelId} className="text-compact font-medium text-content-secondary">{label}</span>}
         </HelpLabel>
         {children}
         {status && <p id={statusId} className="text-caption" role="status">{status}</p>}
         {error && <p id={errorId} className="text-caption-error" role="alert">{error}</p>}
       </div>
     </FieldContext.Provider>
+  );
+}
+
+// Compact horizontal property row (Notion/Linear style): fixed-width quiet label
+// beside an inline control or value, avoiding tall vertical label+input stacks.
+export function PropertyRow({
+  label,
+  children,
+  className,
+}: {
+  label: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex items-center gap-3", className)}>
+      <span className="w-24 shrink-0 truncate text-compact text-content-muted">{label}</span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
   );
 }
 

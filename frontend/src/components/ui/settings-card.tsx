@@ -35,6 +35,7 @@ export function SettingsCard({
   title,
   description,
   status,
+  icon: Icon,
   actions,
   children,
   className,
@@ -42,6 +43,7 @@ export function SettingsCard({
   title: ReactNode;
   description?: ReactNode;
   status?: ReactNode;
+  icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   actions?: ReactNode;
   children?: ReactNode;
   className?: string;
@@ -50,7 +52,10 @@ export function SettingsCard({
     <div className={cn("rounded-sm bg-panel p-6 max-md:p-4", className)}>
       <div className="flex min-w-0 items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <HelpLabel className="text-title" help={description}>{title}</HelpLabel>
+          <div className="flex min-w-0 items-center gap-2">
+            {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />}
+            <HelpLabel className="text-title" help={description}>{title}</HelpLabel>
+          </div>
           {status && <div className="mt-1 text-caption" role="status">{status}</div>}
         </div>
         {actions && <div className="flex shrink-0 items-center">{actions}</div>}

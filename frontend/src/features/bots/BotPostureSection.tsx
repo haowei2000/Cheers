@@ -1,7 +1,13 @@
+import { ActionButton } from "@/components/ui/action-button";
+import { Badge } from "@/components/ui/badge";
+import { BrandIcon } from "@/components/ui/brand-icons";
 import { Button as UiButton } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input as UiInput } from "@/components/ui/input";
 import { Select as UiSelect } from "@/components/ui/select";
-import { Field, SectionHead } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
+import { Disclosure } from "@/components/ui/disclosure";
+import { SettingsCardSection } from "@/components/ui/settings-card";
 import { useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import {
@@ -69,18 +75,32 @@ export function BotPostureSection({ botId }: { botId: string }) {
   const configOptions = perms.config_options;
 
   return (
-    <section className="space-y-5" aria-busy={loading}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <SectionHead
-          className="mb-0"
-          tip="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
-        >
-          Agent settings
-        </SectionHead>
-        {posture && <span className="text-compact text-content-muted">Agent: {posture.agent_type}</span>}
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
+    <SettingsCardSection
+      title="Agent settings"
+      description="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
+      actions={
+        <ButtonGroup label="Agent settings actions">
+          {posture && (
+            <Badge tone="neutral">
+              <BrandIcon name={posture.agent_type} className="h-3.5 w-3.5" />
+              <span>Agent: {posture.agent_type}</span>
+            </Badge>
+          )}
+          <ActionButton
+            action="refresh"
+            context="windowChrome"
+            controlSize="compact"
+            accessibleLabel="Refresh agent options"
+            loading={loading}
+            disabled={loading}
+            onClick={refresh}
+          />
+        </ButtonGroup>
+      }
+      className="border-t-0 pt-0"
+    >
+      <div className="space-y-4" aria-busy={loading}>
+      <div className={configOptions?.advertised.length ? "grid gap-4 sm:grid-cols-2" : "grid gap-4"}>
         {posture && (
           <Field
             label="Mode"
@@ -112,17 +132,15 @@ export function BotPostureSection({ botId }: { botId: string }) {
       </div>
 
       {(!configOptions || configOptions.advertised.length === 0) && (
-        <AgentOptionsFeedback loading={loading} onRetry={refresh} />
-      )}
-
-      {(!configOptions || configOptions.advertised.length === 0) && (
-        <details className="rounded-sm bg-control/40 px-3 py-2">
-          <summary className="cursor-pointer text-compact text-content-secondary">Advanced configuration override</summary>
-          <div className="mt-3 space-y-3">
+        <Disclosure label="Advanced configuration override">
+          <div className="space-y-3">
+            <p className="text-compact text-content-muted">
+              Dynamic agent options appear after the agent starts a session. You can pre-set an override by config ID below.
+            </p>
             {configOptions && Object.keys(configOptions.desired).length > 0 && (
               <div className="space-y-1 text-compact text-content-muted">
                 {Object.entries(configOptions.desired).map(([id, value]) => (
-                  <p key={id}><code title={UUID_RE.test(id) ? id : undefined}>{UUID_RE.test(id) ? `${id.slice(0, 8)}…` : id}</code>: {value}</p>
+                  <p key={id}><code className="font-code" title={UUID_RE.test(id) ? id : undefined}>{UUID_RE.test(id) ? `${id.slice(0, 8)}…` : id}</code>: {value}</p>
                 ))}
               </div>
             )}
@@ -132,8 +150,9 @@ export function BotPostureSection({ botId }: { botId: string }) {
               <UiButton action="update" variant="secondary" type="button" disabled={busy || !manualConfigId.trim() || !manualConfigValue.trim()} onClick={submitManualConfig} controlSize="regular">Set</UiButton>
             </div>
           </div>
-        </details>
+        </Disclosure>
       )}
-    </section>
+      </div>
+    </SettingsCardSection>
   );
 }
