@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ffc6bbc12721fe5f6e7231f2712f33b3315c45230a4293794893cac7c8734b0f"
+}

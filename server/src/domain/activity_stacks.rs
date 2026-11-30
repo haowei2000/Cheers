@@ -211,13 +211,14 @@ fn validate_meta_object(meta: Option<Value>) -> Result<Value, AppError> {
 }
 
 pub async fn list_types(db: &PgPool, channel_id: &str) -> Result<Vec<StackTypeRow>, AppError> {
-    let rows = sqlx::query_as::<_, StackTypeRow>(
+    let rows = sqlx::query_as!(
+        StackTypeRow,
         "SELECT id, channel_id, key, label, color_tone, icon, recommended_meta_keys, is_default, created_by, created_at \
          FROM activity_stack_types \
          WHERE channel_id IS NULL OR channel_id = $1 \
          ORDER BY is_default DESC, created_at ASC",
+        channel_id
     )
-    .bind(channel_id)
     .fetch_all(db)
     .await?;
     Ok(rows)
@@ -262,19 +263,20 @@ pub async fn create_type(
     ]));
 
     let id = Uuid::new_v4().to_string();
-    let row = sqlx::query_as::<_, StackTypeRow>(
+    let row = sqlx::query_as!(
+        StackTypeRow,
         "INSERT INTO activity_stack_types (id, channel_id, key, label, color_tone, icon, recommended_meta_keys, is_default, created_by) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, FALSE, $8) \
          RETURNING id, channel_id, key, label, color_tone, icon, recommended_meta_keys, is_default, created_by, created_at",
+        &id,
+        channel_id,
+        &key,
+        label,
+        &tone,
+        icon,
+        &meta_keys,
+        actor_id
     )
-    .bind(&id)
-    .bind(channel_id)
-    .bind(&key)
-    .bind(label)
-    .bind(&tone)
-    .bind(icon)
-    .bind(&meta_keys)
-    .bind(actor_id)
     .fetch_one(db)
     .await
     .map_err(|e| {
@@ -288,11 +290,11 @@ pub async fn create_type(
 }
 
 pub async fn delete_type(db: &PgPool, channel_id: &str, key: &str) -> Result<(), AppError> {
-    let result = sqlx::query(
+    let result = sqlx::query!(
         "DELETE FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE",
+        channel_id,
+        key
     )
-    .bind(channel_id)
-    .bind(key)
     .execute(db)
     .await?;
     if result.rows_affected() == 0 {
@@ -306,31 +308,34 @@ pub async fn list_snapshot(
     channel_id: &str,
 ) -> Result<ChannelStacksSnapshot, AppError> {
     let types = list_types(db, channel_id).await?;
-    let stacks = sqlx::query_as::<_, StackRow>(
+    let stacks = sqlx::query_as!(
+        StackRow,
         "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks \
          WHERE channel_id = $1 \
          ORDER BY updated_at DESC, created_at DESC",
+        channel_id
     )
-    .bind(channel_id)
     .fetch_all(db)
     .await?;
-    let items = sqlx::query_as::<_, StackItemRow>(
+    let items = sqlx::query_as!(
+        StackItemRow,
         "SELECT id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type, created_at \
          FROM activity_stack_items \
          WHERE channel_id = $1 \
          ORDER BY position ASC, created_at ASC",
+        channel_id
     )
-    .bind(channel_id)
     .fetch_all(db)
     .await?;
-    let links = sqlx::query_as::<_, StackLinkRow>(
+    let links = sqlx::query_as!(
+        StackLinkRow,
         "SELECT id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at \
          FROM activity_stack_links \
          WHERE channel_id = $1 \
          ORDER BY created_at DESC",
+        channel_id
     )
-    .bind(channel_id)
     .fetch_all(db)
     .await?;
     Ok(ChannelStacksSnapshot {
@@ -346,22 +351,24 @@ pub async fn get_stack_detail(
     channel_id: &str,
     stack_id: &str,
 ) -> Result<(StackRow, Vec<StackItemRow>, Vec<StackLinkRow>), AppError> {
-    let stack = sqlx::query_as::<_, StackRow>(
+    let stack = sqlx::query_as!(
+        StackRow,
         "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks WHERE channel_id = $1 AND id = $2",
+        channel_id,
+        stack_id
     )
-    .bind(channel_id)
-    .bind(stack_id)
     .fetch_optional(db)
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let items = sqlx::query_as::<_, StackItemRow>(
+    let items = sqlx::query_as!(
+        StackItemRow,
         "SELECT id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type, created_at \
          FROM activity_stack_items WHERE channel_id = $1 AND stack_id = $2 ORDER BY position ASC, created_at ASC",
+        channel_id,
+        stack_id
     )
-    .bind(channel_id)
-    .bind(stack_id)
     .fetch_all(db)
     .await?;
 
@@ -369,13 +376,14 @@ pub async fn get_stack_detail(
     let links = if item_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_as::<_, StackLinkRow>(
+        sqlx::query_as!(
+            StackLinkRow,
             "SELECT id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at \
              FROM activity_stack_links \
              WHERE channel_id = $1 AND (source_item_id = ANY($2) OR target_item_id = ANY($2))",
+            channel_id,
+            &item_ids
         )
-        .bind(channel_id)
-        .bind(&item_ids)
         .fetch_all(db)
         .await?
     };
@@ -406,19 +414,20 @@ pub async fn create_stack(
     let meta = validate_meta_object(input.meta)?;
     let id = Uuid::new_v4().to_string();
 
-    let row = sqlx::query_as::<_, StackRow>(
+    let row = sqlx::query_as!(
+        StackRow,
         "INSERT INTO activity_stacks (id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type) \
          VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $7, $8) \
          RETURNING id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
+        &id,
+        channel_id,
+        &type_key,
+        title,
+        &status,
+        &meta,
+        actor_id,
+        actor_type
     )
-    .bind(&id)
-    .bind(channel_id)
-    .bind(&type_key)
-    .bind(title)
-    .bind(&status)
-    .bind(&meta)
-    .bind(actor_id)
-    .bind(actor_type)
     .fetch_one(db)
     .await?;
     Ok(row)
@@ -432,12 +441,13 @@ pub async fn update_stack(
     actor_type: &str,
     input: UpdateStackInput,
 ) -> Result<StackRow, AppError> {
-    let current = sqlx::query_as::<_, StackRow>(
+    let current = sqlx::query_as!(
+        StackRow,
         "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks WHERE channel_id = $1 AND id = $2",
+        channel_id,
+        stack_id
     )
-    .bind(channel_id)
-    .bind(stack_id)
     .fetch_optional(db)
     .await?
     .ok_or(AppError::NotFound)?;
@@ -491,22 +501,23 @@ pub async fn update_stack(
         current.meta
     };
 
-    let updated = sqlx::query_as::<_, StackRow>(
+    let updated = sqlx::query_as!(
+        StackRow,
         "UPDATE activity_stacks \
          SET title = $3, status = $4, type_key = $5, meta = $6, revision = revision + 1, \
              updated_by = $7, updated_by_type = $8, updated_at = NOW() \
          WHERE channel_id = $1 AND id = $2 AND revision = $9 \
          RETURNING id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
+        channel_id,
+        stack_id,
+        next_title,
+        next_status,
+        next_type,
+        next_meta,
+        actor_id,
+        actor_type,
+        current.revision,
     )
-    .bind(channel_id)
-    .bind(stack_id)
-    .bind(&next_title)
-    .bind(&next_status)
-    .bind(&next_type)
-    .bind(&next_meta)
-    .bind(actor_id)
-    .bind(actor_type)
-    .bind(current.revision)
     .fetch_optional(db)
     .await?
     .ok_or_else(|| AppError::Conflict("stack changed concurrently; refresh and retry".into()))?;
@@ -514,11 +525,13 @@ pub async fn update_stack(
 }
 
 pub async fn delete_stack(db: &PgPool, channel_id: &str, stack_id: &str) -> Result<(), AppError> {
-    let result = sqlx::query("DELETE FROM activity_stacks WHERE channel_id = $1 AND id = $2")
-        .bind(channel_id)
-        .bind(stack_id)
-        .execute(db)
-        .await?;
+    let result = sqlx::query!(
+        "DELETE FROM activity_stacks WHERE channel_id = $1 AND id = $2",
+        channel_id,
+        stack_id,
+    )
+    .execute(db)
+    .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
@@ -550,42 +563,51 @@ pub async fn attach_item(
     let meta = validate_meta_object(input.meta)?;
 
     // Verify stack exists in channel.
-    let exists: Option<String> =
-        sqlx::query_scalar("SELECT id FROM activity_stacks WHERE channel_id = $1 AND id = $2")
-            .bind(channel_id)
-            .bind(stack_id)
-            .fetch_optional(db)
-            .await?;
+    let exists: Option<String> = sqlx::query_scalar!(
+        "SELECT id FROM activity_stacks WHERE channel_id = $1 AND id = $2",
+        channel_id,
+        stack_id,
+    )
+    .fetch_optional(db)
+    .await?;
     if exists.is_none() {
         return Err(AppError::NotFound);
     }
 
     let id = Uuid::new_v4().to_string();
-    let row = sqlx::query_as::<_, StackItemRow>(
+    let title_override = input
+        .title_override
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let row = sqlx::query_as!(
+        StackItemRow,
         "INSERT INTO activity_stack_items (id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE((SELECT MAX(position) + 1 FROM activity_stack_items WHERE stack_id = $2), 0), $9, $10) \
+         VALUES ($1, $2::VARCHAR(36), $3, $4, $5, $6, $7, $8, COALESCE((SELECT MAX(position) + 1 FROM activity_stack_items WHERE stack_id = $2::VARCHAR(36)), 0), $9, $10) \
          ON CONFLICT (stack_id, node_kind, target_id) DO UPDATE SET \
              title_override = COALESCE(EXCLUDED.title_override, activity_stack_items.title_override), \
              meta = activity_stack_items.meta || EXCLUDED.meta \
          RETURNING id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type, created_at",
+        id,
+        stack_id,
+        channel_id,
+        node_kind,
+        target_id,
+        title_override,
+        meta,
+        attr,
+        actor_id,
+        actor_type,
     )
-    .bind(&id)
-    .bind(stack_id)
-    .bind(channel_id)
-    .bind(&node_kind)
-    .bind(target_id)
-    .bind(input.title_override.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(&meta)
-    .bind(&attr)
-    .bind(actor_id)
-    .bind(actor_type)
     .fetch_one(db)
     .await?;
 
-    let _ = sqlx::query("UPDATE activity_stacks SET updated_at = NOW() WHERE id = $1")
-        .bind(stack_id)
-        .execute(db)
-        .await;
+    let _ = sqlx::query!(
+        "UPDATE activity_stacks SET updated_at = NOW() WHERE id = $1",
+        stack_id,
+    )
+    .execute(db)
+    .await;
 
     Ok(row)
 }
@@ -596,12 +618,12 @@ pub async fn detach_item(
     stack_id: &str,
     item_id: &str,
 ) -> Result<(), AppError> {
-    let result = sqlx::query(
+    let result = sqlx::query!(
         "DELETE FROM activity_stack_items WHERE channel_id = $1 AND stack_id = $2 AND id = $3",
+        channel_id,
+        stack_id,
+        item_id,
     )
-    .bind(channel_id)
-    .bind(stack_id)
-    .bind(item_id)
     .execute(db)
     .await?;
     if result.rows_affected() == 0 {
@@ -628,12 +650,12 @@ pub async fn link_items(
     }
     let meta = validate_meta_object(input.meta)?;
 
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM activity_stack_items WHERE channel_id = $1 AND id IN ($2, $3)",
+    let count: i64 = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM activity_stack_items WHERE channel_id = $1 AND id IN ($2, $3)"#,
+        channel_id,
+        input.source_item_id,
+        input.target_item_id,
     )
-    .bind(channel_id)
-    .bind(&input.source_item_id)
-    .bind(&input.target_item_id)
     .fetch_one(db)
     .await?;
     if count != 2 {
@@ -641,31 +663,34 @@ pub async fn link_items(
     }
 
     let id = Uuid::new_v4().to_string();
-    let row = sqlx::query_as::<_, StackLinkRow>(
+    let row = sqlx::query_as!(
+        StackLinkRow,
         "INSERT INTO activity_stack_links (id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
          ON CONFLICT (source_item_id, target_item_id, relation) DO UPDATE SET meta = activity_stack_links.meta || EXCLUDED.meta \
          RETURNING id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at",
+        id,
+        channel_id,
+        input.source_item_id,
+        input.target_item_id,
+        relation,
+        meta,
+        actor_id,
+        actor_type,
     )
-    .bind(&id)
-    .bind(channel_id)
-    .bind(&input.source_item_id)
-    .bind(&input.target_item_id)
-    .bind(&relation)
-    .bind(&meta)
-    .bind(actor_id)
-    .bind(actor_type)
     .fetch_one(db)
     .await?;
     Ok(row)
 }
 
 pub async fn unlink_items(db: &PgPool, channel_id: &str, link_id: &str) -> Result<(), AppError> {
-    let result = sqlx::query("DELETE FROM activity_stack_links WHERE channel_id = $1 AND id = $2")
-        .bind(channel_id)
-        .bind(link_id)
-        .execute(db)
-        .await?;
+    let result = sqlx::query!(
+        "DELETE FROM activity_stack_links WHERE channel_id = $1 AND id = $2",
+        channel_id,
+        link_id,
+    )
+    .execute(db)
+    .await?;
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
@@ -732,11 +757,11 @@ pub async fn auto_attribute_message(
                 }
             }
             if !ref_targets.is_empty() {
-                if let Ok(inherited) = sqlx::query_scalar::<_, String>(
+                if let Ok(inherited) = sqlx::query_scalar!(
                     "SELECT DISTINCT stack_id FROM activity_stack_items WHERE channel_id = $1 AND target_id = ANY($2)",
+                    channel_id,
+                    &ref_targets,
                 )
-                .bind(channel_id)
-                .bind(&ref_targets)
                 .fetch_all(db)
                 .await
                 {
@@ -746,13 +771,17 @@ pub async fn auto_attribute_message(
         }
     }
 
-    if let Ok(active_stacks) = sqlx::query_as::<_, (String, String, Value)>(
+    if let Ok(active_stacks) = sqlx::query!(
         "SELECT id, title, meta FROM activity_stacks WHERE channel_id = $1 AND status = 'active'",
+        channel_id,
     )
-    .bind(channel_id)
     .fetch_all(db)
     .await
     {
+        let active_stacks: Vec<(String, String, Value)> = active_stacks
+            .into_iter()
+            .map(|r| (r.id, r.title, r.meta))
+            .collect();
         target_stacks.extend(match_stack_ids_by_text(content, &active_stacks));
     }
 

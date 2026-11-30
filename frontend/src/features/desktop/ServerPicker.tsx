@@ -63,7 +63,7 @@ export function ServerPicker({ onCancel }: { onCancel?: () => void }) {
         <Input
           id="server-address"
           value={value}
-          disabled={busy}
+          readOnly={busy}
           onChange={(e) => { setValue(e.target.value); setError(null); }}
           placeholder="https://www.tocheers.com"
         />

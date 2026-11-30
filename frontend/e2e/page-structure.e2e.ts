@@ -103,26 +103,22 @@ test("destructive actions wait for an explicit, readable confirmation on phones"
   expect(state.errors).toEqual([]);
 });
 
-test("bot edit cancel restores saved fields and failed save keeps the draft", async ({ page }) => {
+test("bot auto-save preserves draft on failure and saves on retry", async ({ page }) => {
   const state = await installFixture(page);
   await page.goto(fixture("/fleet/bots/bot-1/overview"));
   const dialog = page.getByRole("dialog", { name: "Ada — Bot details" });
-  await dialog.getByRole("button", { name: "Edit bot profile", exact: true }).click();
-  await dialog.getByLabel("Bot description", { exact: true }).fill("Unsaved draft");
-  await dialog.getByRole("button", { name: "Close bot details", exact: true }).click();
-  await dialog.getByRole("button", { name: "Keep editing" }).click();
-  await dialog.getByRole("button", { name: "Cancel editing bot profile", exact: true }).click();
-  expect(state.writes).toEqual([]);
-  await dialog.getByRole("button", { name: "Edit bot profile", exact: true }).click();
-  await expect(dialog.getByLabel("Bot description", { exact: true })).toHaveValue("Saved description");
-  await dialog.getByLabel("Bot description", { exact: true }).fill("New description");
+  const description = dialog.getByLabel("Bot description", { exact: true });
+  await expect(description).toHaveValue("Saved description");
   state.failures.add("/bots/bot-1/profile");
-  await dialog.getByRole("button", { name: "Save bot profile", exact: true }).click();
+  await description.fill("New description");
+  await description.blur();
   await expect(dialog.getByRole("alert")).toContainText("Temporarily unavailable");
-  await expect(dialog.getByLabel("Bot description", { exact: true })).toHaveValue("New description");
+  await expect(description).toHaveValue("New description");
   state.failures.clear();
-  await dialog.getByRole("button", { name: "Save bot profile", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Edit bot profile", exact: true })).toBeVisible();
+  await description.focus();
+  await description.blur();
+  await expect(dialog.getByText("Saved", { exact: true })).toBeVisible();
+  expect(state.writes).toContain("PATCH /bots/bot-1/profile");
   expect(state.errors).toEqual([]);
 });
 

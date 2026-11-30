@@ -24,11 +24,11 @@ async fn ensure_member(
     user: &str,
     write: bool,
 ) -> Result<(), AppError> {
-    let role: Option<String> = sqlx::query_scalar(
+    let role: Option<String> = sqlx::query_scalar!(
         "SELECT role FROM channel_memberships WHERE channel_id=$1 AND member_id=$2 AND member_type='user'",
+        channel,
+        user
     )
-    .bind(channel)
-    .bind(user)
     .fetch_optional(&state.db)
     .await?;
     let role = role.ok_or_else(|| AppError::Forbidden("not a channel member".into()))?;
