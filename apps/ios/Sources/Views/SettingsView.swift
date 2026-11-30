@@ -17,7 +17,6 @@ struct SettingsView: View {
     @State private var showScheduled = false
     @State private var showChangeEmail = false
     @State private var showDeleteAccount = false
-    @State private var showWorkspaceAdmin = false
     @State private var showAccountSessions = false
     @State private var showSwitchServerConfirm = false
     @State private var appleIdentity: ExternalIdentityStatusDto?
@@ -72,11 +71,6 @@ struct SettingsView: View {
         .sheet(isPresented: $showScheduled) { ScheduledMessagesView() }
         .sheet(isPresented: $showChangeEmail) { ChangeEmailSheet() }
         .sheet(isPresented: $showDeleteAccount) { DeleteAccountSheet() }
-        .sheet(isPresented: $showWorkspaceAdmin) {
-            if let workspace = shell.selectedWorkspace {
-                WorkspaceAdminSheet(workspace: workspace)
-            }
-        }
         .sheet(isPresented: $showAccountSessions) { AccountSessionsSheet() }
         .task {
             await refreshSignInMethodsSummary()
@@ -153,11 +147,6 @@ struct SettingsView: View {
 
     private var securitySection: some View {
         Section {
-            if let workspace = shell.selectedWorkspace, workspace.kind != "personal" {
-                settingsNavRow("Manage \(workspace.name)", systemImage: "building.2") {
-                    showWorkspaceAdmin = true
-                }
-            }
             settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
                 showScheduled = true
             }

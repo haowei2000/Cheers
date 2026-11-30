@@ -107,11 +107,6 @@ struct FriendsView: View {
                 ContentUnavailableView {
                     Label("No Friends Yet", systemImage: "person.2")
                         .helpExplanation("Add someone by username or user ID to start a conversation.")
-                } actions: {
-                    Button("Add Friend", systemImage: "person.badge.plus") {
-                        showAddFriend = true
-                    }
-                    .buttonStyle(.borderedProminent)
                 }
             } else {
                 CheersGroupedList {

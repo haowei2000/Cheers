@@ -91,10 +91,9 @@ struct FleetView: View {
             .padding(.top, Theme.space2)
             .padding(.bottom, Theme.space1)
         }
-        .searchable(
+        .cheersOptionalSearch(
             text: $searchText,
             isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Search fleet"
         )
         .toolbar {
@@ -161,27 +160,18 @@ struct FleetView: View {
         ))
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let message = model.errorMessage {
-                Text(message).font(.subheadline).foregroundStyle(Theme.danger)
-            } else {
-                Text("No agents yet")
+        if let message = model.errorMessage {
+            Text(message).font(.subheadline).foregroundStyle(Theme.danger)
+        } else {
+            ContentUnavailableView {
+                Label("No agents yet", systemImage: "cpu")
                     .helpExplanation("Create one here, then connect it from the machine that will run it — this phone can't host an agent itself.")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-
-                Button { showOnboarding = true } label: {
-                    Label("Add a bot", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Theme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
+            } description: {
+                Text("Tap + in the top right to create a bot.")
             }
         }
-        .padding(.vertical, 16)
     }
 
     private func sectionHeader(_ title: String) -> some View {

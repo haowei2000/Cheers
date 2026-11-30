@@ -502,4 +502,38 @@ extension View {
             onConfirm: onConfirm
         ))
     }
+
+    /// Presents `.searchable` only while a search session is active, keeping
+    /// navigation bars compact when idle.
+    func cheersOptionalSearch(
+        text: Binding<String>,
+        isPresented: Binding<Bool>,
+        prompt: String
+    ) -> some View {
+        modifier(CheersOptionalSearchModifier(
+            query: text,
+            isPresented: isPresented,
+            prompt: prompt
+        ))
+    }
+}
+
+private struct CheersOptionalSearchModifier: ViewModifier {
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPresented {
+            content.searchable(
+                text: $query,
+                isPresented: $isPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: prompt
+            )
+        } else {
+            content
+        }
+    }
 }

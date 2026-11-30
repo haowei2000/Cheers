@@ -35,18 +35,18 @@ public struct A2UISurfaceView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            renderNode(id: surface.rootId, visited: [])
+        GroupBox {
+            VStack(alignment: .leading, spacing: 12) {
+                renderNode(id: surface.rootId, visited: [])
 
-            if let actionFeedback {
-                Text(actionFeedback)
-                    .font(.caption)
-                    .foregroundStyle(actionIsError ? Color.red : Color.green)
+                if let actionFeedback {
+                    Text(actionFeedback)
+                        .font(.footnote)
+                        .foregroundStyle(actionIsError ? Color.red : Color.green)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func renderNode(id: String, visited: Set<String>) -> AnyView {
@@ -79,14 +79,14 @@ public struct A2UISurfaceView: View {
         case .card(let child, let children):
             let ids = child.map { [$0] } ?? children
             content = AnyView(
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(ids, id: \.self) { childId in
-                        renderNode(id: childId, visited: nextVisited)
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(ids, id: \.self) { childId in
+                            renderNode(id: childId, visited: nextVisited)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
             )
         case .divider:
             content = AnyView(Divider())
@@ -110,7 +110,7 @@ public struct A2UISurfaceView: View {
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
-                    TextField(hint, text: binding)
+                    TextField(title.isEmpty ? hint : title, text: binding, prompt: Text(hint))
                         .textFieldStyle(.roundedBorder)
                     if isMissing, let requiredMessage {
                         Text(requiredMessage)

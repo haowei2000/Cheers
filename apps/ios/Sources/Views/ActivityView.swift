@@ -66,10 +66,9 @@ struct ActivityView: View {
                 }
             }
         }
-        .searchable(
+        .cheersOptionalSearch(
             text: $searchText,
             isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Search activity"
         )
         .toolbar {
