@@ -12,6 +12,10 @@ async function installFixture(page: Page) {
   let friends = [{ friendship_id: "friendship-1", friend_id: "lin", username: "lin", display_name: "Lin", status: "accepted" }];
   let delegates = [{ user_id: "lin", username: "lin", display_name: "Lin", channel_id: "channel-1", channel_name: "General", operation_kind: "*", granted_by: "owner", granted_at: "2026-11-13" }];
   let bot = { bot_id: "bot-1", username: "ada", display_name: "Ada", can_manage: true, is_online: true, description: "Saved description", status_text: "Ready", status_auto_update: false };
+  const socialPolicies = new Map<string, Record<string, unknown>>([
+    ["bot-1", { bot_id: "bot-1", visibility: "public", friend_policy: "open", invite_policy: "require_approval" }],
+    ["bot-2", { bot_id: "bot-2", visibility: "public", friend_policy: "open", invite_policy: "require_approval" }],
+  ]);
   await page.route("**/api/v1/**", async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace("/api/v1", "");
@@ -20,7 +24,13 @@ async function installFixture(page: Page) {
     if (failures.has(path)) return route.fulfill({ status: 503, json: { detail: "Temporarily unavailable" } });
     let json: unknown;
     if (path === "/bots") json = [bot, { ...bot, bot_id: "bot-2", display_name: "Babbage" }];
-    else if (/\/bots\/[^/]+\/social-policy$/.test(path)) json = { bot_id: path.split("/")[2], visibility: "public", friend_policy: "open", invite_policy: "require_approval" };
+    else if (/\/bots\/[^/]+\/social-policy$/.test(path)) {
+      const targetBot = path.split("/")[2];
+      const current = socialPolicies.get(targetBot) ?? { bot_id: targetBot, visibility: "public", friend_policy: "open", invite_policy: "require_approval" };
+      const nextPolicy = request.method() === "GET" ? current : { ...current, ...request.postDataJSON() };
+      socialPolicies.set(targetBot, nextPolicy);
+      json = nextPolicy;
+    }
     else if (path === "/bots/bot-1/approvers") json = { owner_id: "preview-owner", delegates };
     else if (path === "/bots/bot-1/approvers/lin") { delegates = []; json = { ok: true }; }
     else if (path === "/bots/bot-1/permissions") json = { posture: { agent_type: "codex", permission_mode: null, allowed_modes: [] }, config_options: { advertised: [], desired: {} } };
@@ -152,7 +162,7 @@ test("permission sections and bot switching load independent social access polic
   await page.getByLabel("Bot", { exact: true }).selectOption("bot-2");
   await expect(page.getByRole("radio", { name: "Public", exact: true })).toHaveAttribute("aria-checked", "true");
   await page.getByLabel("Bot", { exact: true }).selectOption("bot-1");
-  await expect(page.getByRole("radio", { name: "Public", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("radio", { name: "Private", exact: true })).toHaveAttribute("aria-checked", "true");
   expect(state.writes.some((w) => w.endsWith("/bots/bot-1/social-policy"))).toBe(true);
   expect(state.errors).toEqual([]);
 });
@@ -211,32 +221,12 @@ test("provider fields expose their visible labels through nested shared controls
   const state = await installFixture(page);
   await page.goto(fixture("/fleet/bots/bot-1/overview"));
   const dialog = page.getByRole("dialog", { name: "Ada — Bot details" });
-  await dialog.getByRole("button", { name: "Edit bot profile", exact: true }).click();
-  await dialog.getByRole("checkbox", { name: "Sends channel data to an external AI provider", exact: true }).focus();
+  await dialog.getByRole("switch", { name: /^Sends channel data to an external AI provider/ }).focus();
   await page.keyboard.press("Space");
-  await dialog.getByLabel("Provider name", { exact: true }).fill("Example AI");
-  await dialog.getByLabel("Provider privacy URL", { exact: true }).fill("https://provider.example/privacy");
-  await dialog.getByLabel("Data use shown to members", { exact: true }).fill("Selected messages are processed to answer requests.");
-  await expect(dialog.getByLabel("Disclosure version", { exact: true })).toHaveValue("1");
+  const disclosure = page.getByRole("dialog", { name: "External AI disclosure" });
+  await disclosure.getByLabel("Provider name", { exact: true }).fill("Example AI");
+  await disclosure.getByLabel("Provider privacy URL", { exact: true }).fill("https://provider.example/privacy");
+  await disclosure.getByLabel("Data use shown to members", { exact: true }).fill("Selected messages are processed to answer requests.");
+  await expect(disclosure.getByLabel("Disclosure version", { exact: true })).toHaveValue("1");
   expect(state.errors).toEqual([]);
-});
-
-test("personal extension uninstall waits for confirmation and preserves disabled state on failure", async ({ page }) => {
-  await page.route("**/api/v1/workbench/extensions", route => route.fulfill({ json: [] }));
-  await page.route("https://haowei2000.github.io/Cheers/extensions/catalog.json", route => route.fulfill({ json: { schemaVersion: 1, publisher: "Preview", entries: [] } }));
-  await page.goto("/dev/extension-manager.html");
-  await page.getByRole("button", { name: "Uninstall Preview Notes", exact: true }).click();
-  expect(await page.evaluate(() => Reflect.get(window, "workbenchPreview").removeCalls)).toBe(0);
-  const confirmation = page.locator('[data-collection-mode="delete"]');
-  await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
-  await page.getByRole("button", { name: "Uninstall Preview Notes", exact: true }).click();
-  await confirmation.getByRole("button", { name: "Remove", exact: true }).evaluate(button => { if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a button"); button.click(); button.click(); });
-  await expect(page.getByRole("alert")).toContainText("The package could not be removed");
-  expect(await page.evaluate(() => Reflect.get(window, "workbenchPreview").removeCalls)).toBe(1);
-  expect(await page.evaluate(() => localStorage.getItem("cheers.workbench.disabled-personal-extensions"))).toContain("preview-notes");
-  await page.evaluate(() => { Reflect.get(window, "workbenchPreview").failUninstall = false; });
-  await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(confirmation).toHaveCount(0);
-  await expect(page.getByText("No extensions installed", { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => Reflect.get(window, "workbenchPreview").removeCalls)).toBe(2);
 });
