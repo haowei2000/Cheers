@@ -183,7 +183,7 @@ test("an ordinary user registers, signs in, and creates persisted Public and Pri
       });
     }, { token: signedIn.access_token, channelId });
     expect(created.artifact.artifact_id).toMatch(/^[0-9a-f-]{36}$/i);
-    await page.getByRole("button", { name: "Panels", exact: true }).click();
+    await page.getByRole("button", { name: "Boards", exact: true }).click();
     await page.getByRole("menuitemcheckbox", { name: "Artifacts" }).click();
     await page.getByRole("button", { name: "Rename to legacy-rows.table.json", exact: true }).click();
     await expect(page.getByRole("button", { name: "Rename to legacy-rows.table.json", exact: true })).toHaveCount(0);
