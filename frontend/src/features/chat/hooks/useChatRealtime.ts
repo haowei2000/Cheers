@@ -133,6 +133,8 @@ export function handleChannelFrame(event: RealtimeFrame, cbs: Callbacks) {
   } else if (type === "board_signal") {
     const d = data as { board?: string; bot_id?: string };
     cbs.onBoardSignal?.(d.board ?? "", d.bot_id ?? null);
+  } else if (type === "activity_stacks_updated") {
+    cbs.onBoardSignal?.("activity", null);
   } else if (type === "workspace_signal") {
     const d = data as {
       bot_id?: string;
