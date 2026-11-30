@@ -1,6 +1,6 @@
 // Migration diagnostics only. Never used to choose the active view.
 import { parse as yamlParse } from "yaml";
-import type { RendererExtension, RendererMatch } from "../sandbox/rendererExtension";
+import type { RendererExtension, RendererMatch } from "./registry";
 import { acceptsA2UIDocument } from "../lens/a2ui/document";
 
 // A renderer turns ONE file's content into an interactive UI. Renderers come from two

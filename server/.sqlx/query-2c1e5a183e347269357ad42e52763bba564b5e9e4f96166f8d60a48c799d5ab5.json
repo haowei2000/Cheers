@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO activity_stack_links (id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (source_item_id, target_item_id, relation) DO UPDATE SET meta = activity_stack_links.meta || EXCLUDED.meta RETURNING id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "source_item_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "target_item_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "relation",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "meta",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_by",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_by_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Jsonb",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2c1e5a183e347269357ad42e52763bba564b5e9e4f96166f8d60a48c799d5ab5"
+}

@@ -1,5 +1,8 @@
-import type { PanelSourceContribution } from "../extensions/package";
 import { parseLocator } from "../../locator";
+
+export type PanelSourceContribution =
+  | { kind: "fs"; path: string }
+  | { kind: "resource"; verb: string; params?: Record<string, unknown>; pick?: string };
 
 // The canvas document: a channel file holding nodes and the edges between them.
 //

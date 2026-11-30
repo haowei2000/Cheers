@@ -24,8 +24,8 @@ export const Select = forwardRef<
       variant === "plain"
         ? "bg-transparent ring-0 border-0 rounded-none px-2 focus:bg-control/40 focus:ring-1 focus:ring-content-strong/40"
         : cn(
-            "rounded-sm px-2 bg-transparent ring-1 ring-inset ring-transparent",
-            "hover:bg-control/40 hover:ring-zinc-300/80 dark:hover:ring-zinc-700/80 hover:text-content-strong",
+            "rounded-sm px-3 bg-control/60 ring-0",
+            "hover:bg-control-hover hover:text-content-strong",
             "focus:bg-control/60 focus:ring-1 focus:ring-inset focus:ring-content-strong/50 focus:text-content-strong active:bg-control-active",
           ),
       controlWidth === "fill"

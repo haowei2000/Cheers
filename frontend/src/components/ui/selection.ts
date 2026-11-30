@@ -37,18 +37,19 @@ export const selectedContainerClasses = `${selectedSurfaceClasses} ${selectionMa
 
 export type TabOrientation = "horizontal" | "vertical";
 
-/** Horizontal tabs stay transparent; selection is the underline plus strong text. */
-export const tabBaseClasses = "rounded-none border-b-2 bg-transparent ring-0 shadow-none hover:bg-transparent";
-export const tabSelectedClasses = `${selectionMarkerClasses.underline} ${selectedLabelClasses}`;
-export const tabRestingClasses = "border-transparent text-content-primary hover:text-content-strong";
+/** Horizontal tabs match borderless Button geometry: rounded-sm, hover fill, and selected surface without a ring. */
+export const tabBaseClasses = "rounded-sm shadow-none ring-0";
+export const tabSelectedClasses = `${selectedSurfaceClasses} ${selectedLabelClasses}`;
+export const tabRestingClasses = "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active";
 
-/** Vertical tabs stack like list rows, so selection is the row rail. */
-export const verticalTabBaseClasses = "rounded-none border-l-2 ring-0 shadow-none";
-export const verticalTabRestingClasses = "border-l-transparent bg-transparent text-content-primary hover:bg-control hover:text-content-strong";
+/** Vertical tabs / navigation items share the same borderless Button-like surface and selected state. */
+export const verticalTabBaseClasses = "rounded-sm shadow-none ring-0";
+export const verticalTabSelectedClasses = `${selectedSurfaceClasses} ${selectedLabelClasses}`;
+export const verticalTabRestingClasses = "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active";
 
 export function tabClasses(selected: boolean, orientation: TabOrientation = "horizontal"): string {
   if (orientation === "vertical") {
-    return `${verticalTabBaseClasses} ${selected ? selectedClasses("rail") : verticalTabRestingClasses}`;
+    return `${verticalTabBaseClasses} ${selected ? verticalTabSelectedClasses : verticalTabRestingClasses}`;
   }
   return `${tabBaseClasses} ${selected ? tabSelectedClasses : tabRestingClasses}`;
 }

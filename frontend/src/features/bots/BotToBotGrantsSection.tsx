@@ -185,6 +185,7 @@ export function BotToBotGrantsSection({ botId }: { botId: string }) {
       searchDisabled={mode.kind !== "browse"}
       presentationLevel="medium"
       controlSize="regular"
+      className="border-t border-zinc-600/70 pt-5"
     >
       {mode.kind === "add" && editor("add")}
       {visibleGrants.map((rule) => {

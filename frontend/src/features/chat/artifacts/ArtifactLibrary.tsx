@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, Layers, Workflow } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, Copy, FileText, Plus, RefreshCw, Workflow } from "lucide-react";
+import { FileGlyph } from "@/components/ui/file-icon";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { ChoiceGroup } from "@/components/ui/choice-button";
+import { EmptyState } from "@/components/ui/empty-state";
+import type { FloatingPanelAction } from "@/components/ui/floating-panel";
+import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { isComposing } from "@/lib/ime";
 import { Banner } from "@/components/ui/banner";
@@ -13,27 +16,33 @@ import type { WorkbenchContext } from "../workbench/context";
 import { FilePanel } from "../workbench/panels/FilePanel";
 import { ArtifactLens } from "../workbench/lens/ArtifactLens";
 import { formatOf } from "../workbench/renderers/formats";
-import { FileGrid } from "../fileView";
+import { FileContentPreview } from "../FilePreviewModal";
 import { locatorToContextItem, useContextPickStore } from "../context/contextPick";
 import { parseLocator } from "../locator";
-import { artifactEditorClient, makeArtifactClient, type Artifact, type ArtifactContent, type ArtifactListType } from "./client";
+import { artifactEditorClient, makeArtifactClient, type Artifact, type ArtifactContent } from "./client";
 import { ArtifactViewChanges } from "./ArtifactViewChanges";
 import { EMPTY_CANVAS, canvasPathFor } from "./newCanvas";
 import { artifactType, availabilityLabel } from "./presentation";
 
+export interface ArtifactLibraryChrome {
+  context?: ReactNode;
+  actions: FloatingPanelAction[];
+}
+
 /** One shared library for authored documents and delivered files. FilePanel is
  * still the source/preview editing host, so there is no second editing buffer. */
-export function ArtifactLibrary({ ctx, target, onDirtyChange }: {
+export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: {
   ctx: WorkbenchContext; target?: string; onDirtyChange?: (dirty: boolean) => void;
+  onChromeChange?: (chrome: ArtifactLibraryChrome) => void;
 }) {
   const client = useMemo(() => makeArtifactClient(ctx.sendResourceReq, ctx.channelId), [ctx.sendResourceReq, ctx.channelId]);
   const [items, setItems] = useState<Artifact[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [selected, setSelected] = useState<Artifact | null>(null);
+  const [currentFolder, setCurrentFolder] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<"all" | ArtifactListType>("all");
   // The name being typed for a new canvas; null when the field is closed. The key is
   // fixed per opened field and name, so a retried Enter replays instead of colliding
   // with the canvas it already created.
@@ -60,7 +69,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange }: {
     setLoading(true);
     setError(null);
     try {
-      const page = await client.list(before, filter === "all" ? undefined : filter);
+      const page = await client.list(before);
       if (request !== generation.current) return;
       setItems((current) => before
         ? [...new Map([...current, ...page.artifacts].map((item) => [item.artifact_id, item])).values()]
@@ -71,7 +80,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange }: {
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, [client, filter]);
+  }, [client]);
 
   useEffect(() => {
     const requests = generation;
@@ -147,51 +156,186 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange }: {
   }, [client, selectedId, ctx.filesTick]);
 
   const targetLocator = target ? parseLocator(target) : null;
+  const { folders, directItems } = useMemo(() => {
+    const prefix = currentFolder ? `${currentFolder}/` : "";
+    const folderCounts = new Map<string, number>();
+    const files: Artifact[] = [];
+    for (const item of items) {
+      const rel = (item.path || item.title).replace(/^\/+/, "");
+      if (prefix && !rel.startsWith(prefix)) continue;
+      const rest = prefix ? rel.slice(prefix.length) : rel;
+      const slash = rest.indexOf("/");
+      if (slash > 0) {
+        const name = rest.slice(0, slash);
+        folderCounts.set(name, (folderCounts.get(name) ?? 0) + 1);
+      } else {
+        files.push(item);
+      }
+    }
+    const sortedFolders = Array.from(folderCounts.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, count]) => ({
+        name,
+        path: prefix ? `${prefix}${name}` : name,
+        count,
+      }));
+    return { folders: sortedFolders, directItems: files };
+  }, [currentFolder, items]);
+
+  const chromeRef = useRef(onChromeChange);
+  chromeRef.current = onChromeChange;
+
+  useEffect(() => {
+    if (!chromeRef.current) return;
+    if (selected) {
+      chromeRef.current({
+        context: (
+          <div className="flex min-w-0 items-center gap-1">
+            <ActionButton
+              action="back"
+              context="windowChrome"
+              controlSize="compact"
+              accessibleLabel="Back to artifacts"
+              disabled={hasEdits}
+              onClick={() => { openingGeneration.current++; setSelected(null); setOpening(false); }}
+            />
+            <span className="min-w-0 truncate font-utility text-regular font-medium text-content-primary">{selected.title}</span>
+          </div>
+        ),
+        actions: [
+          {
+            id: "refresh",
+            label: "Refresh artifact",
+            priority: "secondary",
+            icon: RefreshCw,
+            disabled: hasEdits,
+            onSelect: () => { void refresh(); void open(selected.uri); },
+          },
+          {
+            id: "copy",
+            label: "Copy artifact link",
+            priority: "secondary",
+            icon: Copy,
+            onSelect: () => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); },
+          },
+          {
+            id: "add-context",
+            label: "Add artifact to context",
+            priority: "secondary",
+            control: (
+              <Button action="addContext" content="icon" variant="plain" controlSize="compact" aria-label="Add artifact to context" onClick={() => {
+                const item = locatorToContextItem(selected.uri, selected.title);
+                if (item) addContext(ctx.channelId, item);
+              }} />
+            ),
+          },
+        ],
+      });
+      return;
+    }
+
+    chromeRef.current({
+      context: currentFolder ? (
+        <div className="flex min-w-0 items-center gap-1">
+          <ActionButton
+            action="back"
+            context="windowChrome"
+            controlSize="compact"
+            accessibleLabel="Up one folder"
+            onClick={() => {
+              const idx = currentFolder.lastIndexOf("/");
+              setCurrentFolder(idx > 0 ? currentFolder.slice(0, idx) : "");
+            }}
+          />
+          <span className="min-w-0 truncate font-utility text-regular font-medium text-content-primary">{currentFolder}</span>
+        </div>
+      ) : undefined,
+      actions: [
+        {
+          id: "refresh",
+          label: "Refresh artifacts",
+          priority: "secondary",
+          icon: RefreshCw,
+          disabled: hasEdits,
+          onSelect: () => { void refresh(); },
+        },
+        {
+          id: "new-canvas",
+          label: "New canvas",
+          priority: "primary",
+          icon: Plus,
+          disabled: naming,
+          control: (
+            <IconButton
+              label="New canvas"
+              controlSize="compact"
+              disabled={naming}
+              onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }}
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            </IconButton>
+          ),
+          onSelect: () => { createKey.current = crypto.randomUUID(); setCanvasName(""); },
+        },
+      ],
+    });
+  }, [addContext, ctx.channelId, currentFolder, hasEdits, naming, open, refresh, selected]);
+
   return <div className="flex h-full min-h-0 flex-col">
-    <div className="flex items-center gap-2 p-2">
-      <ButtonGroup label="Artifact navigation">
-        {selected && <ActionButton action="back" context="windowChrome" accessibleLabel="Back to artifacts"
-          disabled={hasEdits}
-          onClick={() => { openingGeneration.current++; setSelected(null); setOpening(false); }} />}
-        <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh artifacts"
-          disabled={hasEdits}
-          onClick={() => { void refresh(); if (selected) void open(selected.uri); }} />
-      </ButtonGroup>
-      <span className="min-w-0 flex-1 truncate font-utility text-regular text-content-primary">{selected?.title ?? "All artifacts"}</span>
-      {selected && <ButtonGroup label="Artifact actions">
-        <ActionButton action="copy" context="security" accessibleLabel="Copy artifact link"
-          onClick={() => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); }} />
-        <Button action="addContext" content="icon" variant="plain" aria-label="Add artifact to context" onClick={() => {
-          const item = locatorToContextItem(selected.uri, selected.title);
-          if (item) addContext(ctx.channelId, item);
-        }} />
-      </ButtonGroup>}
-      {!selected && <ActionButton action="add" context="toolbar" accessibleLabel="New canvas"
-        disabled={naming}
-        onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }} />}
+    {!onChromeChange && (
+    <div className="flex items-center justify-between gap-2 border-b border-control/60 px-3 py-2">
+      {selected ? (
+        <>
+          <ButtonGroup label="Artifact navigation" controlSize="compact">
+            <ActionButton action="back" context="windowChrome" accessibleLabel="Back to artifacts"
+              disabled={hasEdits}
+              onClick={() => { openingGeneration.current++; setSelected(null); setOpening(false); }} />
+            <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh artifact"
+              disabled={hasEdits}
+              onClick={() => { void refresh(); void open(selected.uri); }} />
+          </ButtonGroup>
+          <span className="min-w-0 flex-1 truncate font-utility text-regular font-medium text-content-primary">{selected.title}</span>
+          <ButtonGroup label="Artifact actions" controlSize="compact">
+            <ActionButton action="copy" context="security" accessibleLabel="Copy artifact link"
+              onClick={() => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); }} />
+            <Button action="addContext" content="icon" variant="plain" aria-label="Add artifact to context" onClick={() => {
+              const item = locatorToContextItem(selected.uri, selected.title);
+              if (item) addContext(ctx.channelId, item);
+            }} />
+          </ButtonGroup>
+        </>
+      ) : (
+        <>
+          <span className="min-w-0 flex-1 truncate font-utility text-regular font-medium text-content-primary">Artifacts</span>
+          <ButtonGroup label="Artifact library actions" controlSize="compact">
+            <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh artifacts"
+              disabled={hasEdits}
+              onClick={() => { void refresh(); }} />
+            <ActionButton action="add" context="toolbar" accessibleLabel="New canvas"
+              disabled={naming}
+              onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }} />
+          </ButtonGroup>
+        </>
+      )}
     </div>
+    )}
     {error && <Banner severity="error">{error}</Banner>}
     {opening ? <SurfaceSpinner /> : selected ? (
       selected.availability !== "ready" ? <Banner severity="warning">
         {availabilityLabel[selected.availability]}. {selected.availability === "expired" ? "Ask the author to deliver a new copy." : "This artifact is not available to open."}
       </Banner> : selected.source_kind === "text" && selected.path ? (
-        <FilePanel key={selected.artifact_id} initialTreeOpen={false} onDirtyChange={reportDirty} ctx={{ ...ctx,
+        <FilePanel key={selected.artifact_id} initialTreeOpen={false} showTree={false} onDirtyChange={reportDirty} ctx={{ ...ctx,
           fs: editorFs,
           artifactId: selected.artifact_id,
           openTarget: selected.path,
           openInspectableId: targetLocator?.kind === "desk" || targetLocator?.kind === "artifact" ? targetLocator.inspectableId : undefined,
         }} />
       ) : <AttachmentContent key={selected.artifact_id} artifact={selected} ctx={ctx} />
-    ) : <div className="min-h-0 flex-1 overflow-y-auto p-2" aria-busy={loading}>
-      <ChoiceGroup ariaLabel="Show" value={filter} onChange={setFilter} className="mb-2"
-        options={[
-          { value: "all", label: "All", leading: <Layers /> },
-          { value: "canvas", label: "Canvases", leading: <Workflow /> },
-        ]} />
-      {naming && <div className="mb-2 flex items-center gap-2 px-2">
+    ) : <div className="min-h-0 flex-1 overflow-y-auto p-3" aria-busy={loading}>
+      {naming && <div className="mb-3 flex items-center gap-2 px-1">
         <Workflow className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
         <Input ref={nameField} value={canvasName} disabled={creating} aria-label="New canvas name"
-          placeholder="Canvas name, e.g. roadmap" controlSize="regular" className="flex-1"
+          placeholder="Canvas name, e.g. roadmap" controlSize="compact" className="flex-1"
           onChange={(event) => setCanvasName(event.target.value)}
           onKeyDown={(event) => {
             if (isComposing(event)) return;
@@ -201,16 +345,33 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange }: {
           onBlur={() => { if (!canvasName.trim() && !creating) setCanvasName(null); }} />
       </div>}
       <ArtifactViewChanges items={items} client={client} ctx={ctx} onRenamed={() => { void refresh(); }} />
-      <ItemList presentationLevel="medium" controlSize="regular" aria-label="Artifacts">
-        {items.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
-          leading={<FileText className="h-4 w-4" aria-hidden="true" />}
-          status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
-          onClick={() => { void open(item.uri); }} />)}
-      </ItemList>
-      {loading ? <SurfaceSpinner /> : !items.length && !error ? <p className="p-4 text-regular text-content-muted">{filter === "canvas"
-        ? "No canvases yet. Create one, or ask a Bot to lay out a canvas."
-        : "No artifacts yet. Upload a file or ask a Bot to create one."}</p> : null}
-      {next && <Button action="more" variant="secondary" disabled={loading} onClick={() => { void refresh(next); }}>Load more</Button>}
+      {(folders.length > 0 || directItems.length > 0) && (
+        <ItemList presentationLevel="medium" controlSize="regular" aria-label="Artifacts">
+          {folders.map((folder) => (
+            <WorkbenchItem
+              key={`folder:${folder.path}`}
+              title={folder.name}
+              leading={<FileGlyph isDir name={folder.name} size={18} />}
+              status={`${folder.count} ${folder.count === 1 ? "item" : "items"}`}
+              trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
+              onClick={() => setCurrentFolder(folder.path)}
+            />
+          ))}
+          {directItems.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
+            leading={artifactType(item) === "Canvas" ? <Workflow className="h-4 w-4" aria-hidden="true" /> : <FileGlyph name={item.title} size={18} />}
+            status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
+            trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
+            onClick={() => { void open(item.uri); }} />)}
+        </ItemList>
+      )}
+      {loading ? <SurfaceSpinner /> : folders.length === 0 && directItems.length === 0 && !error ? (
+        <EmptyState
+          icon={FileText}
+          title="No artifacts yet"
+          hint="Upload a file or ask a Bot to create one."
+        />
+      ) : null}
+      {next && <div className="mt-3 flex justify-center"><Button action="more" variant="secondary" disabled={loading} onClick={() => { void refresh(next); }}>Load more</Button></div>}
     </div>}
   </div>;
 }
@@ -234,10 +395,13 @@ function AttachmentContent({ artifact, ctx }: { artifact: Artifact; ctx: Workben
     data={content.content} path={artifact.title} mode={format === "html" ? "html" : "react"}
     config={undefined} readOnly onChange={() => {}} openLocator={ctx.openLocator}
     onFormSubmit={({ actionId, formData }) => ctx.composeMessage?.(`[Action ${actionId}] ${JSON.stringify(formData)}`)} />;
-  return <div className="min-h-0 flex-1 overflow-y-auto p-4">
-    {interactive && <Banner severity="warning">{content?.note ?? "Preview unavailable. Download the complete file."}</Banner>}
-    <FileGrid channelId={ctx.channelId} files={[{ file_id: artifact.source_id,
-      original_filename: artifact.title, content_type: artifact.content_type ?? undefined,
-      size_bytes: artifact.size_bytes }]} />
+  return <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+    {interactive && <Banner severity="warning" className="mb-3 shrink-0">{content?.note ?? "Preview unavailable. Download the complete file."}</Banner>}
+    <FileContentPreview file={{
+      file_id: artifact.source_id,
+      original_filename: artifact.title,
+      content_type: artifact.content_type ?? undefined,
+      size_bytes: artifact.size_bytes,
+    }} />
   </div>;
 }

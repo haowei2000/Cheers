@@ -1,0 +1,841 @@
+import { useMemo, useState, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  Bot,
+  Bug,
+  CircleDot,
+  ClipboardList,
+  Code2,
+  FileText,
+  GitBranch,
+  Layers,
+  MessageSquare,
+  Plus,
+  Rocket,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Tag,
+  Trash2,
+  UserRound,
+  Wrench,
+  type LucideIcon,
+} from "lucide-react";
+import type {
+  ActivityStack,
+  ActivityStackItem,
+  ActivityStackLink,
+  ActivityStackType,
+} from "@/api/activityStacks";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button as UiButton } from "@/components/ui/button";
+import { Dialog, TabbedDialog } from "@/components/ui/dialog";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { Field, PropertyRow } from "@/components/ui/field";
+import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
+import { ItemList, OperationsItem } from "@/components/ui/item";
+import {
+  TopologyCanvas,
+  type TopologyEdge,
+  type TopologyNode,
+  type TopologyNodeShape,
+} from "@/components/ui/topology-canvas";
+
+interface ActivityStackTopologyProps {
+  stacks: ActivityStack[];
+  types: ActivityStackType[];
+  items: ActivityStackItem[];
+  links: ActivityStackLink[];
+  ownerOptions?: { value: string; label: string; leading?: ReactNode }[];
+  creatingStack: boolean;
+  onCloseCreateStack: () => void;
+  onCreateStack: (input: { type_key: string; title: string }) => Promise<void>;
+  onUpdateStack: (
+    stackId: string,
+    input: {
+      title?: string;
+      status?: string;
+      type_key?: string;
+      meta_patch?: Record<string, unknown>;
+      expected_revision?: number;
+    },
+  ) => Promise<void>;
+  onDeleteStack: (stackId: string) => Promise<void>;
+  onAttachNode: (
+    stackId: string,
+    input: { node_kind: string; target_id: string; title_override?: string },
+  ) => Promise<void>;
+  onDetachNode: (stackId: string, itemId: string) => Promise<void>;
+  onConnectStacks: (sourceStackId: string, targetStackId: string) => Promise<void>;
+  onDeleteLink: (linkId: string) => Promise<void>;
+}
+
+const PRIORITY_OPTIONS = [
+  { value: "P0", label: "P0 · Urgent", leading: <CircleDot className="h-3.5 w-3.5 text-danger-400" /> },
+  { value: "P1", label: "P1 · High", leading: <CircleDot className="h-3.5 w-3.5 text-warning-400" /> },
+  { value: "P2", label: "P2 · Normal", leading: <CircleDot className="h-3.5 w-3.5 text-accent-400" /> },
+  { value: "P3", label: "P3 · Low", leading: <CircleDot className="h-3.5 w-3.5 text-content-muted" /> },
+];
+
+const SEVERITY_OPTIONS = [
+  { value: "sev0", label: "sev0 · Critical", leading: <CircleDot className="h-3.5 w-3.5 text-danger-400" /> },
+  { value: "sev1", label: "sev1 · Major", leading: <CircleDot className="h-3.5 w-3.5 text-warning-400" /> },
+  { value: "sev2", label: "sev2 · Minor", leading: <CircleDot className="h-3.5 w-3.5 text-accent-400" /> },
+  { value: "sev3", label: "sev3 · Low", leading: <CircleDot className="h-3.5 w-3.5 text-content-muted" /> },
+];
+
+const STATUS_OPTIONS = [
+  { value: "active", label: "Active", leading: <CircleDot className="h-3.5 w-3.5 text-accent-400" /> },
+  { value: "blocked", label: "Blocked", leading: <CircleDot className="h-3.5 w-3.5 text-danger-400" /> },
+  { value: "done", label: "Done", leading: <CircleDot className="h-3.5 w-3.5 text-success-400" /> },
+  { value: "archived", label: "Archived", leading: <CircleDot className="h-3.5 w-3.5 text-content-muted" /> },
+];
+
+const STEP_KIND_OPTIONS = [
+  { value: "note", label: "Step / Note", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "message", label: "Message", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "artifact", label: "Artifact", leading: <FileText className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "trace", label: "Trace", leading: <GitBranch className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "discussion", label: "Discussion", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "session", label: "Session", leading: <Sparkles className="h-3.5 w-3.5 text-content-muted" /> },
+];
+
+type ModalTarget =
+  | { kind: "stack"; id: string }
+  | { kind: "link"; id: string }
+  | null;
+
+function statusToTone(status: string): BadgeTone {
+  const s = status.trim().toLowerCase();
+  if (s === "active" || s === "in_progress") return "accent";
+  if (s === "done" || s === "completed" || s === "success") return "success";
+  if (s === "blocked" || s === "failed" || s === "error") return "danger";
+  if (s === "pending" || s === "review" || s === "warning") return "warning";
+  return "neutral";
+}
+
+const STACK_ICONS: Record<string, LucideIcon> = {
+  "clipboard-list": ClipboardList,
+  "code-2": Code2,
+  "message-square": MessageSquare,
+  "shield-check": ShieldCheck,
+  "alert-triangle": AlertTriangle,
+  layers: Layers,
+  sparkles: Sparkles,
+  "git-branch": GitBranch,
+  bug: Bug,
+  "file-text": FileText,
+  rocket: Rocket,
+  wrench: Wrench,
+};
+
+export function stackTypeIcon(name?: string): LucideIcon | undefined {
+  return name ? STACK_ICONS[name] : undefined;
+}
+
+const SHAPE_OPTIONS: { value: TopologyNodeShape; label: string; leading: ReactNode }[] = [
+  { value: "badge", label: "Badge", leading: <Tag className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "card", label: "Card", leading: <Square className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "outline", label: "Outline", leading: <Square className="h-3.5 w-3.5 text-content-muted" /> },
+];
+
+const ICON_PRESET_OPTIONS = [
+  { value: "", label: "Type default" },
+  { value: "clipboard-list", label: "Clipboard" },
+  { value: "code-2", label: "Code" },
+  { value: "message-square", label: "Discussion" },
+  { value: "shield-check", label: "Review" },
+  { value: "alert-triangle", label: "Incident" },
+  { value: "bug", label: "Bug" },
+  { value: "rocket", label: "Release" },
+  { value: "sparkles", label: "Feature" },
+  { value: "wrench", label: "Ops" },
+];
+
+function formatMetaValue(val: unknown): string {
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string") return val;
+  if (Array.isArray(val)) return val.map(String).join(", ");
+  return JSON.stringify(val);
+}
+
+/**
+ * Activity Stack topology workspace built on the standard `TopologyCanvas`,
+ * `TabbedDialog`, and `PropertyRow` primitives.
+ */
+export function ActivityStackTopology({
+  stacks,
+  types,
+  items,
+  links,
+  ownerOptions = [],
+  creatingStack,
+  onCloseCreateStack,
+  onCreateStack,
+  onUpdateStack,
+  onDeleteStack,
+  onAttachNode,
+  onDetachNode,
+  onConnectStacks,
+  onDeleteLink,
+}: ActivityStackTopologyProps) {
+  const [modal, setModal] = useState<ModalTarget>(null);
+  const [stackTab, setStackTab] = useState<"overview" | "steps" | "meta">("overview");
+
+  const [newStackType, setNewStackType] = useState("development");
+  const [newStackTitle, setNewStackTitle] = useState("");
+
+  const [stepKind, setStepKind] = useState("note");
+  const [stepTarget, setStepTarget] = useState("");
+  const [stepTitle, setStepTitle] = useState("");
+
+  const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [iconDraft, setIconDraft] = useState<string | null>(null);
+  const [metaDrafts, setMetaDrafts] = useState<Record<string, string>>({});
+  const [newMetaKey, setNewMetaKey] = useState("");
+  const [newMetaVal, setNewMetaVal] = useState("");
+
+  const typeMap = useMemo(() => new Map(types.map((t) => [t.key, t])), [types]);
+  const stackTypeOptions = useMemo(
+    () =>
+      types.map((t) => {
+        const Icon = stackTypeIcon(t.icon);
+        return {
+          value: t.key,
+          label: t.label,
+          leading: Icon ? <Icon className="h-3.5 w-3.5 text-content-muted" /> : undefined,
+        };
+      }),
+    [types],
+  );
+
+  const itemsByStack = useMemo(() => {
+    const map = new Map<string, ActivityStackItem[]>();
+    for (const item of items) {
+      const list = map.get(item.stack_id) ?? [];
+      list.push(item);
+      map.set(item.stack_id, list);
+    }
+    return map;
+  }, [items]);
+
+  const itemToStack = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of items) map.set(item.id, item.stack_id);
+    return map;
+  }, [items]);
+
+  const edges: TopologyEdge[] = useMemo(() => {
+    const seen = new Set<string>();
+    const out: TopologyEdge[] = [];
+    for (const link of links) {
+      const s = itemToStack.get(link.source_item_id);
+      const t = itemToStack.get(link.target_item_id);
+      if (!s || !t || s === t) continue;
+      const key = `${s}->${t}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ id: link.id, sourceId: s, targetId: t });
+    }
+    return out;
+  }, [links, itemToStack]);
+
+  const nodes: TopologyNode[] = useMemo(
+    () =>
+      stacks.map((stack) => {
+        const st = typeMap.get(stack.type_key);
+        const stepCount = (itemsByStack.get(stack.id) ?? []).length;
+        const rawIcon =
+          typeof stack.meta?.icon === "string" && stack.meta.icon.trim()
+            ? stack.meta.icon.trim()
+            : st?.icon;
+        const lucideIcon = stackTypeIcon(rawIcon);
+        const customIcon = !lucideIcon && rawIcon ? rawIcon : undefined;
+        const rawShape = stack.meta?.shape;
+        const shape: TopologyNodeShape =
+          rawShape === "card" || rawShape === "outline" ? rawShape : "badge";
+        const effectiveStatus = stack.status;
+        return {
+          id: stack.id,
+          label: stack.title,
+          tone: statusToTone(effectiveStatus),
+          icon: lucideIcon ?? Layers,
+          customIcon,
+          shape,
+          x: typeof stack.meta?.x === "number" ? stack.meta.x : undefined,
+          y: typeof stack.meta?.y === "number" ? stack.meta.y : undefined,
+          w: typeof stack.meta?.w === "number" ? stack.meta.w : undefined,
+          h: typeof stack.meta?.h === "number" ? stack.meta.h : undefined,
+          hoverDetail: (
+            <>
+              <div className="truncate font-medium text-content-primary">{stack.title}</div>
+              <div className="mt-1 font-code text-content-muted">
+                {st?.label ?? stack.type_key} · {effectiveStatus} · {stepCount} steps
+              </div>
+            </>
+          ),
+        };
+      }),
+    [stacks, typeMap, itemsByStack],
+  );
+
+  const activeStack = useMemo(
+    () => (modal?.kind === "stack" ? stacks.find((s) => s.id === modal.id) ?? null : null),
+    [modal, stacks],
+  );
+  const activeStackSteps = useMemo(
+    () => (activeStack ? itemsByStack.get(activeStack.id) ?? [] : []),
+    [activeStack, itemsByStack],
+  );
+  const activeEdge = useMemo(
+    () => (modal?.kind === "link" ? edges.find((e) => e.id === modal.id) ?? null : null),
+    [modal, edges],
+  );
+
+  return (
+    <div className="flex flex-1 min-h-0 flex-col">
+      <TopologyCanvas
+        nodes={nodes}
+        edges={edges}
+        emptyTitle="No nodes on canvas yet"
+        emptyHint="Click + New Stack to place your first node."
+        onNodeDoubleClick={(stackId) => {
+          setTitleDraft(null);
+          setIconDraft(null);
+          setMetaDrafts({});
+          setStackTab("overview");
+          setModal({ kind: "stack", id: stackId });
+        }}
+        onNodeMove={async (stackId, pos) => {
+          const stack = stacks.find((s) => s.id === stackId);
+          await onUpdateStack(stackId, {
+            meta_patch: { x: pos.x, y: pos.y },
+            expected_revision: stack?.revision,
+          });
+        }}
+        onNodeResize={async (stackId, size) => {
+          const stack = stacks.find((s) => s.id === stackId);
+          await onUpdateStack(stackId, {
+            meta_patch: { w: size.w, h: size.h },
+            expected_revision: stack?.revision,
+          });
+        }}
+        onAutoLayout={async (positions) => {
+          await Promise.all(
+            Object.entries(positions).map(([stackId, pos]) => {
+              const stack = stacks.find((s) => s.id === stackId);
+              return onUpdateStack(stackId, {
+                meta_patch: { x: pos.x, y: pos.y },
+                expected_revision: stack?.revision,
+              });
+            }),
+          );
+        }}
+        onEdgeClick={(edgeId) => setModal({ kind: "link", id: edgeId })}
+        onConnect={onConnectStacks}
+      />
+
+      {creatingStack && (
+        <Dialog title="New Activity Stack" onClose={onCloseCreateStack}>
+          <div className="space-y-4">
+            <Field label="Type">
+              <DropdownSelect
+                controlSize="regular"
+                ariaLabel="Stack type"
+                label={typeMap.get(newStackType)?.label ?? newStackType}
+                value={newStackType}
+                onSelect={setNewStackType}
+                options={stackTypeOptions}
+              />
+            </Field>
+            <Field label="Title">
+              <Input
+                value={newStackTitle}
+                onChange={(e) => setNewStackTitle(e.target.value)}
+                placeholder="e.g. Auth v2 Rollout"
+              />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <UiButton type="button" action="cancel" variant="ghost" onClick={onCloseCreateStack}>
+                Cancel
+              </UiButton>
+              <UiButton
+                type="button"
+                action="add"
+                variant="primary"
+                disabled={!newStackTitle.trim()}
+                onClick={async () => {
+                  await onCreateStack({ type_key: newStackType, title: newStackTitle.trim() });
+                  setNewStackTitle("");
+                  onCloseCreateStack();
+                }}
+              >
+                Create
+              </UiButton>
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {activeStack && (
+        <TabbedDialog
+          title={activeStack.title}
+          tabs={[
+            { id: "overview", label: "Overview" },
+            { id: "steps", label: `Steps (${activeStackSteps.length})` },
+            { id: "meta", label: "Metadata" },
+          ]}
+          selectedTab={stackTab}
+          onSelectTab={setStackTab}
+          tabsAriaLabel="Node sections"
+          onClose={() => setModal(null)}
+        >
+          {stackTab === "overview" && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <PropertyRow label="Title">
+                  <Input
+                    controlSize="compact"
+                    value={titleDraft ?? activeStack.title}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onBlur={async () => {
+                      const next = titleDraft?.trim();
+                      if (next && next !== activeStack.title) {
+                        await onUpdateStack(activeStack.id, {
+                          title: next,
+                          expected_revision: activeStack.revision,
+                        });
+                      }
+                      setTitleDraft(null);
+                    }}
+                  />
+                </PropertyRow>
+                <PropertyRow label="Type">
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    ariaLabel="Stack type"
+                    label={typeMap.get(activeStack.type_key)?.label ?? activeStack.type_key}
+                    value={activeStack.type_key}
+                    onSelect={async (type_key) => {
+                      await onUpdateStack(activeStack.id, {
+                        type_key,
+                        expected_revision: activeStack.revision,
+                      });
+                    }}
+                    options={stackTypeOptions}
+                  />
+                </PropertyRow>
+                <PropertyRow label="Status">
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    ariaLabel="Stack status"
+                    label={activeStack.status}
+                    value={activeStack.status}
+                    onSelect={async (status) => {
+                      await onUpdateStack(activeStack.id, {
+                        status,
+                        meta_patch: { status },
+                        expected_revision: activeStack.revision,
+                      });
+                    }}
+                    options={STATUS_OPTIONS}
+                  />
+                </PropertyRow>
+                <PropertyRow label="Shape">
+                  <DropdownSelect
+                    controlSize="compact"
+                    controlWidth="content"
+                    ariaLabel="Node shape"
+                    label={
+                      SHAPE_OPTIONS.find((o) => o.value === activeStack.meta?.shape)?.label ??
+                      "Badge"
+                    }
+                    value={
+                      typeof activeStack.meta?.shape === "string"
+                        ? activeStack.meta.shape
+                        : "badge"
+                    }
+                    onSelect={async (shape) => {
+                      await onUpdateStack(activeStack.id, {
+                        meta_patch: { shape },
+                        expected_revision: activeStack.revision,
+                      });
+                    }}
+                    options={SHAPE_OPTIONS}
+                  />
+                </PropertyRow>
+                <PropertyRow label="Icon">
+                  <div className="flex items-center gap-2">
+                    <DropdownSelect
+                      controlSize="compact"
+                      controlWidth="content"
+                      ariaLabel="Preset icon"
+                      label={
+                        ICON_PRESET_OPTIONS.find((o) => o.value === activeStack.meta?.icon)
+                          ?.label ?? "Custom"
+                      }
+                      value={
+                        typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : ""
+                      }
+                      onSelect={async (icon) => {
+                        setIconDraft(null);
+                        await onUpdateStack(activeStack.id, {
+                          meta_patch: { icon: icon || null },
+                          expected_revision: activeStack.revision,
+                        });
+                      }}
+                      options={ICON_PRESET_OPTIONS}
+                    />
+                    <Input
+                      controlSize="compact"
+                      value={
+                        iconDraft ??
+                        (typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : "")
+                      }
+                      placeholder="Emoji / key"
+                      onChange={(e) => setIconDraft(e.target.value)}
+                      onBlur={async () => {
+                        if (iconDraft === null) return;
+                        const next = iconDraft.trim();
+                        setIconDraft(null);
+                        await onUpdateStack(activeStack.id, {
+                          meta_patch: { icon: next || null },
+                          expected_revision: activeStack.revision,
+                        });
+                      }}
+                      className="min-w-0 flex-1"
+                    />
+                  </div>
+                </PropertyRow>
+                <PropertyRow label="Updated">
+                  <span className="inline-flex items-center gap-1 text-compact text-content-secondary">
+                    {activeStack.updated_by_type === "bot" ? (
+                      <Bot className="h-3.5 w-3.5 text-accent-300" />
+                    ) : (
+                      <UserRound className="h-3.5 w-3.5 text-content-muted" />
+                    )}
+                    {activeStack.updated_by_type} · v{activeStack.revision}
+                  </span>
+                </PropertyRow>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-control/50 pt-3">
+                <Badge tone={statusToTone(activeStack.status)}>{activeStack.status}</Badge>
+                <UiButton
+                  type="button"
+                  action="delete"
+                  variant="danger"
+                  controlSize="compact"
+                  onClick={async () => {
+                    await onDeleteStack(activeStack.id);
+                    setModal(null);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Stack
+                </UiButton>
+              </div>
+            </div>
+          )}
+
+          {stackTab === "steps" && (
+            <div className="space-y-3">
+              {activeStackSteps.length === 0 ? (
+                <p className="text-compact text-content-muted">No steps recorded yet.</p>
+              ) : (
+                <ItemList presentationLevel="minimal" controlSize="compact">
+                  {activeStackSteps.map((step, idx) => (
+                    <OperationsItem
+                      key={step.id}
+                      leading={
+                        <span className="font-code text-minimal text-content-muted">
+                          {String(idx + 1).padStart(2, "0")}
+                        </span>
+                      }
+                      title={step.title_override || step.target_id}
+                      trailing={
+                        <div className="flex items-center gap-2">
+                          <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
+                            {step.node_kind}
+                          </Badge>
+                          <IconButton
+                            label="Remove step"
+                            controlSize="compact"
+                            onClick={() => void onDetachNode(activeStack.id, step.id)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </IconButton>
+                        </div>
+                      }
+                    />
+                  ))}
+                </ItemList>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-control/50 pt-3">
+                <DropdownSelect
+                  controlSize="compact"
+                  controlWidth="content"
+                  ariaLabel="Step kind"
+                  label={STEP_KIND_OPTIONS.find((o) => o.value === stepKind)?.label ?? stepKind}
+                  value={stepKind}
+                  onSelect={setStepKind}
+                  options={STEP_KIND_OPTIONS}
+                />
+                <div className="w-28">
+                  <Input
+                    controlSize="compact"
+                    value={stepTarget}
+                    onChange={(e) => setStepTarget(e.target.value)}
+                    placeholder="ID / slug"
+                  />
+                </div>
+                <Input
+                  controlSize="compact"
+                  value={stepTitle}
+                  onChange={(e) => setStepTitle(e.target.value)}
+                  placeholder="Step label"
+                  className="min-w-28 flex-1"
+                />
+                <UiButton
+                  type="button"
+                  action="add"
+                  variant="secondary"
+                  controlSize="compact"
+                  disabled={!stepTarget.trim() && !stepTitle.trim()}
+                  onClick={async () => {
+                    const target = stepTarget.trim() || `step-${Date.now()}`;
+                    await onAttachNode(activeStack.id, {
+                      node_kind: stepKind,
+                      target_id: target,
+                      title_override: stepTitle.trim() || undefined,
+                    });
+                    setStepTarget("");
+                    setStepTitle("");
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Step
+                </UiButton>
+              </div>
+            </div>
+          )}
+
+          {stackTab === "meta" && (
+            <div className="space-y-2">
+              {Array.from(
+                new Set([
+                  "status",
+                  ...(typeMap.get(activeStack.type_key)?.recommended_meta_keys ?? [
+                    "owner",
+                    "priority",
+                    "tags",
+                    "summary",
+                  ]),
+                  ...Object.keys(activeStack.meta ?? {}),
+                ]),
+              ).map((key) => {
+                const rawExisting =
+                  key === "status"
+                    ? activeStack.status
+                    : activeStack.meta?.[key];
+                const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
+                if (key === "status") {
+                  return (
+                    <PropertyRow key={key} label={key}>
+                      <DropdownSelect
+                        controlSize="compact"
+                        controlWidth="content"
+                        ariaLabel="Metadata status"
+                        label={val || activeStack.status}
+                        value={val || activeStack.status}
+                        onSelect={async (status) => {
+                          await onUpdateStack(activeStack.id, {
+                            status,
+                            meta_patch: { status },
+                            expected_revision: activeStack.revision,
+                          });
+                        }}
+                        options={STATUS_OPTIONS}
+                      />
+                    </PropertyRow>
+                  );
+                }
+                if (key === "priority") {
+                  return (
+                    <PropertyRow key={key} label={key}>
+                      <DropdownSelect
+                        controlSize="compact"
+                        controlWidth="content"
+                        ariaLabel="Metadata priority"
+                        label={val || "Select priority"}
+                        value={val}
+                        onSelect={async (priority) => {
+                          await onUpdateStack(activeStack.id, {
+                            meta_patch: { priority },
+                            expected_revision: activeStack.revision,
+                          });
+                        }}
+                        options={PRIORITY_OPTIONS}
+                      />
+                    </PropertyRow>
+                  );
+                }
+                if (key === "severity") {
+                  return (
+                    <PropertyRow key={key} label={key}>
+                      <DropdownSelect
+                        controlSize="compact"
+                        controlWidth="content"
+                        ariaLabel="Metadata severity"
+                        label={val || "Select severity"}
+                        value={val}
+                        onSelect={async (severity) => {
+                          await onUpdateStack(activeStack.id, {
+                            meta_patch: { severity },
+                            expected_revision: activeStack.revision,
+                          });
+                        }}
+                        options={SEVERITY_OPTIONS}
+                      />
+                    </PropertyRow>
+                  );
+                }
+                if ((key === "owner" || key === "reviewer") && ownerOptions.length > 0) {
+                  return (
+                    <PropertyRow key={key} label={key}>
+                      <DropdownSelect
+                        controlSize="compact"
+                        controlWidth="content"
+                        ariaLabel={`Metadata ${key}`}
+                        label={val || `Select ${key}`}
+                        value={val}
+                        onSelect={async (nextVal) => {
+                          await onUpdateStack(activeStack.id, {
+                            meta_patch: { [key]: nextVal },
+                            expected_revision: activeStack.revision,
+                          });
+                        }}
+                        options={ownerOptions}
+                      />
+                    </PropertyRow>
+                  );
+                }
+                return (
+                  <PropertyRow key={key} label={key}>
+                    <Input
+                      controlSize="compact"
+                      value={val}
+                      placeholder={key === "tags" ? "tag1, tag2" : `Set ${key}…`}
+                      onChange={(e) =>
+                        setMetaDrafts((d) => ({ ...d, [key]: e.target.value }))
+                      }
+                      onBlur={async () => {
+                        const existingFormatted = formatMetaValue(rawExisting).trim();
+                        if (metaDrafts[key] === undefined) return;
+                        const raw = metaDrafts[key].trim();
+                        if (raw === existingFormatted) return;
+                        let parsed: unknown;
+                        if (key === "tags") {
+                          parsed = raw.split(",").map((s) => s.trim()).filter(Boolean);
+                        } else if (!raw) {
+                          parsed = null;
+                        } else if (typeof rawExisting === "number") {
+                          const num = Number(raw);
+                          parsed = Number.isFinite(num) ? num : raw;
+                        } else if (typeof rawExisting === "boolean") {
+                          parsed = raw === "true" ? true : raw === "false" ? false : raw;
+                        } else if (typeof rawExisting === "object" && rawExisting !== null) {
+                          try {
+                            parsed = JSON.parse(raw);
+                          } catch {
+                            parsed = raw;
+                          }
+                        } else {
+                          parsed = raw;
+                        }
+                        await onUpdateStack(activeStack.id, {
+                          meta_patch: { [key]: parsed },
+                          expected_revision: activeStack.revision,
+                        });
+                      }}
+                    />
+                  </PropertyRow>
+                );
+              })}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-control/50 pt-3">
+                <div className="w-28">
+                  <Input
+                    controlSize="compact"
+                    value={newMetaKey}
+                    onChange={(e) => setNewMetaKey(e.target.value)}
+                    placeholder="Custom key"
+                  />
+                </div>
+                <Input
+                  controlSize="compact"
+                  value={newMetaVal}
+                  onChange={(e) => setNewMetaVal(e.target.value)}
+                  placeholder="Value"
+                  className="min-w-28 flex-1"
+                />
+                <UiButton
+                  type="button"
+                  action="add"
+                  variant="secondary"
+                  controlSize="compact"
+                  disabled={!newMetaKey.trim()}
+                  onClick={async () => {
+                    await onUpdateStack(activeStack.id, {
+                      meta_patch: { [newMetaKey.trim()]: newMetaVal.trim() },
+                      expected_revision: activeStack.revision,
+                    });
+                    setNewMetaKey("");
+                    setNewMetaVal("");
+                  }}
+                >
+                  Add KV
+                </UiButton>
+              </div>
+            </div>
+          )}
+        </TabbedDialog>
+      )}
+
+      {activeEdge && (
+        <Dialog title="Connection" onClose={() => setModal(null)}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 text-compact text-content-primary">
+              <span>
+                {stacks.find((s) => s.id === activeEdge.sourceId)?.title ?? activeEdge.sourceId}
+              </span>
+              <span className="text-content-muted">→</span>
+              <span>
+                {stacks.find((s) => s.id === activeEdge.targetId)?.title ?? activeEdge.targetId}
+              </span>
+            </div>
+            <div className="flex justify-end">
+              <UiButton
+                type="button"
+                action="delete"
+                variant="danger"
+                controlSize="compact"
+                onClick={async () => {
+                  await onDeleteLink(activeEdge.id);
+                  setModal(null);
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove Link
+              </UiButton>
+            </div>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}

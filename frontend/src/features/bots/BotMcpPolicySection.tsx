@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getBotMcpPolicy, updateBotMcpPolicy } from "@/api/bots";
-import { SectionHead } from "@/components/ui/field";
+import { SettingsCardSection } from "@/components/ui/settings-card";
 import { SurfaceSpinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { messageOf, notify } from "@/lib/notify";
@@ -48,15 +48,14 @@ export function McpNarrowSwitch({
   onChange: (next: boolean) => void;
 }) {
   return (
-    <section className="space-y-3">
-      <SectionHead
-        className="mb-0"
-        tip="Applies to MCP tokens issued after the change. The bot's normal replies are not affected."
-      >
-        Tool access on behalf of people
-      </SectionHead>
+    <SettingsCardSection
+      title="Tool access on behalf of people"
+      description="Applies to MCP tokens issued after the change. The bot's normal replies are not affected."
+    >
       <Switch
         label="Limit tools to the requester's role"
+        labelPosition="start"
+        className="w-full"
         stateText={
           narrow
             ? "On: when someone asks the bot, its tools can do only what that person could do in the channel."
@@ -66,6 +65,6 @@ export function McpNarrowSwitch({
         disabled={busy}
         onChange={(e) => onChange(e.target.checked)}
       />
-    </section>
+    </SettingsCardSection>
   );
 }

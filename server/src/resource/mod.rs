@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod activity_stacks;
 pub mod artifact_backfill;
 pub mod artifact_store;
 mod artifact_views;
@@ -257,6 +258,18 @@ pub async fn dispatch(
 
         // ── mesh step 6：新增读操作 ───────────────────────────────────────
         "channel.activity.read" => activity::handle_read(db, &principal, &params).await,
+        "channel.stacks.list" => activity_stacks::handle_list(db, &principal, &params).await,
+        "channel.stacks.get" => activity_stacks::handle_get(db, &principal, &params).await,
+        "channel.stacks.create" => activity_stacks::handle_create(db, &principal, &params).await,
+        "channel.stacks.update_meta" => {
+            activity_stacks::handle_update_meta(db, &principal, &params).await
+        }
+        "channel.stacks.attach_node" => {
+            activity_stacks::handle_attach_node(db, &principal, &params).await
+        }
+        "channel.stacks.link_nodes" => {
+            activity_stacks::handle_link_nodes(db, &principal, &params).await
+        }
         "channel.task_claims.list" => task_claims::handle_list(db, &principal, &params).await,
         "channel.voice.transcript" | "channel.voice.transcript.by-seq" => {
             voice::handle_transcript(db, &principal, &params).await

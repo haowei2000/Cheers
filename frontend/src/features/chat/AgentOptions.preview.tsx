@@ -32,6 +32,7 @@ const sessions = scenario === "empty" ? [] : [
   { session_id: "pinned", bot_id: botId, bot_name: botName, is_primary: false, role: "other", status: "idle", last_used_at: "", workspace: { cwd: "/workspace/a-long-project-directory" }, session_config: { config_options: { model: "gpt-session" } } },
 ];
 const requestCounts = new Map<string, number>();
+let discoveryReadyAt = 0;
 
 // This isolated page answers every fetch locally. Nothing reaches a gateway or agent.
 window.fetch = async (input, init) => {
@@ -39,7 +40,10 @@ window.fetch = async (input, init) => {
   const path = url.pathname;
   const count = (requestCounts.get(path) ?? 0) + 1;
   requestCounts.set(path, count);
-  const availableOptions = scenario === "discovery" && count === 1 ? [] : options;
+  if (scenario === "discovery" && !discoveryReadyAt && /session-controls$|permissions$/.test(path)) {
+    discoveryReadyAt = Date.now() + 1500;
+  }
+  const availableOptions = scenario === "discovery" && (count === 1 || Date.now() < discoveryReadyAt) ? [] : options;
   let payload: unknown;
   let status = 200;
   if (scenario === "error" && count === 1 && /session-controls$|permissions$/.test(path)) {

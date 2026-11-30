@@ -1,10 +1,12 @@
 import { HelpLabel } from "./help-text";
 import { useNearbyContentActions } from "./content-action-scope";
 import { ButtonGroup } from "./button-group";
-import { useId } from "react";
-import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { Children, useId, useRef, useState } from "react";
+import type { ButtonHTMLAttributes, ComponentType, HTMLAttributes, ReactNode } from "react";
+import { ControlTrigger } from "./control-trigger";
 import { cn } from "@/lib/cn";
-import { selectedClasses } from "./selection";
+import { selectedClasses, verticalTabSelectedClasses } from "./selection";
 import {
   PresentationProvider,
   usePresentationLevel,
@@ -95,11 +97,20 @@ export function ItemRow({
       {leading && <span className="flex shrink-0 items-center">{leading}</span>}
       <span className="min-w-0 flex-1 text-left">
         <span className="flex min-w-0 items-center gap-2">
-          <span className={cn("truncate font-utility font-medium tracking-normal text-current", controlTextClasses[size])}>
+          <span
+            className={cn(
+              "truncate font-utility font-medium tracking-normal text-current",
+              controlTextClasses[size]
+            )}
+          >
             {title}
           </span>
           {criticalStatus}
-          {level !== "minimal" && status}
+          {level !== "minimal" && status && (
+            <span className={cn("shrink-0", kind === "operations" ? "text-compact text-content-secondary" : "text-compact text-content-muted")}>
+              {status}
+            </span>
+          )}
         </span>
         {level === "max" && subtitle && (
           <span className="mt-1 block truncate text-caption">{subtitle}</span>
@@ -123,12 +134,15 @@ export function ItemRow({
     </>
   );
   const classes = cn(
-    "group/item flex w-full min-w-0 items-center gap-2 rounded-none border-b border-l-2 border-b-control/80 px-2 text-left transition-colors duration-150",
+    "group/item flex w-full min-w-0 items-center gap-2 px-2 text-left transition-colors duration-150",
+    kind === "navigation" ? "rounded-sm" : "rounded-none border-b border-l-2 border-b-control/80",
     controlMinHeightClasses[size],
     size === "compact" ? "py-1" : size === "regular" ? "py-1" : "py-2",
     selected
-      ? selectedClasses("rail")
-      : "border-l-transparent text-content-primary hover:bg-control hover:text-content-strong",
+      ? (kind === "navigation" ? verticalTabSelectedClasses : selectedClasses("rail"))
+      : kind === "navigation"
+        ? "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
+        : "border-l-transparent text-content-primary hover:bg-control hover:text-content-strong",
     disabled && "pointer-events-none opacity-50",
     className
   );
@@ -195,16 +209,37 @@ interface ItemListProps extends HTMLAttributes<HTMLDivElement> {
   presentationLevel?: PresentationLevel;
   /** Physical rhythm inherited by every semantic item in this list. */
   controlSize?: ControlSize;
+  /** Maximum items shown before rendering a "Show N more" toggle. */
+  maxItems?: number;
 }
 
 export function ItemList({
   className,
   presentationLevel,
   controlSize,
+  maxItems,
+  children,
   ...props
 }: ItemListProps) {
   const level = usePresentationLevel(presentationLevel);
   const size = useControlSize(controlSize);
+  const [showAll, setShowAll] = useState(false);
+  const footerRef = useRef<HTMLButtonElement>(null);
+
+  const items = maxItems !== undefined && maxItems > 0 ? Children.toArray(children) : null;
+  const hasOverflow = items !== null && items.length > maxItems!;
+  const renderedChildren = hasOverflow && !showAll ? items.slice(0, maxItems) : children;
+
+  function toggleShowAll() {
+    const next = !showAll;
+    setShowAll(next);
+    if (next) {
+      window.requestAnimationFrame(() => {
+        footerRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      });
+    }
+  }
+
   return (
     <PresentationProvider level={level} responsive={false}>
       <ControlSizeProvider size={size}>
@@ -214,7 +249,27 @@ export function ItemList({
           data-control-size={size}
           className={cn("min-w-0", className)}
           {...props}
-        />
+        >
+          {renderedChildren}
+        </div>
+        {hasOverflow && (
+          <ControlTrigger
+            ref={footerRef}
+            type="button"
+            controlWidth="content"
+            controlSize="compact"
+            aria-expanded={showAll}
+            onClick={toggleShowAll}
+            className="mt-1 gap-2 px-2 text-compact text-content-muted hover:text-content-primary"
+          >
+            {showAll ? (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>{showAll ? "Show less" : `Show ${items.length - maxItems!} more`}</span>
+          </ControlTrigger>
+        )}
       </ControlSizeProvider>
     </PresentationProvider>
   );
@@ -227,6 +282,7 @@ export function ItemGroup({ className, ...props }: HTMLAttributes<HTMLDivElement
 
 export function ItemSection({
   label,
+  icon: Icon,
   action,
   description,
   children,
@@ -234,8 +290,10 @@ export function ItemSection({
   controlSize,
   headerControlSize = "compact",
   presentationLevel,
+  maxItems,
 }: {
   label: ReactNode;
+  icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   action?: ReactNode;
   description?: ReactNode;
   children: ReactNode;
@@ -244,6 +302,7 @@ export function ItemSection({
   /** Section labels are typographic dividers, not list controls. */
   headerControlSize?: ControlSize;
   presentationLevel?: PresentationLevel;
+  maxItems?: number;
 }) {
   const nearbyActions = useNearbyContentActions();
   const size = useControlSize(controlSize);
@@ -255,10 +314,11 @@ export function ItemSection({
       className={cn("min-w-0 space-y-1", className)}
     >
       <header className={cn("flex items-center gap-2 px-1 text-section-label", controlMinHeightClasses[headerControlSize], nearbyActions && "flex-wrap")}>
+        {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />}
         <HelpLabel className={cn("min-w-0", !nearbyActions && "flex-1")} help={description}><span className="truncate">{label}</span></HelpLabel>
         {nearbyActions && action ? <ButtonGroup label="Section actions" controlSize={headerControlSize}>{action}</ButtonGroup> : action}
       </header>
-      <ItemList presentationLevel={level} controlSize={size}>{children}</ItemList>
+      <ItemList presentationLevel={level} controlSize={size} maxItems={maxItems}>{children}</ItemList>
     </section>
   );
 }

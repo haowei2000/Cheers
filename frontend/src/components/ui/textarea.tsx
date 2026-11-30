@@ -8,7 +8,7 @@ interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   controlSize?: ControlSize;
 }
 
-// Filled textarea with the same accessible inset boundary as Input (DESIGN.md §2.3).
+// Borderless filled textarea at rest; focus and error states reveal an inset ring.
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
   ({ error, controlSize, className, ...props }, ref) => {
     const size = useControlSize(controlSize);
@@ -17,10 +17,10 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
     <textarea
       ref={ref}
       className={cn(
-        "w-full rounded-sm bg-control/60 px-3 py-2 text-comfortable md:text-regular text-content-primary placeholder:text-content-muted ring-1 ring-inset ring-zinc-700/60 transition-shadow",
+        "w-full rounded-sm border-0 bg-control/60 px-3 py-2 text-comfortable md:text-regular text-content-primary placeholder:text-content-muted ring-0 transition-shadow",
         controlMinHeightClasses[size],
-        "focus:outline-none focus:ring-1 focus:ring-content-strong/50",
-        error && "ring-1 ring-red-500/70",
+        "focus:outline-none focus:ring-1 focus:ring-inset focus:ring-content-strong/50",
+        error && "ring-1 ring-inset ring-red-500/70",
         "disabled:opacity-50 disabled:cursor-not-allowed",
         className
       )}

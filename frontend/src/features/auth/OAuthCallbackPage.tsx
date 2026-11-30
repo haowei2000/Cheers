@@ -5,10 +5,10 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { exchangeOAuthHandoff } from "@/api/auth";
 import { ApiError, errorMessage } from "@/api/client";
 import { useAuthStore } from "@/stores/authStore";
+import { ErrorState } from "@/components/ui/error-state";
 import { Spinner } from "@/components/ui/spinner";
 import {
   PublicPageShell,
-  publicLinkClass,
   publicPanelClass,
 } from "@/components/public/PublicPageShell";
 
@@ -141,13 +141,11 @@ export default function OAuthCallbackPage() {
             </UiButton>
           </div>
         ) : error ? (
-        <div>
-          <h2 className="font-masthead text-comfortable">Couldn&apos;t sign in</h2>
-          <p className="mt-2 text-regular text-content-muted">{error}</p>
-          <UiButton action="signIn" variant="plain" className={`mt-5 ${publicLinkClass}`} onClick={() => navigate("/login", { replace: true })}>
-            Back to sign in
-          </UiButton>
-        </div>
+        <ErrorState
+          title="Couldn't sign in"
+          description={error}
+          action={{ label: "Back to sign in", onClick: () => navigate("/login", { replace: true }) }}
+        />
       ) : linkedMessage ? (
         <div>
           <h2 className="font-masthead text-comfortable">Linked</h2>

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Bell, Palette } from "lucide-react";
+import { Bell } from "lucide-react";
 import toast from "react-hot-toast";
 import { ActionButton } from "@/components/ui/action-button";
 import { ButtonGroup } from "@/components/ui/button-group";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { SettingsCard, SettingsCardSection, SettingsSection } from "@/components/ui/settings-card";
+import { SettingsCard } from "@/components/ui/settings-card";
+import { Switch } from "@/components/ui/switch";
 import { ThemeSelector } from "@/components/ui/theme-selector";
 import { useAuthStore } from "@/stores/authStore";
 import { disablePush, enablePush, getPushStatus, type PushStatus } from "@/lib/push";
@@ -19,14 +21,12 @@ import {
 
 export function AppearanceCard() {
   return (
-    <SettingsSection title="Appearance" icon={Palette}>
-      <SettingsCard
-        title="Color theme"
-        description="Follow your device automatically or keep a fixed appearance on this device."
-      >
-        <ThemeSelector />
-      </SettingsCard>
-    </SettingsSection>
+    <SettingsCard
+      title="Color theme"
+      description="Follow your device automatically or keep a fixed appearance on this device."
+    >
+      <ThemeSelector />
+    </SettingsCard>
   );
 }
 /** Current API base + switch (Tauri). Web shows the origin when same-origin. */
@@ -106,26 +106,20 @@ export function ServerCard() {
     >
       {isTauri() && changing && (
         <div className="space-y-3">
-          <span id="server-address-label" className="block text-caption text-content-secondary">
-            New server address
-          </span>
-          <Input
-            id="server-address"
-            value={candidate}
-            onChange={(event) => {
-              setCandidate(event.target.value);
-              setCheckedBase(null);
-              setError(null);
-
-            }}
-            onKeyDown={(event) => event.key === "Enter" && !checking && void checkServer()}
-            placeholder="https://example.com"
-            aria-labelledby="server-address-label"
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? "server-address-error" : undefined}
-            disabled={checking}
-          />
-          {error && <p id="server-address-error" role="alert" className="text-caption text-removed-400">{error}</p>}
+          <Field label="New server address" htmlFor="server-address" error={error}>
+            <Input
+              id="server-address"
+              value={candidate}
+              onChange={(event) => {
+                setCandidate(event.target.value);
+                setCheckedBase(null);
+                setError(null);
+              }}
+              onKeyDown={(event) => event.key === "Enter" && !checking && void checkServer()}
+              placeholder="https://example.com"
+              disabled={checking}
+            />
+          </Field>
           {checkedBase && (
             <p className="text-caption text-content-secondary">
               Ready to switch to <span className="font-code">{checkedBase}</span>. This signs you out and restarts Cheers.
@@ -302,11 +296,27 @@ export function PushNotificationsCard() {
     };
   }, []);
 
-  // Nothing to offer: the server has push disabled, or this browser (or a dev
-  // build without a service worker) can't subscribe.
-  if (status === "unconfigured" || status === "unsupported") return null;
-
   const enabled = status === "enabled";
+  const unavailable = status === "unconfigured" || status === "unsupported";
+  const switchDisabled = busy || status === "loading" || unavailable;
+
+  const statusText =
+    status === "denied"
+      ? "Blocked in your browser’s site settings."
+      : status === "unconfigured"
+        ? "Not configured on this server."
+        : status === "unsupported"
+          ? "Unavailable in this browser or dev build."
+          : undefined;
+
+  const switchLabel =
+    status === "loading"
+      ? "Checking…"
+      : unavailable
+        ? "Unavailable"
+        : enabled
+          ? "On"
+          : "Off";
 
   async function toggle() {
     setBusy(true);
@@ -334,23 +344,25 @@ export function PushNotificationsCard() {
   }
 
   return (
-    <SettingsCardSection
+    <SettingsCard
+      className="mt-4"
       title="Push notifications"
-      status={status === "denied" ? "Blocked in your browser’s site settings." : undefined}
+      icon={Bell}
+      status={statusText}
       description={
         <>
           Approval requests and @mentions reach this device even when Cheers isn't open.
         </>
       }
-      icon={Bell}
       actions={
-        <ActionButton
-          action={enabled ? "disable" : "enable"}
-          context="settings"
-          accessibleLabel={`${enabled ? "Turn off" : "Turn on"} push notifications`}
-          loading={busy || status === "loading"}
-          disabled={busy || status === "loading"}
-          onClick={() => void toggle()}
+        <Switch
+          label={switchLabel}
+          labelPosition="start"
+          controlSize="compact"
+          checked={enabled}
+          disabled={switchDisabled}
+          aria-label="Push notifications"
+          onChange={() => void toggle()}
         />
       }
     />

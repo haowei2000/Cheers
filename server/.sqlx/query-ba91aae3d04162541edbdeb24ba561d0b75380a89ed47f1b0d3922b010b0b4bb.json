@@ -1,0 +1,89 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type, created_at FROM activity_stack_items WHERE channel_id = $1 AND stack_id = $2 ORDER BY position ASC, created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "stack_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "node_kind",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "target_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "title_override",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "meta",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 7,
+        "name": "attribution_source",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "position",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ba91aae3d04162541edbdeb24ba561d0b75380a89ed47f1b0d3922b010b0b4bb"
+}

@@ -19,14 +19,18 @@ import {
   type LoginResponse,
 } from "@/api/auth";
 import { useAuthStore } from "@/stores/authStore";
+import { ServerPicker } from "@/features/desktop/ServerPicker";
+import { getServerBase, isTauri } from "@/lib/serverConfig";
 import { onOAuthHandoff } from "@/lib/oauthCallback";
 import { getPasskey } from "@/lib/webauthn";
 import { errorMessage } from "@/api/client";
+import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
 import { AppleMark, GitHubMark, GoogleMark } from "@/components/ui/provider-marks";
 import { Input } from "@/components/ui/input";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Field } from "@/components/ui/field";
+import { Separator } from "@/components/ui/separator";
 import { Fingerprint, Mail } from "lucide-react";
 import {
   PublicPageShell,
@@ -60,6 +64,8 @@ export default function LoginPage() {
   const setAuth = useAuthStore((s) => s.setAuth);
   const [form, setForm] = useState({ login: "", password: "" });
   const [loading, setLoading] = useState(false);
+  const [choosingServer, setChoosingServer] = useState(false);
+  const server = isTauri() ? getServerBase() : null;
   const [rememberDevice, setRememberDevice] = useState(() => {
     try { return sessionStorage.getItem("cheers.remember_device") !== "false"; }
     catch { return true; }
@@ -318,6 +324,16 @@ export default function LoginPage() {
       title={transactionId ? "Verify your identity" : "Welcome back"}
       description={transactionId ? factorHelp : "Sign in to continue to your Cheers workspace."}
     >
+        {server && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <span className="min-w-0 break-all text-regular text-content-secondary">{server}</span>
+            <Button action="switch" type="button" variant="secondary" controlSize="comfortable"
+              controlWidth="content" disabled={loading} onClick={() => setChoosingServer(true)}>
+              Switch server
+            </Button>
+            {choosingServer && <ServerPicker onCancel={() => setChoosingServer(false)} />}
+          </div>
+        )}
         {transactionId ? <form
           onSubmit={handleFactorSubmit}
           className={publicPanelClass}
@@ -417,9 +433,9 @@ export default function LoginPage() {
           className={publicPanelClass}
         >
           {accountLinkProvider && (
-            <div className="rounded-sm bg-indigo-600/15 px-3 py-2 text-regular text-accent-200">
+            <Banner severity="info">
               Sign in with a method already connected to your account. You&apos;ll link {accountLinkLabel} next.
-            </div>
+            </Banner>
           )}
           {(capabilities?.providers.apple || capabilities?.providers.google || capabilities?.providers.github) && (
             <div className="space-y-3 pt-1">
@@ -457,9 +473,9 @@ export default function LoginPage() {
                 </Button>
               )}
               <div className="flex items-center gap-3" aria-hidden="true">
-                <span className="h-px flex-1 bg-zinc-800" />
+                <Separator className="flex-1" />
                 <span className="text-compact text-content-muted">or</span>
-                <span className="h-px flex-1 bg-zinc-800" />
+                <Separator className="flex-1" />
               </div>
             </div>
           )}
@@ -489,9 +505,9 @@ export default function LoginPage() {
 
           {capabilities?.passkey && (
             <div className="flex items-center gap-3" aria-hidden="true">
-              <span className="h-px flex-1 bg-zinc-800" />
+              <Separator className="flex-1" />
               <span className="text-compact text-content-muted">Try another method</span>
-              <span className="h-px flex-1 bg-zinc-800" />
+              <Separator className="flex-1" />
             </div>
           )}
 

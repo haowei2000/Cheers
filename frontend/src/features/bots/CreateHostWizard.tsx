@@ -2,6 +2,7 @@ import { isPointerFocus, markPointerInteraction, whenPointerRests } from "@/lib/
 import { Tip } from "@/components/ui/tip";
 import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
+import { Stepper } from "@/components/ui/stepper";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import { useNavigate } from "react-router-dom";
@@ -113,33 +114,6 @@ function useSecondsLeft(expiresAt: string | undefined): number {
     return () => clearInterval(timer);
   }, [expiresAt]);
   return secondsUntil(expiresAt);
-}
-
-function Stepper({ step, labels }: { step: 0 | 1; labels: string[] }) {
-  return (
-    <div className="flex items-center gap-2 text-compact">
-      {/* design-system-exempt: step-indicator — ordered wizard progress, not an entity list. */}
-      {labels.map((label, i) => (
-        <div key={label} className="flex items-center gap-2">
-          <span
-            className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-compact font-semibold ${
-              i <= step
-                ? "bg-indigo-600 text-content-on-accent"
-                : "bg-zinc-800 text-content-muted"
-            }`}
-          >
-            {i + 1}
-          </span>
-          <span className={i <= step ? "text-content-secondary" : "text-content-muted"}>
-            {label}
-          </span>
-          {i < labels.length - 1 && (
-            <span className="mx-1 h-px w-6 bg-zinc-700" />
-          )}
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function QuestionPopover({
@@ -436,8 +410,8 @@ export function CreateHostWizard({
       maxWidth="max-w-2xl"
     >
       <Stepper
-        step={step}
-        labels={initialBotId ? ["Agent", "Install & connect"] : ["Bot & agent", "Install & connect"]}
+        currentStep={step}
+        steps={initialBotId ? ["Agent", "Install & connect"] : ["Bot & agent", "Install & connect"]}
       />
       <div className="max-h-[70vh] overflow-y-auto pr-1 space-y-3">
         {error && (

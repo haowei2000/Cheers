@@ -130,7 +130,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     {
       variant = "primary",
       controlSize,
-      controlWidth = "slot",
+      controlWidth = "content",
       content = "text",
       action,
       label,
@@ -145,7 +145,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref
   ) => {
-    const resolvedSize = useControlSize(controlSize);
+    const ambientSize = useControlSize(controlSize);
+    // Buttons default to compact (h-7) across the app unless an explicit size
+    // or a non-regular ambient provider (e.g. comfortable rail) overrides it.
+    const resolvedSize: ControlSize = controlSize ?? (ambientSize !== "regular" ? ambientSize : "compact");
     // Fill-only labels exceed the 128px slot budget on purpose; rendering one
     // in a slot-width button would truncate it.
     if (DEV && content !== "icon" && action && isFillActionKey(action) && controlWidth !== "fill") {
@@ -166,20 +169,22 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       data-selected={selected || undefined}
       className={cn(
         "inline-flex min-w-0 items-center font-utility font-medium whitespace-nowrap transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700/60 dark:focus-visible:ring-zinc-300/60 disabled:pointer-events-none disabled:opacity-50 select-none cursor-pointer [&>svg]:shrink-0",
-        content === "icon" ? "justify-center" : "justify-start text-left",
+        content === "icon"
+          ? "justify-center"
+          : content === "text" && controlWidth === "content"
+            ? "justify-center text-center"
+            : "justify-start text-left",
         variantCls[variant],
         isTab ? tabClasses(selected, tabOrientation) : selected && selectedClasses("ring"),
         content === "icon" ? controlSquareClasses[resolvedSize] : controlHeightClasses[resolvedSize],
         controlTextClasses.regular,
-        isTab
-          ? "rounded-none"
-          : content === "icon"
-            ? "rounded-sm p-0"
-            : cn(
-                "rounded-sm",
-                content === "text" ? "gap-2 px-3" : "gap-0 p-0",
-                controlWidth === "fill"
-                  ? "w-full"
+        content === "icon"
+          ? "rounded-sm p-0"
+          : cn(
+              "rounded-sm",
+              content === "text" ? "gap-2 px-3" : "gap-0 p-0",
+              controlWidth === "fill"
+                ? "w-full"
                   : controlWidth === "content"
                     ? "w-auto max-w-full"
                     : content === "iconText"

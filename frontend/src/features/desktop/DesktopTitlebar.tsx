@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefCallback, type SVGProps } from "react";
 import { FleetIcon } from "@/components/ui/editorial-icons";
 import {
-  ArrowLeft,
   Bell,
   Building2,
   Hash,
   Mail,
   PanelLeftClose,
   PanelLeftOpen,
-  Search,
   Settings,
   Shield,
   Users,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { ActionButton } from "@/components/ui/action-button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
@@ -354,7 +354,7 @@ export function DesktopTitlebarChrome({
         }`}
         aria-hidden="true"
       />
-      <nav aria-label="Window navigation" className="relative z-10 flex shrink-0 items-center gap-1">
+      <ButtonGroup label="Window navigation" className="relative z-10 shrink-0">
         {authenticated && activePath.startsWith("/chat") && onToggleSidebar && (
           <IconButton
             label={`${resolvedPanes?.sidebarOpen ? "Hide" : "Show"} channel sidebar (${shortcut})`}
@@ -368,19 +368,24 @@ export function DesktopTitlebarChrome({
             )}
           </IconButton>
         )}
-        <IconButton label="Up one level" controlSize="regular" disabled={!canNavigateUp} onClick={onNavigateUp}>
-          <ArrowLeft className={controlIconClasses.regular} aria-hidden="true" />
-        </IconButton>
+        <ActionButton
+          action="back"
+          context="windowChrome"
+          accessibleLabel="Up one level"
+          controlSize="regular"
+          disabled={!canNavigateUp}
+          onClick={onNavigateUp}
+        />
         {authenticated && (
-          <IconButton
-            label={`Search Cheers (${platform === "macos" ? "Command" : "Control"}+K)`}
+          <ActionButton
+            action="search"
+            context="toolbar"
+            accessibleLabel={`Search Cheers (${platform === "macos" ? "Command" : "Control"}+K)`}
             controlSize="regular"
             onClick={onSearch ?? (() => undefined)}
-          >
-            <Search className={controlIconClasses.regular} aria-hidden="true" />
-          </IconButton>
+          />
         )}
-      </nav>
+      </ButtonGroup>
       <div {...dragRegion} className="relative z-10 flex h-full min-w-0 flex-1 items-center justify-center px-3">
         <div {...dragRegion} className="flex min-w-0 items-center gap-2 text-regular">
           <ContextIcon {...dragRegion} className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
