@@ -38,7 +38,7 @@ struct BotDetailView: View {
     private var isDisabled: Bool { bot.isDisabled ?? false }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Bot") {
             Form {
                 Section {
                     HStack(spacing: 12) {
@@ -161,8 +161,6 @@ struct BotDetailView: View {
                     }
                 }
             }
-            .navigationTitle("Bot")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
