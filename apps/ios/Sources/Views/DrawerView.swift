@@ -26,7 +26,7 @@ struct DrawerView: View {
         .background(Theme.bgApp)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-                ToolbarItem(placement: .principal) {
+                ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         workspaceMenu
                     } label: {
