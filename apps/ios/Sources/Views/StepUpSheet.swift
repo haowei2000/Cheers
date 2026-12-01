@@ -25,7 +25,7 @@ struct StepUpSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Confirm it's you") {
             Form {
                 Section {
                     Text("Confirm your identity to continue this sensitive action. Your session and current work stay open.")
@@ -47,8 +47,6 @@ struct StepUpSheet: View {
                     }
                 }
             }
-            .navigationTitle("Confirm it's you")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     CheersContentActionButton(action: .cancel) { cancel() }

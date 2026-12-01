@@ -94,25 +94,19 @@ struct BotAccessView: View {
                 EventRuleEditor(botId: botId, access: access) { await load() }
             }
         }
-        .confirmationDialog(
+        .cheersDestructiveConfirm(
             "Revoke this approver?",
-            isPresented: Binding(get: { pendingRevoke != nil }, set: { if !$0 { pendingRevoke = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingRevoke
+            item: $pendingRevoke,
+            actionTitle: "Revoke"
         ) { approver in
-            CheersConfirmationButton(title: String(localized: "Revoke"), role: .destructive) {
-                Task { await act { try await $0.revokeApprover(botId: botId, approver: approver) } }
-            }
+            Task { await act { try await $0.revokeApprover(botId: botId, approver: approver) } }
         }
-        .confirmationDialog(
+        .cheersDestructiveConfirm(
             "Delete this rule?",
-            isPresented: Binding(get: { pendingRuleDelete != nil }, set: { if !$0 { pendingRuleDelete = nil } }),
-            titleVisibility: .visible,
-            presenting: pendingRuleDelete
+            item: $pendingRuleDelete,
+            actionTitle: "Delete"
         ) { rule in
-            CheersConfirmationButton(title: String(localized: "Delete"), role: .destructive) {
-                Task { await act { try await $0.deleteEventRule(botId: botId, rule: rule) } }
-            }
+            Task { await act { try await $0.deleteEventRule(botId: botId, rule: rule) } }
         }
     }
 

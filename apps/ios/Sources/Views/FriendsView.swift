@@ -33,34 +33,30 @@ struct FriendsView: View {
 
     var body: some View {
         ScreenScaffold(title: "Friends", titleDisplayMode: .inline) {
-            VStack(spacing: 0) {
-                Picker("Tab", selection: $tab) {
-                    ForEach(Tab.allCases) { t in
-                        Text(
-                            t == .requests && !incoming.isEmpty
-                                ? String(localized: "Requests (\(incoming.count))")
-                                : t.title
-                        )
-                        .tag(t)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.space4)
-                .padding(.top, Theme.space2)
-                .padding(.bottom, Theme.space1)
-
-                Group {
-                    if isLoading {
-                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        switch tab {
-                        case .friends: friendsList
-                        case .requests: requestsList
-                        case .blocked: blockedList
-                        }
-                    }
+            if isLoading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                switch tab {
+                case .friends: friendsList
+                case .requests: requestsList
+                case .blocked: blockedList
                 }
             }
+        } header: {
+            Picker("Tab", selection: $tab) {
+                ForEach(Tab.allCases) { t in
+                    Text(
+                        t == .requests && !incoming.isEmpty
+                            ? String(localized: "Requests (\(incoming.count))")
+                            : t.title
+                    )
+                    .tag(t)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Theme.space4)
+            .padding(.top, Theme.space2)
+            .padding(.bottom, Theme.space1)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -84,37 +80,20 @@ struct FriendsView: View {
         } message: {
             Text(errorText ?? "")
         }
-        .confirmationDialog(
+        .cheersDestructiveConfirm(
             "Remove friend?",
-            isPresented: Binding(
-                get: { friendToRemove != nil },
-                set: { if !$0 { friendToRemove = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Remove Friend", role: .destructive) {
-                guard let friend = friendToRemove else { return }
-                friendToRemove = nil
-                Task { await remove(friendId: friend.friendId) }
-            }
-            Button("Cancel", role: .cancel) { friendToRemove = nil }
+            item: $friendToRemove,
+            actionTitle: "Remove Friend"
+        ) { friend in
+            Task { await remove(friendId: friend.friendId) }
         }
-        .confirmationDialog(
+        .cheersDestructiveConfirm(
             "Block this person?",
-            isPresented: Binding(
-                get: { friendToBlock != nil },
-                set: { if !$0 { friendToBlock = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Block", role: .destructive) {
-                guard let friend = friendToBlock else { return }
-                friendToBlock = nil
-                Task { await block(userId: friend.friendId) }
-            }
-            Button("Cancel", role: .cancel) { friendToBlock = nil }
-        } message: {
-            Text("They won’t be able to contact you or send a friend request.")
+            item: $friendToBlock,
+            actionTitle: "Block",
+            message: "They won’t be able to contact you or send a friend request."
+        ) { friend in
+            Task { await block(userId: friend.friendId) }
         }
         .task { await reload() }
         .onChange(of: tab) { _, _ in
@@ -128,14 +107,9 @@ struct FriendsView: View {
                 ContentUnavailableView {
                     Label("No Friends Yet", systemImage: "person.2")
                         .helpExplanation("Add someone by username or user ID to start a conversation.")
-                } actions: {
-                    Button("Add Friend", systemImage: "person.badge.plus") {
-                        showAddFriend = true
-                    }
-                    .buttonStyle(.borderedProminent)
                 }
             } else {
-                List {
+                CheersGroupedList {
                     ForEach(friends) { friend in
                         CheersEntityItem(row: CheersItemRow(
                             title: friend.displayName ?? friend.username,
@@ -173,7 +147,6 @@ struct FriendsView: View {
                         }
                     }
                 }
-                .listStyle(.plain)
                 .refreshable { await reload() }
             }
         }
@@ -295,7 +268,7 @@ struct FriendsView: View {
                         .helpExplanation("People you block will appear here.")
                 }
             } else {
-                List {
+                CheersGroupedList {
                     ForEach(blocked) { user in
                         CheersEntityItem(row: CheersItemRow(
                             title: user.displayName ?? user.username,
@@ -311,7 +284,6 @@ struct FriendsView: View {
                         ))
                     }
                 }
-                .listStyle(.plain)
                 .refreshable { await reload() }
             }
         }

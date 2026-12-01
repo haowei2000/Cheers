@@ -36,38 +36,39 @@ struct ActivityView: View {
 
     var body: some View {
         ScreenScaffold(title: "Activity", titleDisplayMode: .inline) {
-            Group {
-                if hasNoActivity {
-                    ComingSoon(icon: "bell.badge", text: "Approvals and invites appear here")
-                } else if hasNoSearchResults {
+            CheersAsyncContent(
+                isLoading: false,
+                isEmpty: hasNoActivity,
+                emptyTitle: "No activity yet",
+                emptySystemImage: "bell.badge",
+                emptyDescription: "Approvals and invites appear here."
+            ) {
+                if hasNoSearchResults {
                     ContentUnavailableView.search(text: searchText)
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            if !filteredPending.isEmpty {
-                                sectionHeader("Needs approval", icon: "shield.lefthalf.filled", tint: Theme.warning)
+                    CheersGroupedList {
+                        if !filteredPending.isEmpty {
+                            Section("Needs approval") {
                                 ForEach(filteredPending) { item in
                                     approvalCard(item)
                                 }
                             }
-                            if !filteredInvites.isEmpty {
-                                sectionHeader("Invites", icon: "envelope", tint: Theme.accent)
+                        }
+                        if !filteredInvites.isEmpty {
+                            Section("Invites") {
                                 ForEach(filteredInvites) { invite in
                                     inviteCard(invite)
                                 }
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
                     }
                     .refreshable { await activity.loadInvites() }
                 }
             }
         }
-        .searchable(
+        .cheersOptionalSearch(
             text: $searchText,
             isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Search activity"
         )
         .toolbar {

@@ -3,7 +3,7 @@ import SwiftUI
 /// Fleet — bot roster + create/manage. Approvals live in Activity
 /// (`docs/arch/CLIENT_NAV_IA.md` §5); this screen deep-links when any are pending.
 struct FleetView: View {
-    private enum Section: String, CaseIterable, Identifiable {
+    private enum FleetTab: String, CaseIterable, Identifiable {
         case overview = "Overview", bots = "Bots", hosts = "Hosts", audit = "Audit"
         var id: String { rawValue }
     }
@@ -15,7 +15,7 @@ struct FleetView: View {
     @State private var selectedBot: BotDto?
     @State private var searchText = ""
     @State private var searchPresented = false
-    @State private var section: Section = .overview
+    @State private var section: FleetTab = .overview
 
     private var filteredBots: [BotDto] {
         guard !searchText.isEmpty else { return model.bots }
@@ -27,9 +27,9 @@ struct FleetView: View {
 
     var body: some View {
         ScreenScaffold(title: "Fleet", titleDisplayMode: .inline) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    if activity.pending.count > 0 {
+            CheersGroupedList {
+                if activity.pending.count > 0 {
+                    Section {
                         Button { shell.push(.activity) } label: {
                             CheersOperationsItem(row: CheersItemRow(
                                 title: "\(activity.pending.count) waiting on you",
@@ -41,38 +41,38 @@ struct FleetView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                }
 
-                    Picker("Fleet section", selection: $section) {
-                        ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.vertical, 4)
-
-                    switch section {
-                    case .overview:
-                        sectionHeader("Status")
+                switch section {
+                case .overview:
+                    Section("Status") {
                         summaryStrip.padding(.vertical, 2)
-                        sectionHeader("Recent bots")
+                    }
+                    Section("Recent bots") {
                         botList(Array(filteredBots.prefix(5)))
-                        if !model.auditEvents.isEmpty {
-                            sectionHeader("Recent events")
+                    }
+                    if !model.auditEvents.isEmpty {
+                        Section("Recent events") {
                             ForEach(model.auditEvents.prefix(5)) { auditRow($0) }
                         }
-                    case .bots:
-                        sectionHeader("Bots")
+                    }
+                case .bots:
+                    Section("Bots") {
                         botList(filteredBots)
-                    case .hosts:
-                        sectionHeader("Registered hosts")
+                    }
+                case .hosts:
+                    Section("Registered hosts") {
                         if model.hosts.isEmpty {
                             ContentUnavailableView {
                                 Label("No hosts", systemImage: "laptopcomputer")
                                     .helpExplanation("Add one to choose where a bot runs.")
-                }
+                            }
                         } else {
                             ForEach(model.hosts) { hostRow($0) }
                         }
-                    case .audit:
-                        sectionHeader("Audit timeline")
+                    }
+                case .audit:
+                    Section("Audit timeline") {
                         if model.auditEvents.isEmpty {
                             ContentUnavailableView("No audit events", systemImage: "clock.arrow.circlepath")
                         } else {
@@ -80,15 +80,20 @@ struct FleetView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
             }
             .refreshable { await model.load(); await activity.loadInvites() }
+        } header: {
+            Picker("Fleet section", selection: $section) {
+                ForEach(FleetTab.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Theme.space4)
+            .padding(.top, Theme.space2)
+            .padding(.bottom, Theme.space1)
         }
-        .searchable(
+        .cheersOptionalSearch(
             text: $searchText,
             isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
             prompt: "Search fleet"
         )
         .toolbar {
@@ -155,27 +160,18 @@ struct FleetView: View {
         ))
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let message = model.errorMessage {
-                Text(message).font(.subheadline).foregroundStyle(Theme.danger)
-            } else {
-                Text("No agents yet")
+        if let message = model.errorMessage {
+            Text(message).font(.subheadline).foregroundStyle(Theme.danger)
+        } else {
+            ContentUnavailableView {
+                Label("No agents yet", systemImage: "cpu")
                     .helpExplanation("Create one here, then connect it from the machine that will run it — this phone can't host an agent itself.")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-
-                Button { showOnboarding = true } label: {
-                    Label("Add a bot", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Theme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
+            } description: {
+                Text("Tap + in the top right to create a bot.")
             }
         }
-        .padding(.vertical, 16)
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -186,7 +182,7 @@ struct FleetView: View {
     }
 
     private var summaryStrip: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Theme.space4) {
             summaryChip(dot: Theme.online, "\(model.onlineCount) online")
             summaryChip(dot: Theme.textFaint, "\(model.offlineCount) offline")
         }
@@ -196,11 +192,8 @@ struct FleetView: View {
     private func summaryChip(dot: Color, _ label: String) -> some View {
         HStack(spacing: 6) {
             Circle().fill(dot).frame(width: 8, height: 8)
-            Text(label).font(.caption.weight(.medium)).foregroundStyle(Theme.textSecondary)
+            Text(label).font(.subheadline).foregroundStyle(Theme.textSecondary)
         }
-        .padding(.horizontal, 11).padding(.vertical, 7)
-        .background(Theme.bgRaised)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     private func botRow(_ bot: BotDto) -> some View {

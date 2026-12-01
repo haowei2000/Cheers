@@ -89,7 +89,8 @@ struct RegisterView: View {
     }
 
     private var registrationCard: some View {
-        VStack(spacing: 16) {
+        GroupBox {
+            VStack(spacing: 16) {
             if !openRegistration {
                 inputField(
                     "Invitation token",
@@ -173,13 +174,7 @@ struct RegisterView: View {
                 .font(.footnote.weight(.medium))
                 .frame(minHeight: 44)
                 .foregroundStyle(Theme.accentHover)
-        }
-        .padding(24)
-        .background(Theme.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.border, lineWidth: 1)
+            }
         }
     }
 
@@ -380,18 +375,11 @@ private extension View {
             .foregroundStyle(Theme.textSecondary)
     }
 
+    @ViewBuilder
     func authFieldStyle(isFocused: Bool, hasError: Bool) -> some View {
-        frame(minHeight: 44)
-            .padding(.horizontal, 12)
-            .background(Theme.bgRaised)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(
-                        hasError ? Theme.danger : (isFocused ? Theme.accentHover.opacity(0.7) : Theme.borderStrong),
-                        lineWidth: 1
-                    )
-            }
+        let _ = isFocused
+        let _ = hasError
+        self.textFieldStyle(.roundedBorder)
     }
 }
 

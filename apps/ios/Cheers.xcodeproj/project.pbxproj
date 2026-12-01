@@ -51,6 +51,7 @@
 		CE0000000000000000000412 /* VoiceMeetingStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000413 /* VoiceMeetingStrip.swift */; };
 		CE0000000000000000000414 /* TaskClaimConfirmationFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000415 /* TaskClaimConfirmationFooter.swift */; };
 		CE0000000000000000000416 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000418 /* LiveKit */; };
+		CE0000000000000000000654 /* CheersA2UI in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000653 /* CheersA2UI */; };
 		CE0000000000000000000420 /* RegisterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000421 /* RegisterView.swift */; };
 		CE0000000000000000000430 /* TwoFactorSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000422 /* TwoFactorSettingsView.swift */; };
 		CE0000000000000000000431 /* NewWorkspaceSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000423 /* NewWorkspaceSheet.swift */; };
@@ -61,6 +62,7 @@
 		CE0000000000000000000611 /* ElicitationCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000610 /* ElicitationCardView.swift */; };
 		CE0000000000000000000631 /* ScheduledMessagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000630 /* ScheduledMessagesView.swift */; };
 		CE0000000000000000000641 /* BotAccessView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000640 /* BotAccessView.swift */; };
+		CE0000000000000000000651 /* A2UILensView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000650 /* A2UILensView.swift */; };
 		CE0000000000000000000621 /* AgentSuggestions.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000620 /* AgentSuggestions.swift */; };
 		CE0000000000000000000435 /* ForgotPasswordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000427 /* ForgotPasswordView.swift */; };
 		CE0000000000000000000436 /* FriendsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000428 /* FriendsView.swift */; };
@@ -154,6 +156,7 @@
 		CE0000000000000000000610 /* ElicitationCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ElicitationCardView.swift; sourceTree = "<group>"; };
 		CE0000000000000000000630 /* ScheduledMessagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledMessagesView.swift; sourceTree = "<group>"; };
 		CE0000000000000000000640 /* BotAccessView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotAccessView.swift; sourceTree = "<group>"; };
+		CE0000000000000000000650 /* A2UILensView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = A2UILensView.swift; sourceTree = "<group>"; };
 		CE0000000000000000000620 /* AgentSuggestions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentSuggestions.swift; sourceTree = "<group>"; };
 		CE0000000000000000000427 /* ForgotPasswordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgotPasswordView.swift; sourceTree = "<group>"; };
 		CE0000000000000000000428 /* FriendsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendsView.swift; sourceTree = "<group>"; };
@@ -181,6 +184,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CE0000000000000000000416 /* LiveKit in Frameworks */,
+				CE0000000000000000000654 /* CheersA2UI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -326,6 +330,7 @@
 				CE0000000000000000000610 /* ElicitationCardView.swift */,
 				CE0000000000000000000630 /* ScheduledMessagesView.swift */,
 				CE0000000000000000000640 /* BotAccessView.swift */,
+				CE0000000000000000000650 /* A2UILensView.swift */,
 				CE0000000000000000000423 /* NewWorkspaceSheet.swift */,
 				CE000000000000000000011D /* ApprovalCardView.swift */,
 				CE0000000000000000000453 /* BotTracePanelView.swift */,
@@ -372,6 +377,7 @@
 			name = Cheers;
 			packageProductDependencies = (
 				CE0000000000000000000418 /* LiveKit */,
+				CE0000000000000000000653 /* CheersA2UI */,
 			);
 			productName = Cheers;
 			productReference = CE0000000000000000000402 /* Cheers.app */;
@@ -448,6 +454,7 @@
 			mainGroup = CE0000000000000000000301;
 			packageReferences = (
 				CE0000000000000000000417 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
+				CE0000000000000000000652 /* XCLocalSwiftPackageReference "../../packages/cheers-a2ui-swift" */,
 			);
 			productRefGroup = CE0000000000000000000302 /* Products */;
 			projectDirPath = "";
@@ -544,6 +551,7 @@
 				CE0000000000000000000611 /* ElicitationCardView.swift in Sources */,
 				CE0000000000000000000631 /* ScheduledMessagesView.swift in Sources */,
 				CE0000000000000000000641 /* BotAccessView.swift in Sources */,
+				CE0000000000000000000651 /* A2UILensView.swift in Sources */,
 				CE0000000000000000000621 /* AgentSuggestions.swift in Sources */,
 				CE0000000000000000000431 /* NewWorkspaceSheet.swift in Sources */,
 				CE0000000000000000000433 /* PasskeyController.swift in Sources */,
@@ -799,6 +807,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		CE0000000000000000000652 /* XCLocalSwiftPackageReference "../../packages/cheers-a2ui-swift" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../../packages/cheers-a2ui-swift";
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		CE0000000000000000000417 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -815,6 +830,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = CE0000000000000000000417 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
 			productName = LiveKit;
+		};
+		CE0000000000000000000653 /* CheersA2UI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CE0000000000000000000652 /* XCLocalSwiftPackageReference "../../packages/cheers-a2ui-swift" */;
+			productName = CheersA2UI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
