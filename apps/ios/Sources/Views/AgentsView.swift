@@ -182,7 +182,7 @@ struct FleetView: View {
     }
 
     private var summaryStrip: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Theme.space4) {
             summaryChip(dot: Theme.online, "\(model.onlineCount) online")
             summaryChip(dot: Theme.textFaint, "\(model.offlineCount) offline")
         }
@@ -192,11 +192,8 @@ struct FleetView: View {
     private func summaryChip(dot: Color, _ label: String) -> some View {
         HStack(spacing: 6) {
             Circle().fill(dot).frame(width: 8, height: 8)
-            Text(label).font(.caption.weight(.medium)).foregroundStyle(Theme.textSecondary)
+            Text(label).font(.subheadline).foregroundStyle(Theme.textSecondary)
         }
-        .padding(.horizontal, 11).padding(.vertical, 7)
-        .background(Theme.bgRaised)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 
     private func botRow(_ bot: BotDto) -> some View {
