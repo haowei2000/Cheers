@@ -1,16 +1,17 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT session_id FROM auth_sessions WHERE user_id=$1 ORDER BY session_id FOR UPDATE",
+  "query": "SELECT id FROM activity_stacks WHERE channel_id = $1 AND id = $2",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "session_id",
+        "name": "id",
         "type_info": "Varchar"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Text"
       ]
     },
@@ -18,5 +19,5 @@
       false
     ]
   },
-  "hash": "00e220eadcc734e2a20717f5a4e8084249fcb98eff6a106cc388966ef334c43b"
+  "hash": "68340ec33dfa7bc7245ad235ec2bde1127a5528c0487d9f6144820d391ea0652"
 }

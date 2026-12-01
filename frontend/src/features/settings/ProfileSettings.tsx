@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
 import toast from "react-hot-toast";
@@ -61,14 +61,28 @@ export function ProfileEditCard() {
     bio: "",
   });
 
+  const initializedRef = useRef(false);
+  const savedProfileRef = useRef(savedProfile);
+  savedProfileRef.current = savedProfile;
+
   useEffect(() => {
     const me = profile.data;
     if (!me) return;
-    setDisplayName(me.display_name ?? "");
-    setStatusEmoji(me.status_emoji ?? "");
-    setStatusText(me.status_text ?? "");
-    setBio(me.bio ?? "");
-    setSavedProfile(savedFields(me));
+    const nextSaved = savedFields(me);
+    const prevSaved = savedProfileRef.current;
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      setDisplayName(nextSaved.displayName);
+      setStatusEmoji(nextSaved.statusEmoji);
+      setStatusText(nextSaved.statusText);
+      setBio(nextSaved.bio);
+    } else {
+      setDisplayName((cur) => (cur === prevSaved.displayName ? nextSaved.displayName : cur));
+      setStatusEmoji((cur) => (cur === prevSaved.statusEmoji ? nextSaved.statusEmoji : cur));
+      setStatusText((cur) => (cur === prevSaved.statusText ? nextSaved.statusText : cur));
+      setBio((cur) => (cur === prevSaved.bio ? nextSaved.bio : cur));
+    }
+    setSavedProfile(nextSaved);
     setAvatarUrl(me.avatar_url ?? null);
     syncAuthUser(me, setAuth, token);
   }, [profile.data, setAuth, token]);

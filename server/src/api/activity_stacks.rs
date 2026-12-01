@@ -24,11 +24,11 @@ async fn ensure_member(
     user: &str,
     write: bool,
 ) -> Result<(), AppError> {
-    let role: Option<String> = sqlx::query_scalar(
+    let role: Option<String> = sqlx::query_scalar!(
         "SELECT role FROM channel_memberships WHERE channel_id=$1 AND member_id=$2 AND member_type='user'",
+        channel,
+        user
     )
-    .bind(channel)
-    .bind(user)
     .fetch_optional(&state.db)
     .await?;
     let role = role.ok_or_else(|| AppError::Forbidden("not a channel member".into()))?;
@@ -124,7 +124,9 @@ pub async fn get_stack(
     ensure_member(&state, &channel, &claims.sub, false).await?;
     let (stack, items, links) =
         activity_stacks::get_stack_detail(&state.db, &channel, &stack_id.to_string()).await?;
-    Ok(Json(json!({ "stack": stack, "items": items, "links": links })))
+    Ok(Json(
+        json!({ "stack": stack, "items": items, "links": links }),
+    ))
 }
 
 pub async fn update_stack(
@@ -207,8 +209,7 @@ pub async fn link_items(
 ) -> Result<Json<Value>, AppError> {
     let channel = channel_id.to_string();
     ensure_member(&state, &channel, &claims.sub, true).await?;
-    let link =
-        activity_stacks::link_items(&state.db, &channel, &claims.sub, "human", body).await?;
+    let link = activity_stacks::link_items(&state.db, &channel, &claims.sub, "human", body).await?;
     notify_stacks_changed(&state, channel_id).await;
     Ok(Json(json!({ "link": link })))
 }

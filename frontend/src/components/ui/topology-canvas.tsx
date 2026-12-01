@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GitBranch, LayoutGrid, RotateCcw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { whenPointerMeans } from "@/lib/hoverIntent";
 import type { BadgeTone } from "./badge";
 import { EmptyState } from "./empty-state";
 import { IconButton } from "./icon-button";
@@ -481,7 +482,7 @@ export function TopologyCanvas({
           return (
             <div
               key={node.id}
-              onMouseEnter={() => setHoveredId(node.id)}
+              onMouseEnter={(event) => whenPointerMeans(event.currentTarget, () => setHoveredId(node.id))}
               onMouseLeave={() => setHoveredId((cur) => (cur === node.id ? null : cur))}
               className="group/node absolute flex items-center"
               style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}

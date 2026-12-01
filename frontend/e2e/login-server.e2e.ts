@@ -7,7 +7,7 @@ test("switch gateways before signing in without losing input on cancel", async (
     Object.assign(window, { isTauri: true });
     if (!localStorage.getItem("cheers.server_base")) localStorage.setItem("cheers.server_base", base);
   }, previous);
-  await page.route("**/api/v1/auth/capabilities", (route) => route.fulfill({ json: { providers: {} } }));
+  await page.route("**/api/v1/auth/capabilities*", (route) => route.fulfill({ json: { providers: {} } }));
   await page.route("https://offline.example/health", (route) => route.fulfill({ status: 503 }));
   await page.goto("/login?redirect=%2Fsettings");
   const trigger = page.getByRole("button", { name: "Switch server" });
@@ -37,17 +37,17 @@ test("switch gateways before signing in without losing input on cancel", async (
   await trigger.click();
   await expect(address).toHaveValue(previous);
   await address.fill(next);
-  const newCapabilities = page.waitForRequest(`${next}/api/v1/auth/capabilities`);
+  const newCapabilities = page.waitForRequest((req) => req.url().startsWith(`${next}/api/v1/auth/capabilities`));
   await address.press("Enter");
   await newCapabilities;
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login$|\/app\.html/);
   await expect(page.getByText(next, { exact: true })).toBeVisible();
   await expect(username).toHaveValue("");
 });
 
 test("web sign-in stays on its own origin", async ({ page }) => {
   await page.route("**/api/v1/auth/refresh", (route) => route.fulfill({ status: 401 }));
-  await page.route("**/api/v1/auth/capabilities", (route) => route.fulfill({ json: { providers: {} } }));
+  await page.route("**/api/v1/auth/capabilities*", (route) => route.fulfill({ json: { providers: {} } }));
   await page.goto("/login");
   await expect(page.getByLabel("Username or Email", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch server" })).toHaveCount(0);

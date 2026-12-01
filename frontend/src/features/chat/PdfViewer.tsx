@@ -1,11 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { GlobalWorkerOptions, getDocument } from "pdfjs-dist";
+import type { PDFDocumentLoadingTask } from "pdfjs-dist";
 import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { apiFetch } from "@/api/client";
-
-// pdf.js runs its parser in a web worker; Vite bundles the worker as an asset URL.
-GlobalWorkerOptions.workerSrc = workerSrc;
 
 // Renders a PDF (auth-fetched from `path`) page-by-page into stacked canvases.
 // Used for native PDFs and for office docs converted to PDF server-side (Phase 2),
@@ -17,13 +14,18 @@ export function PdfViewer({ path }: { path: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    let loadingTask: ReturnType<typeof getDocument> | null = null;
+    let loadingTask: PDFDocumentLoadingTask | null = null;
     setState("loading");
     setHasPage(false);
 
     (async () => {
       try {
-        const res = await apiFetch(path);
+        const [{ GlobalWorkerOptions, getDocument }, res] = await Promise.all([
+          import("pdfjs-dist"),
+          apiFetch(path),
+        ]);
+        // pdf.js runs its parser in a web worker; Vite bundles the worker as an asset URL.
+        GlobalWorkerOptions.workerSrc = workerSrc;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.arrayBuffer();
         if (cancelled) return;

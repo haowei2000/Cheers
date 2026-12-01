@@ -134,8 +134,11 @@ export function Dialog({
       disarmHover();
       card.removeEventListener("keydown", onKeyDown);
       // Return focus to whatever opened the dialog, so keyboard users resume in place.
-      // Guard isConnected so a since-unmounted trigger doesn't throw / strand focus.
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      // Defer to the next frame so focus isn't lost while the portal/card unmounts,
+      // and guard isConnected so a since-unmounted trigger doesn't throw / strand focus.
+      window.requestAnimationFrame(() => {
+        if (previouslyFocused?.isConnected) previouslyFocused.focus();
+      });
     };
   }, [previouslyFocused]);
 
