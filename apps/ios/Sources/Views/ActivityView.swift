@@ -64,12 +64,7 @@ struct ActivityView: View {
                 }
             }
         }
-        .searchable(
-            text: $searchText,
-            isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Search activity"
-        )
+        .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search activity"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Search", systemImage: "magnifyingglass") {
@@ -143,6 +138,26 @@ struct ActivityView: View {
         case "friend_request": return "sent a friend request"
         case "bot_channel_invite": return "asked to add a bot"
         default: return "invited you to join"
+        }
+    }
+}
+
+struct OptionalListSearch: ViewModifier {
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPresented {
+            content.searchable(
+                text: $query,
+                isPresented: $isPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: prompt
+            )
+        } else {
+            content
         }
     }
 }

@@ -25,15 +25,95 @@ struct SettingsView: View {
     @State private var googleIdentity: ExternalIdentityStatusDto?
     @State private var githubIdentity: ExternalIdentityStatusDto?
 
+    private enum AccountTab: String, CaseIterable, Identifiable {
+        case credentials = "Credentials"
+        case security = "Security"
+        case sessions = "Devices & Access"
+        var id: String { rawValue }
+    }
+    @State private var accountTab: AccountTab = .credentials
+
     var body: some View {
         List {
-            profileSection
-            serverSection
-            securitySection
-            signInMethodsSection
-            privacySection
-            sessionSection
-            legalSection
+            Section {
+                NavigationLink {
+                    List {
+                        profileSection
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(Theme.bgApp)
+                    .navigationTitle("Profile")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    HStack(spacing: 14) {
+                        AvatarView(
+                            seedId: app.session?.userId ?? "?",
+                            name: displayName,
+                            size: 44,
+                            imageURL: app.resolveServerResourceURL(app.session?.avatarURL)
+                        )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(displayName)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Text("Profile")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textMuted)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listRowBackground(Theme.bgSurface)
+
+                NavigationLink {
+                    List {
+                        serverSection
+                        if let workspace = shell.selectedWorkspace, workspace.kind != "personal" {
+                            Section {
+                                settingsNavRow("Manage \(workspace.name)", systemImage: "building.2") {
+                                    showWorkspaceAdmin = true
+                                }
+                            } header: {
+                                sectionHeader("Workspace")
+                            }
+                        }
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(Theme.bgApp)
+                    .navigationTitle("General")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label("General", systemImage: "slider.horizontal.3")
+                        .foregroundStyle(Theme.textBody)
+                }
+                .listRowBackground(Theme.bgSurface)
+
+                settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
+                    showScheduled = true
+                }
+
+                NavigationLink {
+                    accountDetailView
+                } label: {
+                    Label("Account", systemImage: "person.crop.circle.badge.checkmark")
+                        .foregroundStyle(Theme.textBody)
+                }
+                .listRowBackground(Theme.bgSurface)
+
+                NavigationLink {
+                    List {
+                        legalSection
+                    }
+                    .scrollContentBackground(.hidden)
+                    .background(Theme.bgApp)
+                    .navigationTitle("Legal & Support")
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    Label("Legal & Support", systemImage: "doc.text")
+                        .foregroundStyle(Theme.textBody)
+                }
+                .listRowBackground(Theme.bgSurface)
+            }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.bgApp)
@@ -214,6 +294,61 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(Theme.textFaint)
         }
+    }
+
+    private var accountDetailView: some View {
+        VStack(spacing: 0) {
+            Picker("Account", selection: $accountTab) {
+                ForEach(AccountTab.allCases) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, Theme.space4)
+            .padding(.vertical, Theme.space2)
+
+            List {
+                switch accountTab {
+                case .credentials:
+                    Section {
+                        settingsNavRow("Change email", systemImage: "envelope") {
+                            showChangeEmail = true
+                        }
+                        settingsNavRow("Change password", systemImage: "key") {
+                            showChangePassword = true
+                        }
+                    } header: {
+                        sectionHeader("Credentials")
+                    }
+                    signInMethodsSection
+                case .security:
+                    Section {
+                        settingsNavRow("Two-factor authentication", systemImage: "lock.shield") {
+                            showTwoFactor = true
+                        }
+                        settingsNavRow("Passkeys", systemImage: "person.badge.key") {
+                            showPasskeys = true
+                        }
+                    } header: {
+                        sectionHeader("Security")
+                    }
+                    privacySection
+                case .sessions:
+                    Section {
+                        settingsNavRow("Devices and sessions", systemImage: "laptopcomputer.and.iphone") {
+                            showAccountSessions = true
+                        }
+                    } header: {
+                        sectionHeader("Devices & Access")
+                    }
+                    sessionSection
+                }
+            }
+            .scrollContentBackground(.hidden)
+        }
+        .background(Theme.bgApp)
+        .navigationTitle("Account")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var securitySection: some View {

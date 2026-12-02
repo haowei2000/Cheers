@@ -4,7 +4,7 @@ import SwiftUI
 /// (`docs/arch/CLIENT_NAV_IA.md` §5); this screen deep-links when any are pending.
 struct FleetView: View {
     private enum Section: String, CaseIterable, Identifiable {
-        case overview = "Overview", bots = "Bots", hosts = "Hosts", audit = "Audit"
+        case bots = "Bots", hosts = "Hosts", audit = "Audit"
         var id: String { rawValue }
     }
     @Environment(AppModel.self) private var app
@@ -15,7 +15,7 @@ struct FleetView: View {
     @State private var selectedBot: BotDto?
     @State private var searchText = ""
     @State private var searchPresented = false
-    @State private var section: Section = .overview
+    @State private var section: Section = .bots
 
     private var filteredBots: [BotDto] {
         guard !searchText.isEmpty else { return model.bots }
@@ -49,15 +49,6 @@ struct FleetView: View {
                     .padding(.vertical, 4)
 
                     switch section {
-                    case .overview:
-                        sectionHeader("Status")
-                        summaryStrip.padding(.vertical, 2)
-                        sectionHeader("Recent bots")
-                        botList(Array(filteredBots.prefix(5)))
-                        if !model.auditEvents.isEmpty {
-                            sectionHeader("Recent events")
-                            ForEach(model.auditEvents.prefix(5)) { auditRow($0) }
-                        }
                     case .bots:
                         sectionHeader("Bots")
                         botList(filteredBots)
@@ -85,12 +76,7 @@ struct FleetView: View {
             }
             .refreshable { await model.load(); await activity.loadInvites() }
         }
-        .searchable(
-            text: $searchText,
-            isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Search fleet"
-        )
+        .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search fleet"))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add", systemImage: "plus") {
@@ -161,18 +147,8 @@ struct FleetView: View {
                 Text(message).font(.subheadline).foregroundStyle(Theme.danger)
             } else {
                 Text("No agents yet")
-                    .helpExplanation("Create one here, then connect it from the machine that will run it — this phone can't host an agent itself.")
+                    .helpExplanation("Use + in the top right to create one, then connect it from the machine that will run it.")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-
-                Button { showOnboarding = true } label: {
-                    Label("Add a bot", systemImage: "plus")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Theme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
             }
         }
         .padding(.vertical, 16)

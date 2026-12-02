@@ -60,6 +60,7 @@ enum AppSection: Hashable {
     case activity
     case fleet
     case friends
+    case settings
 }
 
 enum ChatsRoute: Hashable {
@@ -233,8 +234,7 @@ final class ShellModel {
         case .friends:
             selectedSection = .friends
         case .settings:
-            selectedSection = .chats
-            chatsPath = [.settings]
+            selectedSection = .settings
         }
     }
 

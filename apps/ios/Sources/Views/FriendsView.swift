@@ -25,6 +25,8 @@ struct FriendsView: View {
     @State private var addQuery = ""
     @State private var searchHit: UserSearchResultDto?
     @State private var showAddFriend = false
+    @State private var searchText = ""
+    @State private var searchPresented = false
     @State private var friendToRemove: FriendDto?
     @State private var friendToBlock: FriendDto?
     @State private var isLoading = true
@@ -62,10 +64,16 @@ struct FriendsView: View {
                 }
             }
         }
+        .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search friends"))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("Add Friend", systemImage: "person.badge.plus") {
                     showAddFriend = true
+                }
+                .labelStyle(.iconOnly)
+
+                Button("Search", systemImage: "magnifyingglass") {
+                    searchPresented = true
                 }
                 .labelStyle(.iconOnly)
             }
@@ -122,21 +130,26 @@ struct FriendsView: View {
         }
     }
 
+    private var filteredFriends: [FriendDto] {
+        guard !searchText.isEmpty else { return friends }
+        return friends.filter {
+            ($0.displayName ?? $0.username).localizedCaseInsensitiveContains(searchText)
+                || $0.username.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
     private var friendsList: some View {
         Group {
             if friends.isEmpty {
                 ContentUnavailableView {
                     Label("No Friends Yet", systemImage: "person.2")
-                        .helpExplanation("Add someone by username or user ID to start a conversation.")
-                } actions: {
-                    Button("Add Friend", systemImage: "person.badge.plus") {
-                        showAddFriend = true
-                    }
-                    .buttonStyle(.borderedProminent)
+                        .helpExplanation("Use the top-right add button to add someone by username or user ID.")
                 }
+            } else if filteredFriends.isEmpty {
+                ContentUnavailableView.search(text: searchText)
             } else {
                 List {
-                    ForEach(friends) { friend in
+                    ForEach(filteredFriends) { friend in
                         CheersEntityItem(row: CheersItemRow(
                             title: friend.displayName ?? friend.username,
                             subtitle: "@\(friend.username)",
@@ -230,54 +243,58 @@ struct FriendsView: View {
         }
     }
 
+    private var addFriendForm: some View {
+        Form {
+            Section {
+                TextField("Username or user ID", text: $addQuery)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .onSubmit {
+                        guard !addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                        Task { await search() }
+                    }
+                Button {
+                    Task { await search() }
+                } label: {
+                    if isBusy {
+                        ProgressView()
+                    } else {
+                        Label("Look Up", systemImage: "magnifyingglass")
+                    }
+                }
+                .disabled(isBusy || addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .helpExplanation("Enter an exact username or user ID.")
+
+            if let hit = searchHit {
+                Section("Result") {
+                    CheersEntityItem(row: CheersItemRow(
+                        title: hit.displayName ?? hit.username,
+                        subtitle: "@\(hit.username)",
+                        leading: avatar(id: hit.userId, name: hit.displayName ?? hit.username, rawURL: hit.avatarURL)
+                    ))
+                    Button("Send Friend Request", systemImage: "person.badge.plus") {
+                        Task { await sendRequest(userId: hit.userId) }
+                    }
+                    .disabled(isBusy)
+                }
+            }
+        }
+    }
+
     private var addFriendSheet: some View {
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Username or user ID", text: $addQuery)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .onSubmit {
-                            guard !addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                            Task { await search() }
-                        }
-                    Button {
-                        Task { await search() }
-                    } label: {
-                        if isBusy {
-                            ProgressView()
-                        } else {
-                            Label("Look Up", systemImage: "magnifyingglass")
-                        }
-                    }
-                    .disabled(isBusy || addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                    .helpExplanation("Enter an exact username or user ID.")
-
-                if let hit = searchHit {
-                    Section("Result") {
-                        CheersEntityItem(row: CheersItemRow(
-                            title: hit.displayName ?? hit.username,
-                            subtitle: "@\(hit.username)",
-                            leading: avatar(id: hit.userId, name: hit.displayName ?? hit.username, rawURL: hit.avatarURL)
-                        ))
-                        Button("Send Friend Request", systemImage: "person.badge.plus") {
-                            Task { await sendRequest(userId: hit.userId) }
-                        }
-                        .disabled(isBusy)
+            addFriendForm
+                .navigationTitle("Add Friend")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { showAddFriend = false }
                     }
                 }
-            }
-            .navigationTitle("Add Friend")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showAddFriend = false }
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
     }
 
