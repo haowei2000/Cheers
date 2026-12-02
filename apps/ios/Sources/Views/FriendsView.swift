@@ -5,19 +5,6 @@ struct FriendsView: View {
     @Environment(AppModel.self) private var app
     @Environment(ShellModel.self) private var shell
 
-    private enum Tab: String, CaseIterable, Identifiable {
-        case friends, requests, blocked
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .friends: return String(localized: "Friends")
-            case .requests: return String(localized: "Requests")
-            case .blocked: return String(localized: "Blocked")
-            }
-        }
-    }
-
-    @State private var tab: Tab = .friends
     @State private var friends: [FriendDto] = []
     @State private var incoming: [FriendRequestDto] = []
     @State private var outgoing: [FriendRequestDto] = []
@@ -29,41 +16,96 @@ struct FriendsView: View {
     @State private var searchPresented = false
     @State private var friendToRemove: FriendDto?
     @State private var friendToBlock: FriendDto?
+    @State private var selectedRequest: (req: FriendRequestDto, incoming: Bool)?
+    @State private var userToUnblock: BlockedUserDto?
     @State private var isLoading = true
     @State private var isBusy = false
     @State private var errorText: String?
 
-    var body: some View {
-        ScreenScaffold(title: "Friends", titleDisplayMode: .inline) {
-            VStack(spacing: 0) {
-                Picker("Tab", selection: $tab) {
-                    ForEach(Tab.allCases) { t in
-                        Text(
-                            t == .requests && !incoming.isEmpty
-                                ? String(localized: "Requests (\(incoming.count))")
-                                : t.title
-                        )
-                        .tag(t)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, Theme.space4)
-                .padding(.top, Theme.space2)
-                .padding(.bottom, Theme.space1)
+    private var filteredFriends: [FriendDto] {
+        guard !searchText.isEmpty else { return friends }
+        return friends.filter {
+            ($0.displayName ?? $0.username).localizedCaseInsensitiveContains(searchText)
+                || $0.username.localizedCaseInsensitiveContains(searchText)
+        }
+    }
 
-                Group {
-                    if isLoading {
-                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        switch tab {
-                        case .friends: friendsList
-                        case .requests: requestsList
-                        case .blocked: blockedList
+    private var filteredIncoming: [FriendRequestDto] {
+        guard !searchText.isEmpty else { return incoming }
+        return incoming.filter {
+            ($0.displayName ?? $0.username).localizedCaseInsensitiveContains(searchText)
+                || $0.username.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    private var filteredOutgoing: [FriendRequestDto] {
+        guard !searchText.isEmpty else { return outgoing }
+        return outgoing.filter {
+            ($0.displayName ?? $0.username).localizedCaseInsensitiveContains(searchText)
+                || $0.username.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    private var filteredBlocked: [BlockedUserDto] {
+        guard !searchText.isEmpty else { return blocked }
+        return blocked.filter {
+            ($0.displayName ?? $0.username).localizedCaseInsensitiveContains(searchText)
+                || $0.username.localizedCaseInsensitiveContains(searchText)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if friends.isEmpty && incoming.isEmpty && outgoing.isEmpty && blocked.isEmpty {
+                ContentUnavailableView {
+                    Label("No Friends Yet", systemImage: "person.2")
+                        .helpExplanation("Use the top-right add button to add someone by username or user ID.")
+                }
+            } else if !searchText.isEmpty && filteredFriends.isEmpty && filteredIncoming.isEmpty && filteredOutgoing.isEmpty && filteredBlocked.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    if !filteredIncoming.isEmpty {
+                        Section("Incoming Requests (\(filteredIncoming.count))") {
+                            ForEach(filteredIncoming) { req in
+                                requestRow(req, incoming: true)
+                            }
+                        }
+                    }
+                    if !filteredOutgoing.isEmpty {
+                        Section("Sent Requests") {
+                            ForEach(filteredOutgoing) { req in
+                                requestRow(req, incoming: false)
+                            }
+                        }
+                    }
+                    Section("Friends") {
+                        if filteredFriends.isEmpty {
+                            Text(friends.isEmpty ? "No friends yet" : "No matching friends")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                        } else {
+                            ForEach(filteredFriends) { friend in
+                                friendRow(friend)
+                            }
+                        }
+                    }
+                    if !filteredBlocked.isEmpty {
+                        Section("Blocked") {
+                            ForEach(filteredBlocked) { user in
+                                blockedRow(user)
+                            }
                         }
                     }
                 }
+                .listStyle(.insetGrouped)
+                .refreshable { await reload() }
             }
         }
+        .navigationTitle("Friends")
+        .navigationBarTitleDisplayMode(.inline)
         .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search friends"))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -124,119 +166,144 @@ struct FriendsView: View {
         } message: {
             Text("They won’t be able to contact you or send a friend request.")
         }
-        .task { await reload() }
-        .onChange(of: tab) { _, _ in
-            errorText = nil
-        }
-    }
-
-    private var filteredFriends: [FriendDto] {
-        guard !searchText.isEmpty else { return friends }
-        return friends.filter {
-            ($0.displayName ?? $0.username).localizedCaseInsensitiveContains(searchText)
-                || $0.username.localizedCaseInsensitiveContains(searchText)
-        }
-    }
-
-    private var friendsList: some View {
-        Group {
-            if friends.isEmpty {
-                ContentUnavailableView {
-                    Label("No Friends Yet", systemImage: "person.2")
-                        .helpExplanation("Use the top-right add button to add someone by username or user ID.")
-                }
-            } else if filteredFriends.isEmpty {
-                ContentUnavailableView.search(text: searchText)
-            } else {
-                List {
-                    ForEach(filteredFriends) { friend in
-                        CheersEntityItem(row: CheersItemRow(
-                            title: friend.displayName ?? friend.username,
-                            subtitle: "@\(friend.username)",
-                            leading: avatar(id: friend.friendId, name: friend.displayName ?? friend.username, rawURL: friend.avatarURL),
-                            actions: AnyView(Button {
-                                Task { await openDM(userId: friend.friendId) }
-                            } label: {
-                                Image(systemName: "bubble.left")
-                                    .font(.body.weight(.medium))
-                                    .frame(width: Theme.hitMin, height: Theme.hitMin)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(String(localized: "Open direct message"))
-                            .disabled(isBusy))
-                        ))
-                        .listRowInsets(EdgeInsets(
-                            top: Theme.rowVertical,
-                            leading: Theme.space4,
-                            bottom: Theme.rowVertical,
-                            trailing: Theme.space2
-                        ))
-                        .swipeActions {
-                            Button(role: .destructive) {
-                                friendToRemove = friend
-                            } label: {
-                                Label("Remove", systemImage: "person.badge.minus")
-                            }
-                            Button(role: .destructive) {
-                                friendToBlock = friend
-                            } label: {
-                                Label("Block", systemImage: "hand.raised")
-                            }
-                        }
+        .confirmationDialog(
+            selectedRequest?.incoming == true ? "Friend request from @\(selectedRequest?.req.username ?? "")" : "Cancel sent request to @\(selectedRequest?.req.username ?? "")?",
+            isPresented: Binding(
+                get: { selectedRequest != nil },
+                set: { if !$0 { selectedRequest = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let item = selectedRequest {
+                if item.incoming {
+                    Button("Accept") {
+                        selectedRequest = nil
+                        Task { await accept(userId: item.req.userId) }
+                    }
+                    Button("Decline", role: .destructive) {
+                        selectedRequest = nil
+                        Task { await cancelRequest(friendshipId: item.req.friendshipId) }
+                    }
+                } else {
+                    Button("Cancel Request", role: .destructive) {
+                        selectedRequest = nil
+                        Task { await cancelRequest(friendshipId: item.req.friendshipId) }
                     }
                 }
-                .listStyle(.plain)
-                .refreshable { await reload() }
+            }
+            Button("Cancel", role: .cancel) { selectedRequest = nil }
+        }
+        .confirmationDialog(
+            "Unblock @\(userToUnblock?.username ?? "")?",
+            isPresented: Binding(
+                get: { userToUnblock != nil },
+                set: { if !$0 { userToUnblock = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Unblock") {
+                guard let user = userToUnblock else { return }
+                userToUnblock = nil
+                Task { await unblock(userId: user.userId) }
+            }
+            Button("Cancel", role: .cancel) { userToUnblock = nil }
+        }
+        .task { await reload() }
+    }
+
+    @ViewBuilder
+    private func friendRow(_ friend: FriendDto) -> some View {
+        Button {
+            Task { await openDM(userId: friend.friendId) }
+        } label: {
+            CheersEntityItem(row: CheersItemRow(
+                title: friend.displayName ?? friend.username,
+                subtitle: "@\(friend.username)",
+                leading: avatar(id: friend.friendId, name: friend.displayName ?? friend.username, rawURL: friend.avatarURL),
+                trailing: AnyView(Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.textFaint))
+            ))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .swipeActions {
+            Button(role: .destructive) {
+                friendToRemove = friend
+            } label: {
+                Label("Remove", systemImage: "person.badge.minus")
+            }
+            Button(role: .destructive) {
+                friendToBlock = friend
+            } label: {
+                Label("Block", systemImage: "hand.raised")
+            }
+        }
+        .contextMenu {
+            Button {
+                Task { await openDM(userId: friend.friendId) }
+            } label: {
+                Label("Open Direct Message", systemImage: "bubble.left")
+            }
+            Button(role: .destructive) {
+                friendToRemove = friend
+            } label: {
+                Label("Remove Friend", systemImage: "person.badge.minus")
+            }
+            Button(role: .destructive) {
+                friendToBlock = friend
+            } label: {
+                Label("Block", systemImage: "hand.raised")
             }
         }
     }
 
-    private var requestsList: some View {
-        Group {
-            if incoming.isEmpty && outgoing.isEmpty {
-                ContentUnavailableView {
-                    Label("No Friend Requests", systemImage: "person.crop.circle.badge.checkmark")
-                        .helpExplanation("Incoming and sent requests will appear here.")
-                }
-            } else {
-                List {
-                    if !incoming.isEmpty {
-                        Section("Incoming") {
-                            ForEach(incoming) { req in
-                                requestRow(req, incoming: true)
-                            }
-                        }
-                    }
-                    if !outgoing.isEmpty {
-                        Section("Sent") {
-                            ForEach(outgoing) { req in
-                                requestRow(req, incoming: false)
-                            }
-                        }
-                    }
-                }
-                .listStyle(.insetGrouped)
-                .refreshable { await reload() }
+    @ViewBuilder
+    private func blockedRow(_ user: BlockedUserDto) -> some View {
+        Button {
+            userToUnblock = user
+        } label: {
+            CheersEntityItem(row: CheersItemRow(
+                title: user.displayName ?? user.username,
+                subtitle: "@\(user.username)",
+                leading: avatar(id: user.userId, name: user.displayName ?? user.username, rawURL: user.avatarURL),
+                criticalStatus: AnyView(Text("BLOCKED").font(.caption2.bold()).foregroundStyle(Theme.danger)),
+                trailing: AnyView(Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.textFaint))
+            ))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+        .swipeActions {
+            Button {
+                Task { await unblock(userId: user.userId) }
+            } label: {
+                Label("Unblock", systemImage: "hand.raised.slash")
             }
         }
     }
 
     @ViewBuilder
     private func requestRow(_ req: FriendRequestDto, incoming: Bool) -> some View {
-        CheersEntityItem(row: CheersItemRow(
-            title: req.displayName ?? req.username,
-            subtitle: "@\(req.username)",
-            leading: avatar(id: req.userId, name: req.displayName ?? req.username, rawURL: req.avatarURL),
-            criticalStatus: AnyView(Text(incoming ? "INCOMING" : "SENT").font(.caption2.bold()).foregroundStyle(incoming ? Theme.warning : Theme.textMuted)),
-            actions: incoming ? AnyView(Button("Accept") {
-                    Task { await accept(userId: req.userId) }
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .disabled(isBusy)) : nil
-        ))
+        Button {
+            selectedRequest = (req, incoming)
+        } label: {
+            CheersEntityItem(row: CheersItemRow(
+                title: req.displayName ?? req.username,
+                subtitle: "@\(req.username)",
+                leading: avatar(id: req.userId, name: req.displayName ?? req.username, rawURL: req.avatarURL),
+                criticalStatus: AnyView(Text(incoming ? "INCOMING" : "SENT").font(.caption2.bold()).foregroundStyle(incoming ? Theme.warning : Theme.textMuted)),
+                trailing: AnyView(Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.textFaint))
+            ))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
         .swipeActions {
+            if incoming {
+                Button {
+                    Task { await accept(userId: req.userId) }
+                } label: {
+                    Label("Accept", systemImage: "checkmark")
+                }
+                .tint(Theme.accent)
+            }
             Button(incoming ? "Decline" : "Cancel", role: .destructive) {
                 Task { await cancelRequest(friendshipId: req.friendshipId) }
             }
@@ -389,7 +456,6 @@ struct FriendsView: View {
             searchHit = nil
             addQuery = ""
             await reload()
-            tab = .requests
             showAddFriend = false
         } catch {
             errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription

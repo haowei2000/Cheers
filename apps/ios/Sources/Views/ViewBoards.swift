@@ -339,6 +339,7 @@ private struct ActivityBoardView: View {
     }
 
     @State private var state = BoardState<ChannelStacksSnapshotDto>()
+    @State private var legacyEvents: [ActivityBoardEvent]?
     @State private var viewMode: ViewMode = .list
     @State private var typeFilter: String = "all"
     @State private var statusFilter: String = "all"
@@ -350,7 +351,30 @@ private struct ActivityBoardView: View {
 
     var body: some View {
         Group {
-            if let snapshot = state.value {
+            if let legacyEvents {
+                if legacyEvents.isEmpty {
+                    boardStatus(
+                        isLoading: false,
+                        errorText: nil,
+                        isEmpty: true,
+                        emptyIcon: "waveform.path.ecg",
+                        emptyText: "No activity yet"
+                    )
+                } else {
+                    List(legacyEvents) { event in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(legacyHeadline(event))
+                                .font(.subheadline)
+                            if let ts = event.createdAt {
+                                Text(TimeFormat.listStamp(TimeFormat.parse(ts)))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                }
+            } else if let snapshot = state.value {
                 let filtered = filteredStacks(snapshot)
                 VStack(spacing: 0) {
                     Picker("View", selection: $viewMode) {
@@ -495,6 +519,15 @@ private struct ActivityBoardView: View {
             .frame(width: 10, height: 10)
     }
 
+    private func legacyHeadline(_ event: ActivityBoardEvent) -> String {
+        if event.eventType == "message" {
+            let content = event.data?["content"]?.stringValue ?? ""
+            return content.isEmpty ? "(empty message)" : content
+        }
+        let op = event.data?["op_type"]?.stringValue ?? "operation"
+        return op.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
     private func load() async {
         guard let api = app.api else {
             state.errorText = "Not signed in"
@@ -503,7 +536,20 @@ private struct ActivityBoardView: View {
         }
         do {
             state.value = try await api.listActivityStacks(channelId: channelId)
+            legacyEvents = nil
             state.errorText = nil
+        } catch APIError.http(let status, _) where status == 404 {
+            // Connected server hasn't deployed Activity Stacks yet; fall back to channel.activity.read.
+            do {
+                let raw = try await app.socket.request(
+                    resource: "channel.activity.read",
+                    params: ["channel_id": channelId, "limit": 200, "desc": true]
+                )
+                legacyEvents = try raw.decode(as: ActivityBoardResponse.self).events
+                state.errorText = nil
+            } catch {
+                state.errorText = (error as? ResourceError)?.errorDescription ?? error.localizedDescription
+            }
         } catch {
             state.errorText = error.localizedDescription
         }

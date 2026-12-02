@@ -123,11 +123,6 @@ struct CheersItemRow: View {
         .padding(.vertical, level == .max ? Theme.space2 : Theme.space1)
         .frame(maxWidth: .infinity, minHeight: Theme.hitMin, alignment: .leading)
         .background(selected ? Theme.bgSelected : Color.clear, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Theme.border)
-                .frame(height: 0.5)
-        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

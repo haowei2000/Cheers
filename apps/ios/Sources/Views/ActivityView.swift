@@ -35,35 +35,34 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        ScreenScaffold(title: "Activity", titleDisplayMode: .inline) {
-            Group {
-                if hasNoActivity {
-                    ComingSoon(icon: "bell.badge", text: "Approvals and invites appear here")
-                } else if hasNoSearchResults {
-                    ContentUnavailableView.search(text: searchText)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            if !filteredPending.isEmpty {
-                                sectionHeader("Needs approval", icon: "shield.lefthalf.filled", tint: Theme.warning)
-                                ForEach(filteredPending) { item in
-                                    approvalCard(item)
-                                }
-                            }
-                            if !filteredInvites.isEmpty {
-                                sectionHeader("Invites", icon: "envelope", tint: Theme.accent)
-                                ForEach(filteredInvites) { invite in
-                                    inviteCard(invite)
-                                }
+        Group {
+            if hasNoActivity {
+                ComingSoon(icon: "bell.badge", text: "Approvals and invites appear here")
+            } else if hasNoSearchResults {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    if !filteredPending.isEmpty {
+                        Section("Needs approval") {
+                            ForEach(filteredPending) { item in
+                                approvalCard(item)
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
                     }
-                    .refreshable { await activity.loadInvites() }
+                    if !filteredInvites.isEmpty {
+                        Section("Invites") {
+                            ForEach(filteredInvites) { invite in
+                                inviteCard(invite)
+                            }
+                        }
+                    }
                 }
+                .listStyle(.insetGrouped)
+                .refreshable { await activity.loadInvites() }
             }
         }
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.inline)
         .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search activity"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
