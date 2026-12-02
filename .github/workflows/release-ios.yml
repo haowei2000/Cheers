@@ -82,6 +82,7 @@ jobs:
           MARKETING_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
+          test -n "$TEAM_ID" || { echo "APPLE_TEAM_ID variable is required" >&2; exit 1; }
           # Include the attempt so a rerun never reuses an App Store build number.
           BUILD_NUMBER="$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))"
           xcodebuild \

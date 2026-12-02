@@ -742,7 +742,9 @@ func workbenchOtherPaths(discovered: [String: String], claimed: Set<String>, exi
 func inferNativeLens(path: String, data: JSONValue?) -> String? {
     let ext = path.split(separator: ".").last.map(String.init)?.lowercased()
     if ext == "md" || ext == "markdown" { return "markdown" }
+    if path.lowercased().hasSuffix(".a2ui.json") { return "a2ui" }
     guard let data else { return nil }
+    if data["a2ui"]?.stringValue != nil, data["messages"]?.arrayValue != nil { return "a2ui" }
     if data["codemap"]?.numberValue == 1,
        data["nodes"]?.objectValue != nil || data["nodes"]?.arrayValue?.isEmpty == true { return "codemap" }
     if data["series"]?.arrayValue != nil { return "chart" }
@@ -1077,6 +1079,7 @@ private struct FileContentView: View {
         case "kanban": KanbanWorkbenchEditor(data: file.data) { ops in await patch(ops) }
         case "chart": ChartWorkbenchEditor(data: file.data) { ops in await patch(ops) }
         case "codemap": CodemapWorkbenchEditor(data: file.data) { ops in await patch(ops) }
+        case "a2ui": A2UILensView(channelId: channelId, path: file.path, data: file.data, rawContent: file.content)
         default: RawRenderer(content: file.content)
         }
     }

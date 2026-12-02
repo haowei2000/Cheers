@@ -11,7 +11,7 @@ struct NewWorkspaceSheet: View {
     @State private var errorText: String?
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "New workspace") {
             Form {
                 Section {
                     TextField("Workspace name", text: $name)
@@ -26,8 +26,6 @@ struct NewWorkspaceSheet: View {
                     }
                 }
             }
-            .navigationTitle("New workspace")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

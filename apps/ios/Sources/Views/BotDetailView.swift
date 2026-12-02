@@ -39,7 +39,7 @@ struct BotDetailView: View {
     private var canManage: Bool { bot.canManage ?? false }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Bot") {
             Form {
                 Section {
                     HStack(spacing: 12) {
@@ -170,8 +170,6 @@ struct BotDetailView: View {
                     }
                 }
             }
-            .navigationTitle("Bot")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     if canManage && canSave {

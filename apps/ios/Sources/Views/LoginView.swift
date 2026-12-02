@@ -95,7 +95,8 @@ struct LoginView: View {
     }
 
     private var card: some View {
-        VStack(spacing: 14) {
+        GroupBox {
+            VStack(spacing: 14) {
             serverIdentityCard
 
             DisclosureGroup("Advanced server settings", isExpanded: $showAdvancedServer) {
@@ -115,18 +116,11 @@ struct LoginView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
                 SecureField("••••••••", text: $password)
+                    .textFieldStyle(.roundedBorder)
                     .textContentType(.password)
                     .focused($focusedField, equals: .password)
                     .submitLabel(.go)
                     .onSubmit { submit() }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Theme.bgRaised)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(focusedField == .password ? Theme.accentHover.opacity(0.6) : Theme.borderStrong, lineWidth: 1)
-                    )
             }
 
             if let errorText {
@@ -141,17 +135,13 @@ struct LoginView: View {
                     if isBusy {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(.white)
                     }
                     Text(isBusy ? "Signing in…" : "Sign in")
-                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: Theme.hitMin)
-                .background(canSubmit ? Theme.accent : Theme.accent.opacity(0.5))
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
             .disabled(!canSubmit || isBusy)
             .padding(.top, Theme.space1)
 
@@ -199,45 +189,21 @@ struct LoginView: View {
 
             if capabilityLoaded && googleEnabled {
                 Button { submitOAuth(provider: "google") } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "g.circle.fill")
-                            .font(.title3)
-                        Text("Continue with Google")
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 48)
-                    .background(Theme.bgRaised)
-                    .foregroundStyle(Theme.textPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Theme.borderStrong, lineWidth: 1)
-                    )
+                    Label("Continue with Google", systemImage: "g.circle.fill")
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
                 .disabled(isBusy)
             }
 
             if capabilityLoaded && githubEnabled {
                 Button { submitOAuth(provider: "github") } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "chevron.left.forwardslash.chevron.right")
-                            .font(.title3)
-                        Text("Continue with GitHub")
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 48)
-                    .background(Theme.bgRaised)
-                    .foregroundStyle(Theme.textPrimary)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(Theme.borderStrong, lineWidth: 1)
-                    )
+                    Label("Continue with GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
                 .disabled(isBusy)
             }
 
@@ -273,13 +239,7 @@ struct LoginView: View {
                     : "An invitation is required on this server"
             )
         }
-        .padding(dynamicTypeSize.isAccessibilitySize ? 16 : 24)
-        .background(Theme.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.border, lineWidth: 1)
-        )
+        }
     }
 
     private var serverIdentityCard: some View {
@@ -315,7 +275,8 @@ struct LoginView: View {
     }
 
     private var factorCard: some View {
-        VStack(spacing: 14) {
+        GroupBox {
+            VStack(spacing: 14) {
             Text(factorHelpText)
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
@@ -347,17 +308,10 @@ struct LoginView: View {
                                 .autocorrectionDisabled()
                         }
                     }
+                    .textFieldStyle(.roundedBorder)
                     .focused($focusedField, equals: .factor)
                     .submitLabel(.go)
                     .onSubmit { submitFactor() }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .background(Theme.bgRaised)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(focusedField == .factor ? Theme.accentHover.opacity(0.6) : Theme.borderStrong, lineWidth: 1)
-                    )
                 }
             }
 
@@ -382,17 +336,13 @@ struct LoginView: View {
                         if isBusy {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(.white)
                         }
                         Text(isBusy ? "Verifying…" : "Verify")
-                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: Theme.hitMin)
-                    .background(canSubmitFactor ? Theme.accent : Theme.accent.opacity(0.5))
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(!canSubmitFactor || isBusy)
             }
 
@@ -436,13 +386,7 @@ struct LoginView: View {
             .buttonStyle(.plain)
             .disabled(isBusy)
         }
-        .padding(24)
-        .background(Theme.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.border, lineWidth: 1)
-        )
+        }
         .onAppear {
             if hasCodeFactor {
                 factorMethod = .code
@@ -505,19 +449,12 @@ struct LoginView: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.textSecondary)
             TextField(placeholder, text: text)
+                .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focusedField, equals: field)
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(field == .server ? "server-url-field" : "login-\(label.lowercased())-field")
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(Theme.bgRaised)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .stroke(focusedField == field ? Theme.accentHover.opacity(0.6) : Theme.borderStrong, lineWidth: 1)
-                )
         }
     }
 

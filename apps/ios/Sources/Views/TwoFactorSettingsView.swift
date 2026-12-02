@@ -30,7 +30,7 @@ struct TwoFactorSettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Two-factor auth") {
             Form {
                 switch phase {
                 case .loading:
@@ -51,8 +51,6 @@ struct TwoFactorSettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Two-factor auth")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(phase == .backupCodes ? "Done" : "Close") { dismiss() }

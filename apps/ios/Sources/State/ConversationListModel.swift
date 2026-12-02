@@ -110,6 +110,26 @@ final class ConversationListModel {
         persistCache()
     }
 
+    func insert(_ channel: ChannelDto, workspaceName: String?) {
+        if let index = rows.firstIndex(where: { $0.channel.channelId == channel.channelId }) {
+            rows[index].channel = channel
+            if rows[index].workspaceName == nil {
+                rows[index].workspaceName = workspaceName
+            }
+        } else {
+            let row = ConversationRow(
+                channel: channel,
+                workspaceName: workspaceName,
+                lastMessage: nil,
+                unreadCount: 0,
+                lastActivityAt: Date()
+            )
+            rows.insert(row, at: 0)
+        }
+        app?.socket.resetSubscriptions(to: Set(rows.map { $0.channel.channelId }))
+        persistCache()
+    }
+
     func isMuted(channelId: String) -> Bool { mutedChannelIds.contains(channelId) }
 
     func setMuted(channelId: String, muted: Bool) {

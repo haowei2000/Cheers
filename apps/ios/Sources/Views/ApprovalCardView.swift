@@ -30,33 +30,33 @@ struct ApprovalCardView: View {
     // MARK: Pending
 
     private func pendingCard(_ request: PermissionRequest) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("\(botName) requests permission", systemImage: "checkmark.shield")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-            if let command = request.command {
-                Text(command)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("\(botName) requests permission", systemImage: "checkmark.shield")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                if let command = request.command {
+                    Text(command)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                HStack {
+                    Text(request.title)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Review", systemImage: "chevron.right") { showSheet = true }
+                        .labelStyle(.titleAndIcon)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
             }
-            HStack {
-                Text(request.title)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Button("Review", systemImage: "chevron.right") { showSheet = true }
-                    .labelStyle(.titleAndIcon)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(Theme.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.space5)
         .padding(.vertical, 6)

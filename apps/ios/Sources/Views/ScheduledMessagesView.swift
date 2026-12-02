@@ -25,43 +25,48 @@ struct ScheduledMessagesView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let errorText {
-                    Text(errorText).foregroundStyle(Theme.danger)
-                }
-                if isLoading && tasks.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if tasks.isEmpty {
-                    ContentUnavailableView(
-                        "No scheduled tasks",
-                        systemImage: "calendar.badge.clock",
-                        description: Text("Send a message to a channel or an agent on a schedule.")
-                    )
-                }
-                ForEach(tasks) { task in
-                    Button { editing = .existing(task) } label: { row(task) }
-                        .swipeActions(edge: .trailing) {
-                            CheersConfirmationButton(title: String(localized: "Delete"), role: .destructive) { pendingDelete = task }
+        SheetScaffold(title: "Scheduled tasks") {
+            CheersAsyncContent(
+                isLoading: isLoading,
+                isEmpty: tasks.isEmpty,
+                errorMessage: errorText,
+                emptyTitle: "No scheduled tasks",
+                emptySystemImage: "calendar.badge.clock",
+                emptyDescription: "Send a message to a channel or an agent on a schedule.",
+                onRetry: { Task { await load() } }
+            ) {
+                CheersGroupedList {
+                    if let errorText {
+                        Section {
+                            Text(errorText).foregroundStyle(Theme.danger)
                         }
-                        .swipeActions(edge: .leading) {
-                            CheersConfirmationButton(title: String(localized: "Run now")) { Task { await act { try await $0.runScheduledMessageNow(id: task.id) } } }
-                                .tint(Theme.accent)
-                            CheersConfirmationButton(title: task.enabled ? String(localized: "Pause") : String(localized: "Resume")) {
-                                Task {
-                                    await act {
-                                        _ = try await $0.updateScheduledMessage(
-                                            id: task.id,
-                                            task.input(enabled: !task.enabled)
-                                        )
+                    }
+                    Section {
+                        ForEach(tasks) { task in
+                            Button { editing = .existing(task) } label: { row(task) }
+                                .buttonStyle(.plain)
+                                .swipeActions(edge: .trailing) {
+                                    CheersConfirmationButton(title: String(localized: "Delete"), role: .destructive) { pendingDelete = task }
+                                }
+                                .swipeActions(edge: .leading) {
+                                    CheersConfirmationButton(title: String(localized: "Run now")) { Task { await act { try await $0.runScheduledMessageNow(id: task.id) } } }
+                                        .tint(Theme.accent)
+                                    CheersConfirmationButton(title: task.enabled ? String(localized: "Pause") : String(localized: "Resume")) {
+                                        Task {
+                                            await act {
+                                                _ = try await $0.updateScheduledMessage(
+                                                    id: task.id,
+                                                    task.input(enabled: !task.enabled)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
-                            }
                         }
+                    }
                 }
+                .refreshable { await load() }
             }
-            .navigationTitle("Scheduled tasks")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { CheersContentActionButton(action: .done) { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -69,7 +74,6 @@ struct ScheduledMessagesView: View {
                 }
             }
             .task { await load() }
-            .refreshable { await load() }
             .sheet(item: $editing) { target in
                 ScheduledMessageEditor(task: {
                     if case .existing(let task) = target { return task }
@@ -78,39 +82,35 @@ struct ScheduledMessagesView: View {
                     await load()
                 }
             }
-            .confirmationDialog(
+            .cheersDestructiveConfirm(
                 "Delete this scheduled task?",
-                isPresented: Binding(
-                    get: { pendingDelete != nil },
-                    set: { if !$0 { pendingDelete = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingDelete
+                item: $pendingDelete,
+                actionTitle: "Delete"
             ) { task in
-                CheersConfirmationButton(title: String(localized: "Delete"), role: .destructive) {
-                    Task { await act { try await $0.deleteScheduledMessage(id: task.id) } }
-                }
+                Task { await act { try await $0.deleteScheduledMessage(id: task.id) } }
             }
         }
     }
 
     private func row(_ task: ScheduledMessageDto) -> some View {
-        VStack(alignment: .leading, spacing: Theme.space1) {
-            Text(task.title)
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            // A DM has no channel name.
-            Text(task.channelName.isEmpty ? task.statusLabel : "#\(task.channelName) · \(task.statusLabel)")
+        let subtitle = task.channelName.isEmpty ? task.statusLabel : "#\(task.channelName) · \(task.statusLabel)"
+        return CheersOperationsItem(row: CheersItemRow(
+            title: task.title,
+            subtitle: subtitle,
+            metadata: task.lastError,
+            explicitLevel: task.lastError == nil ? .medium : .max,
+            leading: AnyView(Image(systemName: "calendar.badge.clock")
+                .foregroundStyle(task.enabled ? Theme.accent : Theme.textFaint)),
+            criticalStatus: task.lastError != nil
+                ? AnyView(Text("FAILED").font(.caption2.bold()).foregroundStyle(Theme.danger))
+                : nil,
+            status: AnyView(Text(task.enabled ? "Active" : "Paused")
                 .font(.caption)
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(2)
-            if let lastError = task.lastError {
-                Text(lastError)
-                    .font(.caption)
-                    .foregroundStyle(Theme.danger)
-                    .lineLimit(2)
-            }
-        }
+                .foregroundStyle(task.enabled ? Theme.online : Theme.textMuted)),
+            trailing: AnyView(Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(Theme.textFaint))
+        ))
     }
 
     private func load() async {
