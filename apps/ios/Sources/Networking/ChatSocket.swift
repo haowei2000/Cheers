@@ -593,6 +593,10 @@ final class ChatSocket: NSObject {
                let board = payload(BoardSignalPayload.self)?.board {
                 onEvent?(.boardSignal(channelId: channelId, board: board))
             }
+        case "activity_stacks_updated":
+            if let channelId = head.channelId {
+                onEvent?(.boardSignal(channelId: channelId, board: "activity"))
+            }
 
         default:
             // workspace_signal / file_transcribed — not consumed by the native chat yet.
