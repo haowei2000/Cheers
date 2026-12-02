@@ -165,7 +165,8 @@ export function ChannelSettingsDialog({
     return () => clearTimeout(t);
   }, [query, channel.channel_id]);
 
-  const skipBlurSaveRef = useRef(false);
+  const skipNameBlurSaveRef = useRef(false);
+  const skipPurposeBlurSaveRef = useRef(false);
 
   async function saveName() {
     const trimmed = name.trim();
@@ -406,8 +407,8 @@ export function ChannelSettingsDialog({
                         disabled={savingMeta}
                         onChange={(e) => setName(e.target.value)}
                         onBlur={() => {
-                          if (skipBlurSaveRef.current) {
-                            skipBlurSaveRef.current = false;
+                          if (skipNameBlurSaveRef.current) {
+                            skipNameBlurSaveRef.current = false;
                             return;
                           }
                           void saveName();
@@ -415,7 +416,7 @@ export function ChannelSettingsDialog({
                         onKeyDown={(e) => {
                           if (e.key === "Enter") e.currentTarget.blur();
                           if (e.key === "Escape") {
-                            skipBlurSaveRef.current = true;
+                            skipNameBlurSaveRef.current = true;
                             setName(savedMeta.name);
                             e.currentTarget.blur();
                           }
@@ -475,8 +476,8 @@ export function ChannelSettingsDialog({
                       disabled={savingMeta}
                       onChange={(e) => setPurpose(e.target.value)}
                       onBlur={() => {
-                        if (skipBlurSaveRef.current) {
-                          skipBlurSaveRef.current = false;
+                        if (skipPurposeBlurSaveRef.current) {
+                          skipPurposeBlurSaveRef.current = false;
                           return;
                         }
                         void savePurpose();
@@ -484,7 +485,7 @@ export function ChannelSettingsDialog({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") e.currentTarget.blur();
                         if (e.key === "Escape") {
-                          skipBlurSaveRef.current = true;
+                          skipPurposeBlurSaveRef.current = true;
                           setPurpose(savedMeta.purpose);
                           e.currentTarget.blur();
                         }

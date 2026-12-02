@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at FROM activity_stack_links WHERE channel_id = $1 ORDER BY created_at DESC",
+  "query": "SELECT id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type, created_at FROM activity_stack_items WHERE channel_id = $1 AND stack_id = ANY($2) ORDER BY position ASC, created_at ASC",
   "describe": {
     "columns": [
       {
@@ -10,48 +10,64 @@
       },
       {
         "ordinal": 1,
-        "name": "channel_id",
+        "name": "stack_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 2,
-        "name": "source_item_id",
+        "name": "channel_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 3,
-        "name": "target_item_id",
+        "name": "node_kind",
         "type_info": "Varchar"
       },
       {
         "ordinal": 4,
-        "name": "relation",
+        "name": "target_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 5,
+        "name": "title_override",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
         "name": "meta",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 6,
-        "name": "created_by",
-        "type_info": "Varchar"
-      },
-      {
         "ordinal": 7,
-        "name": "created_by_type",
+        "name": "attribution_source",
         "type_info": "Varchar"
       },
       {
         "ordinal": 8,
+        "name": "position",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
         "name": "created_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Text"
+        "Text",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -60,11 +76,14 @@
       false,
       false,
       false,
+      true,
+      false,
+      false,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "f385710d80be50bc9f5ad4f77dd2cf5a9dc5b5caf37c2a37f8fe0801129ded9c"
+  "hash": "666a5d56b3ccfac185c375ae4279c27308ff5fa6e0dd7d5f0604c907b43a68c5"
 }

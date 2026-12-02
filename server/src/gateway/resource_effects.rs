@@ -151,6 +151,31 @@ pub async fn dispatch_with_effects(state: &AppState, principal: Principal, frame
                 publish_claim_evaluation(state.fanout.as_ref(), data).await;
             }
         }
+        Some(
+            "channel.stacks.create"
+            | "channel.stacks.update_meta"
+            | "channel.stacks.attach_node"
+            | "channel.stacks.link_nodes",
+        ) => {
+            if let Some(cid) = frame
+                .get("params")
+                .and_then(|p| p.get("channel_id"))
+                .and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok())
+            {
+                state
+                    .fanout
+                    .broadcast_channel(
+                        cid,
+                        WireFrame::channel(
+                            cid,
+                            "activity_stacks_updated",
+                            json!({ "channel_id": cid.to_string() }),
+                        ),
+                    )
+                    .await;
+            }
+        }
         // A bot left → the member set changed, so re-broadcast the full presence.
         Some("channel.leave") => {
             if let Some(cid) = frame
