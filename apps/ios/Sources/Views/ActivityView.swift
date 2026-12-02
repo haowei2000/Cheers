@@ -35,41 +35,35 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        ScreenScaffold(title: "Activity", titleDisplayMode: .inline) {
-            Group {
-                if hasNoActivity {
-                    ComingSoon(icon: "bell.badge", text: "Approvals and invites appear here")
-                } else if hasNoSearchResults {
-                    ContentUnavailableView.search(text: searchText)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            if !filteredPending.isEmpty {
-                                sectionHeader("Needs approval", icon: "shield.lefthalf.filled", tint: Theme.warning)
-                                ForEach(filteredPending) { item in
-                                    approvalCard(item)
-                                }
-                            }
-                            if !filteredInvites.isEmpty {
-                                sectionHeader("Invites", icon: "envelope", tint: Theme.accent)
-                                ForEach(filteredInvites) { invite in
-                                    inviteCard(invite)
-                                }
+        Group {
+            if hasNoActivity {
+                ComingSoon(icon: "bell.badge", text: "Approvals and invites appear here")
+            } else if hasNoSearchResults {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    if !filteredPending.isEmpty {
+                        Section("Needs approval") {
+                            ForEach(filteredPending) { item in
+                                approvalCard(item)
                             }
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
                     }
-                    .refreshable { await activity.loadInvites() }
+                    if !filteredInvites.isEmpty {
+                        Section("Invites") {
+                            ForEach(filteredInvites) { invite in
+                                inviteCard(invite)
+                            }
+                        }
+                    }
                 }
+                .listStyle(.insetGrouped)
+                .refreshable { await activity.loadInvites() }
             }
         }
-        .searchable(
-            text: $searchText,
-            isPresented: $searchPresented,
-            placement: .navigationBarDrawer(displayMode: .always),
-            prompt: "Search activity"
-        )
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search activity"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Search", systemImage: "magnifyingglass") {
@@ -143,6 +137,26 @@ struct ActivityView: View {
         case "friend_request": return "sent a friend request"
         case "bot_channel_invite": return "asked to add a bot"
         default: return "invited you to join"
+        }
+    }
+}
+
+struct OptionalListSearch: ViewModifier {
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPresented {
+            content.searchable(
+                text: $query,
+                isPresented: $isPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: prompt
+            )
+        } else {
+            content
         }
     }
 }

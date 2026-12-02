@@ -16,7 +16,6 @@ struct DrawerView: View {
     @State private var showNewWorkspace = false
     @State private var showWorkspaceAdmin = false
     @State private var workspaceAvatarImages: [String: UIImage] = [:]
-    @State private var userAvatarURL: URL?
     @State private var leaveTarget: ConversationRow?
 
     var body: some View {
@@ -28,20 +27,6 @@ struct DrawerView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        shell.push(.settings)
-                    } label: {
-                        AvatarView(
-                            seedId: app.session?.userId ?? "me",
-                            name: app.session?.displayName ?? app.session?.username,
-                            size: 28,
-                            imageURL: userAvatarURL
-                        )
-                    }
-                    .accessibilityLabel("Settings")
-                }
-
-                ToolbarItem(placement: .principal) {
                     Menu {
                         workspaceMenu
                     } label: {
@@ -81,7 +66,7 @@ struct DrawerView: View {
 
 
         }
-        .modifier(OptionalDrawerSearch(query: $query, isPresented: $showSearch))
+        .cheersOptionalSearch(text: $query, isPresented: $showSearch, prompt: "Search conversations")
         .toolbarBackground(Theme.bgApp, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .sheet(isPresented: $showWorkspaceAdmin) {
@@ -90,7 +75,10 @@ struct DrawerView: View {
             }
         }
         .sheet(isPresented: $showNew) {
-            NewConversationSheet(startAsDM: newAsDM)
+            NewConversationSheet(startAsDM: newAsDM) { channel in
+                let workspaceName = shell.workspaces.first(where: { $0.workspaceId == channel.workspaceId })?.name
+                convo.insert(channel, workspaceName: workspaceName)
+            }
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
@@ -99,21 +87,13 @@ struct DrawerView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }
-        .confirmationDialog(
+        .cheersDestructiveConfirm(
             "Leave #\(leaveTarget?.channel.name ?? "channel")?",
-            isPresented: Binding(
-                get: { leaveTarget != nil },
-                set: { if !$0 { leaveTarget = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Leave channel", role: .destructive) {
-                guard let row = leaveTarget else { return }
-                Task { await leave(row) }
-            }
-            Button("Cancel", role: .cancel) { leaveTarget = nil }
-        } message: {
-            Text("You will stop receiving messages from this channel until someone invites you again.")
+            item: $leaveTarget,
+            actionTitle: "Leave channel",
+            message: "You will stop receiving messages from this channel until someone invites you again."
+        ) { row in
+            Task { await leave(row) }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .onChange(of: showSearch) { _, presented in
@@ -123,9 +103,6 @@ struct DrawerView: View {
         }
         .task(id: workspaceAvatarRevision) {
             await loadWorkspaceAvatars()
-        }
-        .task {
-            await loadUserAvatar()
         }
     }
 
@@ -234,11 +211,6 @@ struct DrawerView: View {
             else { continue }
             workspaceAvatarImages[workspace.workspaceId] = image
         }
-    }
-
-    private func loadUserAvatar() async {
-        guard let profile = try? await app.api?.getMe() else { return }
-        userAvatarURL = app.resolveServerResourceURL(profile.avatarURL)
     }
 
     private var channelList: some View {
@@ -355,26 +327,4 @@ struct DrawerView: View {
         }
     }
 
-}
-
-/// `searchable` reserves navigation-bar drawer space even while inactive on
-/// some iOS versions. Attach it only for an explicit search session so the
-/// closed drawer stays compact.
-private struct OptionalDrawerSearch: ViewModifier {
-    @Binding var query: String
-    @Binding var isPresented: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if isPresented {
-            content.searchable(
-                text: $query,
-                isPresented: $isPresented,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "Search conversations"
-            )
-        } else {
-            content
-        }
-    }
 }

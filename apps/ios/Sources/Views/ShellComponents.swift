@@ -123,11 +123,6 @@ struct CheersItemRow: View {
         .padding(.vertical, level == .max ? Theme.space2 : Theme.space1)
         .frame(maxWidth: .infinity, minHeight: Theme.hitMin, alignment: .leading)
         .background(selected ? Theme.bgSelected : Color.clear, in: RoundedRectangle(cornerRadius: Theme.cornerRadius))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Theme.border)
-                .frame(height: 0.5)
-        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -341,16 +336,199 @@ enum NativeFeedback {
 }
 
 /// A pushed secondary screen using the system navigation bar and back gesture.
-struct ScreenScaffold<Content: View>: View {
+struct ScreenScaffold<Header: View, Content: View>: View {
     let title: String
     var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
+    @ViewBuilder var header: () -> Header
+    @ViewBuilder var content: () -> Content
+
+    init(
+        title: String,
+        titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large,
+        @ViewBuilder content: @escaping () -> Content,
+        @ViewBuilder header: @escaping () -> Header
+    ) {
+        self.title = title
+        self.titleDisplayMode = titleDisplayMode
+        self.content = content
+        self.header = header
+    }
+
+    init(
+        title: String,
+        titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large,
+        @ViewBuilder content: @escaping () -> Content
+    ) where Header == EmptyView {
+        self.title = title
+        self.titleDisplayMode = titleDisplayMode
+        self.header = { EmptyView() }
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header()
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bgApp)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(titleDisplayMode)
+    }
+}
+
+/// Shared Apple-native grouped list template for peer tab surfaces.
+struct CheersGroupedList<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        content()
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.bgApp)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(titleDisplayMode)
+        List {
+            content()
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Theme.bgApp)
+    }
+}
+
+/// Modal sheet template wrapping native NavigationStack, title, and background.
+struct SheetScaffold<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        NavigationStack {
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.bgApp)
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// Shared async loading / empty / error pattern using native Apple controls.
+struct CheersAsyncContent<Content: View>: View {
+    let isLoading: Bool
+    let isEmpty: Bool
+    var errorMessage: String? = nil
+    let emptyTitle: String
+    let emptySystemImage: String
+    var emptyDescription: String? = nil
+    var onRetry: (() -> Void)? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        if isLoading && isEmpty {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let errorMessage, isEmpty {
+            ContentUnavailableView {
+                Label("Couldn't load", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(errorMessage)
+            } actions: {
+                if let onRetry {
+                    Button("Retry", action: onRetry)
+                        .buttonStyle(.bordered)
+                }
+            }
+        } else if isEmpty {
+            ContentUnavailableView {
+                Label(emptyTitle, systemImage: emptySystemImage)
+            } description: {
+                if let emptyDescription {
+                    Text(emptyDescription)
+                }
+            }
+        } else {
+            content()
+        }
+    }
+}
+
+/// Native confirmation-dialog pattern for destructive collection actions.
+private struct CheersDestructiveConfirmModifier<Item>: ViewModifier {
+    let title: String
+    @Binding var item: Item?
+    let actionTitle: String
+    var message: String? = nil
+    let onConfirm: (Item) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            title,
+            isPresented: Binding(
+                get: { item != nil },
+                set: { if !$0 { item = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button(actionTitle, role: .destructive) {
+                guard let current = item else { return }
+                item = nil
+                onConfirm(current)
+            }
+            Button("Cancel", role: .cancel) {
+                item = nil
+            }
+        } message: {
+            if let message {
+                Text(message)
+            }
+        }
+    }
+}
+
+extension View {
+    func cheersDestructiveConfirm<Item>(
+        _ title: String,
+        item: Binding<Item?>,
+        actionTitle: String,
+        message: String? = nil,
+        onConfirm: @escaping (Item) -> Void
+    ) -> some View {
+        modifier(CheersDestructiveConfirmModifier(
+            title: title,
+            item: item,
+            actionTitle: actionTitle,
+            message: message,
+            onConfirm: onConfirm
+        ))
+    }
+
+    /// Presents `.searchable` only while a search session is active, keeping
+    /// navigation bars compact when idle.
+    func cheersOptionalSearch(
+        text: Binding<String>,
+        isPresented: Binding<Bool>,
+        prompt: String
+    ) -> some View {
+        modifier(CheersOptionalSearchModifier(
+            query: text,
+            isPresented: isPresented,
+            prompt: prompt
+        ))
+    }
+}
+
+private struct CheersOptionalSearchModifier: ViewModifier {
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPresented {
+            content.searchable(
+                text: $query,
+                isPresented: $isPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: prompt
+            )
+        } else {
+            content
+        }
     }
 }

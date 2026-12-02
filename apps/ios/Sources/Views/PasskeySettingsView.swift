@@ -17,7 +17,7 @@ struct PasskeySettingsView: View {
     @State private var newRecoveryCodes: [String] = []
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Passkeys") {
             Form {
                 Section {
                     LabeledContent("Status") {
@@ -98,8 +98,6 @@ struct PasskeySettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Passkeys")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

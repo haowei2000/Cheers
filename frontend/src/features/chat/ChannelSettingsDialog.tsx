@@ -100,6 +100,7 @@ export function ChannelSettingsDialog({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [confirmDeleteTypeId, setConfirmDeleteTypeId] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [memberQuery, setMemberQuery] = useState("");
@@ -165,7 +166,8 @@ export function ChannelSettingsDialog({
     return () => clearTimeout(t);
   }, [query, channel.channel_id]);
 
-  const skipBlurSaveRef = useRef(false);
+  const skipNameBlurSaveRef = useRef(false);
+  const skipPurposeBlurSaveRef = useRef(false);
 
   async function saveName() {
     const trimmed = name.trim();
@@ -406,8 +408,8 @@ export function ChannelSettingsDialog({
                         disabled={savingMeta}
                         onChange={(e) => setName(e.target.value)}
                         onBlur={() => {
-                          if (skipBlurSaveRef.current) {
-                            skipBlurSaveRef.current = false;
+                          if (skipNameBlurSaveRef.current) {
+                            skipNameBlurSaveRef.current = false;
                             return;
                           }
                           void saveName();
@@ -415,7 +417,7 @@ export function ChannelSettingsDialog({
                         onKeyDown={(e) => {
                           if (e.key === "Enter") e.currentTarget.blur();
                           if (e.key === "Escape") {
-                            skipBlurSaveRef.current = true;
+                            skipNameBlurSaveRef.current = true;
                             setName(savedMeta.name);
                             e.currentTarget.blur();
                           }
@@ -475,8 +477,8 @@ export function ChannelSettingsDialog({
                       disabled={savingMeta}
                       onChange={(e) => setPurpose(e.target.value)}
                       onBlur={() => {
-                        if (skipBlurSaveRef.current) {
-                          skipBlurSaveRef.current = false;
+                        if (skipPurposeBlurSaveRef.current) {
+                          skipPurposeBlurSaveRef.current = false;
                           return;
                         }
                         void savePurpose();
@@ -484,7 +486,7 @@ export function ChannelSettingsDialog({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") e.currentTarget.blur();
                         if (e.key === "Escape") {
-                          skipBlurSaveRef.current = true;
+                          skipPurposeBlurSaveRef.current = true;
                           setPurpose(savedMeta.purpose);
                           e.currentTarget.blur();
                         }
@@ -657,20 +659,44 @@ export function ChannelSettingsDialog({
                           {st.is_default ? "Default" : "Custom"}
                         </Badge>
                         {!st.is_default && canManage && (
-                          <IconButton
-                            label={`Delete ${st.label}`}
-                            controlSize="compact"
-                            onClick={async () => {
-                              try {
-                                await deleteActivityStackType(channel.channel_id, st.key);
-                                setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
-                              } catch {
-                                toast.error("Failed to delete stack type");
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </IconButton>
+                          confirmDeleteTypeId === st.id ? (
+                            <div className="flex items-center gap-2">
+                              <Button
+                                type="button"
+                                action="cancel"
+                                variant="ghost"
+                                controlSize="compact"
+                                onClick={() => setConfirmDeleteTypeId(null)}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                action="delete"
+                                variant="danger"
+                                controlSize="compact"
+                                onClick={async () => {
+                                  try {
+                                    await deleteActivityStackType(channel.channel_id, st.key);
+                                    setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
+                                    setConfirmDeleteTypeId(null);
+                                  } catch {
+                                    toast.error("Failed to delete stack type");
+                                  }
+                                }}
+                              >
+                                Confirm
+                              </Button>
+                            </div>
+                          ) : (
+                            <IconButton
+                              label={`Delete ${st.label}`}
+                              controlSize="compact"
+                              onClick={() => setConfirmDeleteTypeId(st.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </IconButton>
+                          )
                         )}
                       </div>
                     }

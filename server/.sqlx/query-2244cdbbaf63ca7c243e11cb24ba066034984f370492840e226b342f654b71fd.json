@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE activity_stacks SET updated_at = NOW(), revision = revision + 1 WHERE channel_id = $1 AND id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2244cdbbaf63ca7c243e11cb24ba066034984f370492840e226b342f654b71fd"
+}

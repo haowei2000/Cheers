@@ -27,26 +27,26 @@ struct AuthRequiredCardView: View {
     }
 
     private func pendingCard(_ request: AuthRequiredRequest) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("\(botName) needs sign-in", systemImage: "person.badge.key")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("\(botName) needs sign-in", systemImage: "person.badge.key")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.textPrimary)
 
-            HStack {
-                Text(request.title)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                Spacer()
-                Button("Review", systemImage: "chevron.right") { showSheet = true }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                HStack {
+                    Text(request.title)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Review", systemImage: "chevron.right") { showSheet = true }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(Theme.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.space5)
         .padding(.vertical, 6)

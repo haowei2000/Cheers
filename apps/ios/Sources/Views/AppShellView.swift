@@ -100,6 +100,14 @@ struct AppShellView: View {
             .tabItem {
                 Label("Friends", systemImage: "person.2")
             }
+
+            NavigationStack {
+                SettingsView()
+            }
+            .tag(AppSection.settings)
+            .tabItem {
+                Label("Settings", systemImage: "gearshape")
+            }
         }
     }
 

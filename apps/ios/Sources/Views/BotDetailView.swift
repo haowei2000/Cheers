@@ -25,6 +25,7 @@ struct BotDetailView: View {
     @State private var avatarURL: URL?
     @State private var pickerItem: PhotosPickerItem?
     @State private var isUploadingAvatar = false
+    @State private var isDisabled: Bool
 
     init(bot: BotDto, onChanged: @escaping () -> Void) {
         self.bot = bot
@@ -32,13 +33,13 @@ struct BotDetailView: View {
         _displayName = State(initialValue: bot.displayName ?? bot.username ?? "")
         _descriptionText = State(initialValue: bot.description ?? "")
         _avatarURL = State(initialValue: URL(string: bot.avatarUrl ?? ""))
+        _isDisabled = State(initialValue: bot.isDisabled ?? false)
     }
 
     private var canManage: Bool { bot.canManage ?? false }
-    private var isDisabled: Bool { bot.isDisabled ?? false }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Bot") {
             Form {
                 Section {
                     HStack(spacing: 12) {
@@ -50,8 +51,17 @@ struct BotDetailView: View {
                                 .overlay(Circle().stroke(Theme.bgSurface, lineWidth: 2))
                         }
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(bot.name)
-                                .font(.body.weight(.semibold))
+                            if canManage {
+                                PhotosPicker(selection: $pickerItem, matching: .images) {
+                                    Text(isUploadingAvatar ? "Uploading…" : "Change photo")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.accent)
+                                }
+                                .disabled(isUploadingAvatar)
+                            } else {
+                                Text(bot.name)
+                                    .font(.body.weight(.semibold))
+                            }
                             if let username = bot.username {
                                 Text("@\(username)")
                                     .font(.subheadline)
@@ -62,25 +72,16 @@ struct BotDetailView: View {
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
-                }
+                    .padding(.vertical, 4)
 
-                if canManage {
-                    Section("Profile") {
-                        HStack {
-                            PhotosPicker(selection: $pickerItem, matching: .images) {
-                                Text(isUploadingAvatar ? "Uploading…" : "Change photo")
-                            }
-                            .disabled(isUploadingAvatar)
-                            Spacer()
-                        }
+                    if canManage {
                         TextField("Display name", text: $displayName)
                         TextField("Description", text: $descriptionText, axis: .vertical)
                             .lineLimit(3...6)
-                        Button(isSaving ? "Saving…" : "Save profile") {
-                            Task { await saveProfile() }
-                        }
-                        .disabled(!canSave || isSaving)
                     }
+                }
+
+                if canManage {
 
                     Section("Connection") {
                         Button {
@@ -122,31 +123,39 @@ struct BotDetailView: View {
                     }
 
                     Section {
-                        if isDisabled {
-                            Button {
-                                Task { await setDisabled(false) }
-                            } label: {
-                                if isToggling { ProgressView() }
-                                else { Text("Enable bot") }
+                        Toggle(isOn: Binding(
+                            get: { !isDisabled },
+                            set: { next in
+                                if next {
+                                    Task { await setDisabled(false) }
+                                } else {
+                                    showDisableConfirm = true
+                                }
                             }
-                            .disabled(isToggling)
-                        } else {
-                            Button(role: .destructive) {
-                                showDisableConfirm = true
-                            } label: {
-                                if isToggling { ProgressView() }
-                                else { Text("Disable bot") }
+                        )) {
+                            HStack(spacing: 8) {
+                                Text("Enabled")
+                                if isToggling {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
                             }
-                            .disabled(isToggling)
                         }
+                        .disabled(isToggling)
+                    } header: {
+                        Text("Availability")
+                    } footer: {
+                        Text("Disabling kicks the live connector until enabled again.")
+                    }
 
+                    Section {
                         Button("Delete bot", role: .destructive) {
                             showDeleteConfirm = true
                         }
                     } header: {
                         Text("Danger zone")
                     } footer: {
-                        Text("Disable kicks the live connector. Delete permanently removes the bot.")
+                        Text("Delete permanently removes the bot.")
                     }
                 } else {
                     Section {
@@ -161,11 +170,16 @@ struct BotDetailView: View {
                     }
                 }
             }
-            .navigationTitle("Bot")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    if canManage && canSave {
+                        Button(isSaving ? "Saving…" : "Save") {
+                            Task { await saveProfile() }
+                        }
+                        .disabled(isSaving)
+                    } else {
+                        CheersContentActionButton(action: .done) { dismiss() }
+                    }
                 }
             }
             .confirmationDialog(
@@ -173,10 +187,10 @@ struct BotDetailView: View {
                 isPresented: $showDisableConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Disable bot", role: .destructive) {
+                CheersConfirmationButton(title: "Disable bot", role: .destructive) {
                     Task { await setDisabled(true) }
                 }
-                Button("Cancel", role: .cancel) {}
+                CheersConfirmationButton(title: "Cancel", role: .cancel) {}
             } message: {
                 Text("This disconnects the bot and stops it from handling new work until it is enabled again.")
             }
@@ -185,7 +199,7 @@ struct BotDetailView: View {
                 isPresented: $showDeleteConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Delete bot", role: .destructive) {
+                CheersConfirmationButton(title: "Delete bot", role: .destructive) {
                     Task { await deleteBot() }
                 }
             } message: {
@@ -340,8 +354,8 @@ struct BotDetailView: View {
             } else {
                 try await api.enableBot(botId: bot.botId)
             }
+            isDisabled = disabled
             onChanged()
-            dismiss()
         } catch let error as APIError {
             errorText = error.errorDescription
         } catch {

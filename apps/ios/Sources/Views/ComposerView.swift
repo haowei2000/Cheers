@@ -351,6 +351,9 @@ struct ComposerView: View {
         } message: {
             Text(dictation.errorMessage ?? "")
         }
+        .onDisappear {
+            dictation.cancelIfRecording()
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -565,11 +568,16 @@ private final class ComposerDictationController {
         try audioEngine.start()
     }
 
+    func cancelIfRecording() {
+        guard isRecording || audioEngine.isRunning else { return }
+        cleanup()
+    }
+
     private func deliver(_ transcript: String) {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        cleanup()
         guard !trimmed.isEmpty else { return }
         onTranscript?(trimmed)
-        cleanup()
     }
 
     private func cleanup() {
@@ -581,6 +589,7 @@ private final class ComposerDictationController {
         recognitionTask = nil
         isRecording = false
         usesServerAdapter = false
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func requestMicrophonePermission() async throws {

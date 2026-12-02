@@ -29,38 +29,38 @@ struct ElicitationCardView: View {
     }
 
     private func pendingCard(_ request: ElicitationRequest) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(
-                request.isMcpOAuth ? "\(botName) wants to connect Cheers MCP" : "\(botName) has a question",
-                systemImage: request.isMcpOAuth ? "key" : "questionmark.bubble"
-            )
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Theme.textPrimary)
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(
+                    request.isMcpOAuth ? "\(botName) wants to connect Cheers MCP" : "\(botName) has a question",
+                    systemImage: request.isMcpOAuth ? "key" : "questionmark.bubble"
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
 
-            HStack {
-                Text(request.message.isEmpty ? message.content : request.message)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-                Spacer()
-                if request.canRespond(userId: app.session?.userId) {
-                    CheersContentActionButton(action: request.mode == "url" ? .review : .answer) {
-                        showSheet = true
+                HStack {
+                    Text(request.message.isEmpty ? message.content : request.message)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                    Spacer()
+                    if request.canRespond(userId: app.session?.userId) {
+                        CheersContentActionButton(action: request.mode == "url" ? .review : .answer) {
+                            showSheet = true
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                }
+                if !request.canRespond(userId: app.session?.userId) {
+                    Text("Waiting for the person who started this request to answer.")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textMuted)
                 }
             }
-            if !request.canRespond(userId: app.session?.userId) {
-                Text("Waiting for the person who started this request to answer.")
-                    .font(.caption)
-                    .foregroundStyle(Theme.textMuted)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(12)
         .frame(maxWidth: 320, alignment: .leading)
-        .background(Theme.bgSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Theme.space5)
         .padding(.vertical, 6)

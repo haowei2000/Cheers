@@ -41,7 +41,7 @@ struct ChannelSettingsSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: "Channel settings") {
             Form {
                 if let errorText {
                     Section {
@@ -93,8 +93,6 @@ struct ChannelSettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle("Channel settings")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }

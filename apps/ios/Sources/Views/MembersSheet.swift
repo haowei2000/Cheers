@@ -93,47 +93,38 @@ struct MembersSheet: View {
             }
             Button("Cancel", role: .cancel) { reportTarget = nil }
         }
-        .confirmationDialog("Block this user?", isPresented: Binding(get: { blockTarget != nil }, set: { if !$0 { blockTarget = nil } }), titleVisibility: .visible) {
-            Button("Block", role: .destructive) { Task { await block() } }
-            Button("Cancel", role: .cancel) { blockTarget = nil }
+        .cheersDestructiveConfirm(
+            "Block this user?",
+            item: $blockTarget,
+            actionTitle: "Block"
+        ) { _ in
+            Task { await block() }
         }
-        .confirmationDialog(
+        .cheersDestructiveConfirm(
             removeTarget.map { "Remove \($0.name) from #\(channel.name)?" } ?? "",
-            isPresented: Binding(get: { removeTarget != nil }, set: { if !$0 { removeTarget = nil } }),
-            titleVisibility: .visible
-        ) {
-            if let target = removeTarget {
-                Button("Remove", role: .destructive) { Task { await remove(target) } }
-            }
-            Button("Cancel", role: .cancel) {}
+            item: $removeTarget,
+            actionTitle: "Remove"
+        ) { target in
+            Task { await remove(target) }
         }
     }
 
     @ViewBuilder
     private var content: some View {
-        if isLoading {
-            ProgressView("Loading members…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let errorText {
-            ContentUnavailableView {
-                Label("Couldn’t load members", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(errorText)
-            } actions: {
-                Button("Retry") { Task { await load() } }
-                    .buttonStyle(.borderedProminent)
+        CheersAsyncContent(
+            isLoading: isLoading,
+            isEmpty: filteredMembers.isEmpty,
+            errorMessage: errorText,
+            emptyTitle: query.isEmpty ? "No members" : "No matching members",
+            emptySystemImage: query.isEmpty ? "person.2" : "magnifyingglass",
+            emptyDescription: query.isEmpty ? "Invite someone to start this channel." : "Try a different name or role.",
+            onRetry: { Task { await load() } }
+        ) {
+            CheersGroupedList {
+                ForEach(filteredMembers) { member in
+                    memberRow(member)
+                }
             }
-        } else if filteredMembers.isEmpty {
-            ContentUnavailableView(
-                query.isEmpty ? "No members" : "No matching members",
-                systemImage: query.isEmpty ? "person.2" : "magnifyingglass",
-                description: Text(query.isEmpty ? "Invite someone to start this channel." : "Try a different name or role.")
-            )
-        } else {
-            List(filteredMembers) { member in
-                memberRow(member)
-            }
-            .listStyle(.insetGrouped)
             .refreshable {
                 await load()
             }

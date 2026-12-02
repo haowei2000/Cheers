@@ -1,5 +1,5 @@
 import { Button as UiButton } from "@/components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 import { apiFetch } from "@/api/client";
 import { getFileStatus } from "@/api/files";
@@ -8,8 +8,11 @@ import { FloatPage } from "@/components/ui/float-page";
 import type { FileInfo } from "@/types";
 import { downloadFile, extOf, formatBytes, previewKind, useDownloadObjectUrl } from "./fileUtils";
 import { FileTypeIcon } from "./fileIcon";
-import { PdfViewer } from "./PdfViewer";
 import { useImageObjectUrl } from "./imageObjectUrl";
+
+const PdfViewer = lazy(() =>
+  import("./PdfViewer").then((m) => ({ default: m.PdfViewer })),
+);
 
 const TEXT_CLIP = 256 * 1024; // cap what we highlight/render to keep the UI snappy
 
@@ -124,7 +127,13 @@ function OfficeBody({ file }: { file: FileInfo }) {
     };
   }, [file.file_id]);
 
-  if (phase === "ready") return <PdfViewer path={`/files/${file.file_id}/preview`} />;
+  if (phase === "ready") {
+    return (
+      <Suspense fallback={<div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-content-muted" /></div>}>
+        <PdfViewer path={`/files/${file.file_id}/preview`} />
+      </Suspense>
+    );
+  }
   if (phase === "failed") return <UnsupportedBody file={file} office />;
   return (
     <Centered>
@@ -167,7 +176,11 @@ export function FileContentPreview({ file }: { file: FileInfo }) {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="min-h-0 flex-1 overflow-y-auto">
         {kind === "image" && <ImageBody file={file} />}
-        {kind === "pdf" && <PdfViewer path={`/files/${file.file_id}/preview`} />}
+        {kind === "pdf" && (
+          <Suspense fallback={<div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-content-muted" /></div>}>
+            <PdfViewer path={`/files/${file.file_id}/preview`} />
+          </Suspense>
+        )}
         {kind === "markdown" && <MarkdownBody file={file} />}
         {kind === "text" && <TextBody file={file} />}
         {kind === "audio" && <AudioBody file={file} />}

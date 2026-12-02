@@ -19,26 +19,39 @@ struct SettingsView: View {
     @State private var showDeleteAccount = false
     @State private var showWorkspaceAdmin = false
     @State private var showAccountSessions = false
-    @State private var showProfileEdit = false
     @State private var showSwitchServerConfirm = false
     @State private var appleIdentity: ExternalIdentityStatusDto?
     @State private var googleIdentity: ExternalIdentityStatusDto?
     @State private var githubIdentity: ExternalIdentityStatusDto?
 
+    @State private var searchText = ""
+    @State private var searchPresented = false
+
     var body: some View {
         List {
-            profileSection
-            serverSection
-            securitySection
-            signInMethodsSection
-            privacySection
-            sessionSection
-            legalSection
+            if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                searchResultsSections
+            } else {
+                profileSection
+                generalSection
+                credentialsSection
+                securityItemsSection
+                devicesAndSessionSection
+                legalSection
+            }
         }
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgApp)
+        .listStyle(.insetGrouped)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search settings"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Search", systemImage: "magnifyingglass") {
+                    searchPresented = true
+                }
+                .labelStyle(.iconOnly)
+            }
+        }
         .confirmationDialog(
             "Sign out of Cheers?",
             isPresented: $showSignOutConfirm,
@@ -81,7 +94,6 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showAccountSessions) { AccountSessionsSheet() }
-        .sheet(isPresented: $showProfileEdit) { ProfileEditSheet() }
         .task {
             await refreshProfileSummary()
             await refreshSignInMethodsSummary()
@@ -126,7 +138,9 @@ struct SettingsView: View {
 
     private var profileSection: some View {
         Section {
-            Button { showProfileEdit = true } label: {
+            NavigationLink {
+                ProfileEditorView()
+            } label: {
                 HStack(spacing: 14) {
                     AvatarView(
                         seedId: app.session?.userId ?? "?",
@@ -139,37 +153,15 @@ struct SettingsView: View {
                             .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.textPrimary)
                         if let username = app.session?.username {
-                            Text(username)
+                            Text("@\(username)")
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textMuted)
                         }
-                        Text("Edit profile")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.accent)
                     }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Theme.textFaint)
                 }
                 .padding(.vertical, 4)
             }
             .listRowBackground(Theme.bgSurface)
-
-            LabeledContent {
-                Text(app.session?.userId ?? "—")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            } label: {
-                Text("User ID")
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.textBody)
-            }
-            .listRowBackground(Theme.bgSurface)
-        } header: {
-            sectionHeader("Profile")
         }
     }
 
@@ -215,6 +207,176 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.textFaint)
         }
     }
+
+    @ViewBuilder
+    private var searchResultsSections: some View {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let matches: [(String, String, () -> Void)] = [
+            ("Switch server", "server.rack", { showSwitchServerConfirm = true }),
+            ("Scheduled tasks", "calendar.badge.clock", { showScheduled = true }),
+            ("Change email", "envelope", { showChangeEmail = true }),
+            ("Change password", "key", { showChangePassword = true }),
+            ("Two-factor authentication", "lock.shield", { showTwoFactor = true }),
+            ("Passkeys", "person.badge.key", { showPasskeys = true }),
+            ("Blocked users", "hand.raised", { showBlockedUsers = true }),
+            ("External AI permissions", "brain.head.profile", { showAIConsents = true }),
+            ("Devices and sessions", "laptopcomputer.and.iphone", { showAccountSessions = true }),
+            ("Sign out", "rectangle.portrait.and.arrow.right", { showSignOutConfirm = true }),
+            ("Delete account", "trash", { showDeleteAccount = true }),
+        ].filter { $0.0.lowercased().contains(q) }
+
+        if matches.isEmpty && !"profile".contains(q) && !"edit profile".contains(q) {
+            ContentUnavailableView.search(text: searchText)
+        } else {
+            Section("Results") {
+                if "profile".contains(q) || "edit profile".contains(q) {
+                    NavigationLink {
+                        ProfileEditorView()
+                    } label: {
+                        Label("Profile", systemImage: "person.crop.circle")
+                            .foregroundStyle(Theme.textBody)
+                    }
+                    .listRowBackground(Theme.bgSurface)
+                }
+                ForEach(matches, id: \.0) { item in
+                    settingsNavRow(item.0, systemImage: item.1, action: item.2)
+                }
+            }
+        }
+    }
+
+    private var generalSection: some View {
+        Section {
+            LabeledContent {
+                Text(app.serverURLString)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } label: {
+                Label("Server", systemImage: "server.rack")
+                    .foregroundStyle(Theme.textBody)
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            HStack {
+                Label("Realtime", systemImage: "dot.radiowaves.left.and.right")
+                    .foregroundStyle(Theme.textBody)
+                Spacer()
+                Circle()
+                    .fill(app.socketConnected ? Theme.online : Theme.textFaint)
+                    .frame(width: 8, height: 8)
+                Text(app.socketConnected ? "Connected" : "Offline")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textMuted)
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            Button { showSwitchServerConfirm = true } label: {
+                Label("Switch server", systemImage: "arrow.triangle.2.circlepath")
+                    .foregroundStyle(Theme.accent)
+            }
+            .listRowBackground(Theme.bgSurface)
+
+            if let workspace = shell.selectedWorkspace, workspace.kind != "personal" {
+                settingsNavRow("Manage \(workspace.name)", systemImage: "building.2") {
+                    showWorkspaceAdmin = true
+                }
+            }
+
+            settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
+                showScheduled = true
+            }
+        } header: {
+            sectionHeader("General")
+        }
+    }
+
+    private var credentialsSection: some View {
+        Section {
+            settingsNavRow("Change email", systemImage: "envelope") {
+                showChangeEmail = true
+            }
+            settingsNavRow("Change password", systemImage: "key") {
+                showChangePassword = true
+            }
+            NavigationLink {
+                SignInMethodsView(
+                    appleIdentity: $appleIdentity,
+                    googleIdentity: $googleIdentity,
+                    githubIdentity: $githubIdentity
+                )
+            } label: {
+                HStack {
+                    Label("Sign-in methods", systemImage: "link")
+                        .foregroundStyle(Theme.textBody)
+                    Spacer()
+                    if !signInMethodsSummary.isEmpty {
+                        Text(signInMethodsSummary)
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.textMuted)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .listRowBackground(Theme.bgSurface)
+        } header: {
+            sectionHeader("Credentials")
+        }
+    }
+
+    private var securityItemsSection: some View {
+        Section {
+            settingsNavRow("Two-factor authentication", systemImage: "lock.shield") {
+                showTwoFactor = true
+            }
+            settingsNavRow("Passkeys", systemImage: "person.badge.key") {
+                showPasskeys = true
+            }
+            settingsNavRow("Blocked users", systemImage: "hand.raised") {
+                showBlockedUsers = true
+            }
+            settingsNavRow("External AI permissions", systemImage: "brain.head.profile") {
+                showAIConsents = true
+            }
+        } header: {
+            sectionHeader("Security")
+        }
+    }
+
+    private var devicesAndSessionSection: some View {
+        Section {
+            settingsNavRow("Devices and sessions", systemImage: "laptopcomputer.and.iphone") {
+                showAccountSessions = true
+            }
+            Button {
+                showSignOutConfirm = true
+            } label: {
+                HStack {
+                    if isSigningOut {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Label(isSigningOut ? "Signing out…" : "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                        .foregroundStyle(Theme.danger)
+                }
+            }
+            .disabled(isSigningOut)
+            .listRowBackground(Theme.bgSurface)
+
+            Button { showDeleteAccount = true } label: {
+                Label("Delete account", systemImage: "trash")
+                    .foregroundStyle(Theme.danger)
+            }
+            .listRowBackground(Theme.bgSurface)
+        } header: {
+            sectionHeader("Devices & Access")
+        }
+    }
+
+    private var unusedPlaceholderAnchor: some View { EmptyView() }
+
+    private var accountDetailView_unused: some View { EmptyView() }
 
     private var securitySection: some View {
         Section {
@@ -405,7 +567,7 @@ extension PhotosPickerItem {
 
 // MARK: - Profile edit
 
-private struct ProfileEditSheet: View {
+private struct ProfileEditorView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
@@ -420,9 +582,16 @@ private struct ProfileEditSheet: View {
     @State private var isUploadingAvatar = false
     @State private var errorText: String?
 
+    private static let statusPresets: [(String, String)] = [
+        ("💬", "Available"),
+        ("🎯", "Focusing"),
+        ("🗓️", "In a meeting"),
+        ("☕️", "On a break"),
+        ("🌴", "Vacationing"),
+    ]
+
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity)
                 } else {
@@ -448,11 +617,46 @@ private struct ProfileEditSheet: View {
                         .padding(.vertical, 4)
 
                         TextField("Display name", text: $displayName)
+                        Menu {
+                            ForEach(Self.statusPresets, id: \.1) { emoji, text in
+                                Button("\(emoji) \(text)") {
+                                    statusEmoji = emoji
+                                    statusText = text
+                                }
+                            }
+                            Divider()
+                            Button("Clear status", role: .destructive) {
+                                statusEmoji = ""
+                                statusText = ""
+                            }
+                        } label: {
+                            HStack {
+                                Text("Status")
+                                    .foregroundStyle(Theme.textBody)
+                                Spacer()
+                                Text(statusText.isEmpty && statusEmoji.isEmpty ? "Choose…" : "\(statusEmoji) \(statusText)".trimmingCharacters(in: .whitespaces))
+                                    .foregroundStyle(Theme.textMuted)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2)
+                                    .foregroundStyle(Theme.textFaint)
+                            }
+                        }
                         TextField("Status emoji", text: $statusEmoji)
                             .textInputAutocapitalization(.never)
                         TextField("Status text", text: $statusText)
                         TextField("Bio", text: $bio, axis: .vertical)
                             .lineLimit(3...6)
+                    }
+                    Section("Account") {
+                        LabeledContent {
+                            Text(app.session?.userId ?? "—")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        } label: {
+                            Text("User ID")
+                        }
                     }
                     if let errorText {
                         Section {
@@ -461,12 +665,9 @@ private struct ProfileEditSheet: View {
                     }
                 }
             }
-            .navigationTitle("Edit profile")
+            .navigationTitle("Profile")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { Task { await save() } }
                         .disabled(isLoading || isSaving || isUploadingAvatar)
@@ -477,7 +678,6 @@ private struct ProfileEditSheet: View {
                 guard let item else { return }
                 Task { await uploadAvatar(from: item) }
             }
-        }
     }
 
     private func load() async {

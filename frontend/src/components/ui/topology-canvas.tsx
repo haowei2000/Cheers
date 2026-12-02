@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { GitBranch, LayoutGrid, RotateCcw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { whenPointerMeans } from "@/lib/hoverIntent";
+import { whenPointerRests } from "@/lib/hoverIntent";
 import type { BadgeTone } from "./badge";
+import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { IconButton } from "./icon-button";
 
@@ -175,8 +176,16 @@ export function TopologyCanvas({
   const [localSizes, setLocalSizes] = useState<Record<string, { w: number; h: number }>>({});
   const [hoverTargetId, setHoverTargetId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
+  const hoverStopRef = useRef<(() => void) | null>(null);
   const suppressClickRef = useRef(false);
   const canvasRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => {
+      hoverStopRef.current?.();
+    };
+  }, []);
 
   const layout = useMemo(() => {
     const positions = new Map<string, { x: number; y: number; w: number; h: number }>();
@@ -478,26 +487,64 @@ export function TopologyCanvas({
           if (!pos) return null;
           const isTargetHover = hoverTargetId === node.id;
           const isHovered = hoveredId === node.id;
-          const isSelected = selectedId === node.id;
+          const isSelected = selectedId === node.id || connectSourceId === node.id;
+          const handlePortActivate = () => {
+            if (!onConnect) return;
+            if (suppressClickRef.current) {
+              suppressClickRef.current = false;
+              return;
+            }
+            if (connectSourceId && connectSourceId !== node.id) {
+              void onConnect(connectSourceId, node.id);
+              setConnectSourceId(null);
+            } else {
+              setConnectSourceId((cur) => (cur === node.id ? null : node.id));
+            }
+          };
           return (
             <div
               key={node.id}
-              onMouseEnter={(event) => whenPointerMeans(event.currentTarget, () => setHoveredId(node.id))}
-              onMouseLeave={() => setHoveredId((cur) => (cur === node.id ? null : cur))}
+              onMouseEnter={(event) => {
+                hoverStopRef.current?.();
+                hoverStopRef.current = whenPointerRests(event.currentTarget, () => setHoveredId(node.id));
+              }}
+              onMouseLeave={() => {
+                hoverStopRef.current?.();
+                hoverStopRef.current = null;
+                setHoveredId((cur) => (cur === node.id ? null : cur));
+              }}
               className="group/node absolute flex items-center"
               style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
             >
               {onConnect && (
                 <span
                   role="button"
-                  tabIndex={-1}
-                  aria-label="Drag to connect from left port"
+                  tabIndex={0}
+                  aria-label={`Connect from left port of ${node.label}`}
                   onPointerDown={(e) => startPortDrag(e, node, "left")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePortActivate();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handlePortActivate();
+                    } else if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setConnectSourceId(null);
+                    }
+                  }}
                   className={cn(
-                    "absolute -left-2 z-10 h-2.5 w-2.5 cursor-crosshair rounded-sm bg-accent-400 transition-opacity",
-                    isSelected ? "opacity-100" : "opacity-0 group-hover/node:opacity-100",
+                    "absolute -left-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                    isSelected || connectSourceId
+                      ? "opacity-100"
+                      : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
                   )}
-                />
+                >
+                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
+                </span>
               )}
               <span
                 role="button"
@@ -512,6 +559,11 @@ export function TopologyCanvas({
                     suppressClickRef.current = false;
                     return;
                   }
+                  if (connectSourceId && connectSourceId !== node.id && onConnect) {
+                    void onConnect(connectSourceId, node.id);
+                    setConnectSourceId(null);
+                    return;
+                  }
                   setSelectedId(node.id);
                   onNodeClick?.(node.id);
                 }}
@@ -521,13 +573,42 @@ export function TopologyCanvas({
                   onNodeDoubleClick?.(node.id);
                 }}
                 onKeyDown={(e) => {
+                  if (e.key === "Escape" && connectSourceId) {
+                    e.preventDefault();
+                    setConnectSourceId(null);
+                    return;
+                  }
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
+                    if (connectSourceId && connectSourceId !== node.id && onConnect) {
+                      void onConnect(connectSourceId, node.id);
+                      setConnectSourceId(null);
+                      return;
+                    }
                     setSelectedId(node.id);
                     onNodeDoubleClick?.(node.id);
+                    return;
+                  }
+                  if (
+                    onNodeMove &&
+                    (e.key === "ArrowLeft" ||
+                      e.key === "ArrowRight" ||
+                      e.key === "ArrowUp" ||
+                      e.key === "ArrowDown")
+                  ) {
+                    e.preventDefault();
+                    const step = e.shiftKey ? 24 : 12;
+                    const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+                    const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+                    const nextPos = {
+                      x: Math.max(0, Math.round(pos.x + dx)),
+                      y: Math.max(0, Math.round(pos.y + dy)),
+                    };
+                    setLocalOffsets((prev) => ({ ...prev, [node.id]: nextPos }));
+                    void onNodeMove(node.id, nextPos);
                   }
                 }}
-                className="h-full w-full min-w-0 flex-1 cursor-grab active:cursor-grabbing"
+                className="h-full w-full min-w-0 flex-1 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400"
               >
                 <TopologyNodeBox
                   node={node}
@@ -538,26 +619,66 @@ export function TopologyCanvas({
               {onConnect && (
                 <span
                   role="button"
-                  tabIndex={-1}
-                  aria-label="Drag to connect from right port"
+                  tabIndex={0}
+                  aria-label={`Connect from right port of ${node.label}`}
                   onPointerDown={(e) => startPortDrag(e, node, "right")}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlePortActivate();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handlePortActivate();
+                    } else if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setConnectSourceId(null);
+                    }
+                  }}
                   className={cn(
-                    "absolute -right-2 z-10 h-2.5 w-2.5 cursor-crosshair rounded-sm bg-accent-400 transition-opacity",
-                    isSelected ? "opacity-100" : "opacity-0 group-hover/node:opacity-100",
+                    "absolute -right-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                    isSelected || connectSourceId
+                      ? "opacity-100"
+                      : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
                   )}
-                />
+                >
+                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
+                </span>
               )}
               {onNodeResize && (
                 <span
                   role="button"
-                  tabIndex={-1}
-                  aria-label="Resize node"
+                  tabIndex={0}
+                  aria-label={`Resize ${node.label}`}
                   onPointerDown={(e) => startNodeResize(e, node)}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "ArrowLeft" ||
+                      e.key === "ArrowRight" ||
+                      e.key === "ArrowUp" ||
+                      e.key === "ArrowDown"
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const step = e.shiftKey ? 24 : 12;
+                      const dw = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+                      const dh = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+                      const nextSize = {
+                        w: Math.max(100, Math.round(pos.w + dw)),
+                        h: Math.max(44, Math.round(pos.h + dh)),
+                      };
+                      setLocalSizes((prev) => ({ ...prev, [node.id]: nextSize }));
+                      void onNodeResize(node.id, nextSize);
+                    }
+                  }}
                   className={cn(
-                    "absolute -bottom-1 -right-1 z-10 h-2.5 w-2.5 cursor-se-resize rounded-sm bg-content-muted/80 transition-opacity",
-                    isSelected ? "opacity-100" : "opacity-0 group-hover/node:opacity-100",
+                    "absolute -bottom-[22px] -right-[22px] z-10 flex h-11 w-11 cursor-se-resize items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                    isSelected ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
                   )}
-                />
+                >
+                  <span className="h-2.5 w-2.5 rounded-sm bg-content-muted/80" />
+                </span>
               )}
               {isHovered && !dragConnect && !dragNode && !resizeNode && node.hoverDetail && (
                 <div className="pointer-events-none absolute left-0 top-full z-20 mt-1 w-52 rounded-sm bg-panel p-2 text-minimal text-content-secondary shadow-md">
@@ -568,6 +689,21 @@ export function TopologyCanvas({
           );
         })}
       </div>
+
+      {connectSourceId && (
+        <div className="sticky bottom-2 float-left ml-4 inline-flex items-center gap-2 rounded-sm bg-panel/95 px-2 py-1 text-minimal text-content-secondary shadow-sm ring-1 ring-accent-400/40">
+          <span>Select a target node to connect, or</span>
+          <Button
+            type="button"
+            action="cancel"
+            variant="ghost"
+            controlSize="compact"
+            onClick={() => setConnectSourceId(null)}
+          >
+            Cancel
+          </Button>
+        </div>
+      )}
 
       <div className="sticky bottom-2 float-right mr-8 inline-flex items-center gap-1 rounded-sm bg-panel/90 px-2 py-1 shadow-sm">
         <IconButton
