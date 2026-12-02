@@ -130,7 +130,7 @@ struct FriendsView: View {
                 set: { if !$0 { errorText = nil } }
             )
         ) {
-            Button("OK", role: .cancel) { errorText = nil }
+            CheersConfirmationButton(title: "OK", role: .cancel) { errorText = nil }
         } message: {
             Text(errorText ?? "")
         }
@@ -142,12 +142,12 @@ struct FriendsView: View {
             ),
             titleVisibility: .visible
         ) {
-            Button("Remove Friend", role: .destructive) {
+            CheersConfirmationButton(title: "Remove Friend", role: .destructive) {
                 guard let friend = friendToRemove else { return }
                 friendToRemove = nil
                 Task { await remove(friendId: friend.friendId) }
             }
-            Button("Cancel", role: .cancel) { friendToRemove = nil }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) { friendToRemove = nil }
         }
         .confirmationDialog(
             "Block this person?",
@@ -157,12 +157,12 @@ struct FriendsView: View {
             ),
             titleVisibility: .visible
         ) {
-            Button("Block", role: .destructive) {
+            CheersConfirmationButton(title: "Block", role: .destructive) {
                 guard let friend = friendToBlock else { return }
                 friendToBlock = nil
                 Task { await block(userId: friend.friendId) }
             }
-            Button("Cancel", role: .cancel) { friendToBlock = nil }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) { friendToBlock = nil }
         } message: {
             Text("They won’t be able to contact you or send a friend request.")
         }
@@ -176,22 +176,22 @@ struct FriendsView: View {
         ) {
             if let item = selectedRequest {
                 if item.incoming {
-                    Button("Accept") {
+                    CheersConfirmationButton(title: "Accept") {
                         selectedRequest = nil
                         Task { await accept(userId: item.req.userId) }
                     }
-                    Button("Decline", role: .destructive) {
+                    CheersConfirmationButton(title: "Decline", role: .destructive) {
                         selectedRequest = nil
                         Task { await cancelRequest(friendshipId: item.req.friendshipId) }
                     }
                 } else {
-                    Button("Cancel Request", role: .destructive) {
+                    CheersConfirmationButton(title: "Cancel Request", role: .destructive) {
                         selectedRequest = nil
                         Task { await cancelRequest(friendshipId: item.req.friendshipId) }
                     }
                 }
             }
-            Button("Cancel", role: .cancel) { selectedRequest = nil }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) { selectedRequest = nil }
         }
         .confirmationDialog(
             "Unblock @\(userToUnblock?.username ?? "")?",
@@ -201,12 +201,12 @@ struct FriendsView: View {
             ),
             titleVisibility: .visible
         ) {
-            Button("Unblock") {
+            CheersConfirmationButton(title: "Unblock") {
                 guard let user = userToUnblock else { return }
                 userToUnblock = nil
                 Task { await unblock(userId: user.userId) }
             }
-            Button("Cancel", role: .cancel) { userToUnblock = nil }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) { userToUnblock = nil }
         }
         .task { await reload() }
     }

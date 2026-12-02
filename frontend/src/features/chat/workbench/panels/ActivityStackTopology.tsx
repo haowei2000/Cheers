@@ -530,6 +530,7 @@ export function ActivityStackTopology({
                     <span className="text-minimal text-danger-300">Delete this stack?</span>
                     <UiButton
                       type="button"
+                      action="cancel"
                       variant="ghost"
                       controlSize="compact"
                       onClick={() => setConfirmDeleteStackId(null)}

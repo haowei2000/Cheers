@@ -178,7 +178,7 @@ struct BotDetailView: View {
                         }
                         .disabled(isSaving)
                     } else {
-                        Button("Done") { dismiss() }
+                        CheersContentActionButton(action: .done) { dismiss() }
                     }
                 }
             }
@@ -187,10 +187,10 @@ struct BotDetailView: View {
                 isPresented: $showDisableConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Disable bot", role: .destructive) {
+                CheersConfirmationButton(title: "Disable bot", role: .destructive) {
                     Task { await setDisabled(true) }
                 }
-                Button("Cancel", role: .cancel) {}
+                CheersConfirmationButton(title: "Cancel", role: .cancel) {}
             } message: {
                 Text("This disconnects the bot and stops it from handling new work until it is enabled again.")
             }
@@ -199,7 +199,7 @@ struct BotDetailView: View {
                 isPresented: $showDeleteConfirm,
                 titleVisibility: .visible
             ) {
-                Button("Delete bot", role: .destructive) {
+                CheersConfirmationButton(title: "Delete bot", role: .destructive) {
                     Task { await deleteBot() }
                 }
             } message: {

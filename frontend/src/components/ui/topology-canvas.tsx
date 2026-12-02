@@ -3,6 +3,7 @@ import { GitBranch, LayoutGrid, RotateCcw, ZoomIn, ZoomOut, type LucideIcon } fr
 import { cn } from "@/lib/cn";
 import { whenPointerRests } from "@/lib/hoverIntent";
 import type { BadgeTone } from "./badge";
+import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { IconButton } from "./icon-button";
 
@@ -516,8 +517,9 @@ export function TopologyCanvas({
               style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
             >
               {onConnect && (
-                <button
-                  type="button"
+                <span
+                  role="button"
+                  tabIndex={0}
                   aria-label={`Connect from left port of ${node.label}`}
                   onPointerDown={(e) => startPortDrag(e, node, "left")}
                   onClick={(e) => {
@@ -525,20 +527,24 @@ export function TopologyCanvas({
                     handlePortActivate();
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handlePortActivate();
+                    } else if (e.key === "Escape") {
                       e.stopPropagation();
                       setConnectSourceId(null);
                     }
                   }}
                   className={cn(
-                    "absolute -left-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                    "absolute -left-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
                     isSelected || connectSourceId
                       ? "opacity-100"
                       : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
                   )}
                 >
                   <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
-                </button>
+                </span>
               )}
               <span
                 role="button"
@@ -611,8 +617,9 @@ export function TopologyCanvas({
                 />
               </span>
               {onConnect && (
-                <button
-                  type="button"
+                <span
+                  role="button"
+                  tabIndex={0}
                   aria-label={`Connect from right port of ${node.label}`}
                   onPointerDown={(e) => startPortDrag(e, node, "right")}
                   onClick={(e) => {
@@ -620,24 +627,29 @@ export function TopologyCanvas({
                     handlePortActivate();
                   }}
                   onKeyDown={(e) => {
-                    if (e.key === "Escape") {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handlePortActivate();
+                    } else if (e.key === "Escape") {
                       e.stopPropagation();
                       setConnectSourceId(null);
                     }
                   }}
                   className={cn(
-                    "absolute -right-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                    "absolute -right-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
                     isSelected || connectSourceId
                       ? "opacity-100"
                       : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
                   )}
                 >
                   <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
-                </button>
+                </span>
               )}
               {onNodeResize && (
-                <button
-                  type="button"
+                <span
+                  role="button"
+                  tabIndex={0}
                   aria-label={`Resize ${node.label}`}
                   onPointerDown={(e) => startNodeResize(e, node)}
                   onKeyDown={(e) => {
@@ -661,12 +673,12 @@ export function TopologyCanvas({
                     }
                   }}
                   className={cn(
-                    "absolute -bottom-[22px] -right-[22px] z-10 flex h-11 w-11 cursor-se-resize items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                    "absolute -bottom-[22px] -right-[22px] z-10 flex h-11 w-11 cursor-se-resize items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
                     isSelected ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
                   )}
                 >
                   <span className="h-2.5 w-2.5 rounded-sm bg-content-muted/80" />
-                </button>
+                </span>
               )}
               {isHovered && !dragConnect && !dragNode && !resizeNode && node.hoverDetail && (
                 <div className="pointer-events-none absolute left-0 top-full z-20 mt-1 w-52 rounded-sm bg-panel p-2 text-minimal text-content-secondary shadow-md">
@@ -679,15 +691,17 @@ export function TopologyCanvas({
       </div>
 
       {connectSourceId && (
-        <div className="sticky bottom-2 float-left ml-4 inline-flex items-center gap-2 rounded-sm bg-panel/95 px-2.5 py-1 text-minimal text-content-secondary shadow-sm ring-1 ring-accent-400/40">
+        <div className="sticky bottom-2 float-left ml-4 inline-flex items-center gap-2 rounded-sm bg-panel/95 px-2 py-1 text-minimal text-content-secondary shadow-sm ring-1 ring-accent-400/40">
           <span>Select a target node to connect, or</span>
-          <button
+          <Button
             type="button"
+            action="cancel"
+            variant="ghost"
+            controlSize="compact"
             onClick={() => setConnectSourceId(null)}
-            className="text-accent-300 underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400"
           >
             Cancel
-          </button>
+          </Button>
         </div>
       )}
 

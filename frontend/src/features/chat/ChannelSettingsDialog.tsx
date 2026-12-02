@@ -660,9 +660,10 @@ export function ChannelSettingsDialog({
                         </Badge>
                         {!st.is_default && canManage && (
                           confirmDeleteTypeId === st.id ? (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-2">
                               <Button
                                 type="button"
+                                action="cancel"
                                 variant="ghost"
                                 controlSize="compact"
                                 onClick={() => setConfirmDeleteTypeId(null)}
