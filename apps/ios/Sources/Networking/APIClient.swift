@@ -1741,4 +1741,94 @@ extension APIClient {
             body: SetConfigOptionRequest(configId: configId, value: value), as: OkResponse.self
         )
     }
+
+    // MARK: Activity Stacks
+
+    func listActivityStacks(channelId: String) async throws -> ChannelStacksSnapshotDto {
+        try await getJSON("/channels/\(channelId)/activity-stacks", as: ChannelStacksSnapshotDto.self)
+    }
+
+    func createActivityStack(
+        channelId: String,
+        typeKey: String,
+        title: String,
+        status: String? = nil,
+        meta: [String: JSONValue]? = nil
+    ) async throws -> ActivityStackDto {
+        try await postJSON(
+            "/channels/\(channelId)/activity-stacks",
+            body: CreateActivityStackRequest(typeKey: typeKey, title: title, status: status, meta: meta),
+            as: ActivityStackResponseDto.self
+        ).stack
+    }
+
+    func updateActivityStack(
+        channelId: String,
+        stackId: String,
+        title: String? = nil,
+        status: String? = nil,
+        typeKey: String? = nil,
+        metaPatch: [String: JSONValue]? = nil,
+        expectedRevision: Int64? = nil
+    ) async throws -> ActivityStackDto {
+        try await patchJSON(
+            "/channels/\(channelId)/activity-stacks/\(stackId)",
+            body: UpdateActivityStackRequest(
+                title: title,
+                status: status,
+                typeKey: typeKey,
+                metaPatch: metaPatch,
+                expectedRevision: expectedRevision
+            ),
+            as: ActivityStackResponseDto.self
+        ).stack
+    }
+
+    func deleteActivityStack(channelId: String, stackId: String) async throws {
+        try await deleteEmpty("/channels/\(channelId)/activity-stacks/\(stackId)")
+    }
+
+    func attachActivityStackItem(
+        channelId: String,
+        stackId: String,
+        nodeKind: String,
+        targetId: String,
+        titleOverride: String? = nil
+    ) async throws -> ActivityStackItemDto {
+        try await postJSON(
+            "/channels/\(channelId)/activity-stacks/\(stackId)/items",
+            body: AttachActivityStackItemRequest(
+                nodeKind: nodeKind,
+                targetId: targetId,
+                titleOverride: titleOverride,
+                attributionSource: "manual"
+            ),
+            as: ActivityStackItemResponseDto.self
+        ).item
+    }
+
+    func detachActivityStackItem(channelId: String, stackId: String, itemId: String) async throws {
+        try await deleteEmpty("/channels/\(channelId)/activity-stacks/\(stackId)/items/\(itemId)")
+    }
+
+    func linkActivityStackNodes(
+        channelId: String,
+        sourceItemId: String,
+        targetItemId: String,
+        relation: String
+    ) async throws -> ActivityStackLinkDto {
+        try await postJSON(
+            "/channels/\(channelId)/activity-stacks/links",
+            body: LinkActivityStackNodesRequest(
+                sourceItemId: sourceItemId,
+                targetItemId: targetItemId,
+                relation: relation
+            ),
+            as: ActivityStackLinkResponseDto.self
+        ).link
+    }
+
+    func unlinkActivityStackNodes(channelId: String, linkId: String) async throws {
+        try await deleteEmpty("/channels/\(channelId)/activity-stacks/links/\(linkId)")
+    }
 }

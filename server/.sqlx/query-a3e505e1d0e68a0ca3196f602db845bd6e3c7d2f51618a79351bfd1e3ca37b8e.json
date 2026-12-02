@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a3e505e1d0e68a0ca3196f602db845bd6e3c7d2f51618a79351bfd1e3ca37b8e"
+}

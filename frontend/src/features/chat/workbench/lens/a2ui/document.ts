@@ -174,17 +174,90 @@ function validateCheersAction(action: unknown) {
   }
 }
 
-function normalizeComponentList(components: unknown, legacy: boolean): Record<string, unknown>[] {
+export interface A2UICheckEntry {
+  condition: {
+    "@call": string;
+    value?: unknown;
+    min?: number;
+    max?: number;
+    pattern?: string;
+  };
+  message: string;
+}
+
+export function validateSurfaceChecks(
+  checks: A2UICheckEntry[],
+  data: Record<string, unknown>,
+): string | null {
+  for (const check of checks) {
+    const cond = check.condition;
+    if (!cond || typeof cond["@call"] !== "string") continue;
+    const val = cond.value !== undefined ? readBinding(cond.value, data) : undefined;
+    if (cond["@call"] === "required") {
+      const missing =
+        val === undefined ||
+        val === null ||
+        val === false ||
+        (typeof val === "string" && val.trim().length === 0) ||
+        (Array.isArray(val) && val.length === 0);
+      if (missing) return check.message;
+    } else if (cond["@call"] === "length") {
+      const str = typeof val === "string" ? val : String(val ?? "");
+      if (typeof cond.min === "number" && str.length < cond.min) return check.message;
+      if (typeof cond.max === "number" && str.length > cond.max) return check.message;
+    } else if (cond["@call"] === "regex" && typeof cond.pattern === "string") {
+      const str = typeof val === "string" ? val : String(val ?? "");
+      try {
+        if (!new RegExp(cond.pattern).test(str)) return check.message;
+      } catch {
+        return check.message;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeComponentList(
+  components: unknown,
+  legacy: boolean,
+  surfaceId: string,
+  checksByComponent: Map<string, Map<string, A2UICheckEntry[]>>,
+): Record<string, unknown>[] {
   requireThat(Array.isArray(components) && components.length <= 256, "Too many components.");
+  let surfaceMap = checksByComponent.get(surfaceId);
+  if (!surfaceMap) {
+    surfaceMap = new Map<string, A2UICheckEntry[]>();
+    checksByComponent.set(surfaceId, surfaceMap);
+  }
   const out: Record<string, unknown>[] = [];
   for (const rawComp of components) {
     requireThat(mapping(rawComp) && typeof rawComp.id === "string" && ID.test(rawComp.id), "Invalid component id.");
+    const compId = rawComp.id;
     const comp = (legacy ? rewriteLegacyPaths(rawComp) : { ...rawComp }) as Record<string, unknown>;
     if ("action" in comp) validateCheersAction(comp.action);
     if ("@checks" in comp) {
+      const normalized = convertLegacyChecks(comp["@checks"], comp.value);
+      const nextEntries: A2UICheckEntry[] = [];
+      if (Array.isArray(normalized)) {
+        for (const item of normalized) {
+          if (mapping(item) && mapping(item.condition) && typeof item.condition["@call"] === "string") {
+            nextEntries.push({
+              condition: item.condition as A2UICheckEntry["condition"],
+              message: typeof item.message === "string" ? item.message : "Invalid value.",
+            });
+          }
+        }
+      }
+      if (nextEntries.length > 0) {
+        surfaceMap.set(compId, nextEntries);
+      } else {
+        surfaceMap.delete(compId);
+      }
       // @a2ui/web_core@0.16.1's TextField/CheckBox schema wrapper rejects @checks at runtime;
-      // strip @checks before feeding MessageProcessor while preserving document compatibility.
+      // strip @checks before feeding MessageProcessor while preserving host-side validation.
       delete comp["@checks"];
+    } else {
+      surfaceMap.delete(compId);
     }
     if (legacy && comp.component === "Button" && "label" in comp && !("child" in comp)) {
       const labelId = `${comp.id}__label`;
@@ -202,6 +275,7 @@ function normalizeComponentList(components: unknown, legacy: boolean): Record<st
 
 export interface NormalizedA2UIDocument {
   messages: ProcessableMessage[];
+  checks?: Record<string, A2UICheckEntry[]>;
   views?: {
     minimal?: { surfaceId: string; root: string };
     medium?: { surfaceId: string; root: string };
@@ -221,6 +295,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
   safeJson(raw);
 
   const surfaceCatalogs = new Map<string, string>();
+  const checksByComponent = new Map<string, Map<string, A2UICheckEntry[]>>();
   const messages: ProcessableMessage[] = raw.messages.map((message) => {
     requireThat(mapping(message) && message.version === proto, `Every message must use ${proto}.`);
     const kinds = ["createSurface", "updateComponents", "updateDataModel", "deleteSurface"].filter((key) => key in message);
@@ -243,7 +318,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
         catalogId: legacy || catalogId === "https://a2ui.org/specification/v1_0/basic_catalog.json" ? basicCatalog.id : catalogId,
       };
       if (body.components !== undefined) {
-        nextBody.components = normalizeComponentList(body.components, legacy);
+        nextBody.components = normalizeComponentList(body.components, legacy, body.surfaceId, checksByComponent);
       }
       return { version: "1.0", createSurface: nextBody } as unknown as ProcessableMessage;
     }
@@ -257,7 +332,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
         version: "1.0",
         updateComponents: {
           surfaceId: body.surfaceId,
-          components: normalizeComponentList(body.components, legacy),
+          components: normalizeComponentList(body.components, legacy, body.surfaceId, checksByComponent),
         },
       } as unknown as ProcessableMessage;
     }
@@ -266,8 +341,15 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
       if (typeof nextBody.path === "string") pointerSegments(nextBody.path);
       return { version: "1.0", updateDataModel: nextBody } as unknown as ProcessableMessage;
     }
+    checksByComponent.delete(body.surfaceId);
     return { version: "1.0", deleteSurface: { surfaceId: body.surfaceId } } as unknown as ProcessableMessage;
   });
+
+  const checksBySurface: Record<string, A2UICheckEntry[]> = {};
+  for (const [surfaceId, compMap] of checksByComponent.entries()) {
+    const entries = Array.from(compMap.values()).flat();
+    if (entries.length > 0) checksBySurface[surfaceId] = entries;
+  }
 
   let views: NormalizedA2UIDocument["views"];
   if (raw.views !== undefined) {
@@ -282,7 +364,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
     }
   }
 
-  return { messages, views };
+  return { messages, checks: checksBySurface, views };
 }
 
 function applyPresentationView(
@@ -315,7 +397,12 @@ function applyPresentationView(
 export function createA2UIProcessor(
   raw: unknown,
   options?: { presentation?: "minimal" | "medium" | "max"; onAction?: ActionListener },
-): { processor: MessageProcessor<ReactCatalogComponent>; surfaces: SurfaceModel<ReactCatalogComponent>[]; fits: boolean } {
+): {
+  processor: MessageProcessor<ReactCatalogComponent>;
+  surfaces: SurfaceModel<ReactCatalogComponent>[];
+  checks: Record<string, A2UICheckEntry[]>;
+  fits: boolean;
+} {
   const normalized = normalizeA2UIDocument(raw);
   const fullProcessor = new MessageProcessor([cheersBasicCatalog], options?.onAction);
   const fullErrors = fullProcessor.processMessagesWithErrors(normalized.messages);
@@ -352,7 +439,7 @@ export function createA2UIProcessor(
   }
   const selected = viewSpec ? allSurfaces.filter((s) => s.id === viewSpec.surfaceId) : allSurfaces;
   const fits = level !== "minimal" || checkMinimalFits(selected);
-  return { processor: activeProcessor, surfaces: selected, fits };
+  return { processor: activeProcessor, surfaces: selected, checks: normalized.checks ?? {}, fits };
 }
 
 function checkMinimalFits(surfaces: SurfaceModel<ReactCatalogComponent>[]): boolean {

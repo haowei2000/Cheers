@@ -3078,3 +3078,184 @@ struct IdentityConfirmationFlow: Decodable {
         case status, methods
     }
 }
+
+// MARK: - Activity Stacks
+
+struct ActivityStackTypeDto: Codable, Identifiable, Hashable {
+    let id: String
+    let channelId: String?
+    let key: String
+    let label: String
+    let colorTone: String
+    let icon: String
+    let recommendedMetaKeys: [String]
+    let isDefault: Bool
+    let createdBy: String?
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case channelId = "channel_id"
+        case key, label
+        case colorTone = "color_tone"
+        case icon
+        case recommendedMetaKeys = "recommended_meta_keys"
+        case isDefault = "is_default"
+        case createdBy = "created_by"
+        case createdAt = "created_at"
+    }
+}
+
+struct ActivityStackDto: Codable, Identifiable, Hashable {
+    let id: String
+    let channelId: String
+    let typeKey: String
+    let title: String
+    let status: String
+    let meta: [String: JSONValue]
+    let revision: Int64
+    let createdBy: String
+    let createdByType: String
+    let updatedBy: String
+    let updatedByType: String
+    let createdAt: String
+    let updatedAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case channelId = "channel_id"
+        case typeKey = "type_key"
+        case title, status, meta, revision
+        case createdBy = "created_by"
+        case createdByType = "created_by_type"
+        case updatedBy = "updated_by"
+        case updatedByType = "updated_by_type"
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+    }
+}
+
+struct ActivityStackItemDto: Codable, Identifiable, Hashable {
+    let id: String
+    let stackId: String
+    let channelId: String
+    let nodeKind: String
+    let targetId: String
+    let titleOverride: String?
+    let meta: [String: JSONValue]
+    let attributionSource: String
+    let position: Int
+    let createdBy: String
+    let createdByType: String
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case stackId = "stack_id"
+        case channelId = "channel_id"
+        case nodeKind = "node_kind"
+        case targetId = "target_id"
+        case titleOverride = "title_override"
+        case meta
+        case attributionSource = "attribution_source"
+        case position
+        case createdBy = "created_by"
+        case createdByType = "created_by_type"
+        case createdAt = "created_at"
+    }
+}
+
+struct ActivityStackLinkDto: Codable, Identifiable, Hashable {
+    let id: String
+    let channelId: String
+    let sourceItemId: String
+    let targetItemId: String
+    let relation: String
+    let meta: [String: JSONValue]
+    let createdBy: String
+    let createdByType: String
+    let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case channelId = "channel_id"
+        case sourceItemId = "source_item_id"
+        case targetItemId = "target_item_id"
+        case relation, meta
+        case createdBy = "created_by"
+        case createdByType = "created_by_type"
+        case createdAt = "created_at"
+    }
+}
+
+struct ChannelStacksSnapshotDto: Codable, Hashable {
+    let types: [ActivityStackTypeDto]
+    let stacks: [ActivityStackDto]
+    let items: [ActivityStackItemDto]
+    let links: [ActivityStackLinkDto]
+}
+
+struct CreateActivityStackRequest: Encodable {
+    let typeKey: String
+    let title: String
+    let status: String?
+    let meta: [String: JSONValue]?
+
+    enum CodingKeys: String, CodingKey {
+        case typeKey = "type_key"
+        case title, status, meta
+    }
+}
+
+struct UpdateActivityStackRequest: Encodable {
+    let title: String?
+    let status: String?
+    let typeKey: String?
+    let metaPatch: [String: JSONValue]?
+    let expectedRevision: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case title, status
+        case typeKey = "type_key"
+        case metaPatch = "meta_patch"
+        case expectedRevision = "expected_revision"
+    }
+}
+
+struct AttachActivityStackItemRequest: Encodable {
+    let nodeKind: String
+    let targetId: String
+    let titleOverride: String?
+    let attributionSource: String
+
+    enum CodingKeys: String, CodingKey {
+        case nodeKind = "node_kind"
+        case targetId = "target_id"
+        case titleOverride = "title_override"
+        case attributionSource = "attribution_source"
+    }
+}
+
+struct LinkActivityStackNodesRequest: Encodable {
+    let sourceItemId: String
+    let targetItemId: String
+    let relation: String
+
+    enum CodingKeys: String, CodingKey {
+        case sourceItemId = "source_item_id"
+        case targetItemId = "target_item_id"
+        case relation
+    }
+}
+
+struct ActivityStackResponseDto: Decodable {
+    let stack: ActivityStackDto
+}
+
+struct ActivityStackItemResponseDto: Decodable {
+    let item: ActivityStackItemDto
+}
+
+struct ActivityStackLinkResponseDto: Decodable {
+    let link: ActivityStackLinkDto
+}

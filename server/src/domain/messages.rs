@@ -473,7 +473,7 @@ pub async fn create_message(
     tx.commit().await.map_err(AppError::Db)?;
     info!(message_id = %msg_id, channel_id = %params.channel_id, "message persisted");
 
-    crate::domain::activity_stacks::auto_attribute_message(
+    if crate::domain::activity_stacks::auto_attribute_message(
         db,
         &params.channel_id.to_string(),
         &msg_id.to_string(),
@@ -482,7 +482,19 @@ pub async fn create_message(
         &params.content,
         params.context_bundle.as_ref(),
     )
-    .await;
+    .await
+    {
+        fanout
+            .broadcast_channel(
+                params.channel_id,
+                WireFrame::channel(
+                    params.channel_id,
+                    "activity_stacks_updated",
+                    json!({ "channel_id": params.channel_id.to_string() }),
+                ),
+            )
+            .await;
+    }
 
     // ── 4. 再 fanout 终态帧（已落库，现在安全投递）────────────────────
     let wire = WireFrame::channel(

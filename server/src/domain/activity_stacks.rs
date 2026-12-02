@@ -164,6 +164,27 @@ const VALID_NODE_KINDS: &[&str] = &[
     "note",
 ];
 const VALID_ATTRIBUTION_SOURCES: &[&str] = &["manual", "ai_tool", "auto"];
+const MAX_SNAPSHOT_STACKS: i64 = 200;
+
+async fn ensure_stack_type_exists(
+    db: &PgPool,
+    channel_id: &str,
+    type_key: &str,
+) -> Result<(), AppError> {
+    let exists: Option<String> = sqlx::query_scalar!(
+        "SELECT id FROM activity_stack_types WHERE (channel_id IS NULL OR channel_id = $1) AND key = $2 LIMIT 1",
+        channel_id,
+        type_key
+    )
+    .fetch_optional(db)
+    .await?;
+    if exists.is_none() {
+        return Err(AppError::BadRequest(format!(
+            "unknown stack type '{type_key}'"
+        )));
+    }
+    Ok(())
+}
 
 /// Apply an RFC 7396 JSON Merge Patch onto a JSON object.
 pub fn merge_meta_object(existing: &Value, patch: &Value) -> Result<Value, AppError> {
@@ -290,16 +311,38 @@ pub async fn create_type(
 }
 
 pub async fn delete_type(db: &PgPool, channel_id: &str, key: &str) -> Result<(), AppError> {
-    let result = sqlx::query!(
+    let mut tx = db.begin().await?;
+    let target = sqlx::query_scalar!(
+        "SELECT id FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE FOR UPDATE",
+        channel_id,
+        key
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if target.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let in_use = sqlx::query_scalar!(
+        "SELECT EXISTS(SELECT 1 FROM activity_stacks WHERE channel_id = $1 AND type_key = $2)",
+        channel_id,
+        key
+    )
+    .fetch_one(&mut *tx)
+    .await?
+    .unwrap_or(false);
+    if in_use {
+        return Err(AppError::Conflict(format!(
+            "cannot delete stack type '{key}' while stacks still reference it"
+        )));
+    }
+    sqlx::query!(
         "DELETE FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE",
         channel_id,
         key
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -313,31 +356,49 @@ pub async fn list_snapshot(
         "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks \
          WHERE channel_id = $1 \
-         ORDER BY updated_at DESC, created_at DESC",
-        channel_id
+         ORDER BY updated_at DESC, created_at DESC \
+         LIMIT $2",
+        channel_id,
+        MAX_SNAPSHOT_STACKS
     )
     .fetch_all(db)
     .await?;
+    if stacks.is_empty() {
+        return Ok(ChannelStacksSnapshot {
+            types,
+            stacks,
+            items: Vec::new(),
+            links: Vec::new(),
+        });
+    }
+    let stack_ids: Vec<String> = stacks.iter().map(|s| s.id.clone()).collect();
     let items = sqlx::query_as!(
         StackItemRow,
         "SELECT id, stack_id, channel_id, node_kind, target_id, title_override, meta, attribution_source, position, created_by, created_by_type, created_at \
          FROM activity_stack_items \
-         WHERE channel_id = $1 \
+         WHERE channel_id = $1 AND stack_id = ANY($2) \
          ORDER BY position ASC, created_at ASC",
-        channel_id
+        channel_id,
+        &stack_ids
     )
     .fetch_all(db)
     .await?;
-    let links = sqlx::query_as!(
-        StackLinkRow,
-        "SELECT id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at \
-         FROM activity_stack_links \
-         WHERE channel_id = $1 \
-         ORDER BY created_at DESC",
-        channel_id
-    )
-    .fetch_all(db)
-    .await?;
+    let item_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    let links = if item_ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as!(
+            StackLinkRow,
+            "SELECT id, channel_id, source_item_id, target_item_id, relation, meta, created_by, created_by_type, created_at \
+             FROM activity_stack_links \
+             WHERE channel_id = $1 AND (source_item_id = ANY($2) OR target_item_id = ANY($2)) \
+             ORDER BY created_at DESC",
+            channel_id,
+            &item_ids
+        )
+        .fetch_all(db)
+        .await?
+    };
     Ok(ChannelStacksSnapshot {
         types,
         stacks,
@@ -401,6 +462,7 @@ pub async fn create_stack(
     if type_key.is_empty() || type_key.len() > 64 {
         return Err(AppError::BadRequest("invalid type_key".into()));
     }
+    ensure_stack_type_exists(db, channel_id, &type_key).await?;
     let title = input.title.trim();
     if title.is_empty() || title.len() > 256 {
         return Err(AppError::BadRequest(
@@ -489,6 +551,7 @@ pub async fn update_stack(
             if lower.is_empty() || lower.len() > 64 {
                 return Err(AppError::BadRequest("invalid type_key".into()));
             }
+            ensure_stack_type_exists(db, channel_id, &lower).await?;
             lower
         }
         None => current.type_key,
@@ -602,12 +665,13 @@ pub async fn attach_item(
     .fetch_one(db)
     .await?;
 
-    let _ = sqlx::query!(
-        "UPDATE activity_stacks SET updated_at = NOW() WHERE id = $1",
+    sqlx::query!(
+        "UPDATE activity_stacks SET updated_at = NOW(), revision = revision + 1 WHERE channel_id = $1 AND id = $2",
+        channel_id,
         stack_id,
     )
     .execute(db)
-    .await;
+    .await?;
 
     Ok(row)
 }
@@ -629,6 +693,13 @@ pub async fn detach_item(
     if result.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    sqlx::query!(
+        "UPDATE activity_stacks SET updated_at = NOW(), revision = revision + 1 WHERE channel_id = $1 AND id = $2",
+        channel_id,
+        stack_id,
+    )
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -697,6 +768,31 @@ pub async fn unlink_items(db: &PgPool, channel_id: &str, link_id: &str) -> Resul
     Ok(())
 }
 
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn contains_term_with_boundaries(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    for (idx, _) in haystack.match_indices(needle) {
+        let before_ok = haystack[..idx]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_word_char(c));
+        let after_idx = idx + needle.len();
+        let after_ok = haystack[after_idx..]
+            .chars()
+            .next()
+            .is_none_or(|c| !is_word_char(c));
+        if before_ok && after_ok {
+            return true;
+        }
+    }
+    false
+}
+
 /// Pure matcher for deterministic auto-attribution based on active stack titles or `meta.tags`.
 pub fn match_stack_ids_by_text(text: &str, stacks: &[(String, String, Value)]) -> Vec<String> {
     let lower = text.to_lowercase();
@@ -706,7 +802,8 @@ pub fn match_stack_ids_by_text(text: &str, stacks: &[(String, String, Value)]) -
     let mut matched = Vec::new();
     for (id, title, meta) in stacks {
         let title_trimmed = title.trim().to_lowercase();
-        let title_hit = title_trimmed.chars().count() >= 4 && lower.contains(&title_trimmed);
+        let title_hit = title_trimmed.chars().count() >= 4
+            && contains_term_with_boundaries(&lower, &title_trimmed);
         let tag_hit = meta
             .get("tags")
             .and_then(|v| v.as_array())
@@ -716,7 +813,8 @@ pub fn match_stack_ids_by_text(text: &str, stacks: &[(String, String, Value)]) -
                     .map(|t| t.trim().to_lowercase())
                     .any(|tag| {
                         tag.chars().count() >= 3
-                            && (lower.contains(&format!("#{tag}")) || lower.contains(&tag))
+                            && (contains_term_with_boundaries(&lower, &format!("#{tag}"))
+                                || contains_term_with_boundaries(&lower, &tag))
                     })
             });
         if title_hit || tag_hit {
@@ -729,6 +827,8 @@ pub fn match_stack_ids_by_text(text: &str, stacks: &[(String, String, Value)]) -
 /// Automatically attribute a new message into matching active stacks:
 /// 1) Explicit `cheers:stack/<id>` references or inherited references from `context_bundle`
 /// 2) Deterministic title/tag keyword match against active stacks in the channel.
+///
+/// Returns `true` if at least one stack item was attached/updated.
 pub async fn auto_attribute_message(
     db: &PgPool,
     channel_id: &str,
@@ -737,7 +837,7 @@ pub async fn auto_attribute_message(
     actor_type: &str,
     content: &str,
     context_bundle: Option<&Value>,
-) {
+) -> bool {
     let mut target_stacks: Vec<String> = Vec::new();
 
     if let Some(bundle) = context_bundle {
@@ -789,8 +889,9 @@ pub async fn auto_attribute_message(
     target_stacks.dedup();
 
     let preview: String = content.chars().take(80).collect();
+    let mut attached_any = false;
     for stack_id in target_stacks {
-        let _ = attach_item(
+        if attach_item(
             db,
             channel_id,
             &stack_id,
@@ -808,8 +909,13 @@ pub async fn auto_attribute_message(
                 attribution_source: "auto".to_string(),
             },
         )
-        .await;
+        .await
+        .is_ok()
+        {
+            attached_any = true;
+        }
     }
+    attached_any
 }
 
 #[cfg(test)]
@@ -846,5 +952,16 @@ mod tests {
 
         let matched2 = match_stack_ids_by_text("Completed Auth Migration rollout", &stacks);
         assert_eq!(matched2, vec!["s1"]);
+
+        let api_stacks = vec![(
+            "s3".to_string(),
+            "API".to_string(),
+            json!({ "tags": ["api"] }),
+        )];
+        assert!(match_stack_ids_by_text("The capital city", &api_stacks).is_empty());
+        assert_eq!(
+            match_stack_ids_by_text("Fix the api endpoint", &api_stacks),
+            vec!["s3"]
+        );
     }
 }

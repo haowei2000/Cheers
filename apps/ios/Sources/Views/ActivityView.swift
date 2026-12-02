@@ -35,42 +35,35 @@ struct ActivityView: View {
     }
 
     var body: some View {
-        ScreenScaffold(title: "Activity", titleDisplayMode: .inline) {
-            CheersAsyncContent(
-                isLoading: false,
-                isEmpty: hasNoActivity,
-                emptyTitle: "No activity yet",
-                emptySystemImage: "bell.badge",
-                emptyDescription: "Approvals and invites appear here."
-            ) {
-                if hasNoSearchResults {
-                    ContentUnavailableView.search(text: searchText)
-                } else {
-                    CheersGroupedList {
-                        if !filteredPending.isEmpty {
-                            Section("Needs approval") {
-                                ForEach(filteredPending) { item in
-                                    approvalCard(item)
-                                }
-                            }
-                        }
-                        if !filteredInvites.isEmpty {
-                            Section("Invites") {
-                                ForEach(filteredInvites) { invite in
-                                    inviteCard(invite)
-                                }
+        Group {
+            if hasNoActivity {
+                ComingSoon(icon: "bell.badge", text: "Approvals and invites appear here")
+            } else if hasNoSearchResults {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    if !filteredPending.isEmpty {
+                        Section("Needs approval") {
+                            ForEach(filteredPending) { item in
+                                approvalCard(item)
                             }
                         }
                     }
-                    .refreshable { await activity.loadInvites() }
+                    if !filteredInvites.isEmpty {
+                        Section("Invites") {
+                            ForEach(filteredInvites) { invite in
+                                inviteCard(invite)
+                            }
+                        }
+                    }
                 }
+                .listStyle(.insetGrouped)
+                .refreshable { await activity.loadInvites() }
             }
         }
-        .cheersOptionalSearch(
-            text: $searchText,
-            isPresented: $searchPresented,
-            prompt: "Search activity"
-        )
+        .navigationTitle("Activity")
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search activity"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Search", systemImage: "magnifyingglass") {
@@ -144,6 +137,26 @@ struct ActivityView: View {
         case "friend_request": return "sent a friend request"
         case "bot_channel_invite": return "asked to add a bot"
         default: return "invited you to join"
+        }
+    }
+}
+
+struct OptionalListSearch: ViewModifier {
+    @Binding var query: String
+    @Binding var isPresented: Bool
+    let prompt: String
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isPresented {
+            content.searchable(
+                text: $query,
+                isPresented: $isPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: prompt
+            )
+        } else {
+            content
         }
     }
 }
