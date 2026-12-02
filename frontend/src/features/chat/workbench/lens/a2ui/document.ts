@@ -221,30 +221,43 @@ function normalizeComponentList(
   components: unknown,
   legacy: boolean,
   surfaceId: string,
-  checksBySurface: Record<string, A2UICheckEntry[]>,
+  checksByComponent: Map<string, Map<string, A2UICheckEntry[]>>,
 ): Record<string, unknown>[] {
   requireThat(Array.isArray(components) && components.length <= 256, "Too many components.");
+  let surfaceMap = checksByComponent.get(surfaceId);
+  if (!surfaceMap) {
+    surfaceMap = new Map<string, A2UICheckEntry[]>();
+    checksByComponent.set(surfaceId, surfaceMap);
+  }
   const out: Record<string, unknown>[] = [];
   for (const rawComp of components) {
     requireThat(mapping(rawComp) && typeof rawComp.id === "string" && ID.test(rawComp.id), "Invalid component id.");
+    const compId = rawComp.id;
     const comp = (legacy ? rewriteLegacyPaths(rawComp) : { ...rawComp }) as Record<string, unknown>;
     if ("action" in comp) validateCheersAction(comp.action);
     if ("@checks" in comp) {
       const normalized = convertLegacyChecks(comp["@checks"], comp.value);
+      const nextEntries: A2UICheckEntry[] = [];
       if (Array.isArray(normalized)) {
-        const list = (checksBySurface[surfaceId] ??= []);
         for (const item of normalized) {
           if (mapping(item) && mapping(item.condition) && typeof item.condition["@call"] === "string") {
-            list.push({
+            nextEntries.push({
               condition: item.condition as A2UICheckEntry["condition"],
               message: typeof item.message === "string" ? item.message : "Invalid value.",
             });
           }
         }
       }
+      if (nextEntries.length > 0) {
+        surfaceMap.set(compId, nextEntries);
+      } else {
+        surfaceMap.delete(compId);
+      }
       // @a2ui/web_core@0.16.1's TextField/CheckBox schema wrapper rejects @checks at runtime;
       // strip @checks before feeding MessageProcessor while preserving host-side validation.
       delete comp["@checks"];
+    } else {
+      surfaceMap.delete(compId);
     }
     if (legacy && comp.component === "Button" && "label" in comp && !("child" in comp)) {
       const labelId = `${comp.id}__label`;
@@ -282,7 +295,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
   safeJson(raw);
 
   const surfaceCatalogs = new Map<string, string>();
-  const checksBySurface: Record<string, A2UICheckEntry[]> = {};
+  const checksByComponent = new Map<string, Map<string, A2UICheckEntry[]>>();
   const messages: ProcessableMessage[] = raw.messages.map((message) => {
     requireThat(mapping(message) && message.version === proto, `Every message must use ${proto}.`);
     const kinds = ["createSurface", "updateComponents", "updateDataModel", "deleteSurface"].filter((key) => key in message);
@@ -305,7 +318,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
         catalogId: legacy || catalogId === "https://a2ui.org/specification/v1_0/basic_catalog.json" ? basicCatalog.id : catalogId,
       };
       if (body.components !== undefined) {
-        nextBody.components = normalizeComponentList(body.components, legacy, body.surfaceId, checksBySurface);
+        nextBody.components = normalizeComponentList(body.components, legacy, body.surfaceId, checksByComponent);
       }
       return { version: "1.0", createSurface: nextBody } as unknown as ProcessableMessage;
     }
@@ -319,7 +332,7 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
         version: "1.0",
         updateComponents: {
           surfaceId: body.surfaceId,
-          components: normalizeComponentList(body.components, legacy, body.surfaceId, checksBySurface),
+          components: normalizeComponentList(body.components, legacy, body.surfaceId, checksByComponent),
         },
       } as unknown as ProcessableMessage;
     }
@@ -328,8 +341,15 @@ export function normalizeA2UIDocument(raw: unknown): NormalizedA2UIDocument {
       if (typeof nextBody.path === "string") pointerSegments(nextBody.path);
       return { version: "1.0", updateDataModel: nextBody } as unknown as ProcessableMessage;
     }
+    checksByComponent.delete(body.surfaceId);
     return { version: "1.0", deleteSurface: { surfaceId: body.surfaceId } } as unknown as ProcessableMessage;
   });
+
+  const checksBySurface: Record<string, A2UICheckEntry[]> = {};
+  for (const [surfaceId, compMap] of checksByComponent.entries()) {
+    const entries = Array.from(compMap.values()).flat();
+    if (entries.length > 0) checksBySurface[surfaceId] = entries;
+  }
 
   let views: NormalizedA2UIDocument["views"];
   if (raw.views !== undefined) {

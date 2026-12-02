@@ -49,23 +49,27 @@ function SurfaceHost({
   const busy = useRef(false);
   const invocations = useRef(new Map<string, string>());
   const appliedDraft = useRef(false);
+  const hasLocalEdit = useRef(false);
 
-  // Restore persisted draft into the A2UI DataModel once async draft loading finishes.
+  // Restore persisted draft into the A2UI DataModel once async draft loading finishes,
+  // unless the user already edited locally while loading or offline.
   useEffect(() => {
     if (appliedDraft.current) return;
     if (savedDraft.enabled && !savedDraft.state.loaded) return;
-    const saved = savedDraft.data;
-    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
-      surface.dataModel.set("/", saved);
+    if (!hasLocalEdit.current) {
+      const saved = savedDraft.data;
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+        surface.dataModel.set("/", saved);
+      }
     }
     appliedDraft.current = true;
   }, [surface, savedDraft.enabled, savedDraft.state.loaded, savedDraft.data]);
 
-  // Persist DataModel updates into Cheers' per-user resource draft.
+  // Persist DataModel updates into Cheers' per-user resource draft even if remote loading fails.
   useEffect(() => {
     const sub = surface.dataModel.subscribe("/", (next) => {
-      if (!appliedDraft.current) return;
       if (next && typeof next === "object" && !Array.isArray(next)) {
+        hasLocalEdit.current = true;
         savedDraft.setData(next as Record<string, unknown>);
       }
     });

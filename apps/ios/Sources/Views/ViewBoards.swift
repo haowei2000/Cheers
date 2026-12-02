@@ -661,6 +661,7 @@ private struct ActivityStackDetailSheet: View {
     @State private var linkTargetItemId = ""
     @State private var linkRelation = "references"
     @State private var isSaving = false
+    @State private var showDeleteConfirm = false
     @State private var errorText: String?
 
     init(
@@ -805,10 +806,22 @@ private struct ActivityStackDetailSheet: View {
 
                 Section {
                     Button("Delete stack", role: .destructive) {
-                        Task { await deleteStack() }
+                        showDeleteConfirm = true
                     }
                     .disabled(isSaving)
                 }
+            }
+            .confirmationDialog(
+                "Delete \(initialStack.title)?",
+                isPresented: $showDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                CheersConfirmationButton(title: "Delete stack", role: .destructive) {
+                    Task { await deleteStack() }
+                }
+                CheersConfirmationButton(title: "Cancel", role: .cancel) {}
+            } message: {
+                Text("This permanently deletes the stack and its attached items and links.")
             }
             .navigationTitle(initialStack.title)
             .navigationBarTitleDisplayMode(.inline)
