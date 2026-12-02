@@ -182,6 +182,7 @@ export function ActivityStackTopology({
 }: ActivityStackTopologyProps) {
   const [modal, setModal] = useState<ModalTarget>(null);
   const [stackTab, setStackTab] = useState<"overview" | "steps" | "meta">("overview");
+  const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
 
   const [newStackType, setNewStackType] = useState("development");
   const [newStackTitle, setNewStackTitle] = useState("");
@@ -524,19 +525,44 @@ export function ActivityStackTopology({
 
               <div className="flex items-center justify-between border-t border-control/50 pt-3">
                 <Badge tone={statusToTone(activeStack.status)}>{activeStack.status}</Badge>
-                <UiButton
-                  type="button"
-                  action="delete"
-                  variant="danger"
-                  controlSize="compact"
-                  onClick={async () => {
-                    await onDeleteStack(activeStack.id);
-                    setModal(null);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Stack
-                </UiButton>
+                {confirmDeleteStackId === activeStack.id ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-minimal text-danger-300">Delete this stack?</span>
+                    <UiButton
+                      type="button"
+                      variant="ghost"
+                      controlSize="compact"
+                      onClick={() => setConfirmDeleteStackId(null)}
+                    >
+                      Cancel
+                    </UiButton>
+                    <UiButton
+                      type="button"
+                      action="delete"
+                      variant="danger"
+                      controlSize="compact"
+                      onClick={async () => {
+                        await onDeleteStack(activeStack.id);
+                        setConfirmDeleteStackId(null);
+                        setModal(null);
+                      }}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Confirm delete
+                    </UiButton>
+                  </div>
+                ) : (
+                  <UiButton
+                    type="button"
+                    action="delete"
+                    variant="danger"
+                    controlSize="compact"
+                    onClick={() => setConfirmDeleteStackId(activeStack.id)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Stack
+                  </UiButton>
+                )}
               </div>
             </div>
           )}

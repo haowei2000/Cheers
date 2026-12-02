@@ -6,7 +6,7 @@ import { ExecutionTerminal } from "../../../RemoteTerminal";
 import type { LensProps } from "../registry";
 import type { WorkbenchInteraction } from "../../interaction";
 import { formatLocator } from "../../../locator";
-import { createA2UIProcessor, pointerSegments, readBinding } from "./document";
+import { createA2UIProcessor, readBinding, validateSurfaceChecks, type A2UICheckEntry } from "./document";
 
 function resolveContextValue(value: unknown, data: Record<string, unknown>): unknown {
   if (Array.isArray(value)) return value.map((item) => resolveContextValue(item, data));
@@ -22,10 +22,12 @@ function resolveContextValue(value: unknown, data: Record<string, unknown>): unk
 
 function SurfaceHost({
   surface,
+  checks,
   host,
   onRegisterAction,
 }: {
   surface: SurfaceModel<ReactCatalogComponent>;
+  checks: A2UICheckEntry[];
   host: LensProps;
   onRegisterAction: (surfaceId: string, handler: (action: ActionPayload) => Promise<void>) => void;
 }) {
@@ -48,27 +50,21 @@ function SurfaceHost({
   const invocations = useRef(new Map<string, string>());
   const appliedDraft = useRef(false);
 
-  // Restore persisted draft into the A2UI DataModel once per surface mount.
+  // Restore persisted draft into the A2UI DataModel once async draft loading finishes.
   useEffect(() => {
     if (appliedDraft.current) return;
-    appliedDraft.current = true;
+    if (savedDraft.enabled && !savedDraft.state.loaded) return;
     const saved = savedDraft.data;
-    if (!saved || typeof saved !== "object") return;
-    for (const [key, val] of Object.entries(saved)) {
-      if (key.startsWith("/")) {
-        try {
-          pointerSegments(key);
-          surface.dataModel.set(key, val);
-        } catch {
-          // Ignore invalid legacy draft path
-        }
-      }
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      surface.dataModel.set("/", saved);
     }
-  }, [surface, savedDraft.data]);
+    appliedDraft.current = true;
+  }, [surface, savedDraft.enabled, savedDraft.state.loaded, savedDraft.data]);
 
   // Persist DataModel updates into Cheers' per-user resource draft.
   useEffect(() => {
     const sub = surface.dataModel.subscribe("/", (next) => {
+      if (!appliedDraft.current) return;
       if (next && typeof next === "object" && !Array.isArray(next)) {
         savedDraft.setData(next as Record<string, unknown>);
       }
@@ -90,6 +86,11 @@ function SurfaceHost({
           ...(action.name === "cheers.openNative" ? { opener: String(context.opener ?? "") } : {}),
         } as WorkbenchInteraction;
       } else if (action.name === "cheers.compose" || action.name === "cheers.request" || action.name === "cheers.execute") {
+        const validationError = validateSurfaceChecks(checks, data);
+        if (validationError) {
+          setFeedback({ error: true, text: validationError });
+          return;
+        }
         const payload = (context.payload && typeof context.payload === "object" ? context.payload : {}) as Record<string, unknown>;
         const formData = resolveContextValue(payload, data) as Record<string, unknown>;
         if (action.name === "cheers.compose") {
@@ -204,13 +205,14 @@ export function A2UILens(props: LensProps) {
     try {
       return { ...createA2UIProcessor(props.data, { presentation }), error: null as string | null };
     } catch (error) {
-      return { processor: null, surfaces: [] as SurfaceModel<ReactCatalogComponent>[], fits: true, error: error instanceof Error ? error.message : "Invalid A2UI document." };
+      return { processor: null, surfaces: [] as SurfaceModel<ReactCatalogComponent>[], checks: {} as Record<string, A2UICheckEntry[]>, fits: true, error: error instanceof Error ? error.message : "Invalid A2UI document." };
     }
   }, [props.data, presentation]);
 
   const [clientParsed, setClientParsed] = useState<{
     processor: ReturnType<typeof createA2UIProcessor>["processor"] | null;
     surfaces: SurfaceModel<ReactCatalogComponent>[];
+    checks: Record<string, A2UICheckEntry[]>;
     fits: boolean;
     error: string | null;
   } | null>(null);
@@ -235,6 +237,7 @@ export function A2UILens(props: LensProps) {
         setClientParsed({
           processor: null,
           surfaces: [],
+          checks: {},
           fits: true,
           error: error instanceof Error ? error.message : "Invalid A2UI document.",
         });
@@ -271,6 +274,7 @@ export function A2UILens(props: LensProps) {
         <SurfaceHost
           key={`${surface.id}:${props.sourceVersion ?? 0}:${JSON.stringify(props.data)}`}
           surface={surface}
+          checks={parsed.checks?.[surface.id] ?? []}
           host={props}
           onRegisterAction={registerAction}
         />

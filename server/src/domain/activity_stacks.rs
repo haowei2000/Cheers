@@ -311,16 +311,38 @@ pub async fn create_type(
 }
 
 pub async fn delete_type(db: &PgPool, channel_id: &str, key: &str) -> Result<(), AppError> {
-    let result = sqlx::query!(
+    let mut tx = db.begin().await?;
+    let target = sqlx::query_scalar!(
+        "SELECT id FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE FOR UPDATE",
+        channel_id,
+        key
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if target.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let in_use = sqlx::query_scalar!(
+        "SELECT EXISTS(SELECT 1 FROM activity_stacks WHERE channel_id = $1 AND type_key = $2)",
+        channel_id,
+        key
+    )
+    .fetch_one(&mut *tx)
+    .await?
+    .unwrap_or(false);
+    if in_use {
+        return Err(AppError::Conflict(format!(
+            "cannot delete stack type '{key}' while stacks still reference it"
+        )));
+    }
+    sqlx::query!(
         "DELETE FROM activity_stack_types WHERE channel_id = $1 AND key = $2 AND is_default = FALSE",
         channel_id,
         key
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    if result.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    tx.commit().await?;
     Ok(())
 }
 

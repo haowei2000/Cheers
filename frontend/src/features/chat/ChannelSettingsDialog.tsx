@@ -100,6 +100,7 @@ export function ChannelSettingsDialog({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [confirmDeleteTypeId, setConfirmDeleteTypeId] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
   const [memberQuery, setMemberQuery] = useState("");
@@ -658,20 +659,43 @@ export function ChannelSettingsDialog({
                           {st.is_default ? "Default" : "Custom"}
                         </Badge>
                         {!st.is_default && canManage && (
-                          <IconButton
-                            label={`Delete ${st.label}`}
-                            controlSize="compact"
-                            onClick={async () => {
-                              try {
-                                await deleteActivityStackType(channel.channel_id, st.key);
-                                setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
-                              } catch {
-                                toast.error("Failed to delete stack type");
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </IconButton>
+                          confirmDeleteTypeId === st.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                controlSize="compact"
+                                onClick={() => setConfirmDeleteTypeId(null)}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                action="delete"
+                                variant="danger"
+                                controlSize="compact"
+                                onClick={async () => {
+                                  try {
+                                    await deleteActivityStackType(channel.channel_id, st.key);
+                                    setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
+                                    setConfirmDeleteTypeId(null);
+                                  } catch {
+                                    toast.error("Failed to delete stack type");
+                                  }
+                                }}
+                              >
+                                Confirm
+                              </Button>
+                            </div>
+                          ) : (
+                            <IconButton
+                              label={`Delete ${st.label}`}
+                              controlSize="compact"
+                              onClick={() => setConfirmDeleteTypeId(st.id)}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </IconButton>
+                          )
                         )}
                       </div>
                     }
