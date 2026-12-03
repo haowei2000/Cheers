@@ -122,6 +122,16 @@ struct ResetPasswordView: View {
                             .textContentType(.newPassword)
                         CheersSecureField(title: "Confirm password", text: $confirm)
                             .textContentType(.newPassword)
+                    } footer: {
+                        if !password.isEmpty && password.count < 12 {
+                            Text("Password must be at least 12 characters.")
+                                .foregroundStyle(Theme.danger)
+                        } else if !confirm.isEmpty && password != confirm {
+                            Text("Passwords do not match.")
+                                .foregroundStyle(Theme.danger)
+                        } else {
+                            Text("Enter the reset code and choose a password of at least 12 characters.")
+                        }
                     }
                     if let errorText {
                         Section { Text(errorText).foregroundStyle(Theme.danger) }

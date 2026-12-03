@@ -8,6 +8,7 @@ import SwiftUI
 /// focus, disabled states and accessibility follow iOS automatically.
 struct ComposerView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Draft and keyboard focus live inside this leaf view. A keystroke now
     /// invalidates only the composer subtree, never the chat timeline.
     @State private var text: String
@@ -370,6 +371,8 @@ struct ComposerView: View {
             } else {
                 Image(systemName: dictation.isRecording ? "stop.circle.fill" : "mic")
                     .font(.title3)
+                    .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    .symbolEffect(.pulse, isActive: dictation.isRecording && !reduceMotion)
             }
         }
         .buttonStyle(.plain)

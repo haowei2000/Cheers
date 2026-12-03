@@ -138,8 +138,8 @@ function FriendsTab() {
       const dm = await createDm({ target_user_id: f.friend_id });
       selectChannel(dm.channel_id);
       navigate("/chat");
-    } catch {
-      toast.error("Failed to start chat");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to start chat. Try again.");
     }
   }
 
@@ -252,8 +252,8 @@ function RequestsTab({ onChange }: { onChange: () => void }) {
       if (res.channel_id) {
         selectChannel(res.channel_id);
       }
-    } catch {
-      toast.error("Failed to accept");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to accept friend request. Try again.");
     }
   }
 
@@ -395,8 +395,8 @@ function AddTab() {
       const dm = await createDm({ target_user_id: userId });
       selectChannel(dm.channel_id);
       navigate("/chat");
-    } catch {
-      toast.error("Failed to start chat");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to start chat. Try again.");
     }
   }
 
@@ -414,8 +414,8 @@ function AddTab() {
             )
           : null
       );
-    } catch {
-      toast.error("Failed to accept");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to accept friend request. Try again.");
     }
   }
 
@@ -431,8 +431,8 @@ function AddTab() {
             )
           : null
       );
-    } catch {
-      toast.error("Failed to cancel request");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to cancel friend request. Try again.");
     }
   }
 
@@ -568,8 +568,8 @@ function BlockedTab() {
       await unblockUser(u.user_id);
       setBlocked((p) => p.filter((x) => x.user_id !== u.user_id));
       toast.success("Unblocked");
-    } catch {
-      toast.error("Failed to unblock");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to unblock user. Try again.");
     }
   }
 

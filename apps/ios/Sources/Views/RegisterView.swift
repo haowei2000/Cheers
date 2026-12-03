@@ -160,7 +160,21 @@ struct RegisterView: View {
             secureInputField("Password", text: $password, field: .password, submitLabel: .next)
                 .helpExplanation("Use at least 12 characters. A longer, unique passphrase is recommended.")
 
+            if !password.isEmpty && password.count < 12 {
+                Label("Password must be at least 12 characters.", systemImage: "exclamationmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             secureInputField("Confirm password", text: $passwordConfirmation, field: .passwordConfirmation, submitLabel: .done)
+
+            if !passwordConfirmation.isEmpty && password != passwordConfirmation {
+                Label("Passwords do not match.", systemImage: "exclamationmark.circle.fill")
+                    .font(.caption)
+                    .foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if let errorText {
                 Label(errorText, systemImage: "exclamationmark.circle.fill")
@@ -179,21 +193,14 @@ struct RegisterView: View {
     }
 
     private var registrationActionBar: some View {
-        Button(action: createAccount) {
-            HStack(spacing: 8) {
-                if isBusy {
-                    ProgressView().controlSize(.small).tint(.white)
-                }
-                Text(isBusy ? "Creating account…" : "Create account")
-                    .font(.body.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 48)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .background(canCreateAccount ? Theme.accent : Theme.accent.opacity(0.5))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .disabled(!canCreateAccount || isBusy)
+        CheersButton(
+            title: isBusy ? "Creating account…" : "Create account",
+            variant: .primary,
+            isLoading: isBusy,
+            isDisabled: !canCreateAccount,
+            fullWidth: true,
+            action: createAccount
+        )
         .padding(.horizontal, 24)
         .padding(.vertical, 10)
         .background(.bar)

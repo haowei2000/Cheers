@@ -1188,11 +1188,18 @@ private struct MarkdownWorkbenchEditor: View {
                     .autocorrectionDisabled()
                     .padding(.horizontal, 8)
                 HStack {
-                    Button("Discard") { draft = content; isEditing = false }
+                    CheersButton(title: "Discard", variant: .secondary) {
+                        draft = content
+                        isEditing = false
+                    }
                     Spacer()
-                    Button("Save") { Task { if await onSave(draft) { isEditing = false } } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(draft == content)
+                    CheersButton(
+                        title: "Save",
+                        variant: .primary,
+                        isDisabled: draft == content
+                    ) {
+                        Task { if await onSave(draft) { isEditing = false } }
+                    }
                 }
                 .padding(12)
             } else {
@@ -1883,8 +1890,18 @@ private struct NativeChartRenderer: View {
                     .foregroundStyle(by: .value("Series", point.series))
             }
             .chartLegend(position: .bottom)
+            .accessibilityLabel(chartAccessibilityLabel)
             .padding(16)
         }
+    }
+
+    private var chartAccessibilityLabel: String {
+        let seriesCount = Set(points.map(\.series)).count
+        let ys = points.map(\.y)
+        guard let minY = ys.min(), let maxY = ys.max() else {
+            return "Line chart with \(seriesCount) series and \(points.count) points"
+        }
+        return "Line chart with \(seriesCount) series, \(points.count) points, range \(minY) to \(maxY)"
     }
 }
 

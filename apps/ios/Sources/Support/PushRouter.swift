@@ -60,7 +60,7 @@ final class PushRouter: NSObject {
         configuredAuth = true
 
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+        center.requestAuthorization(options: [.alert, .sound, .badge, .providesAppNotificationSettings]) { granted, _ in
             guard granted else { return }
             Task { @MainActor in
                 UIApplication.shared.registerForRemoteNotifications()
@@ -207,6 +207,14 @@ extension PushRouter: UNUserNotificationCenterDelegate {
         Task { @MainActor in
             PushRouter.shared.handleResponse(action: action, cheers: cheers)
         }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        openSettingsFor notification: UNNotification?
+    ) {
+        // Declared via `.providesAppNotificationSettings` so iOS System Settings
+        // links directly back into Cheers notification management.
     }
 
     fileprivate func handleResponse(action: String, cheers: [String: Any]) {

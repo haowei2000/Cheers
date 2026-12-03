@@ -573,7 +573,7 @@ private struct CreateActivityStackSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Stack") {
+                Section {
                     TextField("Title", text: $title)
                     Picker("Type", selection: $typeKey) {
                         if types.isEmpty {
@@ -593,6 +593,12 @@ private struct CreateActivityStackSheet: View {
                         Text("Blocked").tag("blocked")
                         Text("Done").tag("done")
                         Text("Archived").tag("archived")
+                    }
+                } header: {
+                    Text("Stack")
+                } footer: {
+                    if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("Enter a title to create this activity stack.")
                     }
                 }
                 if let errorText {

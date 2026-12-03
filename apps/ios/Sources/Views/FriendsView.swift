@@ -124,7 +124,7 @@ struct FriendsView: View {
             addFriendSheet
         }
         .alert(
-            "Something went wrong",
+            "Couldn’t update friends",
             isPresented: Binding(
                 get: { errorText != nil },
                 set: { if !$0 { errorText = nil } }

@@ -276,7 +276,7 @@ export function ChannelSettingsDialog({
       setMemberMode({ kind: "browse" });
       await refreshMembers();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to add");
+      toast.error(e instanceof Error ? e.message : "Unable to add member. Try again.");
     }
   }
 
@@ -286,7 +286,7 @@ export function ChannelSettingsDialog({
       await refreshMembers();
       setMemberMode({ kind: "browse" });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to remove");
+      toast.error(e instanceof Error ? e.message : "Unable to remove member. Try again.");
     }
   }
 
@@ -299,7 +299,7 @@ export function ChannelSettingsDialog({
       toast.success("Channel deleted");
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to delete");
+      toast.error(e instanceof Error ? e.message : "Unable to delete channel. Try again.");
       setDeleting(false);
     }
   }
@@ -309,7 +309,7 @@ export function ChannelSettingsDialog({
       await setChannelMemberRole(channel.channel_id, m.member_id, role);
       await refreshMembers();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to change role");
+      toast.error(e instanceof Error ? e.message : "Unable to update member role. Try again.");
     }
   }
 
@@ -321,7 +321,7 @@ export function ChannelSettingsDialog({
       toast.success("Left channel");
       onClose();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to leave");
+      toast.error(e instanceof Error ? e.message : "Unable to leave channel. Try again.");
     }
   }
 
@@ -680,8 +680,8 @@ export function ChannelSettingsDialog({
                                     await deleteActivityStackType(channel.channel_id, st.key);
                                     setStackTypes((prev) => prev.filter((item) => item.id !== st.id));
                                     setConfirmDeleteTypeId(null);
-                                  } catch {
-                                    toast.error("Failed to delete stack type");
+                                  } catch (e) {
+                                    toast.error(e instanceof Error ? e.message : "Unable to delete stack type. Try again.");
                                   }
                                 }}
                               >
@@ -781,8 +781,8 @@ export function ChannelSettingsDialog({
                         });
                         setStackTypes((prev) => [...prev, res.type]);
                         setNewStackTypeLabel("");
-                      } catch {
-                        toast.error("Failed to create stack type");
+                      } catch (e) {
+                        toast.error(e instanceof Error ? e.message : "Unable to create stack type. Try again.");
                       }
                     }}
                   >

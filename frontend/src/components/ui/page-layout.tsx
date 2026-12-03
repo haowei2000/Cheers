@@ -124,7 +124,7 @@ export function PageLayout({
                 <HelpLabel help={description}>{title}</HelpLabel>
               </h1>
             )}
-            {actions && <ButtonGroup label={`${title} actions`} className="ml-auto shrink-0">{actions}</ButtonGroup>}
+            {actions && <ButtonGroup label={`${title} actions`} className="ms-auto shrink-0">{actions}</ButtonGroup>}
           </header>
         </RouteChromeHeader>
       </div>
@@ -136,7 +136,7 @@ export function PageLayout({
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
           {subNavigation && <div className="shrink-0">{subNavigation}</div>}
-          <main className="min-h-0 min-w-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain sm:pb-6 sm:pr-1">
+          <main className="min-h-0 min-w-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain sm:pb-6 sm:pe-1">
             {children}
           </main>
         </div>

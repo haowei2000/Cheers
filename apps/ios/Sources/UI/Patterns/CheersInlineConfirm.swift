@@ -9,38 +9,52 @@ struct CheersInlineConfirm: View {
     var isBusy: Bool = false
     let onConfirm: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isConfirming = false
 
     var body: some View {
-        if isConfirming {
-            HStack(spacing: Theme.space2) {
-                Text(confirmPrompt)
-                    .font(.caption)
-                    .foregroundStyle(Theme.danger)
+        Group {
+            if isConfirming {
+                HStack(spacing: Theme.space2) {
+                    Text(confirmPrompt)
+                        .font(.caption)
+                        .foregroundStyle(Theme.danger)
+                    CheersButton(
+                        title: "Cancel",
+                        variant: .secondary,
+                        isDisabled: isBusy
+                    ) {
+                        toggleConfirming(false)
+                    }
+                    CheersButton(
+                        title: confirmTitle,
+                        variant: .destructive,
+                        isLoading: isBusy
+                    ) {
+                        onConfirm()
+                    }
+                }
+                .transition(.opacity)
+            } else {
                 CheersButton(
-                    title: "Cancel",
-                    variant: .secondary,
+                    title: triggerTitle,
+                    systemImage: "trash",
+                    variant: .destructive,
                     isDisabled: isBusy
                 ) {
-                    isConfirming = false
+                    toggleConfirming(true)
                 }
-                CheersButton(
-                    title: confirmTitle,
-                    variant: .destructive,
-                    isLoading: isBusy
-                ) {
-                    onConfirm()
-                }
+                .transition(.opacity)
             }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isConfirming)
+    }
+
+    private func toggleConfirming(_ next: Bool) {
+        if reduceMotion {
+            isConfirming = next
         } else {
-            CheersButton(
-                title: triggerTitle,
-                systemImage: "trash",
-                variant: .destructive,
-                isDisabled: isBusy
-            ) {
-                isConfirming = true
-            }
+            withAnimation(.easeInOut(duration: 0.18)) { isConfirming = next }
         }
     }
 }

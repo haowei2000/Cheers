@@ -62,8 +62,8 @@ export function UserProfileDialog({
       selectChannel(dm.channel_id);
       onClose();
       navigate("/chat");
-    } catch {
-      toast.error("Failed to start chat");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to start chat. Try again.");
     } finally {
       setBusy(false);
     }
@@ -87,7 +87,7 @@ export function UserProfileDialog({
       setShowNoteInput(false);
       onRelationshipChanged?.();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to send request");
+      toast.error(e instanceof Error ? e.message : "Unable to send friend request. Try again.");
     } finally {
       setBusy(false);
     }
@@ -104,8 +104,8 @@ export function UserProfileDialog({
         selectChannel(res.channel_id);
       }
       onRelationshipChanged?.();
-    } catch {
-      toast.error("Failed to accept");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to accept friend request. Try again.");
     } finally {
       setBusy(false);
     }
@@ -121,8 +121,8 @@ export function UserProfileDialog({
       setCurrentStatus("none");
       toast.success("Request updated");
       onRelationshipChanged?.();
-    } catch {
-      toast.error("Failed to cancel request");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to cancel friend request. Try again.");
     } finally {
       setBusy(false);
     }
@@ -137,8 +137,8 @@ export function UserProfileDialog({
       setCurrentStatus("none");
       toast.success(`Removed ${name}`);
       onRelationshipChanged?.();
-    } catch {
-      toast.error("Failed to remove friend");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to remove friend. Try again.");
     } finally {
       setBusy(false);
     }
@@ -154,8 +154,8 @@ export function UserProfileDialog({
       toast.success(`Blocked ${name}`);
       onRelationshipChanged?.();
       onClose();
-    } catch {
-      toast.error("Failed to block user");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Unable to block user. Try again.");
     } finally {
       setBusy(false);
     }

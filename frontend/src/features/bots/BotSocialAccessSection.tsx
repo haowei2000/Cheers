@@ -21,7 +21,7 @@ export function BotSocialAccessSection({ botId }: { botId: string }) {
         setFriendPolicy(p.friend_policy);
         setInvitePolicy(p.invite_policy);
       })
-      .catch(() => toast.error("Failed to load social policy"))
+      .catch((e) => toast.error(e instanceof Error ? e.message : "Unable to load social policy. Try again."))
       .finally(() => setLoading(false));
   }, [botId]);
 

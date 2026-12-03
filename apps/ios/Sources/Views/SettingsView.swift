@@ -3,10 +3,14 @@ import AuthenticationServices
 import CryptoKit
 import PhotosUI
 import UIKit
+import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(ShellModel.self) private var shell
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var isSigningOut = false
     @State private var showSignOutConfirm = false
     @State private var showChangePassword = false
@@ -97,9 +101,17 @@ struct SettingsView: View {
         .task {
             await refreshProfileSummary()
             await refreshSignInMethodsSummary()
+            await refreshNotificationStatus()
         }
         .onAppear {
-            Task { await refreshSignInMethodsSummary() }
+            Task {
+                await refreshSignInMethodsSummary()
+                await refreshNotificationStatus()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await refreshNotificationStatus() }
         }
     }
 
@@ -213,6 +225,7 @@ struct SettingsView: View {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matches: [(String, String, () -> Void)] = [
             ("Switch server", "server.rack", { showSwitchServerConfirm = true }),
+            ("Notifications", "bell.badge", { openNotificationSettings() }),
             ("Scheduled tasks", "calendar.badge.clock", { showScheduled = true }),
             ("Change email", "envelope", { showChangeEmail = true }),
             ("Change password", "key", { showChangePassword = true }),
@@ -283,6 +296,21 @@ struct SettingsView: View {
                     showWorkspaceAdmin = true
                 }
             }
+
+            Button { openNotificationSettings() } label: {
+                HStack {
+                    Label("Notifications", systemImage: "bell.badge")
+                        .foregroundStyle(Theme.textBody)
+                    Spacer()
+                    Text(notificationStatusLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(notificationStatus == .denied ? Theme.danger : Theme.textMuted)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textFaint)
+                }
+            }
+            .listRowBackground(Theme.bgSurface)
 
             settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
                 showScheduled = true
@@ -385,6 +413,21 @@ struct SettingsView: View {
                     showWorkspaceAdmin = true
                 }
             }
+            Button { openNotificationSettings() } label: {
+                HStack {
+                    Label("Notifications", systemImage: "bell.badge")
+                        .foregroundStyle(Theme.textBody)
+                    Spacer()
+                    Text(notificationStatusLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(notificationStatus == .denied ? Theme.danger : Theme.textMuted)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textFaint)
+                }
+            }
+            .listRowBackground(Theme.bgSurface)
+
             settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
                 showScheduled = true
             }
@@ -489,6 +532,38 @@ struct SettingsView: View {
             }
         }
         .listRowBackground(Theme.bgSurface)
+    }
+
+    private var notificationStatusLabel: String {
+        switch notificationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return String(localized: "Allowed")
+        case .denied:
+            return String(localized: "Off")
+        case .notDetermined:
+            return String(localized: "Not requested")
+        @unknown default:
+            return String(localized: "Unknown")
+        }
+    }
+
+    private func refreshNotificationStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notificationStatus = settings.authorizationStatus
+    }
+
+    private func openNotificationSettings() {
+        if notificationStatus == .notDetermined {
+            PushRouter.shared.configure(app: app)
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                await refreshNotificationStatus()
+            }
+            return
+        }
+        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            openURL(url)
+        }
     }
 
     private var legalSection: some View {
@@ -759,9 +834,17 @@ private struct ChangePasswordSheet: View {
                     CheersSecureField(title: "Confirm new password", text: $confirmation)
                         .textContentType(.newPassword)
                 } footer: {
-                    Text("Use at least 12 characters. Other sessions will be signed out. We may ask you to confirm your identity before saving.")
+                    if !newPassword.isEmpty && newPassword.count < 12 {
+                        Text("Password must be at least 12 characters.")
+                            .foregroundStyle(Theme.danger)
+                    } else if !confirmation.isEmpty && newPassword != confirmation {
+                        Text("Passwords do not match.")
+                            .foregroundStyle(Theme.danger)
+                    } else {
+                        Text("Use at least 12 characters. Other sessions will be signed out. Identity confirmation may be required before saving.")
+                    }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle(hasPassword == false ? "Set password" : "Change password")
             .navigationBarTitleDisplayMode(.inline)

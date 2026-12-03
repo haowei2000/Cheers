@@ -195,6 +195,10 @@ private struct EventRuleEditor: View {
                         Text("Allow").tag("allow")
                         Text("Deny").tag("deny")
                     }
+                } footer: {
+                    if eventClass.isEmpty {
+                        Text("Select an event class to enable saving.")
+                    }
                 }
             }
             .navigationTitle("Add rule")

@@ -79,22 +79,20 @@ struct PasskeySettingsView: View {
 
                 if passkeyEnabled {
                     Section {
-                        Button {
+                        CheersButton(
+                            title: "Add Passkey",
+                            systemImage: "person.badge.key",
+                            variant: .plain,
+                            isLoading: isBusy
+                        ) {
                             Task { await addPasskey() }
-                        } label: {
-                            if isBusy {
-                                ProgressView()
-                            } else {
-                                Label("Add Passkey", systemImage: "person.badge.key")
-                            }
                         }
-                        .disabled(isBusy)
                     }
                 }
 
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
             }
