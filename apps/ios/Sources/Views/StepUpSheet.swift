@@ -114,7 +114,7 @@ struct StepUpSheet: View {
                     .disabled(isBusy)
             } else {
                 if method == .password {
-                    SecureField("Password", text: $value)
+                    CheersSecureField(title: "Password", text: $value)
                         .textContentType(.password)
                         .submitLabel(.continue)
                         .onSubmit { Task { await submit(method) } }

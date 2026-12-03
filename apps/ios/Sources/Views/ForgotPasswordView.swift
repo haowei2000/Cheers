@@ -118,9 +118,9 @@ struct ResetPasswordView: View {
                             .textContentType(.oneTimeCode)
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
-                        SecureField("New password (12+ chars)", text: $password)
+                        CheersSecureField(title: "New password (12+ chars)", text: $password)
                             .textContentType(.newPassword)
-                        SecureField("Confirm password", text: $confirm)
+                        CheersSecureField(title: "Confirm password", text: $confirm)
                             .textContentType(.newPassword)
                     }
                     if let errorText {

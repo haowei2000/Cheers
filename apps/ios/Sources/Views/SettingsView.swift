@@ -660,7 +660,7 @@ private struct ProfileEditorView: View {
                     }
                     if let errorText {
                         Section {
-                            Text(errorText).foregroundStyle(Theme.danger)
+                            CheersBanner(severity: .error, message: errorText)
                         }
                     }
                 }
@@ -754,9 +754,9 @@ private struct ChangePasswordSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("New password", text: $newPassword)
+                    CheersSecureField(title: "New password", text: $newPassword)
                         .textContentType(.newPassword)
-                    SecureField("Confirm new password", text: $confirmation)
+                    CheersSecureField(title: "Confirm new password", text: $confirmation)
                         .textContentType(.newPassword)
                 } footer: {
                     Text("Use at least 12 characters. Other sessions will be signed out. We may ask you to confirm your identity before saving.")
@@ -922,7 +922,8 @@ struct IdentityConfirmationSheet: View {
                             CheersItemButton(row: CheersItemRow(title: "Send verification code"), action: sendEmail).disabled(busy)
                         } else {
                             if method == "password" {
-                                SecureField("Password", text: $value).textContentType(.password)
+                                CheersSecureField(title: "Password", text: $value)
+                                    .textContentType(.password)
                             } else {
                                 TextField("Verification or recovery code", text: $value)
                                     .textContentType(.oneTimeCode)
@@ -1097,9 +1098,9 @@ private struct SignInMethodsView: View {
 
             if let apple = appleIdentity, apple.linked, !apple.hasPassword {
                 Section {
-                    SecureField("New password", text: $newPassword)
+                    CheersSecureField(title: "New password", text: $newPassword)
                         .textContentType(.newPassword)
-                    SecureField("Confirm password", text: $confirmation)
+                    CheersSecureField(title: "Confirm password", text: $confirmation)
                         .textContentType(.newPassword)
                     if !newPassword.isEmpty && newPassword.count < 12 {
                         Text("Use at least 12 characters.")
@@ -1320,9 +1321,13 @@ private struct DeleteAccountSheet: View {
                 Section {
                     TextField("Type DELETE", text: $confirmation).textInputAutocapitalization(.characters)
                     if status?.hasPassword == true {
-                        SecureField("Current password", text: $password)
-                        Button("Delete account", role: .destructive) { Task { await deleteWithPassword() } }
-                            .disabled(confirmation != "DELETE" || password.isEmpty || isDeleting)
+                        CheersSecureField(title: "Current password", text: $password)
+                        CheersButton(
+                            title: "Delete account",
+                            variant: .destructive,
+                            isLoading: isDeleting,
+                            isDisabled: confirmation != "DELETE" || password.isEmpty
+                        ) { Task { await deleteWithPassword() } }
                     } else if status != nil {
                         Text("Reauthenticate with Apple to confirm deletion.")
                         AppleAuthorizationControl { payload in

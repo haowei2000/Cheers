@@ -275,6 +275,7 @@ struct ChatView: View {
                 }
             } else {
                 messageScroll
+                    .cheersScrollEdgeEffect(.vertical)
             }
             TaskClaimsPanelView(model: model)
         }
@@ -1176,17 +1177,14 @@ private struct ChatTimelineRow: View {
     var body: some View {
         switch item {
         case .loadOlder(let isLoading):
-            HStack {
-                if isLoading {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Load earlier messages", action: onLoadOlder)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Theme.link)
-                }
-            }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .padding(.vertical, 4)
+            CheersButton(
+                title: "Load earlier messages",
+                variant: .plain,
+                isLoading: isLoading,
+                fullWidth: true,
+                action: onLoadOlder
+            )
+            .padding(.vertical, Theme.space1)
         case .day(let label, _):
             DaySeparatorView(label: label)
         case .system(let message):

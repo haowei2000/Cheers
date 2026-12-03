@@ -95,12 +95,16 @@ struct ChannelSettingsSheet: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    CheersContentActionButton(action: .done) { dismiss() }
                 }
                 if canManage {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(savedNotice ? "Saved" : "Save") { Task { await save() } }
-                            .disabled(!dirty || isSaving || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        CheersButton(
+                            title: savedNotice ? "Saved" : "Save",
+                            variant: .plain,
+                            isLoading: isSaving,
+                            isDisabled: !dirty || name.trimmingCharacters(in: .whitespaces).isEmpty
+                        ) { Task { await save() } }
                     }
                 }
             }
@@ -122,13 +126,13 @@ struct ChannelSettingsSheet: View {
         // deleting a channel must never be one stray tap away.
         .confirmationDialog("Delete #\(channel.name)? Messages and membership are gone for good.",
                             isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete channel", role: .destructive) { Task { await deleteChannel() } }
-            Button("Cancel", role: .cancel) {}
+            CheersConfirmationButton(title: "Delete channel", role: .destructive) { Task { await deleteChannel() } }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
         }
         .confirmationDialog("Leave #\(channel.name)?",
                             isPresented: $confirmLeave, titleVisibility: .visible) {
-            Button("Leave", role: .destructive) { Task { await leave() } }
-            Button("Cancel", role: .cancel) {}
+            CheersConfirmationButton(title: "Leave", role: .destructive) { Task { await leave() } }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
         }
     }
 

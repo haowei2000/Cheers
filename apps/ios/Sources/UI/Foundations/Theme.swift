@@ -266,3 +266,40 @@ enum TimeFormat {
         return Calendar.current.isDate(a, inSameDayAs: b)
     }
 }
+
+// MARK: - Layer 1 Chrome & Scroll-Edge Foundations
+
+extension View {
+    /// Separates floating controls from scrolling content using Liquid Glass on
+    /// iOS 26+ and `.regularMaterial` on earlier releases.
+    @ViewBuilder
+    func cheersFloatingControlSurface<S: Shape>(in shape: S) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            self.background(.regularMaterial, in: shape)
+        }
+    }
+
+    /// Applies a soft scroll-edge lift on iOS 26+ so scrolling content flows
+    /// beneath floating toolbars, tab bars, and bottom input docks.
+    @ViewBuilder
+    func cheersScrollEdgeEffect(_ edges: Edge.Set = .vertical) -> some View {
+        if #available(iOS 26.0, *) {
+            self.scrollEdgeEffectStyle(.soft, for: edges)
+        } else {
+            self
+        }
+    }
+
+    /// Mirrors and blurs full-bleed background imagery beneath sidebars or
+    /// inspectors on iOS 26+ when edge-to-edge backdrops are presented.
+    @ViewBuilder
+    func cheersBackgroundExtension() -> some View {
+        if #available(iOS 26.0, *) {
+            self.backgroundExtensionEffect()
+        } else {
+            self
+        }
+    }
+}

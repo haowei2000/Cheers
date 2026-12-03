@@ -605,11 +605,15 @@ private struct CreateActivityStackSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    CheersContentActionButton(action: .cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") { Task { await create() } }
-                        .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    CheersButton(
+                        title: "Create",
+                        variant: .plain,
+                        isLoading: isSaving,
+                        isDisabled: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) { Task { await create() } }
                 }
             }
             .onAppear {
@@ -706,8 +710,12 @@ private struct ActivityStackDetailSheet: View {
                         Text("Done").tag("done")
                         Text("Archived").tag("archived")
                     }
-                    Button("Save changes") { Task { await saveStack() } }
-                        .disabled(isSaving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    CheersButton(
+                        title: "Save changes",
+                        variant: .plain,
+                        isLoading: isSaving,
+                        isDisabled: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) { Task { await saveStack() } }
                 }
 
                 Section("Metadata") {
@@ -793,8 +801,12 @@ private struct ActivityStackDetailSheet: View {
                         }
                         TextField("Relation", text: $linkRelation)
                             .textInputAutocapitalization(.never)
-                        Button("Link nodes") { Task { await linkNodes() } }
-                            .disabled(isSaving || linkSourceItemId.isEmpty || linkTargetItemId.isEmpty)
+                        CheersButton(
+                            title: "Link nodes",
+                            variant: .plain,
+                            isLoading: isSaving,
+                            isDisabled: linkSourceItemId.isEmpty || linkTargetItemId.isEmpty
+                        ) { Task { await linkNodes() } }
                     }
                 }
 
@@ -805,10 +817,13 @@ private struct ActivityStackDetailSheet: View {
                 }
 
                 Section {
-                    Button("Delete stack", role: .destructive) {
+                    CheersButton(
+                        title: "Delete stack",
+                        variant: .destructive,
+                        isDisabled: isSaving
+                    ) {
                         showDeleteConfirm = true
                     }
-                    .disabled(isSaving)
                 }
             }
             .confirmationDialog(
@@ -827,7 +842,7 @@ private struct ActivityStackDetailSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
                 }
             }
         }

@@ -340,7 +340,7 @@ struct ComposerView: View {
             .accessibilityLabel(primaryActionLabel)
         }
         .padding(6)
-        .background(.regularMaterial, in: Capsule())
+        .cheersFloatingControlSurface(in: Capsule())
         .contentShape(Capsule())
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .alert("Voice dictation", isPresented: Binding(

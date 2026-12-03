@@ -487,7 +487,7 @@ export function TopologyCanvas({
                 role="button"
                 tabIndex={0}
                 aria-label={`Connection from ${edge.sourceId} to ${edge.targetId}`}
-                className="cursor-pointer focus:outline-none focus-visible:opacity-75"
+                className="group/edge cursor-pointer focus:outline-none"
                 onClick={() => onEdgeClick?.(edge.id)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
@@ -501,8 +501,15 @@ export function TopologyCanvas({
                   d={d}
                   fill="none"
                   stroke="currentColor"
+                  strokeWidth={6}
+                  className="text-accent-500/35 opacity-0 transition-opacity group-focus-visible/edge:opacity-100"
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="currentColor"
                   strokeWidth={1.6}
-                  className="text-accent-400"
+                  className="text-accent-400 group-focus-visible/edge:text-accent-600 dark:group-focus-visible/edge:text-accent-300"
                   markerEnd="url(#topology-arrow)"
                 />
               </g>

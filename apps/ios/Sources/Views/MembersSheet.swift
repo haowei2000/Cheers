@@ -64,7 +64,7 @@ struct MembersSheet: View {
                         }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                        CheersContentActionButton(action: .done) { dismiss() }
                     }
                 }
         }
@@ -82,16 +82,16 @@ struct MembersSheet: View {
             if let target = roleTarget {
                 // Bots may only hold member/readonly — the server rejects the rest.
                 ForEach(target.isBot ? ["member", "readonly"] : ["owner", "admin", "member", "readonly"], id: \.self) { role in
-                    Button(role.capitalized) { Task { await setRole(target, role) } }
+                    CheersConfirmationButton(title: role.capitalized) { Task { await setRole(target, role) } }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
         }
         .confirmationDialog("Report this user?", isPresented: Binding(get: { reportTarget != nil }, set: { if !$0 { reportTarget = nil } }), titleVisibility: .visible) {
             ForEach(["harassment", "spam", "illegal", "privacy", "other"], id: \.self) { reason in
-                Button(reason.capitalized) { Task { await report(reason) } }
+                CheersConfirmationButton(title: reason.capitalized) { Task { await report(reason) } }
             }
-            Button("Cancel", role: .cancel) { reportTarget = nil }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) { reportTarget = nil }
         }
         .cheersDestructiveConfirm(
             "Block this user?",
@@ -289,7 +289,7 @@ struct InviteSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    CheersContentActionButton(action: .done) { dismiss() }
                 }
             }
         }

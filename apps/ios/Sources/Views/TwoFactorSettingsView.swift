@@ -246,7 +246,7 @@ struct TwoFactorSettingsView: View {
                     .font(.subheadline.monospaced())
                     .textSelection(.enabled)
             }
-            Button("Copy all codes") {
+            CheersButton(title: "Copy all codes", variant: .plain) {
                 UIPasteboard.general.string = backupCodes.joined(separator: "\n")
             }
         } header: {
@@ -259,18 +259,21 @@ struct TwoFactorSettingsView: View {
     @ViewBuilder
     private var disableSections: some View {
         Section {
-            SecureField("Authenticator or backup code", text: $code)
+            CheersSecureField(title: "Authenticator or backup code", text: $code)
                 .textContentType(.oneTimeCode)
-            Button("Turn off 2FA", role: .destructive) {
+            CheersButton(
+                title: "Turn off 2FA",
+                variant: .destructive,
+                isDisabled: code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy
+            ) {
                 Task { await confirmDisable() }
             }
-            .disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy)
         } footer: {
             Text("Enter a current authenticator code or an unused backup code.")
         }
 
         Section {
-            Button("Cancel") {
+            CheersButton(title: "Cancel", variant: .plain) {
                 code = ""
                 phase = .idle
             }

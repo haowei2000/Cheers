@@ -9,30 +9,39 @@
 }
 
 @layer components {
-  /* Grounded panel chrome is a transparent, borderless paper surface,
-     not a translucent elevated plastic HUD with box borders. */
+  /* Floating control chrome: separates interactive controls from scrolling content
+     with translucent glass tokens and a crisp hairline edge, while honoring
+     prefers-reduced-transparency. */
   .floating-control-surface {
     --concentric-inset: 0.25rem;
-    background-color: transparent;
-    box-shadow: none;
+    background-color: rgb(var(--surface-glass) / var(--glass-alpha-opaque));
+    box-shadow: 0 0 0 1px rgb(var(--glass-edge) / var(--glass-edge-alpha));
   }
 
   @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
     .floating-control-surface {
-      background-color: transparent;
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
-      box-shadow: none;
+      background-color: rgb(var(--surface-glass) / var(--glass-alpha));
+      -webkit-backdrop-filter: blur(16px) brightness(var(--glass-brightness));
+      backdrop-filter: blur(16px) brightness(var(--glass-brightness));
+      box-shadow: 0 0 0 1px rgb(var(--glass-edge) / var(--glass-edge-alpha));
     }
   }
 
   @media (prefers-reduced-transparency: reduce) {
     .floating-control-surface {
-      background-color: transparent;
+      background-color: rgb(var(--surface-glass) / var(--glass-alpha-opaque));
       -webkit-backdrop-filter: none;
       backdrop-filter: none;
-      box-shadow: none;
+      box-shadow: 0 0 0 1px rgb(var(--glass-edge) / var(--glass-edge-alpha));
     }
+  }
+
+  /* Mirrors and blurs edge-to-edge background media beneath sidebars or
+     inspectors when full-bleed imagery extends under floating chrome. */
+  .background-extension-surface {
+    transform: scaleX(-1);
+    filter: blur(24px);
+    opacity: 0.85;
   }
 
   /* Overlay elevation for popovers, menus and detached cards. Same geometry as

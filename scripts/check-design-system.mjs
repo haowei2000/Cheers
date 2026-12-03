@@ -100,7 +100,7 @@ for (const item of contract.itemKinds) {
 
 const registryFiles = {
   web: "frontend/src/components/ui/presentation.tsx",
-  ios: "apps/ios/Sources/Views/ShellComponents.swift",
+  ios: "apps/ios/Sources/UI/Components/ShellComponents.swift",
   android: "apps/android/app/src/main/java/com/cheers/android/ui/components/ItemSystem.kt"
 };
 
@@ -256,7 +256,7 @@ for (const file of webFiles.filter(({ path: file }) => file.includes(`${path.sep
   }
 }
 
-const iosItemPrimitiveSource = await readFile(path.join(root, "apps/ios/Sources/Views/ShellComponents.swift"), "utf8");
+const iosItemPrimitiveSource = await readFile(path.join(root, "apps/ios/Sources/UI/Components/ShellComponents.swift"), "utf8");
 for (const primitive of [
   "CheersItemRow",
   "CheersItemButton",

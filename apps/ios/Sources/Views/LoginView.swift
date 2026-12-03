@@ -37,23 +37,17 @@ struct LoginView: View {
     private enum FactorMethod: String { case code, password }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                header
-                if factorChallenge != nil {
-                    factorCard
-                } else {
-                    card
-                }
-                legalLinks
+        CheersAuthFormTemplate {
+            header
+        } content: {
+            if factorChallenge != nil {
+                factorCard
+            } else {
+                card
             }
-            .padding(.horizontal, 24)
-            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 24 : 64)
-            .frame(maxWidth: 420)
-            .frame(maxWidth: .infinity)
+        } footer: {
+            legalLinks
         }
-        .scrollDismissesKeyboard(.interactively)
-        .background(Theme.bgApp)
         .sheet(isPresented: $showingRegistration) {
             RegisterView(
                 server: $server,
@@ -107,6 +101,7 @@ struct LoginView: View {
             }
             .font(.footnote.weight(.medium))
             .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             field("Username or email", text: $username, placeholder: "admin", field: .username)
                 .textContentType(.username)
@@ -115,7 +110,7 @@ struct LoginView: View {
                 Text("Password")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
-                SecureField("••••••••", text: $password)
+                CheersSecureField(title: "••••••••", text: $password)
                     .textFieldStyle(.roundedBorder)
                     .textContentType(.password)
                     .focused($focusedField, equals: .password)
@@ -298,7 +293,7 @@ struct LoginView: View {
                         .foregroundStyle(Theme.textSecondary)
                     Group {
                         if factorMethod == .password {
-                            SecureField("Account password", text: $factorCode)
+                            CheersSecureField(title: "Account password", text: $factorCode)
                                 .textContentType(.password)
                         } else {
                             TextField(factorPlaceholder, text: $factorCode)

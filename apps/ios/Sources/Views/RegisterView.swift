@@ -227,7 +227,7 @@ struct RegisterView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).fieldLabelStyle()
-            SecureField("At least 12 characters", text: text)
+            CheersSecureField(title: "At least 12 characters", text: text)
                 .textContentType(.newPassword)
                 .focused($focusedField, equals: field)
                 .submitLabel(submitLabel)
