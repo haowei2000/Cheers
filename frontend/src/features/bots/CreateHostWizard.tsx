@@ -159,7 +159,7 @@ function QuestionPopover({
         <PopoverPanel
           placement="down"
           align="end"
-          className="w-80 p-3 space-y-2 text-compact text-content-secondary shadow-lg z-50"
+          className="w-80 p-3 space-y-2 text-compact text-content-secondary shadow-lg"
         >
           <div ref={panelRef} id={helpId} className="space-y-2">{children}</div>
         </PopoverPanel>

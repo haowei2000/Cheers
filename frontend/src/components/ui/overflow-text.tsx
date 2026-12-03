@@ -134,6 +134,7 @@ export function OverflowText({
           anchorRef={rootRef}
           placement="up"
           align="start"
+          layer="tooltip"
           id={id}
           role="tooltip"
           className={cn(

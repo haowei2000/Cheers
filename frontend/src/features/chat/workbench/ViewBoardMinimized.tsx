@@ -153,7 +153,7 @@ const ApprovalsGlance = memo(function ApprovalsGlance({
         <PopoverPanel
           placement="down"
           align="start"
-          className="z-50 w-[min(22rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto rounded-sm  border-control bg-canvas p-2 shadow-xl"
+          className="w-[min(22rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto rounded-sm border-control bg-canvas p-2 shadow-xl"
         >
           <div className="px-2 pb-2 text-compact font-medium text-content-muted">
             Pending approvals

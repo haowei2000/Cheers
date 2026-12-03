@@ -340,6 +340,18 @@ const iosThemeSource = await readFile(path.join(root, "apps/ios/Sources/UI/Found
 if (!iosThemeSource.includes("func cheersSheetDetents")) {
   fail("apps/ios/Sources/UI/Foundations/Theme.swift must define the shared cheersSheetDetents modifier");
 }
+const floatingLayerSource = await readFile(path.join(root, "frontend/src/components/ui/floating-layer.tsx"), "utf8");
+if (!floatingLayerSource.includes("FLOATING_LAYER_Z")) {
+  fail("frontend/src/components/ui/floating-layer.tsx must define FLOATING_LAYER_Z tiers for popover vs tooltip");
+}
+for (const file of webFiles.filter(({ path: filePath }) => filePath.includes(`${path.sep}features${path.sep}`))) {
+  for (const match of file.source.matchAll(/<PopoverPanel\b[\s\S]{0,220}?className="([^"]*)"/g)) {
+    if (/\bz-\d+\b/.test(match[1])) {
+      const line = file.source.slice(0, match.index).split("\n").length;
+      fail(`${path.relative(root, file.path)}:${line} overrides PopoverPanel z-index; let FloatingLayer own the z-tier`);
+    }
+  }
+}
 
 // A conservative regression scan for rows assembled directly in map callbacks.
 // Native menu/table/tree/diff/form structures stay valid when the callsite carries
