@@ -344,6 +344,10 @@ const floatingLayerSource = await readFile(path.join(root, "frontend/src/compone
 if (!floatingLayerSource.includes("FLOATING_LAYER_Z")) {
   fail("frontend/src/components/ui/floating-layer.tsx must define FLOATING_LAYER_Z tiers for popover vs tooltip");
 }
+const selectPrimitiveSource = await readFile(path.join(root, "frontend/src/components/ui/select.tsx"), "utf8");
+if (!selectPrimitiveSource.includes("DropdownSelect")) {
+  fail("frontend/src/components/ui/select.tsx must render single-select dropdowns via DropdownSelect");
+}
 for (const file of webFiles.filter(({ path: filePath }) => filePath.includes(`${path.sep}features${path.sep}`))) {
   for (const match of file.source.matchAll(/<PopoverPanel\b[\s\S]{0,220}?className="([^"]*)"/g)) {
     if (/\bz-\d+\b/.test(match[1])) {
