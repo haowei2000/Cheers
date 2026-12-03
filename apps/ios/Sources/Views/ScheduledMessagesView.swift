@@ -38,7 +38,7 @@ struct ScheduledMessagesView: View {
                 CheersGroupedList {
                     if let errorText {
                         Section {
-                            Text(errorText).foregroundStyle(Theme.danger)
+                            CheersBanner(severity: .error, message: errorText)
                         }
                     }
                     Section {
@@ -170,7 +170,7 @@ private struct ScheduledMessageEditor: View {
         NavigationStack {
             Form {
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(Theme.danger) }
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
                 Section {
                     TextField("Title", text: $title)

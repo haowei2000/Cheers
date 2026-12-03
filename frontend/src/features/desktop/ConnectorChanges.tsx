@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { GitBranch, GitPullRequest, RotateCcw, FileText } from "lucide-react";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ItemGroup, ItemList, WorkbenchItem } from "@/components/ui/item";
 import { PresenceDot } from "@/components/ui/presence-dot";
 import { HelpLabel } from "@/components/ui/help-text";
@@ -63,6 +64,7 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
   const [diff, setDiff] = useState<string>("");
   const [diffLoading, setDiffLoading] = useState(false);
   const [reverting, setReverting] = useState<string | null>(null);
+  const [pendingRevertPath, setPendingRevertPath] = useState<string | null>(null);
   const [busyPr, setBusyPr] = useState(false);
 
   const load = useCallback(async () => {
@@ -110,17 +112,15 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
   }
 
   async function revert(path: string) {
-    if (!window.confirm(`Discard all uncommitted changes to\n${path}?\nThis cannot be undone.`)) {
-      return;
-    }
     setReverting(path);
     try {
       await connectorFileRevert(name, path);
       toast.success("Reverted");
       if (open === path) setOpen(null);
+      setPendingRevertPath(null);
       await load();
     } catch (e) {
-      toast.error(typeof e === "string" ? e : "revert failed");
+      toast.error(typeof e === "string" ? e : "Unable to discard changes. Try again.");
     } finally {
       setReverting(null);
     }
@@ -226,7 +226,7 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
                   aria-label="Discard changes"
                   disabled={reverting === f.path}
                   className="text-removed-400 hover:text-removed-300 disabled:opacity-50 shrink-0"
-                  onClick={() => void revert(f.path)}
+                  onClick={() => setPendingRevertPath(f.path)}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                 </Button>
@@ -245,6 +245,18 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
             </ItemGroup>
           ))}
         </ItemList>
+      )}
+      {pendingRevertPath && (
+        <ConfirmDialog
+          title="Discard uncommitted changes"
+          confirmAction="discard"
+          confirmLabel="Discard changes"
+          busy={reverting === pendingRevertPath}
+          onConfirm={() => void revert(pendingRevertPath)}
+          onClose={() => setPendingRevertPath(null)}
+        >
+          Discard all uncommitted changes to <code className="font-code">{pendingRevertPath}</code>? This cannot be undone.
+        </ConfirmDialog>
       )}
     </div>
   );

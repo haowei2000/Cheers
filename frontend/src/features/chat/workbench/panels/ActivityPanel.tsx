@@ -3,7 +3,8 @@
  * collaborative workstreams. Stack type management lives in Channel Settings.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { Activity, Bot, CircleDot, Plus, Search, SlidersHorizontal, UserRound } from "lucide-react";
 import {
   attachActivityStackItem,
@@ -62,20 +63,28 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   const [filterOpen, setFilterOpen] = useState(false);
   const [creatingStack, setCreatingStack] = useState(false);
   const membersIndex = useMembersIndex(ctx.channelId);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoadError(null);
     try {
       const data = await listActivityStacks(ctx.channelId);
+      if (loadSeqRef.current !== seq) return;
       setSnapshot(data);
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setLoadError(err instanceof Error ? err.message : "Failed to load activity stacks");
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [ctx.channelId]);
 
   useEffect(() => {
+    setSnapshot(null);
+    setLoading(true);
     void load();
   }, [load]);
 
@@ -338,6 +347,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
           <AsyncContent loading={loading && snapshot === null} error={loadError} onRetry={() => void load()}>
             <ActivityStackTopology
               stacks={filteredStacks}
+              allStacks={stacks}
               types={types}
               items={filteredItems}
               links={filteredLinks}
@@ -345,56 +355,103 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
               creatingStack={creatingStack}
               onCloseCreateStack={() => setCreatingStack(false)}
               onCreateStack={async (input) => {
-                await createActivityStack(ctx.channelId, input);
-                await load();
+                try {
+                  await createActivityStack(ctx.channelId, input);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to create stack");
+                  throw err;
+                }
               }}
               onUpdateStack={async (stackId, input) => {
-                await updateActivityStack(ctx.channelId, stackId, input);
-                await load();
+                try {
+                  await updateActivityStack(ctx.channelId, stackId, input);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to update stack");
+                  await load();
+                  throw err;
+                }
               }}
               onDeleteStack={async (stackId) => {
-                await deleteActivityStack(ctx.channelId, stackId);
-                await load();
+                try {
+                  await deleteActivityStack(ctx.channelId, stackId);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to delete stack");
+                  throw err;
+                }
               }}
               onAttachNode={async (stackId, input) => {
-                await attachActivityStackItem(ctx.channelId, stackId, input);
-                await load();
+                try {
+                  await attachActivityStackItem(ctx.channelId, stackId, input);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to add step");
+                  throw err;
+                }
               }}
               onDetachNode={async (stackId, itemId) => {
-                await detachActivityStackItem(ctx.channelId, stackId, itemId);
-                await load();
+                try {
+                  await detachActivityStackItem(ctx.channelId, stackId, itemId);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to remove step");
+                  throw err;
+                }
               }}
               onConnectStacks={async (sourceStackId, targetStackId) => {
-                let sourceItem = items.find((i) => i.stack_id === sourceStackId);
-                if (!sourceItem) {
-                  const srcStack = stacks.find((s) => s.id === sourceStackId);
-                  const res = await attachActivityStackItem(ctx.channelId, sourceStackId, {
-                    node_kind: "note",
-                    target_id: `anchor-${sourceStackId.slice(0, 8)}`,
-                    title_override: srcStack?.title,
-                  });
-                  sourceItem = res.item;
+                const itemStackMap = new Map(items.map((i) => [i.id, i.stack_id]));
+                const alreadyLinked = links.some(
+                  (l) =>
+                    itemStackMap.get(l.source_item_id) === sourceStackId &&
+                    itemStackMap.get(l.target_item_id) === targetStackId,
+                );
+                if (alreadyLinked) {
+                  toast("Stacks are already connected");
+                  return;
                 }
-                let targetItem = items.find((i) => i.stack_id === targetStackId);
-                if (!targetItem) {
-                  const dstStack = stacks.find((s) => s.id === targetStackId);
-                  const res = await attachActivityStackItem(ctx.channelId, targetStackId, {
-                    node_kind: "note",
-                    target_id: `anchor-${targetStackId.slice(0, 8)}`,
-                    title_override: dstStack?.title,
+                try {
+                  let sourceItem = items.find((i) => i.stack_id === sourceStackId);
+                  if (!sourceItem) {
+                    const srcStack = stacks.find((s) => s.id === sourceStackId);
+                    const res = await attachActivityStackItem(ctx.channelId, sourceStackId, {
+                      node_kind: "note",
+                      target_id: `anchor-${sourceStackId.slice(0, 8)}`,
+                      title_override: srcStack?.title,
+                    });
+                    sourceItem = res.item;
+                  }
+                  let targetItem = items.find((i) => i.stack_id === targetStackId);
+                  if (!targetItem) {
+                    const dstStack = stacks.find((s) => s.id === targetStackId);
+                    const res = await attachActivityStackItem(ctx.channelId, targetStackId, {
+                      node_kind: "note",
+                      target_id: `anchor-${targetStackId.slice(0, 8)}`,
+                      title_override: dstStack?.title,
+                    });
+                    targetItem = res.item;
+                  }
+                  await linkActivityStackNodes(ctx.channelId, {
+                    source_item_id: sourceItem.id,
+                    target_item_id: targetItem.id,
+                    relation: "references",
                   });
-                  targetItem = res.item;
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to connect stacks");
+                  await load();
+                  throw err;
                 }
-                await linkActivityStackNodes(ctx.channelId, {
-                  source_item_id: sourceItem.id,
-                  target_item_id: targetItem.id,
-                  relation: "references",
-                });
-                await load();
               }}
               onDeleteLink={async (linkId) => {
-                await unlinkActivityStackNodes(ctx.channelId, linkId);
-                await load();
+                try {
+                  await unlinkActivityStackNodes(ctx.channelId, linkId);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to remove link");
+                  throw err;
+                }
               }}
             />
           </AsyncContent>

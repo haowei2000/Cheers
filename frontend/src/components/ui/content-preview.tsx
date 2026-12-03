@@ -4,6 +4,45 @@ import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { cn } from "@/lib/cn";
 import { notify } from "@/lib/notify";
 import { ActionButton } from "./action-button";
+import { ControlTrigger } from "./control-trigger";
+
+export const DEFAULT_PREVIEW_LIMIT = 12_000;
+
+export interface ExpandableTextProps {
+  text: string;
+  /** Character threshold before collapsing behind an inline expand toggle. */
+  limit?: number;
+  className?: string;
+}
+
+/**
+ * Shared progressive-disclosure text/code block: shows up to `limit` characters
+ * by default and lets users expand or collapse the full content in place.
+ */
+export function ExpandableText({ text, limit = DEFAULT_PREVIEW_LIMIT, className }: ExpandableTextProps) {
+  const [expanded, setExpanded] = useState(false);
+  const isTruncated = text.length > limit;
+  const visible = isTruncated && !expanded
+    ? `${text.slice(0, limit)}\n… preview truncated (${text.length - limit} more characters)`
+    : text;
+
+  return (
+    <div className="space-y-2">
+      <pre className={cn("whitespace-pre-wrap wrap-break-word font-code", className)}>
+        {visible}
+      </pre>
+      {isTruncated && (
+        <ControlTrigger
+          type="button"
+          controlSize="compact"
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? "Show preview only" : `Show full output (${text.length.toLocaleString()} chars)`}
+        </ControlTrigger>
+      )}
+    </div>
+  );
+}
 
 export interface ContentPreviewProps {
   content: string;
@@ -13,6 +52,8 @@ export interface ContentPreviewProps {
   filename?: string;
   copyable?: boolean;
   copyLabel?: string;
+  /** Optional character limit before collapsing long previews with an expand toggle. */
+  previewLimit?: number;
   surface?: "control" | "canvas" | "panel";
   className?: string;
 }
@@ -58,24 +99,30 @@ export function ContentPreview({
   filename,
   copyable = false,
   copyLabel = "Copy content",
+  previewLimit,
   surface = "canvas",
   className,
 }: ContentPreviewProps) {
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const resolvedLang = resolveLanguage(language, filename);
   const isMarkdown = resolvedLang !== undefined && MARKDOWN_LANGS.has(resolvedLang);
+  const isTruncated = previewLimit !== undefined && content.length > previewLimit;
+  const displayContent = isTruncated && !expanded
+    ? `${content.slice(0, previewLimit)}\n… preview truncated (${content.length - previewLimit} more characters)`
+    : content;
 
   const highlightedHtml = useMemo(() => {
     if (isMarkdown) return "";
     try {
       if (resolvedLang && hljs.getLanguage(resolvedLang)) {
-        return hljs.highlight(content, { language: resolvedLang }).value;
+        return hljs.highlight(displayContent, { language: resolvedLang }).value;
       }
-      return hljs.highlightAuto(content).value;
+      return hljs.highlightAuto(displayContent).value;
     } catch {
-      return escapeHtml(content);
+      return escapeHtml(displayContent);
     }
-  }, [content, isMarkdown, resolvedLang]);
+  }, [displayContent, isMarkdown, resolvedLang]);
 
   async function handleCopy() {
     try {
@@ -89,29 +136,41 @@ export function ContentPreview({
 
   if (isMarkdown) {
     return (
-      <div className={cn("rounded-sm p-4", SURFACE_CLASS[surface], className)}>
-        <MarkdownRenderer content={content} />
+      <div className={cn("space-y-2 rounded-sm p-4", SURFACE_CLASS[surface], className)}>
+        <MarkdownRenderer content={displayContent} />
+        {isTruncated && (
+          <ControlTrigger type="button" controlSize="compact" onClick={() => setExpanded((current) => !current)}>
+            {expanded ? "Show preview only" : `Show full output (${content.length.toLocaleString()} chars)`}
+          </ControlTrigger>
+        )}
       </div>
     );
   }
 
   return (
-    <div className={cn("flex items-start gap-2 rounded-sm px-3 py-2", SURFACE_CLASS[surface], className)}>
-      <pre className="m-0 min-w-0 flex-1 overflow-x-auto font-code text-compact leading-reading text-content-primary">
-        <code
-          className={cn("hljs", resolvedLang && `language-${resolvedLang}`)}
-          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
-        />
-      </pre>
-      {copyable && (
-        <ActionButton
-          action="copy"
-          context="resourceCard"
-          accessibleLabel={copied ? "Copied" : copyLabel}
-          controlSize="compact"
-          onClick={() => void handleCopy()}
-          className="shrink-0"
-        />
+    <div className={cn("space-y-2 rounded-sm px-3 py-2", SURFACE_CLASS[surface], className)}>
+      <div className="flex items-start gap-2">
+        <pre className="m-0 min-w-0 flex-1 overflow-x-auto font-code text-compact leading-reading text-content-primary">
+          <code
+            className={cn("hljs", resolvedLang && `language-${resolvedLang}`)}
+            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+          />
+        </pre>
+        {copyable && (
+          <ActionButton
+            action="copy"
+            context="resourceCard"
+            accessibleLabel={copied ? "Copied" : copyLabel}
+            controlSize="compact"
+            onClick={() => void handleCopy()}
+            className="shrink-0"
+          />
+        )}
+      </div>
+      {isTruncated && (
+        <ControlTrigger type="button" controlSize="compact" onClick={() => setExpanded((current) => !current)}>
+          {expanded ? "Show preview only" : `Show full output (${content.length.toLocaleString()} chars)`}
+        </ControlTrigger>
       )}
     </div>
   );

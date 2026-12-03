@@ -375,6 +375,7 @@ export function RemoteWorkspaceDialog({
 }) {
   const [bots, setBots] = useState<WorkspaceBot[] | null>(null);
   const [terminalOpen,setTerminalOpen]=useState(false);
+  const [treeOpen, setTreeOpen] = useState(false);
   const [botId, setBotId] = useState<string | null>(initialBotId ?? null);
   const [cwd, setCwd] = useState("");
   const [entries, setEntries] = useState<WorkspaceEntry[] | null>(null);
@@ -1359,17 +1360,8 @@ export function RemoteWorkspaceDialog({
       })),
   ];
 
-  // Where the browse is: bot, root, scope, branch, machine, and live status. It sits
-  // in the panel body, under the chrome — the chrome band is one shared line for
-  // tabs and actions, and squeezing this in there truncated the host to "stud…"
-  // and pushed the path out of view.
-  const workspaceLocationBar = (
-    <div className="flex h-9 min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-control/80 px-2 font-utility text-compact font-medium">
-      {/* A DropdownSelect, not a native <select>. A native one sizes itself to its
-          LONGEST option — here a display name plus "(no access)" — so in the panel's
-          capped corner it either blew the island open or, constrained, shrank past its
-          own border. The trigger label and the option labels are separate values: the
-          trigger names the bot, the menu keeps why one is unavailable. */}
+  const workspaceIdentityBar = (
+    <div className="flex min-w-0 items-center gap-2 font-utility text-compact font-medium">
       <DropdownSelect
         ariaLabel="Select a bot"
         leading={<Bot className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />}
@@ -1394,32 +1386,54 @@ export function RemoteWorkspaceDialog({
         className="min-w-0 max-w-48 font-utility text-compact font-medium"
         menuClassName="max-w-72"
       />
-            {botId && rootOptions.length > 1 && (
-              <DropdownSelect
-                ariaLabel={`Workspace root: ${root ?? "auto"}`}
-                leading={<FolderTree className="h-3.5 w-3.5 flex-shrink-0 text-content-muted" aria-hidden="true" />}
-                label={root ? basename(root) : "Auto"}
-                value={root ?? ""}
-                options={rootPickerOptions}
-                onSelect={(value) => selectRoot(rootOptions.find((option) => option.path === value) ?? null)}
-                controlSize="compact"
-                controlWidth="content"
-                className="min-w-0 max-w-48 font-utility text-compact font-medium"
-                menuClassName="max-w-96"
-              />
-            )}
-            {botId && sessionId && (
-              <DropdownSelect
-                ariaLabel="Workspace scope"
-                label={scoped ? "Session" : "All roots"}
-                value={scoped ? "session" : "all"}
-                options={[{ value: "session", label: "Current session roots" }, { value: "all", label: "Entire allowed roots" }]}
-                onSelect={(value) => { if ((value === "session") !== scoped) toggleScoped(); }}
-                controlSize="compact"
-                controlWidth="slot"
-                className="shrink-0 font-utility text-compact font-medium"
-              />
-            )}
+      {selectedBot?.host_name && (
+        <span
+          className="flex min-w-0 shrink items-center gap-1 font-utility text-compact font-medium text-content-muted"
+          title={`Browsing ${selectedBot.host_name} — the machine currently serving this bot`}
+        >
+          <span aria-hidden="true" className="text-content-muted/60">·</span>
+          <span className="truncate max-w-48 font-utility text-compact font-medium">{selectedBot.host_name}</span>
+        </span>
+      )}
+      {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-content-muted" aria-label="Loading" />}
+    </div>
+  );
+
+  const hasSecondaryLocationBar =
+    (!!botId && rootOptions.length > 1) ||
+    (!!botId && !!sessionId) ||
+    !!git ||
+    (degraded && !err);
+
+  // Secondary scope/root/git bar when multiple roots, session scope, git, or degraded status apply.
+  const workspaceLocationBar = hasSecondaryLocationBar ? (
+    <div className="flex h-9 min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-control/80 px-2 font-utility text-compact font-medium">
+      {botId && rootOptions.length > 1 && (
+        <DropdownSelect
+          ariaLabel={`Workspace root: ${root ?? "auto"}`}
+          leading={<FolderTree className="h-3.5 w-3.5 flex-shrink-0 text-content-muted" aria-hidden="true" />}
+          label={root ? basename(root) : "Auto"}
+          value={root ?? ""}
+          options={rootPickerOptions}
+          onSelect={(value) => selectRoot(rootOptions.find((option) => option.path === value) ?? null)}
+          controlSize="compact"
+          controlWidth="content"
+          className="min-w-0 max-w-48 font-utility text-compact font-medium"
+          menuClassName="max-w-96"
+        />
+      )}
+      {botId && sessionId && (
+        <DropdownSelect
+          ariaLabel="Workspace scope"
+          label={scoped ? "Session" : "All roots"}
+          value={scoped ? "session" : "all"}
+          options={[{ value: "session", label: "Current session roots" }, { value: "all", label: "Entire allowed roots" }]}
+          onSelect={(value) => { if ((value === "session") !== scoped) toggleScoped(); }}
+          controlSize="compact"
+          controlWidth="slot"
+          className="shrink-0 font-utility text-compact font-medium"
+        />
+      )}
       {git && (
         <span className="flex min-w-0 shrink items-center gap-1 text-content-muted"
           aria-label={`Git: ${git.branch || "detached"}, ${git.entries.length} changes, ${git.ahead ?? 0} ahead, ${git.behind ?? 0} behind`}
@@ -1433,17 +1447,6 @@ export function RemoteWorkspaceDialog({
           ) : null}
         </span>
       )}
-      {/* Which machine, read-only. `allowed_roots` are that host's config, so the
-          workspace below only means anything once you know the machine it is on. */}
-      {selectedBot?.host_name && (
-        <span
-          className="flex min-w-0 shrink items-center gap-1 font-utility text-compact font-medium text-content-muted"
-          title={`Browsing ${selectedBot.host_name} — the machine currently serving this bot`}
-        >
-          <span aria-hidden="true" className="text-content-muted/60">·</span>
-          <span className="truncate max-w-48 font-utility text-compact font-medium">{selectedBot.host_name}</span>
-        </span>
-      )}
       <span className="ml-auto flex shrink-0 items-center gap-2">
         {degraded && !err && (
           <span
@@ -1453,10 +1456,9 @@ export function RemoteWorkspaceDialog({
             Live refresh paused
           </span>
         )}
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-content-muted" aria-label="Loading" />}
       </span>
     </div>
-  );
+  ) : null;
 
   return (
     <>
@@ -1487,7 +1489,8 @@ export function RemoteWorkspaceDialog({
           { id: "history", label: "History", icon: History, selected: leftView === "history", onSelect: () => selectPrimaryView("history") },
         ],
       } : undefined}
-      panelActions={[...(botId?[{id:"terminal",label:terminalOpen?"Return to files":"Open remote terminal",icon:TerminalIcon,priority:"secondary" as const,onSelect:()=>setTerminalOpen(open=>!open),control:<IconButton label={terminalOpen?"Return to files":"Open remote terminal"} controlSize="compact" selected={terminalOpen} onClick={()=>setTerminalOpen(open=>!open)}><TerminalIcon className="h-3.5 w-3.5"/></IconButton>}]:[]),{
+      panelContext={workspaceIdentityBar}
+      panelActions={[...(botId?[{id:"toggle-tree",label:treeOpen?"Collapse files":"Expand files",icon:FolderTree,priority:"secondary" as const,onSelect:()=>setTreeOpen(v=>!v),control:<IconButton label={treeOpen?"Collapse files":"Expand files"} controlSize="compact" selected={treeOpen} onClick={()=>setTreeOpen(v=>!v)}><FolderTree className="h-3.5 w-3.5"/></IconButton>},{id:"terminal",label:terminalOpen?"Return to files":"Open remote terminal",icon:TerminalIcon,priority:"secondary" as const,onSelect:()=>setTerminalOpen(open=>!open),control:<IconButton label={terminalOpen?"Return to files":"Open remote terminal"} controlSize="compact" selected={terminalOpen} onClick={()=>setTerminalOpen(open=>!open)}><TerminalIcon className="h-3.5 w-3.5"/></IconButton>}]:[]),{
         id: "refresh",
         label: "Refresh workspace",
         priority: "secondary",
@@ -1591,7 +1594,8 @@ export function RemoteWorkspaceDialog({
         // Mobile: a full-screen sheet, so stack the panes vertically. Either way the
         // panes fill the remaining body height and keep their own internal scroll.
         <div className="flex flex-1 min-h-0 max-md:flex-col overflow-hidden rounded-sm bg-panel/30">
-          {/* Tree pane */}
+          {/* Collapsible tree pane (collapsed by default) */}
+          {treeOpen && (
             <div className="w-72 max-w-[40%] min-w-[220px] max-md:w-full max-md:max-w-none max-md:min-w-0 max-md:h-2/5 max-md:flex-none overflow-hidden flex flex-col border-r border-control/80 bg-panel/20 max-md:border-r-0 max-md:border-b">
               {/* Files / Changes / History switch — the latter two only for a git repo. */}
               {git && (
@@ -1826,6 +1830,7 @@ export function RemoteWorkspaceDialog({
               </>
             )}
           </div>
+          )}
 
           {/* Viewer / editor / diff pane. The open file's actions sit behind the same
               context surface as the rows; the editor's own text keeps the native menu

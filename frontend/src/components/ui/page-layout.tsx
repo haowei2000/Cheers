@@ -109,7 +109,7 @@ export function PageLayout({
         : undefined;
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas text-content-primary">
-      <div className="shrink-0">
+      <div className="floating-control-surface sticky top-0 z-10 shrink-0">
         <RouteChromeHeader actions={actions}>
           <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-6 py-5 max-md:px-4">
             <ActionButton action="back" context="windowChrome" accessibleLabel="Back to chat" onClick={onBack ?? (() => navigate("/chat"))} />
@@ -124,7 +124,7 @@ export function PageLayout({
                 <HelpLabel help={description}>{title}</HelpLabel>
               </h1>
             )}
-            {actions && <ButtonGroup label={`${title} actions`} className="ml-auto shrink-0">{actions}</ButtonGroup>}
+            {actions && <ButtonGroup label={`${title} actions`} className="ms-auto shrink-0">{actions}</ButtonGroup>}
           </header>
         </RouteChromeHeader>
       </div>
@@ -136,7 +136,7 @@ export function PageLayout({
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
           {subNavigation && <div className="shrink-0">{subNavigation}</div>}
-          <main className="min-h-0 min-w-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain sm:pb-6 sm:pr-1">
+          <main className="min-h-0 min-w-0 sm:flex-1 sm:overflow-y-auto sm:overscroll-contain sm:pb-6 sm:pe-1">
             {children}
           </main>
         </div>

@@ -17,12 +17,16 @@ struct NewWorkspaceSheet: View {
                     TextField("Workspace name", text: $name)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
+                } footer: {
+                    if !canCreate {
+                        Text("Enter a workspace name to create it.")
+                    }
                 }
                     .helpExplanation("You become the owner. Invite people after the workspace is created.")
 
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
             }

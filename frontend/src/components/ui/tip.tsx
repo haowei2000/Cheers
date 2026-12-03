@@ -98,7 +98,7 @@ export function Tip({ content, children, align = "center", label = "More informa
 
   const body = <>
     {trigger}
-    {open && content && <FloatingLayer anchorRef={rootRef} placement="up" align={align} id={id} role="tooltip" className={cn(contrastTooltipSurfaceClasses, "max-w-[230px] font-normal")}>
+    {open && content && <FloatingLayer anchorRef={rootRef} placement="up" align={align} layer="tooltip" id={id} role="tooltip" className={cn(contrastTooltipSurfaceClasses, "max-w-[230px] font-normal")}>
       {content}
     </FloatingLayer>}
   </>;

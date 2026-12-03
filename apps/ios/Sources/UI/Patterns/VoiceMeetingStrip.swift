@@ -9,7 +9,7 @@ struct VoiceMeetingStrip: View {
             HStack(spacing: 10) {
                 Image(systemName: voice.isConnected ? "waveform" : "waveform.circle")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(voice.isConnected ? Color.green : Color.accentColor)
+                    .foregroundStyle(voice.isConnected ? Theme.online : Theme.accent)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(voice.isConnected ? "Voice meeting in progress" : "Voice meeting")
@@ -73,7 +73,7 @@ struct VoiceMeetingStrip: View {
             if let error = voice.errorMessage {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Theme.danger)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

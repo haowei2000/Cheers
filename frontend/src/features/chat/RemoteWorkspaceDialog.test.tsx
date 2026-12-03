@@ -49,15 +49,12 @@ describe("RemoteWorkspaceDialog gestures", () => {
     expect(source.match(/useContextSurface\(/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("keeps refresh in the panel chrome and the location in the panel body", () => {
-    // The chrome band is one shared line for tabs and actions; bot, root, branch,
-    // host, and path used to be squeezed into it and truncated to nothing.
-    expect(source).not.toContain("panelContext=");
-    expect(source).not.toContain("FloatingPanelContextPortal");
-    expect(source).toContain("{workspaceLocationBar}");
+  it("places bot/host identity in panel chrome and keeps the file tree collapsible (collapsed by default)", () => {
+    expect(source).toContain("panelContext={workspaceIdentityBar}");
+    expect(source).toContain('id:"toggle-tree"');
+    expect(source).toContain("const [treeOpen, setTreeOpen] = useState(false)");
     expect(source).toContain("<WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} />");
     expect(source).toContain('id: "refresh"');
-    expect(source).not.toContain("Hide file tree");
     expect(source).not.toContain('title="Refresh"');
   });
 });

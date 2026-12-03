@@ -145,28 +145,24 @@ struct ApprovalSheetView: View {
             }
         } actions: {
             HStack(spacing: 12) {
-                Button("Deny", role: .destructive) {
+                CheersButton(
+                    title: "Deny",
+                    variant: .destructive,
+                    isDisabled: busy,
+                    fullWidth: true
+                ) {
                     Task { await resolve(with: denyOptionId) }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .disabled(busy)
 
-                Button {
+                CheersButton(
+                    title: "Approve",
+                    variant: .primary,
+                    isLoading: busy,
+                    isDisabled: selectedOptionId == nil,
+                    fullWidth: true
+                ) {
                     showApprovalConfirm = true
-                } label: {
-                    if busy {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Text("Approve")
-                            .frame(maxWidth: .infinity)
-                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(busy || selectedOptionId == nil)
             }
         }
         .onAppear {

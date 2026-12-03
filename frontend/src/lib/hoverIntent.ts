@@ -197,7 +197,9 @@ export function whenPointerRests(
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
       stop();
-      if (element.isConnected) run();
+      if (!element.isConnected || !pointerIsAsking()) return;
+      if (waypoint && !covers(element, waypoint.x, waypoint.y)) return;
+      run();
     }, restMs);
   };
 

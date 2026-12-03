@@ -252,9 +252,39 @@ describe("BotTracePanel disclosure labels", () => {
     );
 
     expect(markup).toContain("MCP login required");
-    // The row still tells the operator what to do, without inventing a name.
     expect(markup).toContain("Log in to the Cheers MCP server");
     expect(markup).not.toContain("mcp login cheers");
+  });
+
+  it("strips trailing call/turn uuid suffix from mcp_startup tool_call_id", () => {
+    const withSuffix: TraceEvent = {
+      v: 1,
+      id: "mcp-err-3",
+      event_id: "mcp-err-3",
+      msg_id: "message-1",
+      channel_id: "channel-1",
+      trace_seq: 1,
+      kind: "trace",
+      phase: "tool_call",
+      tool_call_id: "mcp_startup.cheers-8b78a0231c4b454abf4fe49e83fba1ec.cf5456fa-a113-4b0a-adde-667adc9d5c14",
+      status: "failed",
+      is_terminal: true,
+      created_at: "2026-08-17T03:39:46Z",
+      data: { content: [{ content: { text: "mcp_startup failed" } }] },
+    };
+
+    const markup = renderToStaticMarkup(
+      <BotTracePanel
+        channelId="channel-1"
+        msgId="message-1"
+        liveEvents={[withSuffix]}
+        expanded
+        showToggle={false}
+      />,
+    );
+
+    expect(markup).toContain("mcp login cheers-8b78a0231c4b454abf4fe49e83fba1ec");
+    expect(markup).not.toContain("cf5456fa-a113-4b0a-adde-667adc9d5c14");
   });
 });
 

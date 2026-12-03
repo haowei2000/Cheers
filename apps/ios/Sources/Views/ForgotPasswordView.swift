@@ -35,17 +35,18 @@ struct ForgotPasswordView: View {
                     }
                         .helpExplanation("We'll email a one-time code. This never reveals whether the address is registered.")
                     if let errorText {
-                        Section { Text(errorText).foregroundStyle(Theme.danger) }
+                        Section { CheersBanner(severity: .error, message: errorText) }
                     }
                     Section {
-                        Button {
+                        CheersButton(
+                            title: "Send reset code",
+                            variant: .primary,
+                            isLoading: isBusy,
+                            isDisabled: email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                            fullWidth: true
+                        ) {
                             Task { await send() }
-                        } label: {
-                            if isBusy { ProgressView() } else { Text("Send reset code") }
                         }
-                        .disabled(isBusy || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
                     }
                 }
             }
@@ -118,21 +119,34 @@ struct ResetPasswordView: View {
                             .textContentType(.oneTimeCode)
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
-                        SecureField("New password (12+ chars)", text: $password)
+                        CheersSecureField(title: "New password (12+ chars)", text: $password)
                             .textContentType(.newPassword)
-                        SecureField("Confirm password", text: $confirm)
+                        CheersSecureField(title: "Confirm password", text: $confirm)
                             .textContentType(.newPassword)
+                    } footer: {
+                        if !password.isEmpty && password.count < 12 {
+                            Text("Password must be at least 12 characters.")
+                                .foregroundStyle(Theme.danger)
+                        } else if !confirm.isEmpty && password != confirm {
+                            Text("Passwords do not match.")
+                                .foregroundStyle(Theme.danger)
+                        } else {
+                            Text("Enter the reset code and choose a password of at least 12 characters.")
+                        }
                     }
                     if let errorText {
-                        Section { Text(errorText).foregroundStyle(Theme.danger) }
+                        Section { CheersBanner(severity: .error, message: errorText) }
                     }
                     Section {
-                        Button {
+                        CheersButton(
+                            title: "Set new password",
+                            variant: .primary,
+                            isLoading: isBusy,
+                            isDisabled: !canSubmit,
+                            fullWidth: true
+                        ) {
                             Task { await submit() }
-                        } label: {
-                            if isBusy { ProgressView() } else { Text("Set new password") }
                         }
-                        .disabled(!canSubmit || isBusy)
                     }
                 }
             }

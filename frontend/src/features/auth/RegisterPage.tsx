@@ -113,7 +113,7 @@ export default function RegisterPage() {
     // Username + code presence is already enforced by the disabled submit button;
     // this stays as a defensive backstop.
     if (!form.username.trim() || !form.code.trim()) {
-      toast.error("Enter your username and the verification code we emailed you");
+      toast.error("Enter your username and the verification code emailed to you");
       return;
     }
     setErrors({});

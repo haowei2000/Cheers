@@ -80,6 +80,14 @@
 		CE1000000000000000000001 /* ServerIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1000000000000000000011 /* ServerIdentity.swift */; };
 		CE1000000000000000000002 /* ReleaseReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1000000000000000000012 /* ReleaseReadinessTests.swift */; };
 		CE1000000000000000000003 /* AuthenticationAccessibilityUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1000000000000000000013 /* AuthenticationAccessibilityUITests.swift */; };
+		CE0000000000000000000701 /* CheersButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000711 /* CheersButton.swift */; };
+		CE0000000000000000000702 /* CheersBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000712 /* CheersBadge.swift */; };
+		CE0000000000000000000703 /* CheersSecureField.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000713 /* CheersSecureField.swift */; };
+		CE0000000000000000000704 /* CheersBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000714 /* CheersBanner.swift */; };
+		CE0000000000000000000705 /* CheersInlineConfirm.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000715 /* CheersInlineConfirm.swift */; };
+		CE0000000000000000000706 /* UiPyramidGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000716 /* UiPyramidGalleryView.swift */; };
+		CE0000000000000000000707 /* CheersAuthFormTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000717 /* CheersAuthFormTemplate.swift */; };
+		CE0000000000000000000708 /* CheersSettingsListTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000718 /* CheersSettingsListTemplate.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -176,6 +184,14 @@
 		CE1000000000000000000013 /* AuthenticationAccessibilityUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthenticationAccessibilityUITests.swift; sourceTree = "<group>"; };
 		CE1000000000000000000014 /* CheersTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CheersTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		CE1000000000000000000015 /* CheersUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CheersUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		CE0000000000000000000711 /* CheersButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersButton.swift; sourceTree = "<group>"; };
+		CE0000000000000000000712 /* CheersBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersBadge.swift; sourceTree = "<group>"; };
+		CE0000000000000000000713 /* CheersSecureField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersSecureField.swift; sourceTree = "<group>"; };
+		CE0000000000000000000714 /* CheersBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersBanner.swift; sourceTree = "<group>"; };
+		CE0000000000000000000715 /* CheersInlineConfirm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersInlineConfirm.swift; sourceTree = "<group>"; };
+		CE0000000000000000000716 /* UiPyramidGalleryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiPyramidGalleryView.swift; sourceTree = "<group>"; };
+		CE0000000000000000000717 /* CheersAuthFormTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersAuthFormTemplate.swift; sourceTree = "<group>"; };
+		CE0000000000000000000718 /* CheersSettingsListTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersSettingsListTemplate.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -242,15 +258,79 @@
 				CE0000000000000000000305 /* Models */,
 				CE0000000000000000000306 /* Networking */,
 				CE0000000000000000000307 /* State */,
+				CE0000000000000000000720 /* UI */,
 				CE0000000000000000000308 /* Views */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
 		};
-		CE0000000000000000000304 /* Support */ = {
+		CE0000000000000000000720 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				CE0000000000000000000724 /* Foundations */,
+				CE0000000000000000000721 /* Primitives */,
+				CE0000000000000000000722 /* Components */,
+				CE0000000000000000000723 /* Patterns */,
+				CE0000000000000000000725 /* Templates */,
+				CE0000000000000000000716 /* UiPyramidGalleryView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		CE0000000000000000000724 /* Foundations */ = {
 			isa = PBXGroup;
 			children = (
 				CE0000000000000000000102 /* Theme.swift */,
+			);
+			path = Foundations;
+			sourceTree = "<group>";
+		};
+		CE0000000000000000000725 /* Templates */ = {
+			isa = PBXGroup;
+			children = (
+				CE0000000000000000000717 /* CheersAuthFormTemplate.swift */,
+				CE0000000000000000000718 /* CheersSettingsListTemplate.swift */,
+			);
+			path = Templates;
+			sourceTree = "<group>";
+		};
+		CE0000000000000000000721 /* Primitives */ = {
+			isa = PBXGroup;
+			children = (
+				CE000000000000000000010A /* AvatarView.swift */,
+				CE0000000000000000000711 /* CheersButton.swift */,
+				CE0000000000000000000712 /* CheersBadge.swift */,
+				CE0000000000000000000713 /* CheersSecureField.swift */,
+			);
+			path = Primitives;
+			sourceTree = "<group>";
+		};
+		CE0000000000000000000722 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				CE0000000000000000000119 /* ShellComponents.swift */,
+				CE0000000000000000000714 /* CheersBanner.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		CE0000000000000000000723 /* Patterns */ = {
+			isa = PBXGroup;
+			children = (
+				CE000000000000000000011D /* ApprovalCardView.swift */,
+				CE0000000000000000000441 /* AuthRequiredCardView.swift */,
+				CE0000000000000000000453 /* BotTracePanelView.swift */,
+				CE0000000000000000000715 /* CheersInlineConfirm.swift */,
+				CE0000000000000000000610 /* ElicitationCardView.swift */,
+				CE0000000000000000000415 /* TaskClaimConfirmationFooter.swift */,
+				CE0000000000000000000413 /* VoiceMeetingStrip.swift */,
+			);
+			path = Patterns;
+			sourceTree = "<group>";
+		};
+		CE0000000000000000000304 /* Support */ = {
+			isa = PBXGroup;
+			children = (
 				CE1000000000000000000011 /* ServerIdentity.swift */,
 				CE0000000000000000000103 /* KeychainStore.swift */,
 				CE000000000000000000011F /* PushRouter.swift */,
@@ -300,7 +380,6 @@
 		CE0000000000000000000308 /* Views */ = {
 			isa = PBXGroup;
 			children = (
-				CE000000000000000000010A /* AvatarView.swift */,
 				CE000000000000000000010B /* LoginView.swift */,
 				CE0000000000000000000421 /* RegisterView.swift */,
 				CE0000000000000000000427 /* ForgotPasswordView.swift */,
@@ -318,7 +397,6 @@
 				CE0000000000000000000124 /* WorkbenchSheet.swift */,
 				CE0000000000000000000122 /* ChannelSettingsSheet.swift */,
 				CE0000000000000000000121 /* MembersSheet.swift */,
-				CE0000000000000000000119 /* ShellComponents.swift */,
 				CE000000000000000000011A /* PlaceholderScreens.swift */,
 				CE000000000000000000011B /* ActivityView.swift */,
 				CE000000000000000000011C /* AgentsView.swift */,
@@ -327,18 +405,12 @@
 				CE0000000000000000000422 /* TwoFactorSettingsView.swift */,
 				CE0000000000000000000426 /* PasskeySettingsView.swift */,
 				CE0000000000000000000600 /* StepUpSheet.swift */,
-				CE0000000000000000000610 /* ElicitationCardView.swift */,
 				CE0000000000000000000630 /* ScheduledMessagesView.swift */,
 				CE0000000000000000000640 /* BotAccessView.swift */,
 				CE0000000000000000000650 /* A2UILensView.swift */,
 				CE0000000000000000000423 /* NewWorkspaceSheet.swift */,
-				CE000000000000000000011D /* ApprovalCardView.swift */,
-				CE0000000000000000000453 /* BotTracePanelView.swift */,
-				CE0000000000000000000441 /* AuthRequiredCardView.swift */,
 				CE000000000000000000011E /* ApprovalSheetView.swift */,
 				CE0000000000000000000460 /* PushApprovalLoader.swift */,
-				CE0000000000000000000413 /* VoiceMeetingStrip.swift */,
-				CE0000000000000000000415 /* TaskClaimConfirmationFooter.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -565,6 +637,14 @@
 				CE0000000000000000000410 /* VoiceRoomModel.swift in Sources */,
 				CE0000000000000000000412 /* VoiceMeetingStrip.swift in Sources */,
 				CE0000000000000000000414 /* TaskClaimConfirmationFooter.swift in Sources */,
+				CE0000000000000000000701 /* CheersButton.swift in Sources */,
+				CE0000000000000000000702 /* CheersBadge.swift in Sources */,
+				CE0000000000000000000703 /* CheersSecureField.swift in Sources */,
+				CE0000000000000000000704 /* CheersBanner.swift in Sources */,
+				CE0000000000000000000705 /* CheersInlineConfirm.swift in Sources */,
+				CE0000000000000000000706 /* UiPyramidGalleryView.swift in Sources */,
+				CE0000000000000000000707 /* CheersAuthFormTemplate.swift in Sources */,
+				CE0000000000000000000708 /* CheersSettingsListTemplate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -668,7 +748,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = app.cheers.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -694,7 +774,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = app.cheers.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "$(IOS_PROVISIONING_PROFILE_NAME)";

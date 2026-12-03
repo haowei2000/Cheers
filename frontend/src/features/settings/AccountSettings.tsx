@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
+import { OAUTH_PROVIDERS, oauthProviderLabel } from "@/features/auth/oauthProviders";
 import {
   changePassword,
   deleteAccount,
@@ -354,24 +355,21 @@ export function SignOutAction({ onSignOut }: { onSignOut: () => Promise<void> })
 }
 
 function providerLabel(provider: ExternalIdentityStatus["provider"]): string {
-  return provider === "apple" ? "Apple" : provider === "github" ? "GitHub" : "Google";
+  return oauthProviderLabel(provider);
 }
 
 export function ExternalIdentitiesCard() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedProvider = ["google", "github"].includes(
-    searchParams.get("link_provider") ?? ""
+  const rawLinkProvider = searchParams.get("link_provider") ?? "";
+  const requestedProvider = OAUTH_PROVIDERS.some(
+    (p) => p.supportsWebLink && p.id === rawLinkProvider
   )
-    ? (searchParams.get("link_provider") as "google" | "github")
+    ? (rawLinkProvider as "google" | "github")
     : null;
   const identities = useQuery({
     queryKey: queryKeys.externalIdentities,
-    queryFn: () => Promise.all([
-      getExternalIdentity("apple"),
-      getExternalIdentity("google"),
-      getExternalIdentity("github"),
-    ]),
+    queryFn: () => Promise.all(OAUTH_PROVIDERS.map((p) => getExternalIdentity(p.id))),
   });
   const [linkingProvider, setLinkingProvider] = useState<"google" | "github" | null>(null);
   const [unlinkTarget, setUnlinkTarget] = useState<ExternalIdentityStatus | null>(null);

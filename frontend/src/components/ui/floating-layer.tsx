@@ -41,10 +41,18 @@ function resolvePlacement(
  * opened on a row near the composer), and `maxHeight` is clamped to the
  * remaining viewport so the panel scrolls instead of spilling off-screen.
  */
+export type FloatingLayerKind = "popover" | "tooltip";
+
+const FLOATING_LAYER_Z: Record<FloatingLayerKind, string> = {
+  popover: "z-80",
+  tooltip: "z-120",
+};
+
 export function FloatingLayer({
   anchorRef,
   placement = "down",
   align = "start",
+  layer = "popover",
   className,
   children,
   id,
@@ -57,6 +65,8 @@ export function FloatingLayer({
   anchorRef: RefObject<HTMLElement | null>;
   placement?: Placement;
   align?: Align;
+  /** Stacking tier: popovers sit at z-80 (or z-105 inside a modal dialog); tooltips always sit at z-120. */
+  layer?: FloatingLayerKind;
   className?: string;
   children: ReactNode;
   id?: string;
@@ -109,6 +119,10 @@ export function FloatingLayer({
   }, [align, anchorRef, placement]);
 
   if (!style) return null;
+  const insideModal =
+    layer === "popover" &&
+    Boolean(anchorRef.current?.closest('[role="dialog"], [aria-modal="true"]'));
+  const layerZ = insideModal ? "z-105" : FLOATING_LAYER_Z[layer];
   return createPortal(
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Portal stops inside pointer presses from reaching document outside-dismiss handlers.
     <div
@@ -121,7 +135,7 @@ export function FloatingLayer({
       onMouseLeave={onMouseLeave}
       onFocus={onFocus}
       onBlur={onBlur}
-      className={cn("z-100", className)}
+      className={cn(layerZ, className)}
     >
       {children}
     </div>,

@@ -100,7 +100,7 @@ for (const item of contract.itemKinds) {
 
 const registryFiles = {
   web: "frontend/src/components/ui/presentation.tsx",
-  ios: "apps/ios/Sources/Views/ShellComponents.swift",
+  ios: "apps/ios/Sources/UI/Components/ShellComponents.swift",
   android: "apps/android/app/src/main/java/com/cheers/android/ui/components/ItemSystem.kt"
 };
 
@@ -256,7 +256,7 @@ for (const file of webFiles.filter(({ path: file }) => file.includes(`${path.sep
   }
 }
 
-const iosItemPrimitiveSource = await readFile(path.join(root, "apps/ios/Sources/Views/ShellComponents.swift"), "utf8");
+const iosItemPrimitiveSource = await readFile(path.join(root, "apps/ios/Sources/UI/Components/ShellComponents.swift"), "utf8");
 for (const primitive of [
   "CheersItemRow",
   "CheersItemButton",
@@ -268,6 +268,89 @@ for (const primitive of [
   "CheersDiffLineItem",
 ]) {
   if (!iosItemPrimitiveSource.includes(`struct ${primitive}`)) fail(`iOS item primitive ${primitive} is not registered`);
+}
+
+// Enforce iOS UI Pyramid hygiene across all Views/*.swift:
+// no raw SecureField, no raw danger-colored error labels, no raw .red/.green/.orange,
+// and no Dynamic Type caps.
+const iosViewsDir = path.join(root, "apps/ios/Sources/Views");
+const iosViewNames = (await readdir(iosViewsDir)).filter((name) => name.endsWith(".swift")).sort();
+for (const name of iosViewNames) {
+  const filePath = path.join(iosViewsDir, name);
+  const rel = path.relative(root, filePath);
+  const source = await readFile(filePath, "utf8");
+  const lines = source.split("\n");
+  lines.forEach((lineText, idx) => {
+    const lineNo = idx + 1;
+    if (/(?<!Cheers)SecureField\s*\(/.test(lineText)) {
+      fail(`${rel}:${lineNo} uses raw SecureField; use CheersSecureField`);
+    }
+    if (/Text\(error\w*\).*Theme\.danger/.test(lineText)) {
+      fail(`${rel}:${lineNo} renders raw error Text; use CheersBanner`);
+    }
+    if (/\.foregroundStyle\(\.(red|green|orange)\)|Color\.(red|green|orange)\b/.test(lineText)) {
+      fail(`${rel}:${lineNo} uses raw color literal; use Theme.danger/online/warning`);
+    }
+    if (/\.dynamicTypeSize\(\.\.\./.test(lineText)) {
+      fail(`${rel}:${lineNo} caps Dynamic Type size; allow full accessibility scaling`);
+    }
+    if (/\.presentationDetents\(\s*\[\s*\.medium\s*\]\s*\)/.test(lineText)) {
+      fail(`${rel}:${lineNo} locks sheet to .presentationDetents([.medium]); include .large so dynamic content can expand`);
+    }
+  });
+}
+
+// Enforce Web/macOS rule: no native browser confirm/alert/prompt calls in feature/user views.
+for (const file of webFiles) {
+  const rel = path.relative(root, file.path);
+  if (!rel.startsWith("frontend/src/features/") && !rel.startsWith("frontend/src/components/user/")) continue;
+  if (rel.endsWith(".test.tsx") || rel.endsWith(".test.ts")) continue;
+  const hasLocalConfirm = /\bfunction\s+confirm\b|\basync\s+confirm\s*\(/.test(file.source);
+  const lines = file.source.split("\n");
+  lines.forEach((lineText, idx) => {
+    const trimmed = lineText.trim();
+    if (trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*") || trimmed.startsWith("{/*")) return;
+    if (/\bwindow\.(confirm|alert|prompt)\s*\(/.test(lineText)) {
+      fail(`${rel}:${idx + 1} uses native browser dialog; use ConfirmDialog or Dialog`);
+      return;
+    }
+    if (!hasLocalConfirm && /(?<!function\s)(?<!\.)\b(confirm|alert|prompt)\s*\(/.test(lineText)) {
+      fail(`${rel}:${idx + 1} uses native browser dialog; use ConfirmDialog or Dialog`);
+    }
+  });
+}
+
+// Enforce Web/macOS adaptive-sizing guardrails:
+// 1. FloatingPanel must expose expand-panel preset and autoFit content sizing.
+// 2. ContentPreview must export shared ExpandableText progressive-disclosure primitive.
+// 3. BotTracePanel detail views must not trap expanding outputs inside nested max-h-32/56/64 boxes.
+const floatingPanelSource = await readFile(path.join(root, "frontend/src/components/ui/floating-panel.tsx"), "utf8");
+if (!floatingPanelSource.includes('"expand-panel"') || !floatingPanelSource.includes("autoFit")) {
+  fail("frontend/src/components/ui/floating-panel.tsx must expose expand-panel and autoFit for growing content");
+}
+const contentPreviewSource = await readFile(path.join(root, "frontend/src/components/ui/content-preview.tsx"), "utf8");
+if (!contentPreviewSource.includes("export function ExpandableText")) {
+  fail("frontend/src/components/ui/content-preview.tsx must export the shared ExpandableText primitive");
+}
+const botTraceSource = await readFile(path.join(root, "frontend/src/features/chat/BotTracePanel.tsx"), "utf8");
+if (/\bmax-h-(?:32|56|64)\b/.test(botTraceSource)) {
+  fail("frontend/src/features/chat/BotTracePanel.tsx uses nested max-h-32/56/64 scroll boxes; let the parent inspector scroll and provide inline expand");
+}
+const iosThemeSource = await readFile(path.join(root, "apps/ios/Sources/UI/Foundations/Theme.swift"), "utf8");
+if (!iosThemeSource.includes("func cheersSheetDetents")) {
+  fail("apps/ios/Sources/UI/Foundations/Theme.swift must define the shared cheersSheetDetents modifier");
+}
+const floatingLayerSource = await readFile(path.join(root, "frontend/src/components/ui/floating-layer.tsx"), "utf8");
+if (!floatingLayerSource.includes("FLOATING_LAYER_Z")) {
+  fail("frontend/src/components/ui/floating-layer.tsx must define FLOATING_LAYER_Z tiers for popover vs tooltip");
+}
+for (const file of webFiles.filter(({ path: filePath }) => filePath.includes(`${path.sep}features${path.sep}`))) {
+  for (const match of file.source.matchAll(/<PopoverPanel\b[\s\S]{0,220}?className="([^"]*)"/g)) {
+    if (/\bz-\d+\b/.test(match[1])) {
+      const line = file.source.slice(0, match.index).split("\n").length;
+      fail(`${path.relative(root, file.path)}:${line} overrides PopoverPanel z-index; let FloatingLayer own the z-tier`);
+    }
+  }
 }
 
 // A conservative regression scan for rows assembled directly in map callbacks.

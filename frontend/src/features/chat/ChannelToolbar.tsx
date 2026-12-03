@@ -227,7 +227,7 @@ export function ChannelToolbar(props: Props) {
           <PopoverPanel
             placement="down"
             align="end"
-            className="z-50 w-72 max-h-[70vh] overflow-y-auto p-1"
+            className="w-72 max-h-[70vh] overflow-y-auto p-1"
           >
             <div
               ref={panelsMenuRef}

@@ -7,6 +7,7 @@ enum PushDestination: Equatable {
     case channel(String)
     case approval(channelId: String, requestId: String)
     case activity
+    case notificationSettings
 }
 
 /// OS push bridge (docs/arch/MOBILE_APP_DESIGN.md §5.4), following the HIG:
@@ -60,7 +61,7 @@ final class PushRouter: NSObject {
         configuredAuth = true
 
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+        center.requestAuthorization(options: [.alert, .sound, .badge, .providesAppNotificationSettings]) { granted, _ in
             guard granted else { return }
             Task { @MainActor in
                 UIApplication.shared.registerForRemoteNotifications()
@@ -206,6 +207,17 @@ extension PushRouter: UNUserNotificationCenterDelegate {
         completionHandler()
         Task { @MainActor in
             PushRouter.shared.handleResponse(action: action, cheers: cheers)
+        }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        openSettingsFor notification: UNNotification?
+    ) {
+        // Declared via `.providesAppNotificationSettings` so iOS System Settings
+        // links directly back into Cheers notification management.
+        Task { @MainActor in
+            PushRouter.shared.navigate(.notificationSettings)
         }
     }
 
