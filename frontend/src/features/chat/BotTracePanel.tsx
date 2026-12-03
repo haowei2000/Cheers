@@ -165,10 +165,12 @@ function eventMeta(e: TraceEvent): EventVisual {
 export function mcpStartupServer(e: TraceEvent): string | null {
   const id = e.tool_call_id ?? "";
   if (!id.startsWith("mcp_startup.")) return null;
-  return id.slice("mcp_startup.".length) || null;
+  const rest = id.slice("mcp_startup.".length);
+  return rest.split(".")[0] || null;
 }
 
 export function isMcpStartupError(e: TraceEvent): boolean {
+  if (e.status && e.status !== "failed") return false;
   if (e.tool_call_id?.startsWith("mcp_startup.")) return true;
   const data = asRecord(e.data);
   if (!data) return false;
