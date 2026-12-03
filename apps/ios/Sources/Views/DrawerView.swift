@@ -95,7 +95,6 @@ struct DrawerView: View {
         ) { row in
             Task { await leave(row) }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .onChange(of: showSearch) { _, presented in
             if !presented {
                 query = ""

@@ -557,7 +557,7 @@ private struct TraceDetailView: View {
                         entry.statusLabel,
                         systemImage: entry.status == "failed" ? "xmark.circle" : statusSymbol
                     )
-                    .foregroundStyle(entry.status == "failed" ? Color.red : Color.secondary)
+                    .foregroundStyle(entry.status == "failed" ? Theme.danger : Theme.textSecondary)
                 }
                 if let duration = entry.durationLabel {
                     LabeledContent("Duration", value: duration)

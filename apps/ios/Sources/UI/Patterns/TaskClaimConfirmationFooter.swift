@@ -200,7 +200,7 @@ struct TaskClaimManagementSheet: View {
                 if let errorText {
                     Section {
                         Label(errorText, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.danger)
                     }
                 }
             }

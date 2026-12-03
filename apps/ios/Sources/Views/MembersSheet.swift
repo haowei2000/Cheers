@@ -149,10 +149,11 @@ struct MembersSheet: View {
                         .fill(Theme.online)
                         .frame(width: 10, height: 10)
                         .overlay(Circle().stroke(Theme.bgSurface, lineWidth: 2))
+                        .accessibilityLabel(Text("Online"))
                 }
             }.opacity(member.isPending ? 0.5 : 1)),
-            criticalStatus: member.isPending ? AnyView(Text("PENDING").font(.caption2.bold()).foregroundStyle(Theme.warning)) : nil,
-            status: member.isBot ? AnyView(Text("BOT").font(.caption2.bold()).foregroundStyle(Theme.botBadgeText)) : nil,
+            criticalStatus: member.isPending ? AnyView(CheersBadge(text: "PENDING", tone: .warning)) : nil,
+            status: member.isBot ? AnyView(CheersBadge(text: "BOT", tone: .neutral)) : (member.isOnline == true ? AnyView(CheersBadge(text: "ONLINE", tone: .success)) : nil),
             actions: AnyView(rowMenu(member))
         ))
     }
@@ -300,10 +301,10 @@ struct InviteSheet: View {
     private var directInvite: some View {
         List {
             if let errorText {
-                Section { Label(errorText, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                Section { Label(errorText, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger) }
             }
             if let notice {
-                Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(.green) }
+                Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(Theme.online) }
             }
             if query.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
                 Section {
@@ -395,10 +396,10 @@ struct InviteSheet: View {
     private var linkInvite: some View {
         List {
             if let errorText {
-                Section { Label(errorText, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                Section { Label(errorText, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger) }
             }
             if let notice {
-                Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(.green) }
+                Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(Theme.online) }
             }
             if channel.channelType != "public" {
                 Section { infoText("Invite links only work for public channels — a bearer link must never be a back door into a private one.") }
@@ -435,24 +436,27 @@ struct InviteSheet: View {
                 ShareLink(item: inviteURL(link)) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.subheadline.weight(.semibold))
-                        .frame(width: 44, height: 36)
+                        .frame(width: Theme.hitMin, height: Theme.hitMin)
                 }
+                .accessibilityLabel("Share invite link")
                 Button {
                     UIPasteboard.general.string = inviteURL(link)
                     notice = "Link copied"
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.subheadline.weight(.semibold))
-                        .frame(width: 44, height: 36)
+                        .frame(width: Theme.hitMin, height: Theme.hitMin)
                 }
+                .accessibilityLabel("Copy invite link")
                 Button {
                     Task { await revoke(link) }
                 } label: {
                     Image(systemName: "trash")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.red)
-                        .frame(width: 44, height: 36)
+                        .foregroundStyle(Theme.danger)
+                        .frame(width: Theme.hitMin, height: Theme.hitMin)
                 }
+                .accessibilityLabel("Revoke invite link")
             })
         ))
     }

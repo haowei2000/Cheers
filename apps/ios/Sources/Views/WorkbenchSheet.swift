@@ -951,7 +951,7 @@ private struct RawFileEditor: View {
                     if let status {
                         Text(status)
                             .font(.caption)
-                            .foregroundStyle(showConflict ? Color.orange : .secondary)
+                            .foregroundStyle(showConflict ? Theme.warning : Theme.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(Theme.bgRaised)
@@ -1048,7 +1048,7 @@ private struct FileContentView: View {
                         if let statusText {
                             Text(statusText)
                                 .font(.caption)
-                                .foregroundStyle(showConflict ? Color.orange : .secondary)
+                                .foregroundStyle(showConflict ? Theme.warning : Theme.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .background(Theme.bgRaised)
@@ -2142,7 +2142,7 @@ struct RemoteWorkspaceSheet: View {
                         .helpExplanation("Add it to context so an authorized agent can read it on demand.")
                 }
             }
-            if let errorText { Text(errorText).font(.caption).foregroundStyle(.red).padding(.horizontal) }
+            if let errorText { Text(errorText).font(.caption).foregroundStyle(Theme.danger).padding(.horizontal) }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -2598,9 +2598,9 @@ private struct GitPatchView: View {
             Section {
                 HStack {
                     Label("+\(additions)", systemImage: "plus")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.online)
                     Label("−\(deletions)", systemImage: "minus")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.danger)
                     Spacer()
                     Text("\(lines.count) lines").foregroundStyle(.secondary)
                 }

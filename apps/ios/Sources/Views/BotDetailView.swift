@@ -49,6 +49,7 @@ struct BotDetailView: View {
                                 .fill(bot.online ? Theme.online : Theme.textFaint)
                                 .frame(width: 12, height: 12)
                                 .overlay(Circle().stroke(Theme.bgSurface, lineWidth: 2))
+                                .accessibilityLabel(bot.online ? Text("Online") : Text("Offline"))
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             if canManage {

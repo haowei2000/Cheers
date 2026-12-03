@@ -46,7 +46,7 @@ struct ChannelSettingsSheet: View {
                 if let errorText {
                     Section {
                         Label(errorText, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.danger)
                     }
                 }
                 Section("General") {
@@ -152,7 +152,7 @@ struct ChannelSettingsSheet: View {
                 } label: {
                     Label("Delete channel", systemImage: "trash")
                 }
-                .foregroundStyle(.red)
+                .foregroundStyle(Theme.danger)
             }
         }
     }

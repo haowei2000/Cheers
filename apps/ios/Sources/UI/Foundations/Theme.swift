@@ -67,10 +67,10 @@ enum Theme {
     // Resolve a complete Text to one face instead of allowing per-glyph CJK
     // fallback, which mixes metrics and makes Chinese look vertically uneven.
     static let displayFont = Font.custom("SourceSerif4Display-Semibold", size: 34, relativeTo: .largeTitle)
-    // The serif has a larger perceived x-height than the utility sans at the
-    // same nominal size. Keep reading copy compact while retaining Dynamic Type.
-    static let readingFont = Font.custom("SourceSerif4-Regular", size: 16, relativeTo: .body)
-    static let readingEmphasisFont = Font.custom("SourceSerif4-Semibold", size: 16, relativeTo: .body)
+    /// HIG-recommended iOS/iPadOS default baseline size for custom body styles.
+    static let readingBodySize: CGFloat = 17
+    static let readingFont = Font.custom("SourceSerif4-Regular", size: readingBodySize, relativeTo: .body)
+    static let readingEmphasisFont = Font.custom("SourceSerif4-Semibold", size: readingBodySize, relativeTo: .body)
     static let utilityFont = Font.system(.body, design: .default)
 
     static func font(_ role: TypographyRole, for text: String, emphasized: Bool = false) -> Font {
@@ -86,7 +86,7 @@ enum Theme {
         case .reading:
             if containsChinese(text) {
                 let name = emphasized ? "SourceHanSerifCNVF-SemiBold" : "SourceHanSerifCNVF-Medium"
-                return Font.custom(name, size: 16, relativeTo: .body)
+                return Font.custom(name, size: readingBodySize, relativeTo: .body)
             }
             if containsJapaneseOrKorean(text) {
                 return scaledSystemSerifFont(emphasized: emphasized)
@@ -112,13 +112,13 @@ enum Theme {
     }
 
     /// Japanese and Korean use Apple's locale-aware serif glyphs. Building the
-    /// 16pt face through UIFontMetrics preserves the `.body` Dynamic Type curve
-    /// instead of falling back to SwiftUI's 17pt system body baseline.
+    /// 17pt face through UIFontMetrics preserves the `.body` Dynamic Type curve
+    /// matching Apple HIG's recommended iOS/iPadOS default body size.
     private static func scaledSystemSerifFont(emphasized: Bool) -> Font {
         let weight: UIFont.Weight = emphasized ? .semibold : .regular
-        let systemDescriptor = UIFont.systemFont(ofSize: 16, weight: weight).fontDescriptor
+        let systemDescriptor = UIFont.systemFont(ofSize: readingBodySize, weight: weight).fontDescriptor
         let serifDescriptor = systemDescriptor.withDesign(.serif) ?? systemDescriptor
-        let baseFont = UIFont(descriptor: serifDescriptor, size: 16)
+        let baseFont = UIFont(descriptor: serifDescriptor, size: readingBodySize)
         return Font(UIFontMetrics(forTextStyle: .body).scaledFont(for: baseFont))
     }
 

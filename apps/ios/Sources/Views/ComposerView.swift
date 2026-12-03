@@ -342,7 +342,6 @@ struct ComposerView: View {
         .padding(6)
         .cheersFloatingControlSurface(in: Capsule())
         .contentShape(Capsule())
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .alert("Voice dictation", isPresented: Binding(
             get: { dictation.errorMessage != nil },
             set: { if !$0 { dictation.errorMessage = nil } }
@@ -374,7 +373,7 @@ struct ComposerView: View {
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(dictation.isRecording ? Color.red : Color.primary)
+        .foregroundStyle(dictation.isRecording ? Theme.danger : Theme.textPrimary)
         .frame(width: Theme.hitMin, height: Theme.hitMin)
         .contentShape(Rectangle())
         .disabled(dictation.isWorking || api == nil)

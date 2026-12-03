@@ -307,7 +307,7 @@ private struct SessionsBoardView: View {
             subtitle: session.workspace?.cwd,
             metadata: shortSession(session.sessionId),
             explicitLevel: .max,
-            leading: AnyView(Circle().fill(session.status == "active" ? Color.green : Color.secondary).frame(width: 8, height: 8)),
+            leading: AnyView(Circle().fill(session.status == "active" ? Theme.online : Theme.textSecondary).frame(width: 8, height: 8)),
             criticalStatus: session.isPrimary ? AnyView(Text("PRIMARY").font(.caption2.bold()).foregroundStyle(Theme.accent)) : nil,
             status: AnyView(Text(session.status.uppercased()).font(.caption2.bold()).foregroundStyle(session.status == "active" ? Theme.online : Theme.textMuted))
         ))
@@ -597,7 +597,7 @@ private struct CreateActivityStackSheet: View {
                 }
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(.red).font(.caption)
+                        Text(errorText).foregroundStyle(Theme.danger).font(.caption)
                     }
                 }
             }
@@ -812,7 +812,7 @@ private struct ActivityStackDetailSheet: View {
 
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(.red).font(.caption)
+                        Text(errorText).foregroundStyle(Theme.danger).font(.caption)
                     }
                 }
 

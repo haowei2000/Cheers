@@ -350,6 +350,7 @@ struct BotOnboardingView: View {
                                 .padding(10)
                                 .background(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                .accessibilityLabel("Pairing QR code")
                         }
                         Text(code.pairingCode)
                             .font(.caption.monospaced())
