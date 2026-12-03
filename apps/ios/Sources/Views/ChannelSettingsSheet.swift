@@ -140,19 +140,14 @@ struct ChannelSettingsSheet: View {
     private var dangerZone: some View {
         Group {
             if myRole != nil {
-                Button {
+                CheersButton(title: "Leave channel", systemImage: "rectangle.portrait.and.arrow.right", variant: .plain) {
                     confirmLeave = true
-                } label: {
-                    Label("Leave channel", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             }
             if canManage {
-                Button {
+                CheersButton(title: "Delete channel", systemImage: "trash", variant: .destructive) {
                     confirmDelete = true
-                } label: {
-                    Label("Delete channel", systemImage: "trash")
                 }
-                .foregroundStyle(Theme.danger)
             }
         }
     }

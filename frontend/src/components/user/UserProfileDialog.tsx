@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { Clock } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +46,7 @@ export function UserProfileDialog({
   const [message, setMessage] = useState("");
   const [showNoteInput, setShowNoteInput] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState<"remove" | "block" | null>(null);
   const [currentStatus, setCurrentStatus] = useState<
     "friend" | "pending_incoming" | "pending_outgoing" | "none" | undefined
   >(user?.relationship_status);
@@ -130,13 +132,13 @@ export function UserProfileDialog({
 
   async function handleRemove() {
     if (!user) return;
-    if (!confirm(`Remove ${name} from your friends?`)) return;
     setBusy(true);
     try {
       await removeFriend(user.user_id);
       setCurrentStatus("none");
       toast.success(`Removed ${name}`);
       onRelationshipChanged?.();
+      setPendingAction(null);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Unable to remove friend. Try again.");
     } finally {
@@ -146,13 +148,13 @@ export function UserProfileDialog({
 
   async function handleBlock() {
     if (!user) return;
-    if (!confirm(`Block ${name}? This will also remove the friendship.`)) return;
     setBusy(true);
     try {
       await blockUser(user.user_id);
       setCurrentStatus("none");
       toast.success(`Blocked ${name}`);
       onRelationshipChanged?.();
+      setPendingAction(null);
       onClose();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Unable to block user. Try again.");
@@ -256,7 +258,7 @@ export function UserProfileDialog({
                 action="remove"
                 variant="danger"
                 controlSize="regular"
-                onClick={handleRemove}
+                onClick={() => setPendingAction("remove")}
                 disabled={busy}
               />
             </>
@@ -314,13 +316,37 @@ export function UserProfileDialog({
             action="disable"
             variant="ghost"
             controlSize="regular"
-            onClick={handleBlock}
+            onClick={() => setPendingAction("block")}
             disabled={busy}
             title="Block User"
             className="text-danger-400 hover:text-danger-300"
           />
         </div>
       </div>
+      {pendingAction === "remove" && (
+        <ConfirmDialog
+          title={`Remove ${name}`}
+          confirmAction="remove"
+          confirmLabel="Remove friend"
+          busy={busy}
+          onConfirm={() => void handleRemove()}
+          onClose={() => setPendingAction(null)}
+        >
+          Remove {name} from your friends? You can send another friend request later.
+        </ConfirmDialog>
+      )}
+      {pendingAction === "block" && (
+        <ConfirmDialog
+          title={`Block ${name}`}
+          confirmAction="block"
+          confirmLabel="Block user"
+          busy={busy}
+          onConfirm={() => void handleBlock()}
+          onClose={() => setPendingAction(null)}
+        >
+          This will remove the friendship and block future messages or invites from {name}.
+        </ConfirmDialog>
+      )}
     </Dialog>
   );
 }

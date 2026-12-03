@@ -424,14 +424,13 @@ export function WorkbenchCardDeck({
                   </div>
                 ) : (
                   <div
-                    className="flex h-full min-h-0 flex-1 flex-col p-6 overflow-hidden select-none"
-
+                    className="flex h-full min-h-0 flex-1 flex-col p-6 overflow-y-auto overscroll-contain select-none"
                   >
-                    <div className="font-reading text-comfortable text-content-strong line-clamp-3 mb-3 font-semibold">
+                    <div className="font-reading text-comfortable text-content-strong mb-3 font-semibold">
                       <HelpLabel help="Select the card title to view and edit">{tab.label}</HelpLabel>
                     </div>
                     {tab.previewSnippet && (
-                      <p className="font-reading text-regular text-content-secondary line-clamp-12 whitespace-pre-wrap leading-relaxed">
+                      <p className="font-reading text-regular text-content-secondary whitespace-pre-wrap leading-relaxed">
                         {tab.previewSnippet}
                       </p>
                     )}

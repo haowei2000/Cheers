@@ -32,7 +32,7 @@ import { fetchMessageTrace } from "@/api/approval";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { CodeBlock } from "@/components/ui/code-block";
-import { ContentPreview } from "@/components/ui/content-preview";
+import { ContentPreview, DEFAULT_PREVIEW_LIMIT, ExpandableText } from "@/components/ui/content-preview";
 import type { Message, PermissionContentData, TraceEvent } from "@/types";
 import { DiffView } from "./DiffView";
 import {
@@ -236,7 +236,7 @@ function GitStatusInspector({ presentation }: { presentation: ToolPresentation }
         )}
       </div>
       {result.files.length > 0 && (
-        <div className="mt-3 max-h-64 space-y-1 overflow-auto">
+        <div className="mt-3 space-y-1">
           {result.files.map((file, index) => {
             const marker = file.state === "untracked" ? "A" : file.index.trim() || file.worktree.trim() || "M";
             return (
@@ -261,25 +261,13 @@ function GitStatusInspector({ presentation }: { presentation: ToolPresentation }
   );
 }
 
-const DETAIL_PREVIEW_LIMIT = 12_000;
-
-function truncatePreview(text: string, limit = DETAIL_PREVIEW_LIMIT): string {
-  return text.length > limit
-    ? `${text.slice(0, limit)}\n… preview truncated (${text.length - limit} more characters)`
-    : text;
-}
-
-function formatJson(value: unknown, limit = DETAIL_PREVIEW_LIMIT): string {
-  return truncatePreview(JSON.stringify(value, null, 2) ?? String(value), limit);
+function formatJson(value: unknown): string {
+  return JSON.stringify(value, null, 2) ?? String(value);
 }
 
 function DetailValue({ value }: { value: unknown }) {
-  const rendered = typeof value === "string" ? truncatePreview(value) : formatJson(value);
-  return (
-    <pre className="whitespace-pre-wrap wrap-break-word font-code">
-      {rendered}
-    </pre>
-  );
+  const fullText = typeof value === "string" ? value : formatJson(value);
+  return <ExpandableText text={fullText} limit={DEFAULT_PREVIEW_LIMIT} />;
 }
 
 function RawEventData({ metadata, data }: { metadata: JsonRecord; data: JsonRecord | null }) {
@@ -290,8 +278,15 @@ function RawEventData({ metadata, data }: { metadata: JsonRecord; data: JsonReco
   return (
     <div className="space-y-1">
       <div className="text-minimal font-medium uppercase tracking-label text-content-muted">Raw event data</div>
-      <div className="max-h-64 overflow-auto">
-        <ContentPreview content={rawJson} language="json" copyable copyLabel="Copy raw event data" surface="canvas" />
+      <div className="min-w-0">
+        <ContentPreview
+          content={rawJson}
+          language="json"
+          copyable
+          copyLabel="Copy raw event data"
+          previewLimit={DEFAULT_PREVIEW_LIMIT}
+          surface="canvas"
+        />
       </div>
     </div>
   );
@@ -540,7 +535,7 @@ function TraceEventInspector({ event }: { event: TraceEvent }) {
       {output != null && !outputDiff && !hasGitStatus && !showFileEditEmpty && (
         <div>
           <div className="mb-1 text-minimal font-medium uppercase tracking-label text-content-muted">Output</div>
-          <div className="max-h-56 overflow-auto rounded-sm bg-panel px-3 py-2 text-content-secondary"><DetailValue value={output} /></div>
+          <div className="rounded-sm bg-panel px-3 py-2 text-content-secondary"><DetailValue value={output} /></div>
         </div>
       )}
       <RawEventData metadata={metadata} data={data} />
@@ -599,7 +594,7 @@ function ApprovalEventCard({ event }: { event: TraceEvent }) {
       {command && (
         <div className="border-b border-control/70 bg-panel/40 px-3 py-3">
           <p className="mb-2 text-minimal uppercase tracking-label text-content-muted">Command</p>
-          <div className="max-h-32 overflow-auto">
+          <div>
             <CodeBlock code={command} copyable copyLabel="Copy command" surface="canvas" />
           </div>
           {cwd && (

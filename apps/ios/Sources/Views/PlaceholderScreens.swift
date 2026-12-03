@@ -67,7 +67,7 @@ struct NewConversationSheet: View {
                 Section("Workspace") { Text(workspaceName).foregroundStyle(Theme.textSecondary) }
             }
             if let errorText {
-                Text(errorText).font(.subheadline).foregroundStyle(Theme.danger)
+                Section { CheersBanner(severity: .error, message: errorText) }
             }
         }
     }
@@ -155,7 +155,7 @@ struct NewConversationSheet: View {
                 Text("Message an agent")
             }
             if let errorText {
-                Text(errorText).font(.subheadline).foregroundStyle(Theme.danger)
+                Section { CheersBanner(severity: .error, message: errorText) }
             }
         }
         .task {

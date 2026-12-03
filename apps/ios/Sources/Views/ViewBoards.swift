@@ -603,7 +603,7 @@ private struct CreateActivityStackSheet: View {
                 }
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger).font(.caption)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
             }
@@ -818,7 +818,7 @@ private struct ActivityStackDetailSheet: View {
 
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger).font(.caption)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
 

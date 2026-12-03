@@ -41,10 +41,12 @@ struct PasskeySettingsView: View {
                                 .font(.subheadline.monospaced())
                                 .textSelection(.enabled)
                         }
-                        Button("Copy all codes") {
+                        CheersButton(title: "Copy all codes", variant: .plain) {
                             UIPasteboard.general.string = newRecoveryCodes.joined(separator: "\n")
                         }
-                        Button("Done") { newRecoveryCodes = [] }
+                        CheersButton(title: "Done", variant: .secondary) {
+                            newRecoveryCodes = []
+                        }
                     } header: {
                         Text("Save your recovery codes")
                     } footer: {

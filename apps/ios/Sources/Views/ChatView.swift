@@ -465,7 +465,9 @@ struct ChatView: View {
                         Button {
                             model.useSuggestion(question)
                         } label: {
-                            Text(question.displayText).lineLimit(1)
+                            Text(question.displayText)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
@@ -1354,9 +1356,7 @@ private struct ForwardSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
             if let errorText {
-                Text(errorText)
-                    .font(.caption)
-                    .foregroundStyle(Theme.danger)
+                CheersBanner(severity: .error, message: errorText)
                     .padding(.horizontal, 16)
             }
             ScrollView {
@@ -1616,7 +1616,7 @@ private struct SessionSheet: View {
                         }
                     }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle("Session")
             .navigationBarTitleDisplayMode(.inline)
@@ -1725,7 +1725,7 @@ private struct ModelSettingsSheet: View {
                     }
                 }
                 if let errorText {
-                    Text(errorText).font(.subheadline).foregroundStyle(Theme.danger)
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
             }
             .navigationTitle("Model & settings")

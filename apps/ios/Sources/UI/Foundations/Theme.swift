@@ -302,4 +302,12 @@ extension View {
             self
         }
     }
+
+    /// Standard adaptive sheet detents: defaults to `[.medium, .large]` with a visible
+    /// drag indicator so users can expand sheets whenever content or Dynamic Type grows.
+    func cheersSheetDetents(_ detents: Set<PresentationDetent> = [.medium, .large]) -> some View {
+        self
+            .presentationDetents(detents)
+            .presentationDragIndicator(.visible)
+    }
 }

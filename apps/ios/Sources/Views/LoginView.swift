@@ -119,10 +119,7 @@ struct LoginView: View {
             }
 
             if let errorText {
-                Text(errorText)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                CheersBanner(severity: .error, message: errorText)
             }
 
             Button(action: submit) {
@@ -311,10 +308,7 @@ struct LoginView: View {
             }
 
             if let errorText {
-                Text(errorText)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                CheersBanner(severity: .error, message: errorText)
             }
 
             Toggle("Trust this device for 30 days", isOn: $rememberDevice)

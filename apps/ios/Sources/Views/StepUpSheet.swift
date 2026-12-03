@@ -43,7 +43,7 @@ struct StepUpSheet: View {
                 }
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
             }
@@ -71,12 +71,9 @@ struct StepUpSheet: View {
     private var methodSections: some View {
         if methods.contains("passkey") {
             Section {
-                Button {
+                CheersButton(title: "Use passkey", systemImage: "person.badge.key", variant: .plain, isDisabled: isBusy) {
                     Task { await usePasskey() }
-                } label: {
-                    Label("Use passkey", systemImage: "person.badge.key")
                 }
-                .disabled(isBusy)
             }
         }
         Section(methods.contains("passkey") ? "Try another method" : "Choose a method") {
@@ -96,14 +93,11 @@ struct StepUpSheet: View {
     }
 
     private func methodButton(_ method: Method, title: LocalizedStringKey, icon: String) -> some View {
-        Button {
+        CheersButton(title: title, systemImage: icon, variant: .plain, isDisabled: isBusy) {
             self.method = method
             value = ""
             errorText = nil
-        } label: {
-            Label(title, systemImage: icon)
         }
-        .disabled(isBusy)
     }
 
     @ViewBuilder
@@ -125,16 +119,15 @@ struct StepUpSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                 }
-                Button {
+                CheersButton(
+                    title: "Continue",
+                    variant: .primary,
+                    isLoading: isBusy,
+                    isDisabled: value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    fullWidth: true
+                ) {
                     Task { await submit(method) }
-                } label: {
-                    if isBusy {
-                        ProgressView()
-                    } else {
-                        Text("Continue")
-                    }
                 }
-                .disabled(isBusy || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         Section {

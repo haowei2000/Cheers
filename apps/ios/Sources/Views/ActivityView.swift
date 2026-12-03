@@ -96,8 +96,8 @@ struct ActivityView: View {
             preview: item.request.command,
             explicitLevel: .max,
             leading: AnyView(AvatarView(seedId: item.message.senderId ?? item.id, name: item.botName, size: 30)),
-            criticalStatus: AnyView(Text("APPROVAL").font(.caption2.bold()).foregroundStyle(Theme.warning)),
-            actions: AnyView(Button("Review") { sheetItem = item }.buttonStyle(.borderedProminent))
+            criticalStatus: AnyView(CheersBadge(text: "APPROVAL", tone: .warning)),
+            actions: AnyView(CheersButton(title: "Review", variant: .primary) { sheetItem = item })
         ))
     }
 
@@ -109,16 +109,14 @@ struct ActivityView: View {
             preview: invite.requestedCwd,
             explicitLevel: .max,
             leading: AnyView(Image(systemName: activityIcon(invite)).foregroundStyle(Theme.accent)),
-            criticalStatus: AnyView(Text("INVITE").font(.caption2.bold()).foregroundStyle(Theme.accent)),
-            actions: AnyView(HStack(spacing: 8) {
-                Button { Task { await activity.acceptInvite(invite) } } label: {
-                    Text("Accept")
+            criticalStatus: AnyView(CheersBadge(text: "INVITE", tone: .accent)),
+            actions: AnyView(HStack(spacing: Theme.space2) {
+                CheersButton(title: "Accept", variant: .primary) {
+                    Task { await activity.acceptInvite(invite) }
                 }
-                .buttonStyle(.borderedProminent)
-                Button { Task { await activity.declineInvite(invite) } } label: {
-                    Text("Decline")
+                CheersButton(title: "Decline", variant: .secondary) {
+                    Task { await activity.declineInvite(invite) }
                 }
-                .buttonStyle(.bordered)
             })
         ))
     }

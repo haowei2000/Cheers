@@ -27,7 +27,7 @@ struct PushApprovalLoader: View {
                 )
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { dismiss() }
+                        CheersContentActionButton(action: .dismiss) { dismiss() }
                     }
                 }
             } else {

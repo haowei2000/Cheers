@@ -267,8 +267,14 @@ function RequestsTab({ onChange }: { onChange: () => void }) {
         setOutgoing((p) => p.filter((x) => x.friendship_id !== u.friendship_id));
       }
       toast.success(incomingSide ? "Request declined" : "Request cancelled");
-    } catch {
-      toast.error("Failed");
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : incomingSide
+            ? "Unable to decline request. Try again."
+            : "Unable to cancel request. Try again.",
+      );
     }
   }
 

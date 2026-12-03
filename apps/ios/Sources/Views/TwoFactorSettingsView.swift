@@ -47,7 +47,7 @@ struct TwoFactorSettingsView: View {
 
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
             }

@@ -910,7 +910,7 @@ private struct AppleAuthorizationControl: View {
             .opacity(challenge == nil ? 0.55 : 1)
 
             if isBusy { ProgressView().controlSize(.small) }
-            if let errorText { Text(errorText).font(.caption).foregroundStyle(Theme.danger) }
+            if let errorText { CheersBanner(severity: .error, message: errorText) }
         }
         .task { await reload() }
         .sheet(isPresented: $showIdentityConfirmation) {
@@ -1017,7 +1017,7 @@ struct IdentityConfirmationSheet: View {
                         }
                     }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle("Confirm it's you")
             .navigationBarTitleDisplayMode(.inline)
@@ -1215,7 +1215,7 @@ private struct SignInMethodsView: View {
 
             if let errorText {
                 Section {
-                    Text(errorText).foregroundStyle(Theme.danger)
+                    CheersBanner(severity: .error, message: errorText)
                 }
             }
         }
@@ -1421,7 +1421,7 @@ private struct DeleteAccountSheet: View {
                         }
                     }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle("Delete Account")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -1457,7 +1457,7 @@ private struct BlockedUsersSheet: View {
                         actions: AnyView(Button("Unblock") { Task { await unblock(user) } })
                     ))
                 }
-                if let errorText { Text(errorText).foregroundStyle(Theme.danger) }
+                if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("Blocked Users")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -1512,7 +1512,7 @@ private struct ChangeEmailSheet: View {
                     }
                 }
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(Theme.danger) }
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
             }
             .navigationTitle("Change email")
@@ -1570,7 +1570,7 @@ private struct AIConsentSettingsSheet: View {
                         Button("Revoke permission", role: .destructive) { Task { await revoke(consent) } }
                     }
                 }
-                if let errorText { Text(errorText).foregroundStyle(Theme.danger) }
+                if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("External AI Permissions")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -1691,7 +1691,7 @@ struct WorkspaceAdminSheet: View {
                 }
 
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(Theme.danger) }
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
             }
             .disabled(isBusy)
@@ -1853,7 +1853,7 @@ private struct AccountSessionsSheet: View {
                         }.disabled(revoking != nil))
                     ))
                 }
-                if let errorText { Text(errorText).foregroundStyle(Theme.danger) }
+                if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("Devices & Sessions")
             .navigationBarTitleDisplayMode(.inline)

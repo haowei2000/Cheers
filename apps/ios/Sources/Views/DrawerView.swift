@@ -79,13 +79,11 @@ struct DrawerView: View {
                 let workspaceName = shell.workspaces.first(where: { $0.workspaceId == channel.workspaceId })?.name
                 convo.insert(channel, workspaceName: workspaceName)
             }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .cheersSheetDetents()
         }
         .sheet(isPresented: $showNewWorkspace) {
             NewWorkspaceSheet()
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .cheersSheetDetents()
         }
         .cheersDestructiveConfirm(
             "Leave #\(leaveTarget?.channel.name ?? "channel")?",

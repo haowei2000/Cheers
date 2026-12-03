@@ -65,8 +65,7 @@ struct BotTracePanelView: View {
                     contextBundle: contextBundle,
                     retry: { Task { await loadDurableTrace() } }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .cheersSheetDetents()
                 .task { await loadDurableTrace() }
             }
             .onChange(of: liveEvents) { _, latest in

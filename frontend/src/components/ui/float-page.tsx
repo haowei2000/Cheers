@@ -9,6 +9,8 @@ export interface FloatPageProps {
   onClose: () => void;
   storageKey?: string;
   open?: boolean;
+  /** Grow height with content (clamped to viewport) instead of starting at a fixed height. */
+  autoFit?: boolean;
   /** Left-rail primary navigation (e.g. `SectionNav`), matching `PageLayout`. */
   navigation?: ReactNode;
   /** Top-bar secondary tabs (e.g. `PageSubTabs`), matching `PageLayout`. */
@@ -29,6 +31,7 @@ export function FloatPage({
   onClose,
   storageKey = "cheers.float-page",
   open = true,
+  autoFit = false,
   navigation,
   subNavigation,
   className,
@@ -42,8 +45,9 @@ export function FloatPage({
       onClose={onClose}
       storageKey={storageKey}
       open={open}
+      autoFit={autoFit}
       viewport
-      className={cn("w-[min(92vw,56rem)] h-[min(82vh,40rem)]", className)}
+      className={cn(autoFit ? "w-[min(92vw,56rem)] h-auto" : "w-[min(92vw,56rem)] h-[min(82vh,40rem)]", className)}
       bodyClassName={cn("overflow-y-auto p-6 max-md:p-4", bodyClassName)}
     >
       <div className="flex flex-col gap-6 sm:flex-row">

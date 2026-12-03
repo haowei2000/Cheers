@@ -1,23 +1,40 @@
 ---
 name: apple-hig-review
 description: >-
-  Apple Human Interface Guidelines (HIG) distilled into web-applicable design
-  specs, UX principles, and pass/fail review checks. Use this skill whenever
-  reviewing or auditing frontend UI, building or restyling components (dialogs,
-  panels, sidebars, forms, menus, toasts), doing an accessibility or dark-mode
-  pass, or answering questions about spacing, contrast, typography, focus,
-  keyboard support, loading/feedback states, modality, or UI copywriting —
-  even if the user never mentions "HIG" or "Apple". Also use it before merging
-  any PR that adds new visual surfaces.
+  Apply Apple Human Interface Guidelines (HIG) when designing, building, or
+  auditing product interfaces. Produces evidence-backed scorecards with
+  pass/fail gates for color, typography, accessibility, and other mandatory
+  rules, plus 0–10 scores for recommendatory guidance. Use for UI reviews,
+  new surfaces, components, interaction behavior, dark mode, keyboard/focus,
+  loading and feedback, modality, app icons, or UI copy. Also use before
+  merging a PR that adds a visual surface.
 ---
 
-# Apple HIG Design Review
+# Apple Design — HIG Build and Review
 
-Distilled from ~70 pages of Apple's Human Interface Guidelines
-(developer.apple.com/design/human-interface-guidelines) into rules that
-transfer to web frontends. Units are translated 1pt → 1px; platform jargon is
-translated to web equivalents (Dynamic Type → text scaling / 200% zoom,
-VoiceOver → screen reader, Increase Contrast → `prefers-contrast: more`).
+Distilled from Apple's Human Interface Guidelines into actionable rules for
+Apple-platform and web interfaces. For web reviews, units are translated
+1pt → 1px and platform concepts map to web equivalents (Dynamic Type → text
+scaling / 200% zoom, VoiceOver → screen reader, Increase Contrast →
+`prefers-contrast: more`). Preserve native Apple units and APIs when reviewing
+SwiftUI/UIKit/AppKit code.
+
+## Source and document contract
+
+The normative reference files are a protected design baseline, not scratch
+space for an audit. Read [references/governance.md](references/governance.md)
+before changing this skill or its references. During ordinary product design
+or review work:
+
+- never edit the reference files to make a product pass;
+- never weaken a hard rule into a recommendation;
+- put findings in the requested report or product documentation, outside this
+  skill directory;
+- distinguish Apple guidance, web translation, and project-specific policy.
+
+Only update the baseline when the user explicitly asks to update the design
+standard. Use official Apple sources, record provenance, review the diff, and
+refresh the integrity manifest as described in the governance reference.
 
 **Scope discipline**: HIG governs *behavior, hierarchy, and accessibility
 minimums*. If the project has its own visual-token contract (in this repo:
@@ -29,7 +46,22 @@ accessibility floors, which are never negotiable downward. When the two seem
 to conflict, the resolution is almost always "keep the project's look, fix
 the behavior."
 
-## The ten laws
+## Apple's eight design principles
+
+Use these as the top-level decision model. They are current Apple HIG
+principles, not scoring categories by themselves.
+
+1. **Purpose** — make something meaningful and focus on the value people seek.
+2. **Agency** — let people act in their own way, stay informed, and recover.
+3. **Responsibility** — act in people's interests; protect safety and privacy.
+4. **Familiarity** — build on known concepts and apply patterns consistently.
+5. **Flexibility** — adapt to diverse contexts, needs, devices, and inputs.
+6. **Simplicity** — be direct; keep only what serves the task and hierarchy.
+7. **Craft** — care about detail, quality, iteration, and ongoing maintenance.
+8. **Delight** — make the experience human without letting decoration obstruct
+   its purpose.
+
+## The ten operational laws
 
 The compressed model behind every specific check. When a situation isn't
 covered by an explicit rule, reason from these.
@@ -91,6 +123,22 @@ The non-negotiable measurables. Full tables live in the reference files.
 | Raster assets | ship ≥2× CSS size (srcset) for HiDPI; prefer vectors + `currentColor` |
 | Icon canvas | glyph fills ~80%, ~10% margin per side; legible at 16×16 |
 
+## Build workflow
+
+Before building or restyling a surface:
+
+1. Inventory its content, actions, states, input methods, themes, viewport or
+   window sizes, and accessibility contexts.
+2. Read only the reference files that match the surface, plus
+   [references/scoring.md](references/scoring.md) when acceptance criteria or a
+   review score is required.
+3. Treat gate rules as acceptance criteria during implementation. Use scored
+   recommendations to compare otherwise-valid alternatives.
+4. Preserve the project's visual-token contract while meeting HIG behavior and
+   accessibility floors.
+5. Verify the implemented surface in code and, when possible, in the running
+   product before claiming compliance.
+
 ## Review workflow
 
 Run this when auditing an existing UI (for building new UI, read the matching
@@ -107,14 +155,14 @@ reference file *first*, then build).
    `aria-*`, hardcoded colors) come from the source. Behavior violations
    (focus order, loading feel, modal stacking, state restoration) need the
    running app — drive it if available, and say so in the report if not.
-4. **Classify every finding** with severity, the law/spec violated, evidence
-   (`file:line` or screenshot), and a concrete fix:
-   - `[A11y]` — accessibility floor violated (contrast, keyboard, focus,
-     zoom, reduced-motion). These block.
-   - `[UX]` — behavior contradicts a HIG pattern (feedback, modality,
-     selection semantics, destructive defaults). Fix before merge.
-   - `[Polish]` — hierarchy/consistency drift (extra type levels, accent
-     overuse, inconsistent empty states). Batch into cleanup.
+4. **Score every applicable check.** Read
+   [references/scoring.md](references/scoring.md) and assign either a gate
+   result (`PASS`, `FAIL`, `NOT VERIFIED`) or a 0–10 recommendation score.
+   Color, dark mode, typography, accessibility, keyboard/focus, input
+   redundancy, hit targets, labeling, privacy, and destructive-data safety are
+   gates. A gate failure can never be averaged away by high polish scores.
+   Give every row a stable rule ID, evidence, and a concrete fix when it fails
+   or scores below 8.
 5. **Verify before reporting.** For each finding, re-read the code in
    context — components often satisfy a rule at a different layer (a shared
    `<Button>` may carry the focus ring). Report only confirmed findings.
@@ -123,11 +171,13 @@ reference file *first*, then build).
 
 | Read | When auditing / building |
 |---|---|
-| [references/foundations.md](references/foundations.md) | color, dark mode, typography, layout & adaptivity, materials, icons, motion, writing & tone, accessibility |
+| [references/foundations.md](references/foundations.md) | layout, materials, branding, app icons, inclusion, color, dark mode, typography, interface icons, images, motion, writing, accessibility |
 | [references/patterns.md](references/patterns.md) | feedback, loading, launching, data entry, modality, search, settings, help, onboarding, charts, drag & drop, file management, undo/redo, accounts, collaboration |
 | [references/components.md](references/components.md) | text/labels, lists & tables, collections, disclosure, split views, tab views, sidebars, tab bars, search fields, token fields |
 | [references/controls.md](references/controls.md) | buttons, menus, toolbars, context menus, alerts, sheets, popovers, panels, windows, scroll views, text fields, toggles, pickers, segmented controls, sliders, progress indicators |
 | [references/interaction.md](references/interaction.md) | keyboard support & shortcuts, focus & selection, gestures, pointer/hover behavior |
+| [references/scoring.md](references/scoring.md) | mandatory gate classification, 0–10 rubric, aggregation, verdicts, and report schema |
+| [references/governance.md](references/governance.md) | source provenance, protected-document rules, and baseline update procedure |
 
 Each file keeps a per-topic structure — **Principles / Specs / Do / Don't /
 Web review checks** — plus a quick-scan spec table at the end. The "Web
@@ -175,16 +225,18 @@ diff that touches UI; escalate to the full reference files for new surfaces.
 ```
 ## HIG review — <scope>
 
-### [A11y] <rule violated>
-- Evidence: <file:line or screenshot> — <what was observed>
-- HIG: <law or spec, e.g. "contrast ≥4.5:1 (foundations/color)">
-- Fix: <concrete change>
+Verdict: PASS | CONDITIONAL | FAIL | INCOMPLETE
+Recommendation score: <weighted 0–10 or N/A>
+Gate summary: <passed>/<applicable> passed; <failed> failed; <not verified> not verified
 
-### [UX] ...
-### [Polish] ...
+| Rule ID | Specification | Type | Result | Evidence | Fix |
+|---|---|---|---|---|---|
+| foundations:color:check-01 | Semantic color tokens | GATE | PASS | file:line | — |
+| controls:toolbars:check-02 | One prominent action | SCORE | 7/10 | screenshot | ... |
 
-Passed: <dimensions checked and found clean — say what was verified, not just what failed>
-Not verified: <what needed a live app / other themes / etc.>
+Passed: <contexts and dimensions actually verified>
+Not verified: <live behavior, themes, platforms, or assistive tech not tested>
 ```
 
-Findings without evidence or a concrete fix aren't findings — drop them.
+Do not emit a bare category score. Include each applicable rule row so the
+result is traceable. Findings without evidence are `NOT VERIFIED`, not guessed.

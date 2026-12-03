@@ -33,7 +33,7 @@ struct WorkbenchSheet: View {
         NavigationStack {
             List {
                 if let errorText {
-                    Text(errorText).foregroundStyle(Theme.danger)
+                    CheersBanner(severity: .error, message: errorText)
                     CheersContentActionButton(action: .retry) { Task { await load() } }
                 }
                 if loading && items.isEmpty { ProgressView("Loading artifacts…") }
@@ -1688,7 +1688,7 @@ private struct CodemapNodeButton: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
                     Image(systemName: statusIcon).foregroundStyle(statusColor)
-                    Text(node.label).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(node.label).font(.caption.weight(.semibold)).lineLimit(2)
                     Spacer(minLength: 0)
                 }
                 Text(node.kind.capitalized)
@@ -1697,7 +1697,7 @@ private struct CodemapNodeButton: View {
                     .lineLimit(1)
             }
             .padding(10)
-            .frame(width: 136, height: 58, alignment: .leading)
+            .frame(minWidth: 136, maxWidth: 180, minHeight: 58, alignment: .leading)
             .background(Theme.bgRaised, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
@@ -2159,7 +2159,7 @@ struct RemoteWorkspaceSheet: View {
                         .helpExplanation("Add it to context so an authorized agent can read it on demand.")
                 }
             }
-            if let errorText { Text(errorText).font(.caption).foregroundStyle(Theme.danger).padding(.horizontal) }
+            if let errorText { CheersBanner(severity: .error, message: errorText).padding(.horizontal) }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {

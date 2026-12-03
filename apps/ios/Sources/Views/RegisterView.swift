@@ -32,19 +32,13 @@ struct RegisterView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    header
-                    registrationCard
-                    legalLinks
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 24)
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
+            CheersAuthFormTemplate {
+                header
+            } content: {
+                registrationCard
+            } footer: {
+                legalLinks
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.bgApp)
             .safeAreaInset(edge: .bottom) {
                 registrationActionBar
             }
