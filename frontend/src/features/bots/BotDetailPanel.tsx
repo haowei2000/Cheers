@@ -33,7 +33,7 @@ import { AvatarUpload } from "@/components/ui/AvatarUpload";
 import { Button } from "@/components/ui/button";
 import { ActionButton } from "@/components/ui/action-button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, useDialogClose } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -758,22 +758,27 @@ function BotStatusEditor({
         }
       >
         <Field label="Status" htmlFor="bot-status-select">
-          <Select
-            id="bot-status-select"
+          <DropdownSelect
+            ariaLabel="Bot status"
+            controlWidth="fill"
+            label={
+              BOT_STATUS_OPTIONS.find((o) => o.value === statusText)?.label ??
+              (statusText || "No status")
+            }
             value={statusText}
-            disabled={busy}
-            onChange={(e) => handleStatusChange(e.target.value)}
-            aria-label="Bot status"
-          >
-            {BOT_STATUS_OPTIONS.map((option) => (
-              <option key={option.value || "none"} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-            {statusText && !BOT_STATUS_OPTIONS.some((option) => option.value === statusText) && (
-              <option value={statusText}>{statusText}</option>
-            )}
-          </Select>
+            options={[
+              ...BOT_STATUS_OPTIONS.map((option) => ({
+                value: option.value,
+                label: option.label,
+              })),
+              ...(statusText && !BOT_STATUS_OPTIONS.some((option) => option.value === statusText)
+                ? [{ value: statusText, label: statusText }]
+                : []),
+            ]}
+            onSelect={(next) => {
+              if (!busy) handleStatusChange(next);
+            }}
+          />
         </Field>
 
         <Field label="Description" hint="Saves automatically when you finish editing.">

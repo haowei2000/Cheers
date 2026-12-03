@@ -26,12 +26,13 @@ import { getPasskey } from "@/lib/webauthn";
 import { errorMessage } from "@/api/client";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
-import { AppleMark, GitHubMark, GoogleMark } from "@/components/ui/provider-marks";
+import { OAUTH_PROVIDERS, oauthProviderLabel, type OAuthProviderKey } from "./oauthProviders";
 import { Input } from "@/components/ui/input";
+import { IconButton } from "@/components/ui/icon-button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Field } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
-import { Fingerprint, Mail } from "lucide-react";
+import { Eye, EyeOff, Fingerprint, Mail } from "lucide-react";
 import {
   PublicPageShell,
   publicLinkClass,
@@ -49,20 +50,16 @@ export default function LoginPage() {
   const rawRedirect = params.get("redirect") ?? "";
   const redirect =
     rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : "/chat";
-  const accountLinkProvider = ["apple", "google", "github"].includes(
-    params.get("account_link") ?? ""
-  )
-    ? params.get("account_link")
+  const rawLink = params.get("account_link") ?? "";
+  const accountLinkProvider = OAUTH_PROVIDERS.some((p) => p.id === rawLink)
+    ? (rawLink as OAuthProviderKey)
     : null;
-  const accountLinkLabel =
-    accountLinkProvider === "github"
-      ? "GitHub"
-      : accountLinkProvider === "google"
-        ? "Google"
-        : "Apple";
+  const accountLinkLabel = accountLinkProvider ? oauthProviderLabel(accountLinkProvider) : "Apple";
   const authenticatedUser = useAuthStore((s) => s.user);
   const setAuth = useAuthStore((s) => s.setAuth);
   const [form, setForm] = useState({ login: "", password: "" });
+  const [showPassword, setShowPassword] = useState(false);
+  const [showFactorPassword, setShowFactorPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [choosingServer, setChoosingServer] = useState(false);
   const server = isTauri() ? getServerBase() : null;
@@ -325,10 +322,17 @@ export default function LoginPage() {
       description={transactionId ? factorHelp : "Sign in to continue to your Cheers workspace."}
     >
         {server && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 break-all text-regular text-content-secondary">{server}</span>
-            <Button action="switch" type="button" variant="secondary" controlSize="comfortable"
-              controlWidth="content" disabled={loading} onClick={() => setChoosingServer(true)}>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-compact text-content-muted">
+            <span className="min-w-0 break-all">{server}</span>
+            <Button
+              action="switch"
+              type="button"
+              variant="plain"
+              controlSize="compact"
+              controlWidth="content"
+              disabled={loading}
+              onClick={() => setChoosingServer(true)}
+            >
               Switch server
             </Button>
             {choosingServer && <ServerPicker onCancel={() => setChoosingServer(false)} />}
@@ -343,14 +347,25 @@ export default function LoginPage() {
                   : activeCodeSource === "password"
                     ? "Using your account password."
                     : "Using your authenticator app or a backup code."}</>} label={usePasswordFactor ? "Password" : "Verification code"} htmlFor="factor-code">
-            <Input
-              id="factor-code"
-              type={usePasswordFactor ? "password" : "text"}
-              autoComplete={usePasswordFactor ? "current-password" : "one-time-code"}
-              value={factorCode}
-              onChange={(e) => setFactorCode(e.target.value)}
-              placeholder={usePasswordFactor ? "Your password" : "123456"}
-            />
+            <div className="flex items-center gap-1">
+              <Input
+                id="factor-code"
+                type={usePasswordFactor ? (showFactorPassword ? "text" : "password") : "text"}
+                autoComplete={usePasswordFactor ? "current-password" : "one-time-code"}
+                value={factorCode}
+                onChange={(e) => setFactorCode(e.target.value)}
+                placeholder={usePasswordFactor ? "Your password" : "123456"}
+              />
+              {usePasswordFactor && (
+                <IconButton
+                  label={showFactorPassword ? "Hide password" : "Show password"}
+                  controlSize="compact"
+                  onClick={() => setShowFactorPassword((v) => !v)}
+                >
+                  {showFactorPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </IconButton>
+              )}
+            </div>
           </Field>
           {otherFamilies.length > 0 && (
             <div className="space-y-2">
@@ -437,40 +452,28 @@ export default function LoginPage() {
               Sign in with a method already connected to your account. You&apos;ll link {accountLinkLabel} next.
             </Banner>
           )}
-          {(capabilities?.providers.apple || capabilities?.providers.google || capabilities?.providers.github) && (
+          {OAUTH_PROVIDERS.some((provider) => capabilities?.providers[provider.id]) && (
             <div className="space-y-3 pt-1">
-              {capabilities.providers.apple && (
-                <Button action="continueWithApple" content="iconText" controlWidth="fill"
-                  type="button"
-                  variant="secondary"
-                  disabled={loading || accountLinkProvider === "apple"}
-                  title={accountLinkProvider === "apple" ? "Sign in with an existing method before linking Apple" : undefined}
-                  onClick={() => beginOAuth("apple", "Apple")}
-                >
-                  <AppleMark className="h-4 w-4" />
-                </Button>
-              )}
-              {capabilities.providers.google && (
-                <Button action="continueWithGoogle" content="iconText" controlWidth="fill"
-                  type="button"
-                  variant="secondary"
-                  disabled={loading || accountLinkProvider === "google"}
-                  title={accountLinkProvider === "google" ? "Sign in with an existing method before linking Google" : undefined}
-                  onClick={() => beginOAuth("google", "Google")}
-                >
-                  <GoogleMark className="h-4 w-4" />
-                </Button>
-              )}
-              {capabilities.providers.github && (
-                <Button action="continueWithGitHub" content="iconText" controlWidth="fill"
-                  type="button"
-                  variant="secondary"
-                  disabled={loading || accountLinkProvider === "github"}
-                  title={accountLinkProvider === "github" ? "Sign in with an existing method before linking GitHub" : undefined}
-                  onClick={() => beginOAuth("github", "GitHub")}
-                >
-                  <GitHubMark className="h-4 w-4" />
-                </Button>
+              {OAUTH_PROVIDERS.filter((provider) => capabilities?.providers[provider.id]).map(
+                ({ id, label, continueAction, Mark }) => (
+                  <Button
+                    key={id}
+                    action={continueAction}
+                    content="iconText"
+                    controlWidth="fill"
+                    type="button"
+                    variant="secondary"
+                    disabled={loading || accountLinkProvider === id}
+                    title={
+                      accountLinkProvider === id
+                        ? `Sign in with an existing method before linking ${label}`
+                        : undefined
+                    }
+                    onClick={() => beginOAuth(id, label)}
+                  >
+                    <Mark className="h-4 w-4" />
+                  </Button>
+                ),
               )}
               <div className="flex items-center gap-3" aria-hidden="true">
                 <Separator className="flex-1" />
@@ -512,17 +515,26 @@ export default function LoginPage() {
           )}
 
           <Field label="Password" htmlFor="password">
-            <Input
-              id="password"
-              type="password"
-              placeholder="••••••••"
-              autoComplete="current-password"
-              required
-              value={form.password}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, password: e.target.value }))
-              }
-            />
+            <div className="flex items-center gap-1">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                placeholder="••••••••"
+                autoComplete="current-password"
+                required
+                value={form.password}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, password: e.target.value }))
+                }
+              />
+              <IconButton
+                label={showPassword ? "Hide password" : "Show password"}
+                controlSize="compact"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </IconButton>
+            </div>
           </Field>
 
           <CheckboxField
