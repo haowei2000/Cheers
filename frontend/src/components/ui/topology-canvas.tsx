@@ -187,6 +187,12 @@ export function TopologyCanvas({
     };
   }, []);
 
+  // Reconcile optimistic drag/resize offsets whenever server-authoritative nodes update.
+  useEffect(() => {
+    setLocalOffsets({});
+    setLocalSizes({});
+  }, [nodes]);
+
   const layout = useMemo(() => {
     const positions = new Map<string, { x: number; y: number; w: number; h: number }>();
     let maxX = 520;
@@ -227,8 +233,13 @@ export function TopologyCanvas({
         y: PAD_Y + row * (NODE_H + GAP_Y),
       };
     });
+    const prevOffsets = localOffsets;
     setLocalOffsets((prev) => ({ ...prev, ...next }));
-    await onAutoLayout?.(next);
+    try {
+      await onAutoLayout?.(next);
+    } catch {
+      setLocalOffsets(prevOffsets);
+    }
   }
 
   function toCanvasCoords(clientX: number, clientY: number) {
@@ -360,8 +371,18 @@ export function TopologyCanvas({
       const finished = resizeNode;
       setResizeNode(null);
       const size = { w: Math.round(finished.curW), h: Math.round(finished.curH) };
+      const prevSize = localSizes[finished.nodeId];
       setLocalSizes((prev) => ({ ...prev, [finished.nodeId]: size }));
-      await onNodeResize?.(finished.nodeId, size);
+      try {
+        await onNodeResize?.(finished.nodeId, size);
+      } catch {
+        setLocalSizes((prev) => {
+          const next = { ...prev };
+          if (prevSize) next[finished.nodeId] = prevSize;
+          else delete next[finished.nodeId];
+          return next;
+        });
+      }
       return;
     }
     if (dragNode) {
@@ -370,8 +391,18 @@ export function TopologyCanvas({
       if (finished.moved) {
         suppressClickRef.current = true;
         const pos = { x: Math.round(finished.curX), y: Math.round(finished.curY) };
+        const prevPos = localOffsets[finished.nodeId];
         setLocalOffsets((prev) => ({ ...prev, [finished.nodeId]: pos }));
-        await onNodeMove?.(finished.nodeId, pos);
+        try {
+          await onNodeMove?.(finished.nodeId, pos);
+        } catch {
+          setLocalOffsets((prev) => {
+            const next = { ...prev };
+            if (prevPos) next[finished.nodeId] = prevPos;
+            else delete next[finished.nodeId];
+            return next;
+          });
+        }
       }
       return;
     }
@@ -453,16 +484,32 @@ export function TopologyCanvas({
             return (
               <g
                 key={edge.id}
-                className="cursor-pointer"
+                role="button"
+                tabIndex={0}
+                aria-label={`Connection from ${edge.sourceId} to ${edge.targetId}`}
+                className="group/edge cursor-pointer focus:outline-none"
                 onClick={() => onEdgeClick?.(edge.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onEdgeClick?.(edge.id);
+                  }
+                }}
               >
                 <path d={d} fill="none" stroke="transparent" strokeWidth={12} />
                 <path
                   d={d}
                   fill="none"
                   stroke="currentColor"
+                  strokeWidth={6}
+                  className="text-accent-500/35 opacity-0 transition-opacity group-focus-visible/edge:opacity-100"
+                />
+                <path
+                  d={d}
+                  fill="none"
+                  stroke="currentColor"
                   strokeWidth={1.6}
-                  className="text-accent-400"
+                  className="text-accent-400 group-focus-visible/edge:text-accent-600 dark:group-focus-visible/edge:text-accent-300"
                   markerEnd="url(#topology-arrow)"
                 />
               </g>

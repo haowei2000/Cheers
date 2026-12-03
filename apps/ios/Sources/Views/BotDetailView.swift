@@ -49,6 +49,7 @@ struct BotDetailView: View {
                                 .fill(bot.online ? Theme.online : Theme.textFaint)
                                 .frame(width: 12, height: 12)
                                 .overlay(Circle().stroke(Theme.bgSurface, lineWidth: 2))
+                                .accessibilityLabel(bot.online ? Text("Online") : Text("Offline"))
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             if canManage {
@@ -84,10 +85,8 @@ struct BotDetailView: View {
                 if canManage {
 
                     Section("Connection") {
-                        Button {
+                        CheersButton(title: "Reconnect / enroll", systemImage: "qrcode", variant: .plain) {
                             showReconnect = true
-                        } label: {
-                            Label("Reconnect / enroll", systemImage: "qrcode")
                         }
                     }
 
@@ -149,7 +148,7 @@ struct BotDetailView: View {
                     }
 
                     Section {
-                        Button("Delete bot", role: .destructive) {
+                        CheersButton(title: "Delete bot", systemImage: "trash", variant: .destructive) {
                             showDeleteConfirm = true
                         }
                     } header: {
@@ -166,7 +165,7 @@ struct BotDetailView: View {
 
                 if let errorText {
                     Section {
-                        Text(errorText).foregroundStyle(Theme.danger)
+                        CheersBanner(severity: .error, message: errorText)
                     }
                 }
             }

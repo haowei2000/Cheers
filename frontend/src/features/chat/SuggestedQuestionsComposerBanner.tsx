@@ -49,10 +49,10 @@ export function SuggestedQuestionsComposerBanner({
                 selected={isSelected}
                 type="button"
                 onClick={() => onSelect(question, index)}
-                className="truncate max-w-[340px] shrink-0 font-serif"
+                className="max-w-[340px] shrink-0 font-serif text-left"
                 title={displayText}
               >
-                <span className="font-serif truncate">{displayText}</span>
+                <span className="font-serif whitespace-normal leading-snug">{displayText}</span>
               </UiButton>
             );
           })}

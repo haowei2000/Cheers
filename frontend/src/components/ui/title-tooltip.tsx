@@ -237,6 +237,7 @@ export function TitleTooltip() {
       anchorRef={anchorRef}
       placement="up"
       align={visible.align}
+      layer="tooltip"
       id={tooltipId}
       role="tooltip"
       className={contrastTooltipSurfaceClasses}

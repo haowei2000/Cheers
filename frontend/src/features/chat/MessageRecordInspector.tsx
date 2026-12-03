@@ -59,7 +59,8 @@ export function MessageRecordInspector({
       icon={ListTree}
       onClose={onClose}
       storageKey="cheers.message-record"
-      className="w-[min(92vw,34rem)] h-[min(82vh,40rem)]"
+      autoFit
+      className="w-[min(92vw,34rem)]"
     >
       <div className="divide-y divide-control/70">
         {meta.contextCount > 0 && (

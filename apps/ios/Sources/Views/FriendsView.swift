@@ -124,7 +124,7 @@ struct FriendsView: View {
             addFriendSheet
         }
         .alert(
-            "Something went wrong",
+            "Couldn’t update friends",
             isPresented: Binding(
                 get: { errorText != nil },
                 set: { if !$0 { errorText = nil } }
@@ -321,16 +321,15 @@ struct FriendsView: View {
                         guard !addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                         Task { await search() }
                     }
-                Button {
+                CheersButton(
+                    title: "Look Up",
+                    systemImage: "magnifyingglass",
+                    variant: .plain,
+                    isLoading: isBusy,
+                    isDisabled: addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
                     Task { await search() }
-                } label: {
-                    if isBusy {
-                        ProgressView()
-                    } else {
-                        Label("Look Up", systemImage: "magnifyingglass")
-                    }
                 }
-                .disabled(isBusy || addQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .helpExplanation("Enter an exact username or user ID.")
 
@@ -341,10 +340,15 @@ struct FriendsView: View {
                         subtitle: "@\(hit.username)",
                         leading: avatar(id: hit.userId, name: hit.displayName ?? hit.username, rawURL: hit.avatarURL)
                     ))
-                    Button("Send Friend Request", systemImage: "person.badge.plus") {
+                    CheersButton(
+                        title: "Send Friend Request",
+                        systemImage: "person.badge.plus",
+                        variant: .primary,
+                        isDisabled: isBusy,
+                        fullWidth: true
+                    ) {
                         Task { await sendRequest(userId: hit.userId) }
                     }
-                    .disabled(isBusy)
                 }
             }
         }
@@ -385,13 +389,12 @@ struct FriendsView: View {
                             title: user.displayName ?? user.username,
                             subtitle: "@\(user.username)",
                             leading: avatar(id: user.userId, name: user.displayName ?? user.username, rawURL: user.avatarURL),
-                            criticalStatus: AnyView(Text("BLOCKED").font(.caption2.bold()).foregroundStyle(Theme.danger)),
-                            actions: AnyView(Button("Unblock") {
-                                Task { await unblock(userId: user.userId) }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                            .disabled(isBusy))
+                            criticalStatus: AnyView(CheersBadge(text: "BLOCKED", tone: .danger)),
+                            actions: AnyView(
+                                CheersButton(title: "Unblock", variant: .secondary, isDisabled: isBusy) {
+                                    Task { await unblock(userId: user.userId) }
+                                }
+                            )
                         ))
                     }
                 }

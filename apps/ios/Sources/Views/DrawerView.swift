@@ -79,13 +79,11 @@ struct DrawerView: View {
                 let workspaceName = shell.workspaces.first(where: { $0.workspaceId == channel.workspaceId })?.name
                 convo.insert(channel, workspaceName: workspaceName)
             }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .cheersSheetDetents()
         }
         .sheet(isPresented: $showNewWorkspace) {
             NewWorkspaceSheet()
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .cheersSheetDetents()
         }
         .cheersDestructiveConfirm(
             "Leave #\(leaveTarget?.channel.name ?? "channel")?",
@@ -95,7 +93,6 @@ struct DrawerView: View {
         ) { row in
             Task { await leave(row) }
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .onChange(of: showSearch) { _, presented in
             if !presented {
                 query = ""

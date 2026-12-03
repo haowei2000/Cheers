@@ -3,10 +3,14 @@ import AuthenticationServices
 import CryptoKit
 import PhotosUI
 import UIKit
+import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(ShellModel.self) private var shell
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
+    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
     @State private var isSigningOut = false
     @State private var showSignOutConfirm = false
     @State private var showChangePassword = false
@@ -97,9 +101,17 @@ struct SettingsView: View {
         .task {
             await refreshProfileSummary()
             await refreshSignInMethodsSummary()
+            await refreshNotificationStatus()
         }
         .onAppear {
-            Task { await refreshSignInMethodsSummary() }
+            Task {
+                await refreshSignInMethodsSummary()
+                await refreshNotificationStatus()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await refreshNotificationStatus() }
         }
     }
 
@@ -213,6 +225,7 @@ struct SettingsView: View {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matches: [(String, String, () -> Void)] = [
             ("Switch server", "server.rack", { showSwitchServerConfirm = true }),
+            ("Notifications", "bell.badge", { openNotificationSettings() }),
             ("Scheduled tasks", "calendar.badge.clock", { showScheduled = true }),
             ("Change email", "envelope", { showChangeEmail = true }),
             ("Change password", "key", { showChangePassword = true }),
@@ -283,6 +296,21 @@ struct SettingsView: View {
                     showWorkspaceAdmin = true
                 }
             }
+
+            Button { openNotificationSettings() } label: {
+                HStack {
+                    Label("Notifications", systemImage: "bell.badge")
+                        .foregroundStyle(Theme.textBody)
+                    Spacer()
+                    Text(notificationStatusLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(notificationStatus == .denied ? Theme.danger : Theme.textMuted)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textFaint)
+                }
+            }
+            .listRowBackground(Theme.bgSurface)
 
             settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
                 showScheduled = true
@@ -385,6 +413,21 @@ struct SettingsView: View {
                     showWorkspaceAdmin = true
                 }
             }
+            Button { openNotificationSettings() } label: {
+                HStack {
+                    Label("Notifications", systemImage: "bell.badge")
+                        .foregroundStyle(Theme.textBody)
+                    Spacer()
+                    Text(notificationStatusLabel)
+                        .font(.subheadline)
+                        .foregroundStyle(notificationStatus == .denied ? Theme.danger : Theme.textMuted)
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.textFaint)
+                }
+            }
+            .listRowBackground(Theme.bgSurface)
+
             settingsNavRow("Scheduled tasks", systemImage: "calendar.badge.clock") {
                 showScheduled = true
             }
@@ -489,6 +532,38 @@ struct SettingsView: View {
             }
         }
         .listRowBackground(Theme.bgSurface)
+    }
+
+    private var notificationStatusLabel: String {
+        switch notificationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return String(localized: "Allowed")
+        case .denied:
+            return String(localized: "Off")
+        case .notDetermined:
+            return String(localized: "Not requested")
+        @unknown default:
+            return String(localized: "Unknown")
+        }
+    }
+
+    private func refreshNotificationStatus() async {
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        notificationStatus = settings.authorizationStatus
+    }
+
+    private func openNotificationSettings() {
+        if notificationStatus == .notDetermined {
+            PushRouter.shared.configure(app: app)
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                await refreshNotificationStatus()
+            }
+            return
+        }
+        if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+            openURL(url)
+        }
     }
 
     private var legalSection: some View {
@@ -660,7 +735,7 @@ private struct ProfileEditorView: View {
                     }
                     if let errorText {
                         Section {
-                            Text(errorText).foregroundStyle(Theme.danger)
+                            CheersBanner(severity: .error, message: errorText)
                         }
                     }
                 }
@@ -754,14 +829,22 @@ private struct ChangePasswordSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SecureField("New password", text: $newPassword)
+                    CheersSecureField(title: "New password", text: $newPassword)
                         .textContentType(.newPassword)
-                    SecureField("Confirm new password", text: $confirmation)
+                    CheersSecureField(title: "Confirm new password", text: $confirmation)
                         .textContentType(.newPassword)
                 } footer: {
-                    Text("Use at least 12 characters. Other sessions will be signed out. We may ask you to confirm your identity before saving.")
+                    if !newPassword.isEmpty && newPassword.count < 12 {
+                        Text("Password must be at least 12 characters.")
+                            .foregroundStyle(Theme.danger)
+                    } else if !confirmation.isEmpty && newPassword != confirmation {
+                        Text("Passwords do not match.")
+                            .foregroundStyle(Theme.danger)
+                    } else {
+                        Text("Use at least 12 characters. Other sessions will be signed out. Identity confirmation may be required before saving.")
+                    }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle(hasPassword == false ? "Set password" : "Change password")
             .navigationBarTitleDisplayMode(.inline)
@@ -827,7 +910,7 @@ private struct AppleAuthorizationControl: View {
             .opacity(challenge == nil ? 0.55 : 1)
 
             if isBusy { ProgressView().controlSize(.small) }
-            if let errorText { Text(errorText).font(.caption).foregroundStyle(Theme.danger) }
+            if let errorText { CheersBanner(severity: .error, message: errorText) }
         }
         .task { await reload() }
         .sheet(isPresented: $showIdentityConfirmation) {
@@ -922,7 +1005,8 @@ struct IdentityConfirmationSheet: View {
                             CheersItemButton(row: CheersItemRow(title: "Send verification code"), action: sendEmail).disabled(busy)
                         } else {
                             if method == "password" {
-                                SecureField("Password", text: $value).textContentType(.password)
+                                CheersSecureField(title: "Password", text: $value)
+                                    .textContentType(.password)
                             } else {
                                 TextField("Verification or recovery code", text: $value)
                                     .textContentType(.oneTimeCode)
@@ -933,7 +1017,7 @@ struct IdentityConfirmationSheet: View {
                         }
                     }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle("Confirm it's you")
             .navigationBarTitleDisplayMode(.inline)
@@ -1097,9 +1181,9 @@ private struct SignInMethodsView: View {
 
             if let apple = appleIdentity, apple.linked, !apple.hasPassword {
                 Section {
-                    SecureField("New password", text: $newPassword)
+                    CheersSecureField(title: "New password", text: $newPassword)
                         .textContentType(.newPassword)
-                    SecureField("Confirm password", text: $confirmation)
+                    CheersSecureField(title: "Confirm password", text: $confirmation)
                         .textContentType(.newPassword)
                     if !newPassword.isEmpty && newPassword.count < 12 {
                         Text("Use at least 12 characters.")
@@ -1131,7 +1215,7 @@ private struct SignInMethodsView: View {
 
             if let errorText {
                 Section {
-                    Text(errorText).foregroundStyle(Theme.danger)
+                    CheersBanner(severity: .error, message: errorText)
                 }
             }
         }
@@ -1320,9 +1404,13 @@ private struct DeleteAccountSheet: View {
                 Section {
                     TextField("Type DELETE", text: $confirmation).textInputAutocapitalization(.characters)
                     if status?.hasPassword == true {
-                        SecureField("Current password", text: $password)
-                        Button("Delete account", role: .destructive) { Task { await deleteWithPassword() } }
-                            .disabled(confirmation != "DELETE" || password.isEmpty || isDeleting)
+                        CheersSecureField(title: "Current password", text: $password)
+                        CheersButton(
+                            title: "Delete account",
+                            variant: .destructive,
+                            isLoading: isDeleting,
+                            isDisabled: confirmation != "DELETE" || password.isEmpty
+                        ) { Task { await deleteWithPassword() } }
                     } else if status != nil {
                         Text("Reauthenticate with Apple to confirm deletion.")
                         AppleAuthorizationControl { payload in
@@ -1333,7 +1421,7 @@ private struct DeleteAccountSheet: View {
                         }
                     }
                 }
-                if let errorText { Section { Text(errorText).foregroundStyle(Theme.danger) } }
+                if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
             }
             .navigationTitle("Delete Account")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -1369,7 +1457,7 @@ private struct BlockedUsersSheet: View {
                         actions: AnyView(Button("Unblock") { Task { await unblock(user) } })
                     ))
                 }
-                if let errorText { Text(errorText).foregroundStyle(Theme.danger) }
+                if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("Blocked Users")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -1424,7 +1512,7 @@ private struct ChangeEmailSheet: View {
                     }
                 }
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(Theme.danger) }
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
             }
             .navigationTitle("Change email")
@@ -1482,7 +1570,7 @@ private struct AIConsentSettingsSheet: View {
                         Button("Revoke permission", role: .destructive) { Task { await revoke(consent) } }
                     }
                 }
-                if let errorText { Text(errorText).foregroundStyle(Theme.danger) }
+                if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("External AI Permissions")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -1603,7 +1691,7 @@ struct WorkspaceAdminSheet: View {
                 }
 
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(Theme.danger) }
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
             }
             .disabled(isBusy)
@@ -1765,7 +1853,7 @@ private struct AccountSessionsSheet: View {
                         }.disabled(revoking != nil))
                     ))
                 }
-                if let errorText { Text(errorText).foregroundStyle(Theme.danger) }
+                if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("Devices & Sessions")
             .navigationBarTitleDisplayMode(.inline)

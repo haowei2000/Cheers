@@ -33,7 +33,7 @@ struct WorkbenchSheet: View {
         NavigationStack {
             List {
                 if let errorText {
-                    Text(errorText).foregroundStyle(Theme.danger)
+                    CheersBanner(severity: .error, message: errorText)
                     CheersContentActionButton(action: .retry) { Task { await load() } }
                 }
                 if loading && items.isEmpty { ProgressView("Loading artifacts…") }
@@ -951,7 +951,7 @@ private struct RawFileEditor: View {
                     if let status {
                         Text(status)
                             .font(.caption)
-                            .foregroundStyle(showConflict ? Color.orange : .secondary)
+                            .foregroundStyle(showConflict ? Theme.warning : Theme.textSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .background(Theme.bgRaised)
@@ -1048,7 +1048,7 @@ private struct FileContentView: View {
                         if let statusText {
                             Text(statusText)
                                 .font(.caption)
-                                .foregroundStyle(showConflict ? Color.orange : .secondary)
+                                .foregroundStyle(showConflict ? Theme.warning : Theme.textSecondary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 12).padding(.vertical, 6)
                                 .background(Theme.bgRaised)
@@ -1188,11 +1188,18 @@ private struct MarkdownWorkbenchEditor: View {
                     .autocorrectionDisabled()
                     .padding(.horizontal, 8)
                 HStack {
-                    Button("Discard") { draft = content; isEditing = false }
+                    CheersButton(title: "Discard", variant: .secondary) {
+                        draft = content
+                        isEditing = false
+                    }
                     Spacer()
-                    Button("Save") { Task { if await onSave(draft) { isEditing = false } } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(draft == content)
+                    CheersButton(
+                        title: "Save",
+                        variant: .primary,
+                        isDisabled: draft == content
+                    ) {
+                        Task { if await onSave(draft) { isEditing = false } }
+                    }
                 }
                 .padding(12)
             } else {
@@ -1681,7 +1688,7 @@ private struct CodemapNodeButton: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
                     Image(systemName: statusIcon).foregroundStyle(statusColor)
-                    Text(node.label).font(.caption.weight(.semibold)).lineLimit(1)
+                    Text(node.label).font(.caption.weight(.semibold)).lineLimit(2)
                     Spacer(minLength: 0)
                 }
                 Text(node.kind.capitalized)
@@ -1690,7 +1697,7 @@ private struct CodemapNodeButton: View {
                     .lineLimit(1)
             }
             .padding(10)
-            .frame(width: 136, height: 58, alignment: .leading)
+            .frame(minWidth: 136, maxWidth: 180, minHeight: 58, alignment: .leading)
             .background(Theme.bgRaised, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
@@ -1883,8 +1890,18 @@ private struct NativeChartRenderer: View {
                     .foregroundStyle(by: .value("Series", point.series))
             }
             .chartLegend(position: .bottom)
+            .accessibilityLabel(chartAccessibilityLabel)
             .padding(16)
         }
+    }
+
+    private var chartAccessibilityLabel: String {
+        let seriesCount = Set(points.map(\.series)).count
+        let ys = points.map(\.y)
+        guard let minY = ys.min(), let maxY = ys.max() else {
+            return "Line chart with \(seriesCount) series and \(points.count) points"
+        }
+        return "Line chart with \(seriesCount) series, \(points.count) points, range \(minY) to \(maxY)"
     }
 }
 
@@ -2142,7 +2159,7 @@ struct RemoteWorkspaceSheet: View {
                         .helpExplanation("Add it to context so an authorized agent can read it on demand.")
                 }
             }
-            if let errorText { Text(errorText).font(.caption).foregroundStyle(.red).padding(.horizontal) }
+            if let errorText { CheersBanner(severity: .error, message: errorText).padding(.horizontal) }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -2598,9 +2615,9 @@ private struct GitPatchView: View {
             Section {
                 HStack {
                     Label("+\(additions)", systemImage: "plus")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.online)
                     Label("−\(deletions)", systemImage: "minus")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.danger)
                     Spacer()
                     Text("\(lines.count) lines").foregroundStyle(.secondary)
                 }

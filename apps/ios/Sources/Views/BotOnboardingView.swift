@@ -173,13 +173,9 @@ struct BotOnboardingView: View {
                 reachabilityNote(discovery)
             }
 
-            Button {
+            CheersButton(title: "Continue", variant: .primary, fullWidth: true) {
                 validateAndAdvance()
-            } label: {
-                Text("Continue").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
         }
     }
 
@@ -350,6 +346,7 @@ struct BotOnboardingView: View {
                                 .padding(10)
                                 .background(.white)
                                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                .accessibilityLabel("Pairing QR code")
                         }
                         Text(code.pairingCode)
                             .font(.caption.monospaced())
@@ -365,11 +362,8 @@ struct BotOnboardingView: View {
                                 Label("Share", systemImage: "square.and.arrow.up")
                                     .font(.subheadline.weight(.medium))
                             }
-                            Button {
+                            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
                                 UIPasteboard.general.string = code.pairingCode
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                                    .font(.subheadline.weight(.medium))
                             }
                         }
                     }
@@ -378,17 +372,14 @@ struct BotOnboardingView: View {
             }
 
             HStack(spacing: 10) {
-                Button(code == nil ? "Show code" : "New code") {
+                CheersButton(title: code == nil ? "Show code" : "New code", variant: .primary, isDisabled: busy) {
                     Task { await mintCode(bot) }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy)
 
                 if code != nil {
-                    Button("Revoke", role: .destructive) {
+                    CheersButton(title: "Revoke", variant: .destructive, isDisabled: busy) {
                         Task { await revokeCodes(bot) }
                     }
-                    .disabled(busy)
                 }
             }
         }
@@ -403,9 +394,10 @@ struct BotOnboardingView: View {
 
             if let guidanceError {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(guidanceError).font(.caption).foregroundStyle(Theme.danger)
-                    Button("Try again") { Task { await loadGuidance() } }
-                        .font(.subheadline)
+                    CheersBanner(severity: .error, message: guidanceError)
+                    CheersButton(title: "Try again", variant: .plain) {
+                        Task { await loadGuidance() }
+                    }
                 }
             }
 
@@ -424,25 +416,20 @@ struct BotOnboardingView: View {
                                 Label("Share", systemImage: "square.and.arrow.up")
                                     .font(.subheadline.weight(.medium))
                             }
-                            Button {
+                            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
                                 UIPasteboard.general.string = prompt
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                                    .font(.subheadline.weight(.medium))
                             }
                         }
                     }
                 }
             }
 
-            Button(code == nil ? "Generate prompt" : "New code") {
+            CheersButton(title: code == nil ? "Generate prompt" : "New code", variant: .primary, isDisabled: busy) {
                 Task {
                     await mintCode(bot)
                     if guidance == nil { await loadGuidance() }
                 }
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(busy)
         }
         .task { if guidance == nil { await loadGuidance() } }
     }
@@ -464,11 +451,8 @@ struct BotOnboardingView: View {
                                 Label("Share config", systemImage: "square.and.arrow.up")
                                     .font(.subheadline.weight(.medium))
                             }
-                            Button {
+                            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
                                 UIPasteboard.general.string = config.configToml
-                            } label: {
-                                Label("Copy", systemImage: "doc.on.doc")
-                                    .font(.subheadline.weight(.medium))
                             }
                         }
                     }
@@ -487,28 +471,21 @@ struct BotOnboardingView: View {
                             .textSelection(.enabled)
                         Text("Write to ~/.cheers/\(config.tokenFile ?? "secrets/\(config.accountId).token")")
                             .font(.caption).foregroundStyle(Theme.textSecondary)
-                        Button {
+                        CheersButton(title: "Copy token", systemImage: "doc.on.doc", variant: .plain) {
                             UIPasteboard.general.string = token.token
-                        } label: {
-                            Label("Copy token", systemImage: "doc.on.doc")
-                                .font(.subheadline.weight(.medium))
                         }
                     }
                 }
             }
 
             HStack(spacing: 10) {
-                Button(config == nil ? "Generate config" : "Regenerate") {
+                CheersButton(title: config == nil ? "Generate config" : "Regenerate", variant: .secondary, isDisabled: busy) {
                     Task { await loadConfig(bot) }
                 }
-                .buttonStyle(.bordered)
-                .disabled(busy)
 
-                Button(token == nil ? "Issue token" : "Rotate token") {
+                CheersButton(title: token == nil ? "Issue token" : "Rotate token", variant: .primary, isDisabled: busy) {
                     Task { await issueToken(bot) }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(busy)
             }
         }
     }

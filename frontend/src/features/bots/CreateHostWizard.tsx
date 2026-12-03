@@ -1,7 +1,7 @@
 import { isPointerFocus, markPointerInteraction, whenPointerRests } from "@/lib/hoverIntent";
 import { Tip } from "@/components/ui/tip";
 import { HelpLabel } from "@/components/ui/help-text";
-import { Select as UiSelect } from "@/components/ui/select";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Stepper } from "@/components/ui/stepper";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { notify, messageOf } from "@/lib/notify";
@@ -159,7 +159,7 @@ function QuestionPopover({
         <PopoverPanel
           placement="down"
           align="end"
-          className="w-80 p-3 space-y-2 text-compact text-content-secondary shadow-lg z-50"
+          className="w-80 p-3 space-y-2 text-compact text-content-secondary shadow-lg"
         >
           <div ref={panelRef} id={helpId} className="space-y-2">{children}</div>
         </PopoverPanel>
@@ -391,11 +391,16 @@ export function CreateHostWizard({
 
   if (localDesktop && localMode) {
     return <Dialog title="Connect bot and project" onClose={onClose} maxWidth="max-w-2xl">
-      <LocalHostSetup bots={bots} initialBotId={initialBotId} onDone={onDone} />
-      <div className="mt-4 flex items-center justify-between gap-2">
-
-        <Tip content={<>To run the agent on another computer, use a pairing code.</>}><Button action="switch" variant="plain" onClick={() => setLocalMode(false)} aria-label="Set up on another computer" /></Tip>
-      </div>
+      <LocalHostSetup
+        bots={bots}
+        initialBotId={initialBotId}
+        onDone={onDone}
+        footerLeading={
+          <Tip content={<>To run the agent on another computer, use a pairing code.</>}>
+            <Button action="switch" variant="plain" onClick={() => setLocalMode(false)} aria-label="Set up on another computer" />
+          </Tip>
+        }
+      />
     </Dialog>;
   }
 
@@ -437,9 +442,21 @@ export function CreateHostWizard({
                   {botLabel(bots.find((b) => b.bot_id === existingId))}
                 </p>
               ) : (
-                <UiSelect id={botFieldId} value={existingId} onChange={(e) => repick({ botId: e.target.value })} controlSize="regular">
-                  {bots.map((b) => <option key={b.bot_id} value={b.bot_id}>{botLabel(b)}</option>)}
-                </UiSelect>
+                <DropdownSelect
+                  ariaLabel="Bot identity"
+                  controlWidth="fill"
+                  label={
+                    bots.find((b) => b.bot_id === existingId)
+                      ? botLabel(bots.find((b) => b.bot_id === existingId))
+                      : "Select bot"
+                  }
+                  value={existingId}
+                  options={bots.map((b) => ({
+                    value: b.bot_id,
+                    label: botLabel(b),
+                  }))}
+                  onSelect={(nextId) => repick({ botId: nextId })}
+                />
               )}
             </Field>
 
@@ -449,23 +466,40 @@ export function CreateHostWizard({
               hint="The ACP adapter this device will run. It is fixed when the pending host is created."
               error={agentCatalogError && `Couldn't load agents: ${agentCatalogError}`}
             >
-              <UiSelect
-                id={agentFieldId}
+              <DropdownSelect
+                ariaLabel="Agent type"
+                controlWidth="fill"
+                label={
+                  !agentCatalog.length
+                    ? agentCatalogError
+                      ? "Unavailable"
+                      : "Loading agents…"
+                    : (() => {
+                        const chosen = agentCatalog.find((a) => a.id === agentType);
+                        return chosen
+                          ? `${chosen.name}${chosen.source.startsWith("registry-") ? " (registry)" : ""}`
+                          : agentType;
+                      })()
+                }
                 value={agentType}
-                onChange={(e) => repick({ agent: e.target.value })}
-                controlSize="regular"
-                disabled={!agentCatalog.length}
-              >
-                {!agentCatalog.length && (
-                  <option value={agentType}>{agentCatalogError ? "Unavailable" : "Loading agents…"}</option>
-                )}
-                {agentCatalog.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                    {a.source.startsWith("registry-") ? " (registry)" : ""}
-                  </option>
-                ))}
-              </UiSelect>
+                options={
+                  agentCatalog.length
+                    ? agentCatalog.map((a) => ({
+                        value: a.id,
+                        label: `${a.name}${a.source.startsWith("registry-") ? " (registry)" : ""}`,
+                      }))
+                    : [
+                        {
+                          value: agentType,
+                          label: agentCatalogError ? "Unavailable" : "Loading agents…",
+                          disabled: true,
+                        },
+                      ]
+                }
+                onSelect={(nextAgent) => {
+                  if (agentCatalog.length) repick({ agent: nextAgent });
+                }}
+              />
             </Field>
 
             <div className="flex justify-end items-center gap-2">

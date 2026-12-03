@@ -20,7 +20,7 @@ export const Select = forwardRef<
   <select
     ref={ref}
     className={cn(
-      "text-comfortable md:text-regular text-content-primary transition-all duration-150 cursor-pointer",
+      "text-comfortable md:text-regular text-content-primary transition-colors duration-150 cursor-pointer",
       variant === "plain"
         ? "bg-transparent ring-0 border-0 rounded-none px-2 focus:bg-control/40 focus:ring-1 focus:ring-content-strong/40"
         : cn(

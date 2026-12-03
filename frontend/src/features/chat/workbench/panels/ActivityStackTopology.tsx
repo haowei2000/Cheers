@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -44,6 +44,7 @@ import {
 
 interface ActivityStackTopologyProps {
   stacks: ActivityStack[];
+  allStacks?: ActivityStack[];
   types: ActivityStackType[];
   items: ActivityStackItem[];
   links: ActivityStackLink[];
@@ -166,6 +167,7 @@ function formatMetaValue(val: unknown): string {
  */
 export function ActivityStackTopology({
   stacks,
+  allStacks,
   types,
   items,
   links,
@@ -183,6 +185,7 @@ export function ActivityStackTopology({
   const [modal, setModal] = useState<ModalTarget>(null);
   const [stackTab, setStackTab] = useState<"overview" | "steps" | "meta">("overview");
   const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const [newStackType, setNewStackType] = useState("development");
   const [newStackTitle, setNewStackTitle] = useState("");
@@ -198,6 +201,25 @@ export function ActivityStackTopology({
   const [newMetaVal, setNewMetaVal] = useState("");
 
   const typeMap = useMemo(() => new Map(types.map((t) => [t.key, t])), [types]);
+
+  useEffect(() => {
+    if (types.length > 0 && !typeMap.has(newStackType)) {
+      setNewStackType(types[0].key);
+    }
+  }, [types, typeMap, newStackType]);
+
+  async function runBusy(fn: () => Promise<void>): Promise<boolean> {
+    if (busy) return false;
+    setBusy(true);
+    try {
+      await fn();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
   const stackTypeOptions = useMemo(
     () =>
       types.map((t) => {
@@ -281,9 +303,10 @@ export function ActivityStackTopology({
     [stacks, typeMap, itemsByStack],
   );
 
+  const stackPool = allStacks ?? stacks;
   const activeStack = useMemo(
-    () => (modal?.kind === "stack" ? stacks.find((s) => s.id === modal.id) ?? null : null),
-    [modal, stacks],
+    () => (modal?.kind === "stack" ? stackPool.find((s) => s.id === modal.id) ?? null : null),
+    [modal, stackPool],
   );
   const activeStackSteps = useMemo(
     () => (activeStack ? itemsByStack.get(activeStack.id) ?? [] : []),
@@ -334,7 +357,9 @@ export function ActivityStackTopology({
           );
         }}
         onEdgeClick={(edgeId) => setModal({ kind: "link", id: edgeId })}
-        onConnect={onConnectStacks}
+        onConnect={async (sourceId, targetId) => {
+          await runBusy(() => onConnectStacks(sourceId, targetId));
+        }}
       />
 
       {creatingStack && (
@@ -358,18 +383,22 @@ export function ActivityStackTopology({
               />
             </Field>
             <div className="flex justify-end gap-2">
-              <UiButton type="button" action="cancel" variant="ghost" onClick={onCloseCreateStack}>
+              <UiButton type="button" action="cancel" variant="ghost" disabled={busy} onClick={onCloseCreateStack}>
                 Cancel
               </UiButton>
               <UiButton
                 type="button"
                 action="add"
                 variant="primary"
-                disabled={!newStackTitle.trim()}
+                disabled={busy || !newStackTitle.trim()}
                 onClick={async () => {
-                  await onCreateStack({ type_key: newStackType, title: newStackTitle.trim() });
-                  setNewStackTitle("");
-                  onCloseCreateStack();
+                  const ok = await runBusy(() =>
+                    onCreateStack({ type_key: newStackType, title: newStackTitle.trim() }),
+                  );
+                  if (ok) {
+                    setNewStackTitle("");
+                    onCloseCreateStack();
+                  }
                 }}
               >
                 Create
@@ -403,12 +432,16 @@ export function ActivityStackTopology({
                     onBlur={async () => {
                       const next = titleDraft?.trim();
                       if (next && next !== activeStack.title) {
-                        await onUpdateStack(activeStack.id, {
-                          title: next,
-                          expected_revision: activeStack.revision,
-                        });
+                        const ok = await runBusy(() =>
+                          onUpdateStack(activeStack.id, {
+                            title: next,
+                            expected_revision: activeStack.revision,
+                          }),
+                        );
+                        if (ok) setTitleDraft(null);
+                      } else {
+                        setTitleDraft(null);
                       }
-                      setTitleDraft(null);
                     }}
                   />
                 </PropertyRow>
@@ -420,10 +453,12 @@ export function ActivityStackTopology({
                     label={typeMap.get(activeStack.type_key)?.label ?? activeStack.type_key}
                     value={activeStack.type_key}
                     onSelect={async (type_key) => {
-                      await onUpdateStack(activeStack.id, {
-                        type_key,
-                        expected_revision: activeStack.revision,
-                      });
+                      await runBusy(() =>
+                        onUpdateStack(activeStack.id, {
+                          type_key,
+                          expected_revision: activeStack.revision,
+                        }),
+                      );
                     }}
                     options={stackTypeOptions}
                   />
@@ -436,11 +471,13 @@ export function ActivityStackTopology({
                     label={activeStack.status}
                     value={activeStack.status}
                     onSelect={async (status) => {
-                      await onUpdateStack(activeStack.id, {
-                        status,
-                        meta_patch: { status },
-                        expected_revision: activeStack.revision,
-                      });
+                      await runBusy(() =>
+                        onUpdateStack(activeStack.id, {
+                          status,
+                          meta_patch: { status },
+                          expected_revision: activeStack.revision,
+                        }),
+                      );
                     }}
                     options={STATUS_OPTIONS}
                   />
@@ -460,10 +497,12 @@ export function ActivityStackTopology({
                         : "badge"
                     }
                     onSelect={async (shape) => {
-                      await onUpdateStack(activeStack.id, {
-                        meta_patch: { shape },
-                        expected_revision: activeStack.revision,
-                      });
+                      await runBusy(() =>
+                        onUpdateStack(activeStack.id, {
+                          meta_patch: { shape },
+                          expected_revision: activeStack.revision,
+                        }),
+                      );
                     }}
                     options={SHAPE_OPTIONS}
                   />
@@ -483,10 +522,12 @@ export function ActivityStackTopology({
                       }
                       onSelect={async (icon) => {
                         setIconDraft(null);
-                        await onUpdateStack(activeStack.id, {
-                          meta_patch: { icon: icon || null },
-                          expected_revision: activeStack.revision,
-                        });
+                        await runBusy(() =>
+                          onUpdateStack(activeStack.id, {
+                            meta_patch: { icon: icon || null },
+                            expected_revision: activeStack.revision,
+                          }),
+                        );
                       }}
                       options={ICON_PRESET_OPTIONS}
                     />
@@ -501,11 +542,13 @@ export function ActivityStackTopology({
                       onBlur={async () => {
                         if (iconDraft === null) return;
                         const next = iconDraft.trim();
-                        setIconDraft(null);
-                        await onUpdateStack(activeStack.id, {
-                          meta_patch: { icon: next || null },
-                          expected_revision: activeStack.revision,
-                        });
+                        const ok = await runBusy(() =>
+                          onUpdateStack(activeStack.id, {
+                            meta_patch: { icon: next || null },
+                            expected_revision: activeStack.revision,
+                          }),
+                        );
+                        if (ok) setIconDraft(null);
                       }}
                       className="min-w-0 flex-1"
                     />
@@ -542,10 +585,13 @@ export function ActivityStackTopology({
                       action="delete"
                       variant="danger"
                       controlSize="compact"
+                      disabled={busy}
                       onClick={async () => {
-                        await onDeleteStack(activeStack.id);
-                        setConfirmDeleteStackId(null);
-                        setModal(null);
+                        const ok = await runBusy(() => onDeleteStack(activeStack.id));
+                        if (ok) {
+                          setConfirmDeleteStackId(null);
+                          setModal(null);
+                        }
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -591,7 +637,8 @@ export function ActivityStackTopology({
                           <IconButton
                             label="Remove step"
                             controlSize="compact"
-                            onClick={() => void onDetachNode(activeStack.id, step.id)}
+                            disabled={busy}
+                            onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </IconButton>
@@ -632,16 +679,20 @@ export function ActivityStackTopology({
                   action="add"
                   variant="secondary"
                   controlSize="compact"
-                  disabled={!stepTarget.trim() && !stepTitle.trim()}
+                  disabled={busy || (!stepTarget.trim() && !stepTitle.trim())}
                   onClick={async () => {
                     const target = stepTarget.trim() || `step-${Date.now()}`;
-                    await onAttachNode(activeStack.id, {
-                      node_kind: stepKind,
-                      target_id: target,
-                      title_override: stepTitle.trim() || undefined,
-                    });
-                    setStepTarget("");
-                    setStepTitle("");
+                    const ok = await runBusy(() =>
+                      onAttachNode(activeStack.id, {
+                        node_kind: stepKind,
+                        target_id: target,
+                        title_override: stepTitle.trim() || undefined,
+                      }),
+                    );
+                    if (ok) {
+                      setStepTarget("");
+                      setStepTitle("");
+                    }
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
@@ -784,10 +835,19 @@ export function ActivityStackTopology({
                         } else {
                           parsed = raw;
                         }
-                        await onUpdateStack(activeStack.id, {
-                          meta_patch: { [key]: parsed },
-                          expected_revision: activeStack.revision,
-                        });
+                        const ok = await runBusy(() =>
+                          onUpdateStack(activeStack.id, {
+                            meta_patch: { [key]: parsed },
+                            expected_revision: activeStack.revision,
+                          }),
+                        );
+                        if (ok) {
+                          setMetaDrafts((d) => {
+                            const next = { ...d };
+                            delete next[key];
+                            return next;
+                          });
+                        }
                       }}
                     />
                   </PropertyRow>
@@ -815,14 +875,24 @@ export function ActivityStackTopology({
                   action="add"
                   variant="secondary"
                   controlSize="compact"
-                  disabled={!newMetaKey.trim()}
+                  disabled={busy || !newMetaKey.trim()}
                   onClick={async () => {
-                    await onUpdateStack(activeStack.id, {
-                      meta_patch: { [newMetaKey.trim()]: newMetaVal.trim() },
-                      expected_revision: activeStack.revision,
-                    });
-                    setNewMetaKey("");
-                    setNewMetaVal("");
+                    const key = newMetaKey.trim();
+                    const ok = await runBusy(() =>
+                      onUpdateStack(activeStack.id, {
+                        meta_patch: { [key]: newMetaVal.trim() },
+                        expected_revision: activeStack.revision,
+                      }),
+                    );
+                    if (ok) {
+                      setMetaDrafts((d) => {
+                        const next = { ...d };
+                        delete next[key];
+                        return next;
+                      });
+                      setNewMetaKey("");
+                      setNewMetaVal("");
+                    }
                   }}
                 >
                   Add KV
@@ -838,11 +908,11 @@ export function ActivityStackTopology({
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 text-compact text-content-primary">
               <span>
-                {stacks.find((s) => s.id === activeEdge.sourceId)?.title ?? activeEdge.sourceId}
+                {stackPool.find((s) => s.id === activeEdge.sourceId)?.title ?? activeEdge.sourceId}
               </span>
               <span className="text-content-muted">→</span>
               <span>
-                {stacks.find((s) => s.id === activeEdge.targetId)?.title ?? activeEdge.targetId}
+                {stackPool.find((s) => s.id === activeEdge.targetId)?.title ?? activeEdge.targetId}
               </span>
             </div>
             <div className="flex justify-end">
@@ -851,9 +921,10 @@ export function ActivityStackTopology({
                 action="delete"
                 variant="danger"
                 controlSize="compact"
+                disabled={busy}
                 onClick={async () => {
-                  await onDeleteLink(activeEdge.id);
-                  setModal(null);
+                  const ok = await runBusy(() => onDeleteLink(activeEdge.id));
+                  if (ok) setModal(null);
                 }}
               >
                 <Trash2 className="h-3.5 w-3.5" />

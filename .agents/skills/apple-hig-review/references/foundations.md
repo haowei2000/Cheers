@@ -7,6 +7,7 @@ Review-ready distillation of Apple HIG foundation pages for auditing React web f
 - [Layout & adaptivity](#layout--adaptivity)
 - [Materials & translucency](#materials--translucency)
 - [Branding](#branding)
+- [App icons](#app-icons)
 - [Inclusion](#inclusion)
 - [Color](#color)
 - [Dark mode](#dark-mode)
@@ -124,6 +125,42 @@ Review-ready distillation of Apple HIG foundation pages for auditing React web f
 - [ ] Custom display fonts never appear at body/caption sizes; body text uses a legibility-optimized stack.
 - [ ] Splash/loading states show progress or skeletons, not brand showcases.
 - [ ] Standard actions (send, search, settings, close) use conventional icons and positions, not brand-invented metaphors.
+
+## App icons
+
+**Principles**
+- An app icon communicates identity and purpose at a glance across Home Screen, search, notifications, settings, and sharing surfaces. Keep one recognizable core idea across every supported platform and appearance.
+- Prefer a simple, memorable composition with a small number of shapes. Fine detail, screenshots, photos, and replicas of standard UI lose meaning at small sizes and under system effects.
+- Supply unmasked source layers and let the system apply platform shape, corner masking, lighting, blur, shadows, refraction, and other effects. Pre-baked system effects conflict with dynamic rendering.
+- Layered icons provide the most control over depth, Liquid Glass effects, and appearance variants. Foreground shapes need clearly defined edges; backgrounds need to be full-bleed and opaque.
+- Text is exceptional because it is hard to read, localize, and expose accessibly. Use it only when essential to identity, never to repeat the app name or add temporary labels like "New".
+
+**Specs**
+- iOS, iPadOS, macOS: square 1024×1024px layered source; system masks to a rounded rectangle; support default, dark, clear-light, clear-dark, tinted-light, and tinted-dark appearances.
+- tvOS: landscape 800×480px, 2–5 parallax layers, with a safe zone for focus scaling and cropping.
+- visionOS: square 1024×1024px layered source, system masks to a circle; background plus one or two foreground layers.
+- watchOS: square 1088×1088px layered source, system masks to a circle; avoid a pure-black background that disappears into the display.
+- Supported color spaces: sRGB, Gray Gamma 2.2, and Display P3 where supported.
+
+**Do**
+- Use Icon Composer format when possible; prefer vector foreground artwork and lossless PNG for raster or mesh-gradient content.
+- Keep primary content centered and use Apple's production grids to survive masking and platform-specific cropping.
+- Keep core features consistent across default, dark, clear, tinted, and alternate icons; verify recognizability at the smallest rendered sizes.
+- Let the system generate dynamic effects, then test in Icon Composer, simulators, and representative physical devices.
+
+**Don't**
+- Don't pre-mask source layers, bake rounded corners, or add static highlights, drop shadows, bevels, glows, or blur that compete with system rendering.
+- Don't use screenshots, replicas of standard UI, photos with excessive detail, extremely thin lines, or Apple hardware replicas.
+- Don't swap the icon's defining features between appearance variants or create an alternate icon that could be mistaken for another app.
+
+**Review checks**
+- [ ] Source size, shape, layer count, and appearance variants match every target platform; source layers are unmasked.
+- [ ] The same central concept remains recognizable across platforms, light/dark/clear/tinted appearances, and smallest system sizes.
+- [ ] Primary artwork remains centered and inside the platform safe area after masking, focus scaling, and parallax.
+- [ ] Foreground layers use crisp edges and vectors where practical; raster inputs use lossless formats and supported color profiles.
+- [ ] Background layers are full-bleed and opaque; system-generated effects are not redundantly baked into artwork.
+- [ ] Text appears only when essential, remains legible, and isn't redundant, temporary, or localization-dependent.
+- [ ] Icon artwork contains no app screenshot, standard-UI replica, or Apple hardware replica.
 
 ## Inclusion
 
@@ -515,6 +552,11 @@ Review-ready distillation of Apple HIG foundation pages for auditing React web f
 | Standard material thicknesses | 4 (ultra-thin, thin, regular, thick) | Materials |
 | Foreground-on-material contrast tiers | 4 (default > secondary > tertiary > quaternary) | Materials |
 | Glass variants | 2 (regular, clear) | Materials |
+| App icon source, iOS/iPadOS/macOS | 1024×1024px square, layered, system-masked | App icons |
+| App icon appearances, iOS/iPadOS/macOS | 6: default, dark, clear light/dark, tinted light/dark | App icons |
+| App icon source, tvOS | 800×480px landscape, 2–5 parallax layers | App icons |
+| App icon source, visionOS | 1024×1024px square, circular mask | App icons |
+| App icon source, watchOS | 1088×1088px square, circular mask | App icons |
 | Variants per custom color (min) | 2 (light + dark) | Color |
 | Variants per custom color (with increased-contrast) | 4 | Color |
 | Background hierarchy levels | 3 (primary, secondary, tertiary) | Color |

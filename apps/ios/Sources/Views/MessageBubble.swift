@@ -601,7 +601,7 @@ struct MessageContentView: View {
                 while start < result.endIndex,
                       let range = result[start...].range(of: token, options: [.caseInsensitive]) {
                     result[range].foregroundColor = color
-                    result[range].font = .system(size: 16, weight: .semibold)
+                    result[range].font = .system(size: Theme.readingBodySize, weight: .semibold)
                     start = range.upperBound
                 }
             }

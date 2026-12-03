@@ -65,8 +65,7 @@ struct BotTracePanelView: View {
                     contextBundle: contextBundle,
                     retry: { Task { await loadDurableTrace() } }
                 )
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .cheersSheetDetents()
                 .task { await loadDurableTrace() }
             }
             .onChange(of: liveEvents) { _, latest in
@@ -557,7 +556,7 @@ private struct TraceDetailView: View {
                         entry.statusLabel,
                         systemImage: entry.status == "failed" ? "xmark.circle" : statusSymbol
                     )
-                    .foregroundStyle(entry.status == "failed" ? Color.red : Color.secondary)
+                    .foregroundStyle(entry.status == "failed" ? Theme.danger : Theme.textSecondary)
                 }
                 if let duration = entry.durationLabel {
                     LabeledContent("Duration", value: duration)

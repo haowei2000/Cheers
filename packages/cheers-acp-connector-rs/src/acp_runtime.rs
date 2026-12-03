@@ -429,7 +429,10 @@ fn runtime_serves_notification(method: &str) -> bool {
 /// request is declined so the runtime answers JSON-RPC `-32601` (Cheers
 /// advertises no fs/* or terminal capabilities — docs/arch/ACP_FS_PROXY.md).
 fn runtime_serves_request(method: &str) -> bool {
-    matches!(method, "session/request_permission" | "elicitation/create")
+    matches!(
+        method,
+        "session/request_permission" | "elicitation/create" | "mcp/message"
+    )
 }
 
 /// Extract `(sessionId, update)` from a `session/update` notification's params.
@@ -584,6 +587,39 @@ async fn run_actor(
                         message: (msg, responder),
                         retry: false,
                     });
+                }
+                if msg.method == "mcp/message" {
+                    let (tx, rx) = oneshot::channel();
+                    let outcome = if event_req
+                        .send(RuntimeEvent::McpMessage {
+                            params: msg.params,
+                            respond_to: tx,
+                        })
+                        .await
+                        .is_ok()
+                    {
+                        rx.await.ok()
+                    } else {
+                        None
+                    };
+                    match outcome {
+                        Some(Ok(result)) => responder.respond(result)?,
+                        Some(Err(error)) => {
+                            responder.respond_with_error(agent_client_protocol::Error::new(
+                                i32::try_from(error.code).unwrap_or(-32603),
+                                error.message,
+                            ))?;
+                        }
+                        None => {
+                            responder.respond_with_error(
+                                agent_client_protocol::Error::new(
+                                    -32603,
+                                    "the connector stopped before answering",
+                                ),
+                            )?;
+                        }
+                    }
+                    return Ok(Handled::Yes);
                 }
                 if msg.method == CLIENT_METHOD_NAMES.elicitation_create {
                     let cancel =
@@ -1171,6 +1207,7 @@ mod tests {
         // the runtime path too — flipping any to served needs a handler first.
         assert!(runtime_serves_request("session/request_permission"));
         assert!(runtime_serves_request("elicitation/create"));
+        assert!(runtime_serves_request("mcp/message"));
         assert!(!runtime_serves_request("fs/read_text_file"));
         assert!(!runtime_serves_request("fs/write_text_file"));
         assert!(!runtime_serves_request("terminal/create"));

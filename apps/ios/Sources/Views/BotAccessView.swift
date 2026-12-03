@@ -20,7 +20,7 @@ struct BotAccessView: View {
     var body: some View {
         Form {
             if let errorText {
-                Section { Text(errorText).foregroundStyle(Theme.danger) }
+                Section { CheersBanner(severity: .error, message: errorText) }
             }
 
             Section {
@@ -173,7 +173,7 @@ private struct EventRuleEditor: View {
         NavigationStack {
             Form {
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(Theme.danger) }
+                    Section { CheersBanner(severity: .error, message: errorText) }
                 }
                 Section {
                     Picker("Capability", selection: $capability) {
@@ -194,6 +194,10 @@ private struct EventRuleEditor: View {
                     Picker("Decision", selection: $decision) {
                         Text("Allow").tag("allow")
                         Text("Deny").tag("deny")
+                    }
+                } footer: {
+                    if eventClass.isEmpty {
+                        Text("Select an event class to enable saving.")
                     }
                 }
             }

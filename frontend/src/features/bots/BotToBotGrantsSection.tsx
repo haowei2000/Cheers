@@ -20,7 +20,7 @@ import { Field } from "@/components/ui/field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { IconButton } from "@/components/ui/icon-button";
 import { OperationsItem } from "@/components/ui/item";
-import { Select } from "@/components/ui/select";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Badge } from "@/components/ui/badge";
 import { Combobox } from "@/components/ui/combobox";
 import { EXPIRY_OPTIONS, expiresAtFor } from "./grantLabels";
@@ -134,9 +134,20 @@ export function BotToBotGrantsSection({ botId }: { botId: string }) {
       saveDisabled={!subjectId}
     >
       <Field label="Permission">
-        <Select controlSize="regular" value={grant} disabled={editorMode === "edit"} onChange={(event) => setGrant(event.target.value as BotGrantKind)}>
-          {data.grant_kinds.map((kind) => <option key={kind.kind} value={kind.kind}>{kind.label}</option>)}
-        </Select>
+        <DropdownSelect
+          ariaLabel="Permission"
+          controlWidth="fill"
+          label={data.grant_kinds.find((k) => k.kind === grant)?.label ?? grant}
+          value={grant}
+          options={data.grant_kinds.map((kind) => ({
+            value: kind.kind,
+            label: kind.label,
+            disabled: editorMode === "edit" && kind.kind !== grant,
+          }))}
+          onSelect={(next) => {
+            if (editorMode !== "edit") setGrant(next as BotGrantKind);
+          }}
+        />
       </Field>
       <Field label="Bot">
         <Combobox
@@ -157,16 +168,39 @@ export function BotToBotGrantsSection({ botId }: { botId: string }) {
         />
       </Field>
       <Field label="Decision">
-        <Select controlSize="regular" value={decision} onChange={(event) => setDecision(event.target.value as "allow" | "deny")}>
-          <option value="deny">Deny</option>
-          <option value="allow">Allow</option>
-        </Select>
+        <DropdownSelect
+          ariaLabel="Decision"
+          controlWidth="fill"
+          label={decision === "allow" ? "Allow" : "Deny"}
+          value={decision}
+          options={[
+            { value: "deny", label: "Deny" },
+            { value: "allow", label: "Allow" },
+          ]}
+          onSelect={(next) => setDecision(next as "allow" | "deny")}
+        />
       </Field>
       <Field label="Expiry">
-        <Select controlSize="regular" value={expiry} onChange={(event) => setExpiry(event.target.value)}>
-          {editorMode === "edit" && editing?.expires_at && <option value="preserve">Keep current expiry</option>}
-          {EXPIRY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </Select>
+        <DropdownSelect
+          ariaLabel="Expiry"
+          controlWidth="fill"
+          label={
+            expiry === "preserve"
+              ? "Keep current expiry"
+              : (EXPIRY_OPTIONS.find((o) => o.value === expiry)?.label ?? expiry)
+          }
+          value={expiry}
+          options={[
+            ...(editorMode === "edit" && editing?.expires_at
+              ? [{ value: "preserve", label: "Keep current expiry" }]
+              : []),
+            ...EXPIRY_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            })),
+          ]}
+          onSelect={setExpiry}
+        />
       </Field>
     </CollectionEditorItem>
   );

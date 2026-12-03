@@ -5,6 +5,7 @@ import SwiftUI
 struct FleetView: View {
     @Environment(AppModel.self) private var app
     @Environment(ShellModel.self) private var shell
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var activity: ActivityModel
     @State private var model = AgentsModel()
     @State private var showOnboarding = false
@@ -15,6 +16,14 @@ struct FleetView: View {
     @State private var expandedBotIds: Set<String> = []
     @State private var expandedHostIds: Set<String> = []
     @State private var expandedAuditIds: Set<String> = []
+
+    private func animateToggle(_ update: () -> Void) {
+        if reduceMotion {
+            update()
+        } else {
+            withAnimation(.easeInOut(duration: 0.2), update)
+        }
+    }
 
     private var filteredBots: [BotDto] {
         let source = effectiveBots
@@ -271,7 +280,7 @@ struct FleetView: View {
             .buttonStyle(.borderless)
 
             Button(isExpanded ? "Hide details" : "Show details") {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                animateToggle {
                     if isExpanded {
                         expandedBotIds.remove(bot.botId)
                     } else {
@@ -292,7 +301,7 @@ struct FleetView: View {
                 Label("Manage", systemImage: "slider.horizontal.3")
             }
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                animateToggle {
                     if isExpanded {
                         expandedBotIds.remove(bot.botId)
                     } else {
@@ -362,7 +371,7 @@ struct FleetView: View {
             .buttonStyle(.borderless)
 
             Button(isExpanded ? "Hide details" : "Show details") {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                animateToggle {
                     if isExpanded {
                         expandedHostIds.remove(host.hostId)
                     } else {
@@ -385,7 +394,7 @@ struct FleetView: View {
                 }
             }
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
+                animateToggle {
                     if isExpanded {
                         expandedHostIds.remove(host.hostId)
                     } else {
@@ -402,7 +411,7 @@ struct FleetView: View {
         let isExpanded = expandedAuditIds.contains(event.id)
         let headline = event.eventType.replacingOccurrences(of: ".", with: " · ").replacingOccurrences(of: "_", with: " ")
         return Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            animateToggle {
                 if isExpanded {
                     expandedAuditIds.remove(event.id)
                 } else {
@@ -579,7 +588,7 @@ private struct HostDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                    CheersContentActionButton(action: .done) { dismiss() }
                 }
             }
         }

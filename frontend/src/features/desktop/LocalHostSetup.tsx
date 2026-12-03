@@ -6,8 +6,9 @@ import { addRecentWorkspace } from "@/lib/recentWorkspaces";
 import { createDm } from "@/api/channels";
 import type { AgentType } from "@/api/bots";
 import { Button } from "@/components/ui/button";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field } from "@/components/ui/field";
-import { Select } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { pickFolder } from "@/lib/desktop";
 import { messageOf } from "@/lib/notify";
 import { useChatStore } from "@/stores/chatStore";
@@ -16,10 +17,11 @@ import { AgentPicker } from "./AgentPicker";
 import { prepareLocalHost, startLocalHost, type PreparedHost } from "./localHostConnection";
 
 /** Shared first-run flow for Bot creation and Fleet → Hosts. */
-export function LocalHostSetup({ bots, initialBotId, initialAgent = "codex", onDone }: {
+export function LocalHostSetup({ bots, initialBotId, initialAgent = "codex", footerLeading, onDone }: {
   bots: BotItem[];
   initialBotId?: string;
   initialAgent?: AgentType;
+  footerLeading?: React.ReactNode;
   onDone: () => void;
 }) {
   const navigate = useNavigate();
@@ -93,26 +95,46 @@ export function LocalHostSetup({ bots, initialBotId, initialAgent = "codex", onD
 
   return <div className="space-y-4">
     <Field label="Bot" htmlFor={botFieldId} hint="Choose your agent and project. Cheers will connect this Mac to your bot.">
-      <Select id={botFieldId} value={botId} onChange={(event) => setBotId(event.target.value)} disabled={busy || !!prepared}>
-        {!bots.length && <option value="">Create a bot first</option>}
-        {bots.map((item) => <option key={item.bot_id} value={item.bot_id}>{item.display_name || item.username}</option>)}
-      </Select>
+      <DropdownSelect
+        ariaLabel="Bot"
+        controlWidth="fill"
+        label={bot ? (bot.display_name || bot.username) : "Create a bot first"}
+        value={botId}
+        options={
+          bots.length
+            ? bots.map((item) => ({
+                value: item.bot_id,
+                label: item.display_name || item.username,
+              }))
+            : [{ value: "", label: "Create a bot first", disabled: true }]
+        }
+        onSelect={(nextId) => {
+          if (!busy && !prepared && nextId) setBotId(nextId);
+        }}
+      />
     </Field>
     {!bots.length && <Button action="create" variant="secondary" onClick={() => { onDone(); navigate("/fleet/bots"); }} aria-label="Create a bot in Fleet" />}
     {!prepared && <fieldset disabled={busy}><Field label="Agent"><AgentPicker allowCustom={false} value={agent} onPick={(key) => { if (!busy) setAgent(key); }} /></Field></fieldset>}
     {prepared && <p className="text-body-secondary">Agent: {agent}</p>}
     <Field label="Project folder" hint="The selected folder becomes the default working directory and the scope of file access. You can also start with a new empty workspace.">
       <div className="flex min-w-0 items-center gap-2">
-        <p className="min-w-0 flex-1 break-all font-code text-regular text-content-secondary">{project ?? "New empty workspace"}</p>
+        <Input
+          readOnly
+          value={project ?? "New empty workspace"}
+          aria-label="Project folder"
+        />
         <Button action="choose" variant="secondary" disabled={busy || !!prepared} onClick={() => void chooseProject()} aria-label="Choose project folder" />
       </div>
     </Field>
     {status && <p className="text-body-secondary" role="status">{status}</p>}
     {error && <p className="text-body-error" role="alert">{error}</p>}
-    <div className="flex justify-end gap-2">
-      {online
-        ? <Button action="open" onClick={() => { if (active) void openChat(); else { onDone(); navigate("/fleet/hosts"); } }} loading={busy} aria-label={active ? "Open chat with this bot" : "Manage standby host"} />
-        : <Button action={prepared ? "retry" : "setup"} onClick={() => void connect()} loading={busy} disabled={!bot || busy} aria-label="Connect bot and project on this Mac" />}
+    <div className="flex items-center justify-between gap-2 pt-2">
+      <div>{footerLeading}</div>
+      <div className="flex items-center gap-2">
+        {online
+          ? <Button action="open" onClick={() => { if (active) void openChat(); else { onDone(); navigate("/fleet/hosts"); } }} loading={busy} aria-label={active ? "Open chat with this bot" : "Manage standby host"} />
+          : <Button action={prepared ? "retry" : "setup"} onClick={() => void connect()} loading={busy} disabled={!bot || busy} aria-label="Connect bot and project on this Mac" />}
+      </div>
     </div>
   </div>;
 }

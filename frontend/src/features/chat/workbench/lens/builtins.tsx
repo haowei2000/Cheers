@@ -515,6 +515,8 @@ function ChartLens({ data, requestContextPick }: LensProps) {
     setHoverX(px < PAD.l || px > CW - PAD.r ? null : x0 + ((px - PAD.l) / (CW - PAD.l - PAD.r)) * (x1 - x0));
   };
 
+  const chartSummary = `${series.map((s) => s.name).join(", ")} line chart (${series.reduce((n, s) => n + s.pts.length, 0)} points${yLabel ? `, ${yLabel}` : ""}: ${fmtNum(y0, yStep)} to ${fmtNum(y1, yStep)})`;
+
   return (
     <div className="p-2 h-full overflow-auto text-compact">
       {series.length >= 2 && (
@@ -527,7 +529,14 @@ function ChartLens({ data, requestContextPick }: LensProps) {
           ))}
         </div>
       )}
-      <svg viewBox={`0 0 ${CW} ${CH}`} className="w-full select-none" onMouseMove={onMove} onMouseLeave={() => setHoverX(null)}>
+      <svg
+        viewBox={`0 0 ${CW} ${CH}`}
+        role="img"
+        aria-label={chartSummary}
+        className="w-full select-none"
+        onMouseMove={onMove}
+        onMouseLeave={() => setHoverX(null)}
+      >
         {yTicks.map((t) => (
           <g key={`y${t}`}>
             <line x1={PAD.l} y1={sy(t)} x2={CW - PAD.r} y2={sy(t)} stroke="rgb(var(--tone-zinc-800))" strokeWidth="1" />

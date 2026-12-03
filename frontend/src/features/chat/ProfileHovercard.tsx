@@ -171,7 +171,7 @@ function ProfileCard({
     <div
       data-profile-card
       style={{ position: "fixed", width: CARD_W, ...pos }}
-      className="z-60 rounded-sm bg-zinc-900 p-3 shadow-xl shadow-black/40 space-y-3"
+      className="z-80 rounded-sm bg-zinc-900 p-3 shadow-xl shadow-black/40 space-y-3"
     >
       <div className="flex items-start gap-3">
         <div className="relative shrink-0">

@@ -156,6 +156,8 @@ struct AppShellView: View {
         case .activity:
             shell.selectedSection = .activity
             await activity.loadInvites()
+        case .notificationSettings:
+            shell.selectedSection = .settings
         }
     }
 

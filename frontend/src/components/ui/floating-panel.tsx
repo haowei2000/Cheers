@@ -2,7 +2,7 @@ import { useManagedPanel } from "./managed-panel";
 import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Minimize2, PanelRightOpen, PanelRightClose, type LucideIcon } from "lucide-react";
+import { GripHorizontal, Maximize2, Minimize2, PanelRightOpen, PanelRightClose, RotateCcw, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useWindowDrag } from "@/hooks/useWindowDrag";
@@ -200,6 +200,7 @@ export function FloatingPanel({
   reanchorOnOpen = false,
   anchorPlacement = "down",
   open = true,
+  autoFit = false,
   collapsed: collapsedProp,
   onToggleCollapsed,
   dropTarget,
@@ -247,6 +248,8 @@ export function FloatingPanel({
    *  survives (the Workbench's file tree + selection, the ViewBoard's visited tabs) —
    *  a closed panel keeps its DOM but takes no space and cannot be interacted with. */
   open?: boolean;
+  /** Grow height to fit dynamic content (clamped to viewport/lane) until manually resized or expanded. */
+  autoFit?: boolean;
   /** Controlled collapse. Omit to let the panel own it (persisted per storageKey);
    *  pass both when an outside owner holds the flag — the ViewBoard's `minimal` lives
    *  in useChannelInstruments and is toggled from other code paths. */
@@ -338,14 +341,41 @@ export function FloatingPanel({
     return () => document.removeEventListener("keydown", onKey);
   }, [isMobile, managedVisible, onClose, open]);
 
+  const [expandedPreset, setExpandedPreset] = useState(false);
   // Collapsed keeps the dragged position but sheds the resized width/height. Mobile
   // keeps only stacking order: persisted desktop x/y/w/h must not override the
   // full-screen `inset-0` sheet geometry.
+  const expandedPresetStyle: CSSProperties | undefined =
+    !isMobile && !managed && !collapsed && expandedPreset
+      ? drag.bounded
+        ? {
+            left: "1rem",
+            top: "1rem",
+            right: "auto",
+            bottom: "auto",
+            width: "calc(100% - 2rem)",
+            height: "calc(100% - 2rem)",
+            maxWidth: "none",
+            maxHeight: "none",
+            transform: "none",
+          }
+        : {
+            left: "3vw",
+            top: "1.5rem",
+            right: "auto",
+            bottom: "auto",
+            width: "94vw",
+            height: "calc(100dvh - 3rem)",
+            maxWidth: "none",
+            maxHeight: "none",
+            transform: "none",
+          }
+      : undefined;
   const style: CSSProperties = isMobile
     ? { zIndex: drag.style.zIndex }
     : collapsed
       ? drag.posStyle
-      : drag.style;
+      : { ...drag.style, ...expandedPresetStyle };
   const [panelWidth, setPanelWidth] = useState(0);
   // Width of the top-RIGHT island, so the top-LEFT one knows where to stop.
   const [navigationSlotWidth, setNavigationSlotWidth] = useState(0);
@@ -443,6 +473,16 @@ export function FloatingPanel({
       ...panelActions,
       ...Object.values(portalActions),
       ...(!managed ? [{
+        id: "expand-panel",
+        label: expandedPreset ? "Restore panel size" : "Expand panel",
+        priority: "secondary" as const,
+        icon: expandedPreset ? RotateCcw : Maximize2,
+        selected: expandedPreset,
+        onSelect: () => {
+          if (collapsed) toggleCollapsed();
+          setExpandedPreset((current) => !current);
+        },
+      }, {
         id: "minimize-panel",
         label: "Minimize panel",
         priority: "secondary" as const,
@@ -450,7 +490,7 @@ export function FloatingPanel({
         onSelect: toggleCollapsed,
       }] : []),
     ],
-    [managed, panelActions, portalActions, toggleCollapsed]
+    [collapsed, expandedPreset, managed, panelActions, portalActions, toggleCollapsed]
   );
   const desktopPanelActions = useMemo(
     () => docked || (panelWidth > 0 && panelWidth < 300)
@@ -527,6 +567,7 @@ export function FloatingPanel({
         "max-md:inset-0 max-md:max-w-none max-md:max-h-none max-md:w-auto max-md:h-auto max-md:rounded-none max-md:translate-x-0 max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]",
         !drag.pos && defaultPosClassName,
         collapsed && !isMobile ? collapsedWidth : className,
+        autoFit && !isMobile && !managed && !collapsed && !expandedPreset && !drag.size && "h-auto",
         managed?.expanded && "max-w-none max-h-none rounded-none",
         dropTarget?.active && "ring-2 ring-amber-500/60",
         // Closed but mounted. `hidden` must come AFTER the hardcoded `flex` above:
