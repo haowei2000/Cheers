@@ -7,6 +7,7 @@ enum PushDestination: Equatable {
     case channel(String)
     case approval(channelId: String, requestId: String)
     case activity
+    case notificationSettings
 }
 
 /// OS push bridge (docs/arch/MOBILE_APP_DESIGN.md §5.4), following the HIG:
@@ -215,6 +216,9 @@ extension PushRouter: UNUserNotificationCenterDelegate {
     ) {
         // Declared via `.providesAppNotificationSettings` so iOS System Settings
         // links directly back into Cheers notification management.
+        Task { @MainActor in
+            PushRouter.shared.navigate(.notificationSettings)
+        }
     }
 
     fileprivate func handleResponse(action: String, cheers: [String: Any]) {
