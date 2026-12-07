@@ -121,18 +121,25 @@ struct BotTracePanelView: View {
     private var statusIcon: some View {
         if loading && displayedEvents.isEmpty {
             ProgressView().controlSize(.mini)
-        } else if let currentEvent {
-            Image(systemName: currentEvent.displaySymbol)
-                .font(.subheadline.weight(.medium))
-                .symbolEffect(.pulse, isActive: isRunning)
-        } else if isRunning {
-            if reduceMotion { Image(systemName: "circle.dotted") }
-            else { ProgressView().controlSize(.mini) }
-        } else if hasFailure {
-            Image(systemName: "xmark.circle")
-                .foregroundStyle(Theme.danger)
         } else {
-            Image(systemName: "checkmark.circle")
+            switch TraceRecordVisualState.resolve(
+                isRunning: isRunning,
+                hasFailure: hasFailure,
+                currentEventSymbol: currentEvent?.displaySymbol
+            ) {
+            case .failure:
+                Image(systemName: "xmark.circle")
+                    .foregroundStyle(Theme.danger)
+            case .event(let symbol):
+                Image(systemName: symbol)
+                    .font(.subheadline.weight(.medium))
+                    .symbolEffect(.pulse, isActive: isRunning)
+            case .running:
+                if reduceMotion { Image(systemName: "circle.dotted") }
+                else { ProgressView().controlSize(.mini) }
+            case .success:
+                Image(systemName: "checkmark.circle")
+            }
         }
     }
 
@@ -150,6 +157,26 @@ struct BotTracePanelView: View {
             errorText = String(localized: "Failed to load activity.")
             if durableEvents == nil, !liveEvents.isEmpty { durableEvents = liveEvents }
         }
+    }
+}
+
+enum TraceRecordVisualState: Equatable {
+    case failure
+    case event(symbol: String)
+    case running
+    case success
+
+    static func resolve(
+        isRunning: Bool,
+        hasFailure: Bool,
+        currentEventSymbol: String?
+    ) -> TraceRecordVisualState {
+        // A completed failure must have a shape cue instead of relying on the
+        // danger color applied to an otherwise unchanged tool glyph.
+        if hasFailure && !isRunning { return .failure }
+        if let currentEventSymbol { return .event(symbol: currentEventSymbol) }
+        if isRunning { return .running }
+        return .success
     }
 }
 
