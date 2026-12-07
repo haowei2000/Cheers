@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { BotIcon } from "@/components/icons";
 import { createBot } from "@/api/bots";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";

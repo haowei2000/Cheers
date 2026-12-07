@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FolderOpen, Hash, Lock, LogOut, Mail, Menu, Plus, Radio, Settings } from "lucide-react";
+import { FolderOpen, Hash, Lock, LogOut, Mail, Menu, Plus, Radio, Settings } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { cn } from "@/lib/cn";
 import { useChatStore } from "@/stores/chatStore";

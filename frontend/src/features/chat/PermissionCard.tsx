@@ -1,5 +1,5 @@
 import { Button as UiButton } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { ControlTrigger } from "@/components/ui/control-trigger";
@@ -16,7 +16,7 @@ import { DiffView } from "./DiffView";
 import { looksLikeGitCommit } from "./workspaceLink";
 import type { Message, PermissionContentData, PermissionOption } from "@/types";
 import { OverflowText } from "@/components/ui/overflow-text";
-import { ChevronDown, ShieldCheck } from "lucide-react";
+import { ChevronDown, ShieldCheck } from "@/components/icons/actions/action-icons";
 
 interface Props {
   message: Message;

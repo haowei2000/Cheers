@@ -10,7 +10,7 @@ import {
   Mail,
   Shield,
   Trash2,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { OAUTH_PROVIDERS, oauthProviderLabel } from "@/features/auth/oauthProviders";
@@ -34,7 +34,7 @@ import {
   type AuthSessionSummary,
   type StoredAIConsent,
 } from "@/api/accountSecurity";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Banner } from "@/components/ui/banner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input as UiInput } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
-import { GitHubMark, GoogleMark } from "@/components/ui/provider-marks";
+import { GitHubMark, GoogleMark } from "@/components/icons/brands/provider-marks";
 import { CollectionConfirmationItem } from "@/components/ui/collection-manager";
 import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { isTauri } from "@/lib/serverConfig";

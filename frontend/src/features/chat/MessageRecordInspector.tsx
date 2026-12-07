@@ -2,7 +2,7 @@
 
 import { useEffect, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { ListTree } from "lucide-react";
+import { ListTree } from "@/components/icons/actions/action-icons";
 import { SectionHead } from "@/components/ui/field";
 import { FloatPage } from "@/components/ui/float-page";
 import type { Message } from "@/types";

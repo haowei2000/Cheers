@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, X } from "@/components/icons/actions/action-icons";
 import { resolveTaskClaim } from "@/api/taskClaims";
 import { Button } from "@/components/ui/button";
 import { controlIconClasses } from "@/components/ui/control-size";

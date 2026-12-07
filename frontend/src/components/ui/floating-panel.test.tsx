@@ -406,6 +406,12 @@ describe("FloatingPanel window chrome", () => {
     // Gone from the DISPLAY, not from the accessibility tree: the grip still announces
     // which panel it moves.
     expect(leftIsland).toContain('aria-label="Workbench — drag to move"');
+
+    const actionsCluster = markup.slice(actionsIndex, contentIndex);
+    const windowControlsIndex = actionsCluster.indexOf('data-floating-panel-window-controls=""');
+    expect(windowControlsIndex).toBeGreaterThan(0);
+    expect(actionsCluster.slice(0, windowControlsIndex)).not.toContain('aria-label="Close panel"');
+    expect(actionsCluster.slice(windowControlsIndex)).toContain('aria-label="Close panel"');
   });
 });
 

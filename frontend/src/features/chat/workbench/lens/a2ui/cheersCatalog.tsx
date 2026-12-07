@@ -27,7 +27,7 @@ import {
   TextApi,
   TextFieldApi,
 } from "@a2ui/web_core/catalogs/basic/v1";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Field } from "@/components/ui/field";

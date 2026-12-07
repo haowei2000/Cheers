@@ -1,13 +1,13 @@
 import { createPortal } from "react-dom";
-import { Plus, Search, X } from "lucide-react";
+import { Plus, Search, X } from "@/components/icons/actions/action-icons";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AnnotationTarget, SavedAnnotation } from "@/api/annotations";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { CollectionManager } from "@/components/ui/collection-manager";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { FloatingPanel } from "@/components/ui/floating-panel";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";

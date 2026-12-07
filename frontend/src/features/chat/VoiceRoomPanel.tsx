@@ -13,7 +13,7 @@ import {
   Captions,
   Loader2,
   Mic,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import {
   getVoiceState,

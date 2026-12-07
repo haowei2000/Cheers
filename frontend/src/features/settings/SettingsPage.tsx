@@ -15,7 +15,7 @@ import {
   Palette,
   Sliders,
   SlidersHorizontal,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { useAuthStore, useIsAdmin } from "@/stores/authStore";
 import { logout as logoutApi } from "@/api/auth";
 import { disablePush } from "@/lib/push";

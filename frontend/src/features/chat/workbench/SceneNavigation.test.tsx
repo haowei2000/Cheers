@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Code2 } from "lucide-react";
+import { Code2 } from "@/components/icons/actions/action-icons";
 import {
   SceneTab,
   ItemTab,

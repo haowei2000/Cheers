@@ -4,7 +4,7 @@ import { controlIconClasses } from "@/components/ui/control-size";
 import { useEffect, useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import toast from "react-hot-toast";
-import { SlidersHorizontal, Lock } from "lucide-react";
+import { SlidersHorizontal, Lock } from "@/components/icons/actions/action-icons";
 import {
   setSessionMode,
   setSessionConfigOption,

@@ -1,6 +1,6 @@
 import { AsyncContent } from "@/components/ui/async-content";
 import { useCallback, useEffect, useState } from "react";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Banner } from "@/components/ui/banner";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Field } from "@/components/ui/field";
@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import toast from "react-hot-toast";
-import { AlertCircle, CircleCheck } from "lucide-react";
+import { AlertCircle, CircleCheck } from "@/components/icons/actions/action-icons";
 import { useIsAdmin } from "@/stores/authStore";
 import {
   getSttSettings,

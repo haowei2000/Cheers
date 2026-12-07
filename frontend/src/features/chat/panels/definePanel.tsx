@@ -8,7 +8,7 @@ import { Button as UiButton } from "@/components/ui/button";
 // Moved here from workbench/viewBoard.tsx unchanged in behavior; see
 // docs/arch/PANEL_MODEL.md for why boards stopped being their own subsystem.
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
-import { RefreshCw, type LucideIcon } from "lucide-react";
+import { RefreshCw, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { FloatingPanelActionPortal } from "@/components/ui/floating-panel";
 import { registerPanel, type PanelContext, type PanelContribution } from "./registry";
 import { tickKeyFor, usePanelData, type PanelSource } from "./source";

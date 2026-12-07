@@ -20,8 +20,8 @@ import {
   Loader2,
   MessageCircle,
   Users,
-} from "lucide-react";
-import { ActionButton } from "@/components/ui/action-button";
+} from "@/components/icons/actions/action-icons";
+import { ActionButton } from "@/components/icons";
 import { useContextSurface } from "@/components/ui/context-actions";
 import {
   getDiscussion,

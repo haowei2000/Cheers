@@ -5,13 +5,13 @@ import {
   MinusCircle,
   XCircle,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import {
   checkHostMcp,
   type McpCheckReport,
   type McpCheckStatus,
 } from "@/api/bots";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Banner } from "@/components/ui/banner";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { MetaRow, SectionHead } from "@/components/ui/field";

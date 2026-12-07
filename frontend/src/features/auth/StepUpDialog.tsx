@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Fingerprint, KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { Fingerprint, KeyRound, Mail, ShieldCheck } from "@/components/icons/actions/action-icons";
 import { errorMessage } from "@/api/client";
 import {
   cancelStepUpFlow,
@@ -24,7 +24,7 @@ import {
   usePendingStepUpId,
 } from "@/lib/stepUpCoordinator";
 import { getPasskey } from "@/lib/webauthn";
-import type { ActionKey } from "@/components/ui/action-labels";
+import type { ActionKey } from "@/components/icons";
 
 type FlowResponse = StepUpFlowResponse;
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Hash, Users } from "lucide-react";
+import { Hash, Users } from "@/components/icons/actions/action-icons";
 import {
   acceptInviteLink,
   getInvitePreview,

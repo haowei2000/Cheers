@@ -2,7 +2,7 @@ import { ButtonGroup } from "./button-group";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons";
 import { disarmHover } from "@/lib/hoverIntent";
 import { Button } from "./button";
 import { PageSubTabs, type PageSubTabItem } from "./page-layout";

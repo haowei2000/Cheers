@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { GitBranch, LayoutGrid, RotateCcw, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { GitBranch, LayoutGrid, RotateCcw, ZoomIn, ZoomOut, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { whenPointerRests } from "@/lib/hoverIntent";
 import type { BadgeTone } from "./badge";

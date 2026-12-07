@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Pencil, Radio, Trash2 } from "lucide-react";
+import { Pencil, Radio, Trash2 } from "@/components/icons/actions/action-icons";
 import { getBotMonitoring, updateBotMonitoring, type BotMonitoring } from "@/api/taskClaims";
 import {
   CollectionDeleteItem,

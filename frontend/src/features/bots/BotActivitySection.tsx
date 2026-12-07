@@ -2,7 +2,7 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { IconButton } from "@/components/ui/icon-button";
 import { useCallback, useEffect, useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw } from "@/components/icons/actions/action-icons";
 import { getBotAcpEvents, type AcpEventRow } from "@/api/bots";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";
 

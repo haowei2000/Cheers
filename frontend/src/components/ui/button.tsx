@@ -1,6 +1,7 @@
 import { Children, forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-import { actionLabel, isFillActionKey, type ActionKey } from "./action-labels";
+import { actionLabel, isFillActionKey, type ActionKey } from "@/components/icons/actions/action-labels";
+import { Loader2 } from "@/components/icons/actions/action-icons";
 import {
   controlHeightClasses,
   controlSquareClasses,
@@ -57,28 +58,7 @@ const variantCls: Record<Variant, string> = {
 };
 
 function LoadingIndicator() {
-  return (
-    <svg
-      className="h-4 w-4 animate-spin"
-      fill="none"
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v8H4z"
-      />
-    </svg>
-  );
+  return <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />;
 }
 
 function IconTextContent({ action, children, label, loading, size }: {

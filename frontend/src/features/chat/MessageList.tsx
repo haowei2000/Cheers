@@ -2,7 +2,7 @@ import { useReadingPosition } from "@/hooks/useReadingPosition";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Spinner } from "@/components/ui/spinner";
 import { Button as UiButton } from "@/components/ui/button";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { MessageItem, type MessageActionHandlers } from "./MessageItem";
 import { formatDayLabel, sameDay } from "@/lib/format";

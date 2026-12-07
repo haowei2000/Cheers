@@ -1,7 +1,7 @@
 import { Button as UiButton } from "@/components/ui/button";
-import { AddContextIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon } from "@/components/icons";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Captions, Download, Eye, FileText, Loader2 } from "lucide-react";
+import { Captions, Download, Eye, FileText, Loader2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { transcribeFile } from "@/api/files";
 import type { FileInfo } from "@/types";

@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActionButton } from "@/components/ui/action-button";
-import { ChevronUp, Eye } from "lucide-react";
+import { ActionButton } from "@/components/icons";
+import { ChevronUp, Eye } from "@/components/icons/actions/action-icons";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { ResourceEnclosureMetadataContext, type PreviewMetadata } from "./ResourceEnclosure";
 import { useArtifactReference } from "./artifacts/useArtifactReference";

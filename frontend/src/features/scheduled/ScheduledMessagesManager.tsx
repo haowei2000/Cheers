@@ -2,7 +2,7 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Banner } from "@/components/ui/banner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
-import { CalendarClock, CirclePause, CirclePlay, History, Pencil, Plus, Trash2 } from "lucide-react";
+import { CalendarClock, CirclePause, CirclePlay, History, Pencil, Plus, Trash2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { listChannels, listChannelMembers } from "@/api/channels";
 import {
@@ -16,7 +16,7 @@ import {
   type ScheduledMessageInput,
   type ScheduledMessageRun,
 } from "@/api/scheduledMessages";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ExternalLink, KeyRound, Loader2, MessageCircleQuestion } from "lucide-react";
+import { ExternalLink, KeyRound, Loader2, MessageCircleQuestion } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Button as UiButton } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";

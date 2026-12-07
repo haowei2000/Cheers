@@ -1,5 +1,5 @@
 import toast from "react-hot-toast";
-import { AlertCircle, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
+import { AlertCircle, CircleCheck, Info, TriangleAlert, X } from "@/components/icons/actions/action-icons";
 import type { ComponentType } from "react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";

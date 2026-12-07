@@ -13,7 +13,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { ArrowLeft, Columns2, PanelRightClose, Rows2 } from "lucide-react";
+import { ArrowLeft, Columns2, PanelRightClose, Rows2 } from "@/components/icons/actions/action-icons";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/cn";

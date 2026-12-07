@@ -20,7 +20,7 @@ import {
   UserRound,
   Wrench,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import type {
   ActivityStack,
   ActivityStackItem,

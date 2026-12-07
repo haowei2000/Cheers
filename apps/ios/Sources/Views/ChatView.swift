@@ -597,27 +597,27 @@ struct ChatView: View {
     private var moreMenu: some View {
         Menu {
             Button { panel = .members } label: {
-                Label("Members", systemImage: "person.2")
+                Label("Members", systemImage: CheersSymbol.Feature.members)
             }
             Button { panel = .viewboard } label: {
-                Label("ViewBoard", systemImage: "rectangle.3.group")
+                Label("ViewBoard", systemImage: CheersSymbol.Feature.viewBoard)
             }
             Button { artifactReference = nil; panel = .workbench } label: {
-                Label("Artifacts", systemImage: "sidebar.right")
+                Label("Artifacts", systemImage: CheersSymbol.Feature.artifacts)
             }
             Button { panel = .remoteWorkspace } label: {
-                Label("Remote workspace", systemImage: "externaldrive.connected.to.line.below")
+                Label("Remote workspace", systemImage: CheersSymbol.Feature.remoteWorkspace)
             }
             Button { panel = .taskClaims } label: {
-                Label("Task claims", systemImage: "checkmark.seal")
+                Label("Task claims", systemImage: CheersSymbol.Feature.taskClaims)
             }
             if !model.channel.isDM {
                 Button { panel = .settings } label: {
-                    Label("Channel settings", systemImage: "gearshape")
+                    Label("Channel settings", systemImage: CheersSymbol.Feature.channelSettings)
                 }
             }
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: CheersSymbol.Action.more)
         }
         .accessibilityLabel("Channel options")
     }
@@ -1603,14 +1603,14 @@ private struct SessionSheet: View {
                                     if busyId == s.sessionId { ProgressView().controlSize(.small) }
                                     Menu {
                                     if s.isPrimary != true {
-                                        Button("Make primary", systemImage: "star") {
+                                        Button("Make primary", systemImage: CheersSymbol.Action.makePrimary) {
                                             Task { await makePrimary(botId: bot.memberId, session: s) }
                                         }
                                     }
-                                    Button("Close session", systemImage: "xmark.circle", role: .destructive) {
+                                    Button("Close session", systemImage: CheersSymbol.Action.close, role: .destructive) {
                                         closeTarget = (bot.memberId, s)
                                     }
-                                    } label: { Image(systemName: "ellipsis.circle").foregroundStyle(Theme.textSecondary) }
+                                    } label: { Image(systemName: CheersSymbol.Action.moreCircle).foregroundStyle(Theme.textSecondary) }
                                 })
                             ))
                         }
@@ -1627,7 +1627,7 @@ private struct SessionSheet: View {
                         ForEach(bots, id: \.memberId) { bot in
                             Button(bot.name) { Task { await create(botId: bot.memberId) } }
                         }
-                    } label: { Image(systemName: "plus") }
+                    } label: { Image(systemName: CheersSymbol.Action.add) }
                     .disabled(bots.isEmpty || busyId != nil)
                     .accessibilityLabel("Create session")
                 }

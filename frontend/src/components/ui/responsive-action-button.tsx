@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ActionButton, type ActionButtonProps } from "./action-button";
+import { ActionButton, type ActionButtonProps } from "@/components/icons";
 
 export type ResponsiveActionButtonProps = ActionButtonProps & {
   /** Visible label used when the local container has enough inline space. */

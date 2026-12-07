@@ -9,7 +9,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
-import { TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "@/components/icons/actions/action-icons";
 import { Banner } from "@/components/ui/banner";
 import type { WorkbenchContext } from "../context";
 import type { FileSession } from "../jsonFile";

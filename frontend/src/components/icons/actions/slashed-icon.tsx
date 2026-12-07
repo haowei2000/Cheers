@@ -1,6 +1,6 @@
 import { forwardRef, type ComponentType, type SVGProps } from "react";
 import { cn } from "@/lib/cn";
-import { createLucideIcon, EyeOff } from "lucide-react";
+import { createLucideIcon, EyeOff } from "@/components/icons/actions/action-icons";
 
 /**
  * Top-left to bottom-right diagonal strikethrough path (m2 2 20 20),

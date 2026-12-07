@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Globe, Lock, Radio, Shield, UserCheck, UserPlus, Users } from "lucide-react";
+import { Globe, Lock, Radio, Shield, UserCheck, UserPlus, Users } from "@/components/icons/actions/action-icons";
 import { listBots, getBotSocialPolicy, updateBotSocialPolicy, type BotSocialPolicy } from "@/api/bots";
 import { listApprovers, revokeApprover, type ApproverInfo } from "@/api/approval";
 import type { BotItem } from "@/types";
@@ -9,7 +9,7 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Avatar } from "@/components/ui/avatar";
 import { Banner } from "@/components/ui/banner";
 import { Button } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { ChoiceGroup } from "@/components/ui/choice-button";
 import { CollectionManager, CollectionConfirmationItem, CollectionEmptyItem } from "@/components/ui/collection-manager";
 import { EntityItem, ItemList, OperationsItem } from "@/components/ui/item";

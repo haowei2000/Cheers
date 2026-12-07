@@ -19,7 +19,7 @@ import {
   Loader2,
   Square,
   SquareSlash,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { cn } from "@/lib/cn";
 import { isComposing } from "@/lib/ime";

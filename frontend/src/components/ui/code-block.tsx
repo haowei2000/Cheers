@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import { notify } from "@/lib/notify";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 
 export interface CodeBlockProps {
   code: string;

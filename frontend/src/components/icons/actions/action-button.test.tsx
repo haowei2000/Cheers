@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons";
 
 describe("ActionButton", () => {
   it.each(["request", "copy", "open", "refresh", "retry"] as const)("keeps card %s icon-only with an accessible name and tooltip", (action) => {

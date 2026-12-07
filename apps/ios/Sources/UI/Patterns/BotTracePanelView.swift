@@ -42,15 +42,9 @@ struct BotTracePanelView: View {
             Button {
                 showingSheet = true
             } label: {
-                HStack(spacing: 4) {
-                    statusIcon
-                        .frame(width: 14)
-                    Text(folioLabel)
-                        .font(.caption2.monospacedDigit().weight(.semibold))
-                        .tracking(0.8)
-                }
+                statusIcon
+                    .frame(width: Theme.hitMin, height: Theme.hitMin)
                 .foregroundStyle(recordTone)
-                .frame(width: Theme.hitMin, height: Theme.hitMin)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -93,18 +87,31 @@ struct BotTracePanelView: View {
         reportedFailure || displayedEvents.contains(where: { $0.status == "failed" || $0.phase.contains("failed") })
     }
 
-    private var folioLabel: String {
-        if isRunning { return String(localized: "LIVE") }
-        if hasFailure { return String(localized: "ERR") }
-        return String(format: "%02d", recordCount)
+    /// The message rail is a glance surface: show the latest operational step,
+    /// while prompt lifecycle rows remain available in the full record sheet.
+    private var runningEvent: TraceEventDto? {
+        guard isRunning else { return nil }
+        return currentEvent
+    }
+
+    private var currentEvent: TraceEventDto? {
+        displayedEvents.reversed().first {
+            !["prompt_started", "prompt_finished", "prompt_failed"].contains($0.phase)
+        }
     }
 
     private var recordTone: Color {
         if hasFailure { return Theme.danger }
+        if isRunning { return Theme.textSecondary }
         return Theme.textMuted
     }
 
     private var recordAccessibilityLabel: String {
+        if let runningEvent {
+            return String(
+                localized: "Message record, \(runningEvent.compactLabel), \(runningEvent.statusLabel)"
+            )
+        }
         if isRunning { return String(localized: "Message record, running") }
         if hasFailure { return String(localized: "Message record, contains a failed step") }
         return String(localized: "Message record, \(recordCount) entries")
@@ -114,26 +121,26 @@ struct BotTracePanelView: View {
     private var statusIcon: some View {
         if loading && displayedEvents.isEmpty {
             ProgressView().controlSize(.mini)
-        } else if isRunning {
-            if reduceMotion {
-                Image(systemName: "circle.dotted")
-            } else {
-                ProgressView().controlSize(.mini)
-            }
-        } else if hasFailure {
-            Image(systemName: "xmark.circle")
-                .foregroundStyle(Theme.danger)
-        } else if let presentation = singlePresentation {
-            Image(systemName: presentation.eventType.symbol)
-                .foregroundStyle(Theme.textMuted)
         } else {
-            Image(systemName: "checkmark.circle")
+            switch TraceRecordVisualState.resolve(
+                isRunning: isRunning,
+                hasFailure: hasFailure,
+                currentEventSymbol: currentEvent?.displaySymbol
+            ) {
+            case .failure:
+                Image(systemName: "xmark.circle")
+                    .foregroundStyle(Theme.danger)
+            case .event(let symbol):
+                Image(systemName: symbol)
+                    .font(.subheadline.weight(.medium))
+                    .symbolEffect(.pulse, isActive: isRunning)
+            case .running:
+                if reduceMotion { Image(systemName: "circle.dotted") }
+                else { ProgressView().controlSize(.mini) }
+            case .success:
+                Image(systemName: "checkmark.circle")
+            }
         }
-    }
-
-    private var singlePresentation: ToolPresentation? {
-        guard displayedEvents.count == 1 else { return nil }
-        return displayedEvents[0].toolPresentation
     }
 
     private func loadDurableTrace() async {
@@ -150,6 +157,26 @@ struct BotTracePanelView: View {
             errorText = String(localized: "Failed to load activity.")
             if durableEvents == nil, !liveEvents.isEmpty { durableEvents = liveEvents }
         }
+    }
+}
+
+enum TraceRecordVisualState: Equatable {
+    case failure
+    case event(symbol: String)
+    case running
+    case success
+
+    static func resolve(
+        isRunning: Bool,
+        hasFailure: Bool,
+        currentEventSymbol: String?
+    ) -> TraceRecordVisualState {
+        // A completed failure must have a shape cue instead of relying on the
+        // danger color applied to an otherwise unchanged tool glyph.
+        if hasFailure && !isRunning { return .failure }
+        if let currentEventSymbol { return .event(symbol: currentEventSymbol) }
+        if isRunning { return .running }
+        return .success
     }
 }
 

@@ -1,6 +1,6 @@
 import { SearchInput } from "@/components/ui/search-input";
 import { useEffect, useMemo, useState } from "react";
-import { Forward, Hash, MessageCircle } from "lucide-react";
+import { Forward, Hash, MessageCircle } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Dialog } from "@/components/ui/dialog";
 import { NavigationItem } from "@/components/ui/item";

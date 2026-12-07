@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Folder, GitBranch, GitCommitHorizontal, GitFork, Server } from "lucide-react";
+import { Folder, GitBranch, GitCommitHorizontal, GitFork, Server } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { putCodeProfile } from "@/api/channelProfiles";
 import { addChannelMember } from "@/api/channels";
@@ -13,7 +13,7 @@ import {
 import { getGitStatus, getSessionWorkdirs } from "@/api/workspace";
 import { pickFolder } from "@/lib/desktop";
 import { isTauri } from "@/lib/serverConfig";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { Dialog } from "@/components/ui/dialog";

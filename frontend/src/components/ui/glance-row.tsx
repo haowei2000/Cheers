@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import { ChevronRight, type LucideIcon } from "@/components/icons/actions/action-icons";
 
 // At-a-glance summary rows for the minimized instrument panels (ViewBoard,
 // Remote workspace, Workbench, Channel files). A minimized panel is a purpose-

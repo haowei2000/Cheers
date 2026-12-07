@@ -3,7 +3,7 @@ import { ContextActionsProvider } from "@/components/ui/context-actions";
 import { ResourceError } from "@/lib/realtimeTransport";
 import { ThemeProvider } from "@/components/ui/theme";
 import { FloatingPanel } from "@/components/ui/floating-panel";
-import { FolderTree } from "lucide-react";
+import { FolderTree } from "@/components/icons/actions/action-icons";
 import { createRoot, type Root } from "react-dom/client";
 import { FilePanel } from "./FilePanel";
 import type { WorkbenchContext } from "../context";

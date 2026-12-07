@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { GitBranch, GitPullRequest, RotateCcw, FileText } from "lucide-react";
+import { GitBranch, GitPullRequest, RotateCcw, FileText } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";

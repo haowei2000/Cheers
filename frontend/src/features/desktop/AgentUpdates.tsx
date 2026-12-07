@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpCircle } from "lucide-react";
+import { ArrowUpCircle } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { ItemList, OperationsItem } from "@/components/ui/item";

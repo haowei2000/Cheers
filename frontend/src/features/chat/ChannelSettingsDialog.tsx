@@ -3,7 +3,7 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { AlertTriangle, Bug, ClipboardList, Code2, Hash, Layers, Link2, Loader2, LogOut, MessageSquare, Mic, MicOff, Plus, Rocket, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Users, Wrench } from "lucide-react";
+import { AlertTriangle, Bug, ClipboardList, Code2, Hash, Layers, Link2, Loader2, LogOut, MessageSquare, Mic, MicOff, Plus, Rocket, Settings, ShieldAlert, ShieldCheck, Sparkles, Trash2, Users, Wrench } from "@/components/icons/actions/action-icons";
 import { Badge } from "@/components/ui/badge";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import {

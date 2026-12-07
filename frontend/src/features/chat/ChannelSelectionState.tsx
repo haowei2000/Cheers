@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Hash } from "lucide-react";
+import { Hash } from "@/components/icons/actions/action-icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SurfaceSpinner } from "@/components/ui/spinner";
 

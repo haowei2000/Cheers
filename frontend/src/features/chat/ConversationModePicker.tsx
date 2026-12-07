@@ -1,7 +1,7 @@
 /** @file Accessible two-option control for selecting chat or discussion layout. */
 
 import { ChoiceGroup } from "@/components/ui/choice-button";
-import { MessageCircle, MessagesSquare } from "lucide-react";
+import { MessageCircle, MessagesSquare } from "@/components/icons/actions/action-icons";
 import type { ConversationMode } from "./conversationMode";
 
 export type { ConversationMode } from "./conversationMode";

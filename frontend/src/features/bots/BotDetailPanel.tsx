@@ -15,7 +15,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Users,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import {
   disableBot,
   enableBot,
@@ -31,7 +31,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { PresenceDot } from "@/components/ui/presence-dot";
 import { AvatarUpload } from "@/components/ui/AvatarUpload";
 import { Button } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Input } from "@/components/ui/input";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Textarea } from "@/components/ui/textarea";
