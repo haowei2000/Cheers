@@ -75,11 +75,11 @@ struct ViewBoardSheet: View {
 
     private func icon(for board: Board) -> String {
         switch board {
-        case .plan: "checklist"
-        case .cost: "dollarsign.circle"
-        case .sessions: "rectangle.stack.person.crop"
-        case .audit: "checkmark.shield"
-        case .activity: "waveform.path.ecg"
+        case .plan: CheersSymbol.Feature.plan
+        case .cost: CheersSymbol.Feature.cost
+        case .sessions: CheersSymbol.Feature.sessions
+        case .audit: CheersSymbol.Feature.audit
+        case .activity: CheersSymbol.Feature.activity
         }
     }
 

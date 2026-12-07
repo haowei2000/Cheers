@@ -1,4 +1,4 @@
-import { Users } from "lucide-react";
+import { Users } from "@/components/icons/actions/action-icons";
 import type { CollaboratorInfo } from "./collab";
 import type { FileSessionConflict } from "./jsonFile";
 import { Button } from "@/components/ui/button";

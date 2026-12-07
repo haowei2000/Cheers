@@ -1,4 +1,4 @@
-import { History } from "lucide-react";
+import { History } from "@/components/icons/actions/action-icons";
 
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";

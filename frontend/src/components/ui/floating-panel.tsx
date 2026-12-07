@@ -2,7 +2,7 @@ import { useManagedPanel } from "./managed-panel";
 import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Maximize2, Minimize2, PanelRightOpen, PanelRightClose, RotateCcw, type LucideIcon } from "lucide-react";
+import { GripHorizontal, Maximize2, Minimize2, PanelRightOpen, PanelRightClose, RotateCcw, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useWindowDrag } from "@/hooks/useWindowDrag";
@@ -12,7 +12,7 @@ import { ResizeGrip } from "@/components/ui/resize-grip";
 import { AdaptiveControlGroup, type AdaptiveControlItem, type AdaptiveControlPresentation } from "@/components/ui/adaptive-control-group";
 import { ButtonGroup } from "@/components/ui/button-group";
 import type { ButtonProps } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { ControlSizeProvider, FLOATING_CHROME_CONTROL_SIZE } from "@/components/ui/control-size";
@@ -693,40 +693,54 @@ export function FloatingPanel({
               )}
             </div>
             </ButtonGroup>
-            <ButtonGroup
+            <div
               ref={setActionsElement}
-              label="Panel actions"
-              floating={!docked}
-              controlSize={FLOATING_CHROME_CONTROL_SIZE}
               data-floating-panel-actions=""
-              className="pointer-events-auto ml-auto flex-nowrap"
+              className="pointer-events-auto ml-auto flex flex-nowrap items-center gap-2"
             >
-              {desktopPanelActions.length > 0 && (
-                <AdaptiveControlGroup
-                  kind="actions"
-                  ariaLabel="Panel actions"
-                  items={desktopPanelActions}
-                  availableWidth={Math.max(36, panelWidth - 96)}
-                  presentationOrder={["collapsed"]}
-                />
+              {(desktopPanelActions.length > 0 || managed?.canExpand || managed?.canFloat) && (
+                <ButtonGroup
+                  label="Panel actions"
+                  floating={!docked}
+                  controlSize={FLOATING_CHROME_CONTROL_SIZE}
+                  className="flex-nowrap"
+                >
+                  {desktopPanelActions.length > 0 && (
+                    <AdaptiveControlGroup
+                      kind="actions"
+                      ariaLabel="Panel actions"
+                      items={desktopPanelActions}
+                      availableWidth={Math.max(36, panelWidth - 96)}
+                      presentationOrder={["collapsed"]}
+                    />
+                  )}
+                  {managed?.canExpand && (
+                    <ActionButton
+                      action={managed.expanded ? "collapse" : "expand"}
+                      context="toolbar"
+                      onClick={managed.toggleExpanded}
+                      accessibleLabel={managed.expanded ? "Exit full screen" : "Expand panel to full screen"}
+                    />
+                  )}
+                  {managed?.canFloat && <IconButton label={managed.floating ? "Dock panel" : "Float panel"} onClick={managed.toggleFloating}>{managed.floating ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}</IconButton>}
+                </ButtonGroup>
               )}
-              {managed?.canExpand && (
+              <div
+                role="group"
+                aria-label="Window controls"
+                data-floating-panel-window-controls=""
+                className="flex items-center"
+              >
                 <ActionButton
-                  action={managed.expanded ? "collapse" : "expand"}
-                  context="toolbar"
-                  onClick={managed.toggleExpanded}
-                  accessibleLabel={managed.expanded ? "Exit full screen" : "Expand panel to full screen"}
+                  action="close"
+                  context="windowChrome"
+                  onClick={onClose}
+                  accessibleLabel="Close panel"
+                  controlSize={FLOATING_CHROME_CONTROL_SIZE}
+                  className="text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
                 />
-              )}
-              {managed?.canFloat && <IconButton label={managed.floating ? "Dock panel" : "Float panel"} onClick={managed.toggleFloating}>{managed.floating ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}</IconButton>}
-              <ActionButton
-                action="close"
-                context="windowChrome"
-                onClick={onClose}
-                accessibleLabel="Close panel"
-                className="text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
-              />
-            </ButtonGroup>
+              </div>
+            </div>
           </div>
 
           <div

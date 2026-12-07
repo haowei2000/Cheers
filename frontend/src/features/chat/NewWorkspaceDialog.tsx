@@ -5,7 +5,7 @@ import { useChatStore } from "@/stores/chatStore";
 import { Dialog } from "@/components/ui/dialog";
 import { isComposing } from "@/lib/ime";
 import { Field } from "@/components/ui/field";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 
 // Create a team workspace, add it to the rail, and switch to it.
 export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {

@@ -1,4 +1,4 @@
-import { AudioLines, FileText, Loader2, SendHorizontal, Users, X } from "lucide-react";
+import { AudioLines, FileText, Loader2, SendHorizontal, Users, X } from "@/components/icons/actions/action-icons";
 import type { FileInfo } from "@/types";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";

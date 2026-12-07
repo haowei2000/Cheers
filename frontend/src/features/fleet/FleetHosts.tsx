@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { SectionHead } from "@/components/ui/field";
 import { HelpLabel } from "@/components/ui/help-text";
-import { Laptop, Plus } from "lucide-react";
+import { Laptop, Plus } from "@/components/icons/actions/action-icons";
 
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";

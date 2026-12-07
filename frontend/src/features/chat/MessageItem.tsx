@@ -1,7 +1,7 @@
 import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { selectedContainerClasses } from "@/components/ui/selection";
 import { Button as UiButton } from "@/components/ui/button";
-import { AddContextIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon } from "@/components/icons";
 import { memo, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { messageContextItem, useContextPickStore } from "./context/contextPick";
 import {
@@ -18,7 +18,7 @@ import {
   UserRound,
   TextQuote,
   X,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { cn } from "@/lib/cn";
 import { Avatar } from "@/components/ui/avatar";

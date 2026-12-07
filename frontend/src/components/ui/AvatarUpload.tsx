@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Loader2 } from "lucide-react";
+import { Camera, Loader2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Avatar } from "./avatar";
 import { contentIconClasses, type ContentSize } from "./content-size";

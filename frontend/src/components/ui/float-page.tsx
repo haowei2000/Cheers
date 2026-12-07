@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { LucideIcon } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { FloatingPanel } from "./floating-panel";
 

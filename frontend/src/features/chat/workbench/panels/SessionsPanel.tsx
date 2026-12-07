@@ -1,5 +1,5 @@
 import { Button as UiButton } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Select as UiSelect } from "@/components/ui/select";
 import { Textarea as UiTextarea } from "@/components/ui/textarea";
 // Sessions inspector + controller — a ViewBoard grouped BY BOT: each bot is a
@@ -22,8 +22,8 @@ import { Textarea as UiTextarea } from "@/components/ui/textarea";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import toast from "react-hot-toast";
-import { Layers, CircleDot, X, Info, Folder, ArrowUp, Save } from "lucide-react";
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { Layers, CircleDot, X, Info, Folder, ArrowUp, Save } from "@/components/icons/actions/action-icons";
+import { BotIcon } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import {

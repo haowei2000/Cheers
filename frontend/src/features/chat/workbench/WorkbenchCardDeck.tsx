@@ -16,11 +16,11 @@ import {
   ListTree,
   Lock,
   Table,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { useContextSurface } from "@/components/ui/context-actions";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { cn } from "@/lib/cn";
-import { AddContextIcon, TabIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon, TabIcon } from "@/components/icons";
 import { PresenceDot } from "@/components/ui/presence-dot";
 
 const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;

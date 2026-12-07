@@ -1,4 +1,4 @@
-import { Monitor, Moon, Sun } from "lucide-react";
+import { Monitor, Moon, Sun } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { ChoiceGroup } from "./choice-button";
 import { useTheme, type ThemePreference } from "./theme";

@@ -1,6 +1,6 @@
 import { HelpLabel } from "@/components/ui/help-text";
 import { Button as UiButton } from "@/components/ui/button";
-import { AddContextIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { useRef, useState } from "react";
 import {
@@ -17,7 +17,7 @@ import {
   PanelRight,
   FolderTree,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
 import { ItemChip } from "@/components/ui/item";
 import { controlHeightClasses } from "@/components/ui/control-size";

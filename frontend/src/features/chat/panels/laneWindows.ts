@@ -1,4 +1,4 @@
-import { Files, FolderTree, LayoutDashboard, type LucideIcon } from "lucide-react";
+import { Files, FolderTree, LayoutDashboard, type LucideIcon } from "@/components/icons/actions/action-icons";
 import type { SpawnKind } from "@/features/chat/workbench/laneSnap";
 
 // The four windows the work lane can host.

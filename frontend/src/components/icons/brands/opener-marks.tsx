@@ -1,8 +1,25 @@
-// Brand-ish "app tile" glyphs for the remote-workspace "Open in …" buttons, so
+// App-tile marks for the remote-workspace "Open in …" buttons, so
 // each installed opener shows a recognizable macOS-style icon instead of a
 // generic stroke. These are hand-drawn, self-contained SVGs (no network, no
-// asset files) in each app's accent colours — stylized marks, not the exact
-// trademarked logos. Keys match connector.rs KNOWN_EDITORS + "finder".
+// asset files) in each app's accent colours. Keys match connector.rs
+// KNOWN_EDITORS + "finder"; unknown connector values use the generic tile.
+
+export const openerBrandKeys = [
+  "finder",
+  "vscode",
+  "cursor",
+  "zed",
+  "pycharm",
+  "webstorm",
+  "rustrover",
+  "sublime",
+] as const;
+
+export type OpenerBrandKey = (typeof openerBrandKeys)[number];
+
+export function isOpenerBrandKey(value: string): value is OpenerBrandKey {
+  return (openerBrandKeys as readonly string[]).includes(value);
+}
 
 const TILE = { x: 1.5, y: 1.5, width: 21, height: 21, rx: 5.5 } as const;
 

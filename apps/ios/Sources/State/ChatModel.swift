@@ -42,13 +42,11 @@ struct MentionCandidate: Identifiable, Hashable {
         self.isOnline = isOnline
     }
 
-    /// Group tokens the server expands to real members. `@here` currently
-    /// aliases `@all` (no write-time presence signal yet) — web parity.
+    /// The single group token exposed by the composer. The server may retain
+    /// additional routing aliases for compatibility, but presenting all of
+    /// them here makes the mobile mention picker needlessly repetitive.
     static let groups: [MentionCandidate] = [
         MentionCandidate(id: "all", kind: .group, label: "all", sublabel: "Everyone in the channel"),
-        MentionCandidate(id: "bots", kind: .group, label: "bots", sublabel: "All bots — triggers each"),
-        MentionCandidate(id: "humans", kind: .group, label: "humans", sublabel: "All people"),
-        MentionCandidate(id: "here", kind: .group, label: "here", sublabel: "Everyone (currently same as @all)"),
     ]
 }
 

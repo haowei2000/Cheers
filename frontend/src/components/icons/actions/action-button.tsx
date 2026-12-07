@@ -33,10 +33,10 @@ import {
   Unlink,
   X,
   type LucideIcon,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { actionLabel, type ActionKey } from "./action-labels";
-import { Button, type ButtonContent, type ButtonProps } from "./button";
-import { controlIconClasses, useControlSize } from "./control-size";
+import { Button, type ButtonContent, type ButtonProps } from "@/components/ui/button";
+import { controlIconClasses, useControlSize } from "@/components/ui/control-size";
 
 export type CommonActionContext =
   | "windowChrome"

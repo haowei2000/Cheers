@@ -1,5 +1,5 @@
 import { forwardRef, type HTMLAttributes, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import {
   controlIconClasses,

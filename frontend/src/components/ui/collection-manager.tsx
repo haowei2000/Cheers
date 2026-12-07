@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { EmptyState } from "./empty-state";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "@/components/icons/actions/action-icons";
 import { Button } from "./button";
 import { ButtonGroup } from "./button-group";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons";
 import { controlMinHeightClasses } from "./control-size";
 import { SearchInput } from "./search-input";
 import { ItemList } from "./item";

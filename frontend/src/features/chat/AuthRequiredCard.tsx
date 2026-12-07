@@ -1,7 +1,7 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { selectedContainerClasses } from "@/components/ui/selection";
 import { useState } from "react";
-import { ExternalLink, KeyRound, Loader2 } from "lucide-react";
+import { ExternalLink, KeyRound, Loader2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { ackAuthRequired } from "@/api/approval";
 import type { AuthMethodPresentation, AuthRequiredContentData, Message } from "@/types";

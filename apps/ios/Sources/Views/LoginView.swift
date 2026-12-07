@@ -31,23 +31,31 @@ struct LoginView: View {
     @State private var showingForgotPassword = false
     @State private var passkeyController = PasskeyController()
     @State private var oauthSession = OAuthSession()
+    @State private var appleSignInCoordinator = AppleSignInCoordinator()
     @FocusState private var focusedField: Field?
 
     private enum Field { case server, username, password, factor }
     private enum FactorMethod: String { case code, password }
 
     var body: some View {
-        CheersAuthFormTemplate {
-            header
-        } content: {
-            if factorChallenge != nil {
-                factorCard
-            } else {
-                card
+        ScrollView {
+            VStack(spacing: Theme.space5) {
+                header
+                if factorChallenge != nil {
+                    factorCard
+                } else {
+                    card
+                }
+                legalLinks
             }
-        } footer: {
-            legalLinks
+            .padding(.horizontal, 24)
+            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 24 : 48)
+            .padding(.bottom, Theme.space5)
+            .frame(maxWidth: 420)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(Theme.bgApp)
         .sheet(isPresented: $showingRegistration) {
             RegisterView(
                 server: $server,
@@ -70,56 +78,67 @@ struct LoginView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.space2) {
             Image("CheersBrandIcon")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 56, height: 56)
+                .frame(width: 64, height: 64)
                 .accessibilityHidden(true)
 
-            Text("Cheers")
-                .font(Theme.displayFont(for: "Cheers"))
+            Text(factorChallenge == nil ? "Welcome to Cheers" : "Verify your identity")
+                .font(Theme.displayFont(for: factorChallenge == nil ? "Welcome to Cheers" : "Verify your identity"))
                 .tracking(-0.4)
                 .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center)
 
-            Text(factorChallenge == nil ? "Sign in to your workspace" : "Two-factor verification")
+            Text(factorChallenge == nil ? "Sign in to continue to your workspace." : "Complete two-factor verification to continue.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.textMuted)
+                .multilineTextAlignment(.center)
         }
     }
 
     private var card: some View {
-        GroupBox {
-            VStack(spacing: 14) {
-            serverIdentityCard
-
-            DisclosureGroup("Advanced server settings", isExpanded: $showAdvancedServer) {
-                field("Server URL", text: $server, placeholder: AppModel.defaultServerURL, field: .server)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                    .padding(.top, 8)
-            }
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(Theme.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        VStack(spacing: Theme.space4) {
             field("Username or email", text: $username, placeholder: "admin", field: .username)
                 .textContentType(.username)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Password")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(Theme.textSecondary)
+                HStack {
+                    Text("Password")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.textSecondary)
+                    Spacer()
+                    Button("Forgot password?") {
+                        focusedField = nil
+                        showingForgotPassword = true
+                    }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accentHover)
+                    .disabled(isBusy)
+                }
                 CheersSecureField(title: "••••••••", text: $password)
-                    .textFieldStyle(.roundedBorder)
                     .textContentType(.password)
                     .focused($focusedField, equals: .password)
                     .submitLabel(.go)
                     .onSubmit { submit() }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: Theme.hitMin)
+                    .background(Theme.bgRaised)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                            .stroke(focusedField == .password ? Theme.accentHover.opacity(0.6) : Theme.borderStrong, lineWidth: 1)
+                    )
             }
 
             if let errorText {
-                CheersBanner(severity: .error, message: errorText)
+                Label(errorText, systemImage: "exclamationmark.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
             }
 
             Button(action: submit) {
@@ -127,36 +146,22 @@ struct LoginView: View {
                     if isBusy {
                         ProgressView()
                             .controlSize(.small)
+                            .tint(.white)
                     }
                     Text(isBusy ? "Signing in…" : "Sign in")
-                        .frame(maxWidth: .infinity)
+                        .font(.subheadline.weight(.medium))
                 }
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(!canSubmit || isBusy)
-            .padding(.top, Theme.space1)
-
-            Button {
-                focusedField = nil
-                showingForgotPassword = true
-            } label: {
-                Text("Forgot password?")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .frame(minHeight: Theme.hitMin)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.accentHover)
-            .disabled(isBusy)
-
-            // Spacing-first grouping between password auth and OAuth — no decorative hairlines.
-            Text("or")
-                .font(.caption)
-                .foregroundStyle(Theme.textMuted)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.space2)
+                .frame(minHeight: Theme.hitMin)
+                .background(canSubmit ? Theme.accent : Theme.accent.opacity(0.5))
+                .foregroundStyle(.white)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            }
+            .disabled(!canSubmit || isBusy)
+
+            if showsAlternateSignIn {
+                authDivider
+            }
 
             if !capabilityLoaded {
                 HStack(spacing: 8) {
@@ -179,40 +184,19 @@ struct LoginView: View {
                 .foregroundStyle(Theme.warning)
             }
 
-            if capabilityLoaded && googleEnabled {
-                Button { submitOAuth(provider: "google") } label: {
-                    Label("Continue with Google", systemImage: "g.circle.fill")
-                        .frame(maxWidth: .infinity)
+            if capabilityLoaded && (appleEnabled || googleEnabled || githubEnabled) {
+                HStack(spacing: Theme.space4) {
+                    if appleEnabled {
+                        loginProviderButton(.apple)
+                    }
+                    if googleEnabled {
+                        loginProviderButton(.google)
+                    }
+                    if githubEnabled {
+                        loginProviderButton(.github)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(isBusy)
-            }
-
-            if capabilityLoaded && githubEnabled {
-                Button { submitOAuth(provider: "github") } label: {
-                    Label("Continue with GitHub", systemImage: "chevron.left.forwardslash.chevron.right")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(isBusy)
-            }
-
-            if capabilityLoaded && appleEnabled {
-                SignInWithAppleButton(.signIn) { request in
-                request.requestedScopes = [.fullName, .email]
-                if let nonce = appleChallenge?.nonce {
-                    request.nonce = SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined()
-                }
-            } onCompletion: { result in
-                handleAppleCompletion(result)
-            }
-                .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                .frame(height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .disabled(isBusy || appleChallenge == nil)
-                .accessibilityHint("Uses the Apple account signed in on this device")
+                .frame(maxWidth: .infinity)
             }
 
             Button {
@@ -230,45 +214,132 @@ struct LoginView: View {
                     ? "Opens account registration"
                     : "An invitation is required on this server"
             )
-        }
+
+            serverSettings
         }
     }
 
-    private var serverIdentityCard: some View {
-        let identity = ServerIdentity.resolve(server)
-        return HStack(alignment: .top, spacing: 10) {
-            Image(systemName: identity.isProduction ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
-                .font(.title3)
-                .foregroundStyle(identity.isProduction ? Theme.online : Theme.warning)
+    private var authDivider: some View {
+        HStack(spacing: Theme.space3) {
+            Rectangle().fill(Theme.border).frame(height: 0.5)
+            Text("or continue with")
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+                .fixedSize()
+            Rectangle().fill(Theme.border).frame(height: 0.5)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Other sign-in options")
+    }
+
+    private enum LoginProvider: Equatable {
+        case apple, google, github
+
+        var title: String {
+            switch self {
+            case .apple: "Sign in with Apple"
+            case .google: "Continue with Google"
+            case .github: "Continue with GitHub"
+            }
+        }
+
+        var asset: String {
+            switch self {
+            case .apple: "AppleLoginMark"
+            case .google: "GoogleMark"
+            case .github: "GitHubMark"
+            }
+        }
+    }
+
+    private func loginProviderButton(_ provider: LoginProvider) -> some View {
+        Button { submit(provider) } label: {
+            Image(provider.asset)
+                .resizable()
+                .renderingMode(provider == .google ? .original : .template)
+                .scaledToFit()
+                .frame(width: provider == .apple ? 48 : 22, height: provider == .apple ? 48 : 22)
+                .frame(width: 48, height: 48)
+                .background(providerBackground(provider))
+                .foregroundStyle(providerForeground(provider))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(identity.title)
-                    .font(.headline)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(identity.detail)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textSecondary)
-                    .textSelection(.enabled)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                    .stroke(Theme.borderStrong, lineWidth: 1)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy || (provider == .apple && appleChallenge == nil))
+        .accessibilityLabel(provider.title)
+        .accessibilityHint(provider == .apple ? "Uses the Apple account signed in on this device" : "")
+    }
+
+    private func providerBackground(_ provider: LoginProvider) -> Color {
+        guard provider == .apple else { return Theme.bgRaised }
+        return colorScheme == .dark ? .white : .black
+    }
+
+    private func providerForeground(_ provider: LoginProvider) -> Color {
+        guard provider == .apple else { return Theme.textPrimary }
+        return colorScheme == .dark ? .black : .white
+    }
+
+    private func submit(_ provider: LoginProvider) {
+        switch provider {
+        case .apple: submitApple()
+        case .google: submitOAuth(provider: "google")
+        case .github: submitOAuth(provider: "github")
+        }
+    }
+
+    private var showsAlternateSignIn: Bool {
+        !capabilityLoaded || capabilityError != nil || appleEnabled || googleEnabled || githubEnabled
+    }
+
+    private var serverSettings: some View {
+        let identity = ServerIdentity.resolve(server)
+        return VStack(spacing: Theme.space3) {
+            Button {
+                showAdvancedServer.toggle()
+            } label: {
+                HStack(spacing: Theme.space2) {
+                    Image(systemName: "network")
+                        .accessibilityHidden(true)
+                    Text("Server")
+                    Text("·")
+                    Text(identity.title)
+                        .lineLimit(1)
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.textMuted)
+                .frame(maxWidth: .infinity, minHeight: Theme.hitMin)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("server-identity-card")
+            .accessibilityLabel("Server, \(identity.title)")
+            .accessibilityHint(showAdvancedServer ? "Hides server settings" : "Shows server settings")
+
+            if showAdvancedServer {
+                VStack(alignment: .leading, spacing: Theme.space3) {
+                field("Server URL", text: $server, placeholder: AppModel.defaultServerURL, field: .server)
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
                 if identity.kind == .custom {
-                    Text("Accounts and data on this server may differ from Cheers Cloud.")
-                        .font(.footnote.weight(.medium))
+                    Label("Accounts and data on this server may differ from Cheers Cloud.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
                         .foregroundStyle(Theme.warning)
                 }
+                }
+                .transition(.opacity)
             }
-            Spacer(minLength: 0)
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(identity.isProduction ? Theme.online.opacity(0.1) : Theme.warning.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("server-identity-card")
-        .accessibilityLabel("\(identity.title), \(identity.detail)")
     }
 
     private var factorCard: some View {
-        GroupBox {
-            VStack(spacing: 14) {
+        VStack(spacing: 14) {
             Text(factorHelpText)
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
@@ -300,15 +371,25 @@ struct LoginView: View {
                                 .autocorrectionDisabled()
                         }
                     }
-                    .textFieldStyle(.roundedBorder)
                     .focused($focusedField, equals: .factor)
                     .submitLabel(.go)
                     .onSubmit { submitFactor() }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Theme.bgRaised)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .stroke(focusedField == .factor ? Theme.accentHover.opacity(0.6) : Theme.borderStrong, lineWidth: 1)
+                    )
                 }
             }
 
             if let errorText {
-                CheersBanner(severity: .error, message: errorText)
+                Text(errorText)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.danger)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Toggle("Trust this device for 30 days", isOn: $rememberDevice)
@@ -325,13 +406,17 @@ struct LoginView: View {
                         if isBusy {
                             ProgressView()
                                 .controlSize(.small)
+                                .tint(.white)
                         }
                         Text(isBusy ? "Verifying…" : "Verify")
-                            .frame(maxWidth: .infinity)
+                            .font(.subheadline.weight(.medium))
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: Theme.hitMin)
+                    .background(canSubmitFactor ? Theme.accent : Theme.accent.opacity(0.5))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
                 .disabled(!canSubmitFactor || isBusy)
             }
 
@@ -375,7 +460,13 @@ struct LoginView: View {
             .buttonStyle(.plain)
             .disabled(isBusy)
         }
-        }
+        .padding(24)
+        .background(Theme.bgSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                .stroke(Theme.border, lineWidth: 1)
+        )
         .onAppear {
             if hasCodeFactor {
                 factorMethod = .code
@@ -438,12 +529,19 @@ struct LoginView: View {
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Theme.textSecondary)
             TextField(placeholder, text: text)
-                .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focusedField, equals: field)
                 .accessibilityLabel(label)
                 .accessibilityIdentifier(field == .server ? "server-url-field" : "login-\(label.lowercased())-field")
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.bgRaised)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .stroke(focusedField == field ? Theme.accentHover.opacity(0.6) : Theme.borderStrong, lineWidth: 1)
+                )
         }
     }
 
@@ -622,6 +720,16 @@ struct LoginView: View {
         }
     }
 
+    private func submitApple() {
+        guard !isBusy, let challenge = appleChallenge else { return }
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = [.fullName, .email]
+        request.nonce = SHA256.hash(data: Data(challenge.nonce.utf8)).map { String(format: "%02x", $0) }.joined()
+
+        appleSignInCoordinator.completion = handleAppleCompletion
+        appleSignInCoordinator.perform(request)
+    }
+
     private func handleAppleCompletion(_ result: Result<ASAuthorization, Error>) {
         guard !isBusy else { return }
         switch result {
@@ -666,5 +774,36 @@ struct LoginView: View {
                 }
             }
         }
+    }
+}
+
+@MainActor
+private final class AppleSignInCoordinator: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+    var completion: ((Result<ASAuthorization, Error>) -> Void)?
+    private var controller: ASAuthorizationController?
+
+    func perform(_ request: ASAuthorizationAppleIDRequest) {
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+        self.controller = controller
+        controller.performRequests()
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithAuthorization authorization: ASAuthorization) {
+        self.controller = nil
+        completion?(.success(authorization))
+    }
+
+    func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
+        self.controller = nil
+        completion?(.failure(error))
+    }
+
+    func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first
+            ?? ASPresentationAnchor()
     }
 }

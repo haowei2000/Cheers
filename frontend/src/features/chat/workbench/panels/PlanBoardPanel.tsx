@@ -10,7 +10,7 @@
 // v1 is READ-ONLY. TODO(phase-A follow-up): reorder entries + dispatch a re-plan/step
 // to the owning bot (needs a write verb + drag handles here).
 import { useMemo } from "react";
-import { CircleDot, Circle, CheckCircle2, ClipboardList } from "lucide-react";
+import { CircleDot, Circle, CheckCircle2, ClipboardList } from "@/components/icons/actions/action-icons";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";

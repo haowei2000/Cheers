@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { LucideIcon } from "@/components/icons/actions/action-icons";
 import type { Message } from "@/types";
 import type { ChannelProfile } from "@/api/channelProfiles";
 import type { FsClient, SendResourceReq } from "@/features/chat/workbench/fsClient";

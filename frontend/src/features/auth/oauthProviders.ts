@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
-import type { ActionKey } from "@/components/ui/action-labels";
-import { AppleMark, GitHubMark, GoogleMark } from "@/components/ui/provider-marks";
+import type { ActionKey } from "@/components/icons/actions/action-labels";
+import { AppleMark, GitHubMark, GoogleMark } from "@/components/icons/brands/provider-marks";
 
 export type OAuthProviderKey = "apple" | "google" | "github";
 

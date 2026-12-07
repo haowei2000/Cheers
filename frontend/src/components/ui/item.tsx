@@ -1,7 +1,7 @@
 import { HelpLabel } from "./help-text";
 import { useNearbyContentActions } from "./content-action-scope";
 import { ButtonGroup } from "./button-group";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "@/components/icons/actions/action-icons";
 import { Children, useId, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, ComponentType, HTMLAttributes, ReactNode } from "react";
 import { ControlTrigger } from "./control-trigger";

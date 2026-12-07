@@ -1,7 +1,7 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
-import { AtSign, MessageCircle, Settings, UserRound, Users } from "lucide-react";
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { AtSign, MessageCircle, Settings, UserRound, Users } from "@/components/icons/actions/action-icons";
+import { BotIcon } from "@/components/icons";
 import { listChannelMembers } from "@/api/channels";
 import { Avatar } from "@/components/ui/avatar";
 import { PopoverPanel } from "@/components/ui/popover";

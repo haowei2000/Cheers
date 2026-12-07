@@ -391,7 +391,7 @@ private struct ArtifactCollectionsSheet: View {
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
+                Image(systemName: CheersSymbol.Action.picker)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
@@ -1996,7 +1996,7 @@ struct RemoteWorkspaceSheet: View {
                                 }
                             }
                         } label: {
-                            Label(selectedBot?.name ?? "Agent", systemImage: "desktopcomputer")
+                            Label(selectedBot?.name ?? "Agent", systemImage: CheersSymbol.Feature.agent)
                         }
                     }
                 }
@@ -2087,7 +2087,7 @@ struct RemoteWorkspaceSheet: View {
                         }
                     }
                 } label: {
-                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                    Label("Sort", systemImage: CheersSymbol.Action.sort)
                 }
             }
         }

@@ -2,7 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
-import { Lock, Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { Lock, Pencil, ShieldCheck, Trash2 } from "@/components/icons/actions/action-icons";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import {

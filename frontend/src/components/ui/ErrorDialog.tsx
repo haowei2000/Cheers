@@ -1,4 +1,4 @@
-import { AlertCircle } from "lucide-react";
+import { AlertCircle } from "@/components/icons/actions/action-icons";
 import { Dialog } from "./dialog";
 import { Button } from "./button";
 

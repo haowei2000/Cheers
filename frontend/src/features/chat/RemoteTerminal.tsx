@@ -5,10 +5,10 @@ import "@xterm/xterm/css/xterm.css";
 import { controlRemoteExecution,startRemoteExecution,listRemoteExecutions,type ExecutionReceipt } from "@/api/remoteExecutions";
 import { getWorkspaceMeta,listWorkspaceBots,type WorkspaceBot,type WorkspaceMeta } from "@/api/workspace";
 import { Button } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Input } from "@/components/ui/input";
 import { FloatingPanel } from "@/components/ui/floating-panel";
-import { Terminal as TerminalIcon } from "lucide-react";
+import { Terminal as TerminalIcon } from "@/components/icons/actions/action-icons";
 import { Field } from "@/components/ui/field";
 
 export function ExecutionTerminal({executionId}:{executionId:string}) {

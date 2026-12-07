@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Check, Search } from "lucide-react";
+import { Check, Search } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import type { ControlSize } from "./control-size";
 import { InputWithLeadingIcon } from "./input-with-leading-icon";

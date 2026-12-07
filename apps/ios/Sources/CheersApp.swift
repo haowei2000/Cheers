@@ -22,7 +22,11 @@ struct RootView: View {
     var body: some View {
         Group {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-ui-testing-git-trace") {
+            if ProcessInfo.processInfo.arguments.contains("-ui-testing-login") {
+                LoginView()
+            } else if ProcessInfo.processInfo.arguments.contains("-ui-testing-message-trace") {
+                MessageTraceFixtureView()
+            } else if ProcessInfo.processInfo.arguments.contains("-ui-testing-git-trace") {
                 GitTraceFixtureView()
             } else if app.session == nil {
                 LoginView()

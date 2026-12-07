@@ -22,7 +22,7 @@
     "textarea": 0
   },
   "violationCeilings": {
-    "nonStandardRadius": 5,
+    "nonStandardRadius": 0,
     "unregisteredFullRadius": 0,
     "restingBorder": 0,
     "hardcodedControlSize": 4,

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { Settings } from "lucide-react";
+import { Settings } from "@/components/icons/actions/action-icons";
 import { describe, expect, it } from "vitest";
 import { PageLayout, PageSubTabs } from "./page-layout";
 

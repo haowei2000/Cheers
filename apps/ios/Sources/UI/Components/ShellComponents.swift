@@ -1,6 +1,47 @@
 import SwiftUI
 import UIKit
 
+/// Single native symbol vocabulary. SwiftUI remains responsible for rendering
+/// SF Symbols; feature views select a semantic key instead of inventing a
+/// different glyph for the same action or destination.
+enum CheersSymbol {
+    enum Action {
+        static let add = "plus"
+        static let addContext = "text.badge.plus"
+        static let attachFile = "paperclip"
+        static let block = "hand.raised"
+        static let changeRole = "person.badge.key"
+        static let close = "xmark.circle"
+        static let dropdown = "chevron.down"
+        static let makePrimary = "star"
+        static let more = "ellipsis"
+        static let moreCircle = "ellipsis.circle"
+        static let picker = "chevron.up.chevron.down"
+        static let removePerson = "person.badge.minus"
+        static let report = "exclamationmark.bubble"
+        static let search = "magnifyingglass"
+        static let sort = "arrow.up.arrow.down"
+    }
+
+    enum Feature {
+        static let activity = "waveform.path.ecg"
+        static let agent = "desktopcomputer"
+        static let artifacts = "doc.on.doc"
+        static let audit = "checkmark.shield"
+        static let channel = "number"
+        static let channelSettings = "gearshape"
+        static let cost = "dollarsign.circle"
+        static let directMessage = "person.crop.circle.badge.plus"
+        static let members = "person.2"
+        static let modelSettings = "slider.horizontal.3"
+        static let plan = "checklist"
+        static let remoteWorkspace = "externaldrive.connected.to.line.below"
+        static let sessions = "rectangle.stack.person.crop"
+        static let taskClaims = "checkmark.seal"
+        static let viewBoard = "rectangle.3.group"
+    }
+}
+
 /// Existing text owns its explanation. Long press and VoiceOver expose the same
 /// content on touch devices without adding a separate help button.
 private struct HelpExplanation: ViewModifier {

@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { Button } from "./button";
 

@@ -1,6 +1,6 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "@/components/icons/actions/action-icons";
 import { apiFetch } from "@/api/client";
 import { getFileStatus } from "@/api/files";
 import { ContentPreview } from "@/components/ui/content-preview";

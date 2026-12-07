@@ -23,7 +23,7 @@ import {
   Ticket,
   Trash2,
   CheckCircle2,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import {
   createHost,
   revokeConnectorHost,

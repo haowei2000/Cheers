@@ -9,7 +9,7 @@ import { controlIconClasses } from "@/components/ui/control-size";
 import { IconButton } from "@/components/ui/icon-button";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { SettingsCard } from "@/components/ui/settings-card";
-import { Check, Eye, ShieldAlert, X } from "lucide-react";
+import { Check, Eye, ShieldAlert, X } from "@/components/icons/actions/action-icons";
 
 export function AdminReports() {
   const [reports, setReports] = useState<ContentReport[]>([]);

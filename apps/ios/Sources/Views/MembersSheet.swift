@@ -170,20 +170,20 @@ struct MembersSheet: View {
         if canChangeRole || canRemove || canSafetyAction {
             Menu {
                 if canChangeRole {
-                    Button { roleTarget = member } label: { Label("Change role", systemImage: "person.badge.key") }
+                    Button { roleTarget = member } label: { Label("Change role", systemImage: CheersSymbol.Action.changeRole) }
                 }
                 if canRemove {
                     Button(role: .destructive) { removeTarget = member } label: {
-                        Label(member.isPending ? "Cancel invite" : "Remove", systemImage: "person.badge.minus")
+                        Label(member.isPending ? "Cancel invite" : "Remove", systemImage: CheersSymbol.Action.removePerson)
                     }
                 }
                 if canSafetyAction {
                     Divider()
-                    Button { reportTarget = member } label: { Label("Report user", systemImage: "exclamationmark.bubble") }
-                    Button(role: .destructive) { blockTarget = member } label: { Label("Block user", systemImage: "hand.raised") }
+                    Button { reportTarget = member } label: { Label("Report user", systemImage: CheersSymbol.Action.report) }
+                    Button(role: .destructive) { blockTarget = member } label: { Label("Block user", systemImage: CheersSymbol.Action.block) }
                 }
             } label: {
-                Image(systemName: "ellipsis")
+                Image(systemName: CheersSymbol.Action.more)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.textMuted)
                     .frame(width: 44, height: 44)

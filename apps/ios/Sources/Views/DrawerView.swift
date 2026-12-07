@@ -35,7 +35,7 @@ struct DrawerView: View {
                             Text(shell.selectedWorkspace?.name ?? "All conversations")
                                 .font(.headline)
                                 .lineLimit(1)
-                            Image(systemName: "chevron.down")
+                            Image(systemName: CheersSymbol.Action.dropdown)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
                         }
@@ -45,20 +45,20 @@ struct DrawerView: View {
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
-                        Button("New channel", systemImage: "number") {
+                        Button("New channel", systemImage: CheersSymbol.Feature.channel) {
                             newAsDM = false
                             showNew = true
                         }
-                        Button("New direct message", systemImage: "person.crop.circle.badge.plus") {
+                        Button("New direct message", systemImage: CheersSymbol.Feature.directMessage) {
                             newAsDM = true
                             showNew = true
                         }
                     } label: {
-                        Image(systemName: "plus")
+                        Image(systemName: CheersSymbol.Action.add)
                     }
                     .accessibilityLabel("New conversation")
 
-                    Button("Search", systemImage: "magnifyingglass") {
+                    Button("Search", systemImage: CheersSymbol.Action.search) {
                         showSearch = true
                     }
                     .labelStyle(.iconOnly)

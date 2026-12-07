@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Hash, Loader2 } from "lucide-react";
+import { Hash, Loader2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { joinChannel } from "@/api/channels";
 import { Button } from "@/components/ui/button";

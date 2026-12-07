@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Activity, LayoutDashboard } from "lucide-react";
+import { Activity, LayoutDashboard } from "@/components/icons/actions/action-icons";
 import {
   AdaptiveControlGroup,
   chooseAdaptiveControlPresentation,

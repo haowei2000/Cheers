@@ -1,6 +1,6 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ClipboardList, Coins, Layers, ShieldCheck } from "lucide-react";
+import { Activity, ClipboardList, Coins, Layers, ShieldCheck } from "@/components/icons/actions/action-icons";
 import { listApprovalAudit, type AuditEvent } from "@/api/approval";
 import { listActivityStacks } from "@/api/activityStacks";
 import { GlanceRow, DetailLine } from "@/components/ui/glance-row";

@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check } from "@/components/icons/actions/action-icons";
+import { DropdownIndicator } from "@/components/icons";
 import { cn } from "@/lib/cn";
 import { ControlTrigger } from "./control-trigger";
 import { MenuOption } from "./menu-option";
@@ -178,7 +179,7 @@ export function DropdownSelect({
         {!iconOnly && (
           <>
             <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-            <ChevronDown className={cn("h-4 w-4 shrink-0 text-content-muted transition-transform", open && "rotate-180")} aria-hidden="true" />
+            <DropdownIndicator expanded={open} className="text-content-muted" />
           </>
         )}
       </ControlTrigger>
