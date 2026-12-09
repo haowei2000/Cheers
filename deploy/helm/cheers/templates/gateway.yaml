@@ -151,6 +151,14 @@ spec:
             {{- end }}
             - name: CORS_ALLOWED_ORIGINS
               value: {{ .Values.gateway.corsAllowedOrigins | quote }}
+            {{- if .Values.gateway.contentModerationBlockedTerms }}
+            - name: CONTENT_MODERATION_BLOCKED_TERMS
+              value: {{ .Values.gateway.contentModerationBlockedTerms | quote }}
+            {{- end }}
+            {{- if .Values.gateway.moderationAlertEmail }}
+            - name: MODERATION_ALERT_EMAIL
+              value: {{ .Values.gateway.moderationAlertEmail | quote }}
+            {{- end }}
             - name: MAX_REQUEST_BODY_MIB
               value: {{ .Values.gateway.maxRequestBodyMib | quote }}
             - name: MCP_MAX_BODY_MIB

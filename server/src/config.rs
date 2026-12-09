@@ -250,6 +250,9 @@ pub struct Config {
     pub email_from_email: Option<String>,
     /// Display name on outbound mail (`EMAIL_FROM_NAME`, default `Cheers`).
     pub email_from_name: String,
+    /// Optional operator email address notified when a user submits a safety report
+    /// (`MODERATION_ALERT_EMAIL`, e.g. `tocheers@icloud.com`). Unset -> no email alert.
+    pub moderation_alert_email: Option<String>,
 
     // Web Push（PWA 通知；不配置则整体禁用，订阅接口返回 key=null）
     /// VAPID application-server private key, P-256 PEM (`VAPID_PRIVATE_KEY`).
@@ -628,6 +631,7 @@ impl Config {
             brevo_api_key: optional("BREVO_API_KEY"),
             email_from_email: optional("EMAIL_FROM_EMAIL"),
             email_from_name: optional("EMAIL_FROM_NAME").unwrap_or_else(|| "Cheers".into()),
+            moderation_alert_email: optional("MODERATION_ALERT_EMAIL"),
 
             vapid_private_key_pem: optional("VAPID_PRIVATE_KEY"),
             vapid_subject: optional("VAPID_SUBJECT")

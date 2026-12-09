@@ -16,6 +16,11 @@ The iOS login and Settings screens link to the first two URLs. Do not submit
 until the deployed domain serves these exact paths over HTTPS and the mailbox is
 live.
 
+Also verify both `tocheers.com` and `www.tocheers.com` serve
+`/.well-known/apple-app-site-association` without a redirect, with
+`Content-Type: application/json`, and with
+`8M272Q9TAD.app.cheers.ios` under `webcredentials.apps`.
+
 ## App Privacy questionnaire
 
 Answer for the official hosted service and every SDK included in the submitted
@@ -29,6 +34,8 @@ used for **App Functionality**, and **not used for Tracking**:
 | User Content | Other User Content; Photos or Videos; Audio Data | Messages and files a user chooses to upload |
 | Identifiers | User ID | Authentication, workspace authorization, account operations |
 | Device ID | APNs device token and device name | Notification registration, only after permission is granted |
+| Diagnostics | Other Diagnostic Data | Service reliability and security logs linked to the account when needed to investigate an incident |
+| Other Data | Other Data Types | IP-derived rate-limit/security records and authenticated session records |
 
 ### iOS system permissions in the current source
 
@@ -52,6 +59,45 @@ videos and audio data because users can upload images, join voice channels, and
 dictate a draft. If a crash reporter, analytics SDK, advertising SDK, payment
 SDK, or new provider is added, update both the App Privacy questionnaire and
 `website/privacy.html` first.
+
+### Export compliance
+
+The current submitted client uses HTTPS/WSS, Apple Keychain, and linked
+LiveKit/WebRTC transport/media cryptography. LiveKit E2EE is not enabled and no
+proprietary protocol is configured, but Apple explicitly includes linked
+third-party libraries in the determination and does not make “industry
+standard” synonymous with “automatically exempt.” Until App Store Connect has
+accepted the determination for the intended TestFlight territories,
+`Info.plist` conservatively declares `ITSAppUsesNonExemptEncryption = YES`.
+
+Before submitting the build, complete the App Store Connect encryption
+questionnaire and attach the resulting app encryption declaration to the beta
+build. If Apple determines that the exact binary and territory set require no
+documentation, record that evidence in the release ticket, change the key to
+`NO`, and update both CI assertions in the same commit. Distribution in France
+may require a French declaration for industry-standard cryptography not
+provided solely by Apple's operating system. Re-open the determination when
+LiveKit/WebRTC is upgraded, E2EE/Room encryption is enabled, another crypto SDK
+is linked, or the distribution territories change.
+
+The unsigned Release CI build and the signed-archive release job both verify
+the conservative key. The signed job also verifies production APNs, Sign in
+with Apple, the application identifier, associated-domains entitlements, and
+the packaged privacy manifest before upload. A build declaring non-exempt
+encryption cannot enter external beta review until its encryption declaration
+is attached.
+
+### User-generated and AI-generated content
+
+The gateway rejects high-confidence severe-abuse text in the shared domain
+write path, including human, scheduled/integration, direct bot, and finalized
+streamed bot messages. The app also provides message/user reporting, user
+blocking, an administrator report queue, and published support contact details.
+The public service follows [the moderation runbook](../ops/CONTENT_MODERATION.md).
+Do not open a public link until a primary and backup moderator have completed
+the synthetic report/block/resolution drill and accepted a sustainable,
+documented queue-review cadence. Public support copy must not promise a fixed
+response time that the assigned team cannot meet.
 
 ### External AI and remote-operation release gate
 
@@ -98,16 +144,77 @@ step that blocks Apple reviewers. Do not include a production administrator
 account or any real user data. Describe any test-only bot or privileged feature
 in review notes with precise steps.
 
+Create a second non-expiring ordinary-member account in the same synthetic
+workspace for direct messages, voice, report, and block testing. Preload one
+multi-member channel, a short synthetic history, one safe attachment, one
+available test agent, and one pending approval. Verify both accounts immediately
+before submission; neither may require MFA, an expiring invitation, passkey,
+SMS/email code, IP allowlist, or manual approval.
+
+### TestFlight test information
+
+Use the following source copy in App Store Connect and update it when the build
+scope changes:
+
+**Beta App Description**
+
+> Cheers is a collaboration app for people and AI agents. Users can create
+> workspaces and channels, exchange messages and attachments, participate in
+> voice conversations, and review AI-generated actions with explicit approval
+> controls.
+
+**What to Test**
+
+> Please test account creation and sign-in, Sign in with Apple, workspace and
+> channel management, direct messages, attachments, message reporting and user
+> blocking, voice channels, dictation, push notifications, and account deletion.
+> External AI agents are available only in the prepared review workspace.
+
+The release owner must also fill Feedback Email, reviewer contact name/email/
+international phone, both review credentials, and exact Review Notes in App
+Store Connect. These owner-only values must not be committed to Git.
+
+Suggested Review Notes (replace the account placeholders in App Store Connect):
+
+```text
+The production server is selected by default; no custom server configuration is
+required. Use the supplied reviewer account to access all core features. A
+second account is provided for direct messaging, voice calls, reporting, and
+blocking tests. Camera, microphone, and speech recognition permissions are
+requested only after the reviewer explicitly starts the corresponding feature.
+Account deletion is available under Settings > Account > Delete Account.
+Messages can be reported and their senders blocked from the message context
+menu. External AI agents are enabled only in the prepared review workspace.
+```
+
 ### Release metadata and archive identity
 
 - App ID / bundle ID: `app.cheers.ios`.
-- The first public release uses `MARKETING_VERSION = 1.0.0`; increment
+- The current public-beta release line uses `MARKETING_VERSION = 1.0.2`; increment
   `CURRENT_PROJECT_VERSION` for every App Store Connect upload.
 - `Info.plist` must reference `$(MARKETING_VERSION)` and
   `$(CURRENT_PROJECT_VERSION)` rather than carrying an independent version.
 - Validate the signed archive's application identifier, production APNs
   entitlement, Sign in with Apple entitlement, and associated domains before
   upload. The unsigned CI build cannot prove distribution signing.
+- The target intentionally supports iPhone and iPad. CI runs the accessibility
+  UI bundle on both device families; the release owner must still smoke-test the
+  signed candidate on a physical iPhone and iPad in portrait and landscape.
+
+## External TestFlight rollout
+
+1. Create an internal group and complete the signed-build smoke test.
+2. Add the build to an external group and submit the first build for TestFlight
+   App Review. Do not create the Public Link before approval.
+3. Start the Public Link at 100 testers, filtered to the iOS versions and device
+   families exercised by the release candidate. Raise the limit only after the
+   moderation queue, crash rate, attachment storage, LiveKit traffic, and agent
+   spend have been reviewed.
+4. Record the build's 90-day expiry and schedule a replacement decision 14 days
+   before expiry. TestFlight must not be used as a permanent substitute for App
+   Store distribution.
+5. Disable the Public Link immediately if moderation coverage, reviewer access,
+   production authentication, or the core service becomes unavailable.
 
 ## Security release gate
 

@@ -10,7 +10,10 @@ export interface ContentReport {
   details?: string | null;
   status: "open" | "reviewing" | "resolved" | "dismissed";
   resolution?: string | null;
+  resolved_by?: string | null;
+  target_deleted?: boolean;
   created_at?: string | null;
+  resolved_at?: string | null;
 }
 
 export const listReports = () => apiJson<ContentReport[]>("/admin/reports");
@@ -24,4 +27,20 @@ export async function updateReport(
     method: "PATCH",
     body: JSON.stringify({ status, resolution }),
   });
+}
+
+export interface DeleteReportedMessageResponse {
+  deleted: boolean;
+  already_deleted: boolean;
+  msg_id: string;
+  channel_id: string;
+}
+
+export async function deleteReportedMessage(
+  reportId: string
+): Promise<DeleteReportedMessageResponse> {
+  return apiJson<DeleteReportedMessageResponse>(
+    `/admin/reports/${reportId}/message`,
+    { method: "DELETE" }
+  );
 }

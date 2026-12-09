@@ -536,6 +536,15 @@ pub async fn handle_delta(
         .and_then(|s| s.parse().ok())
         .ok_or("missing msg_id")?;
     let delta = frame.get("delta").and_then(|v| v.as_str()).unwrap_or("");
+    if let Some(category) = crate::domain::content_moderation::classify_text(delta) {
+        tracing::warn!(
+            bot_id = %bot_id,
+            msg_id = %msg_id,
+            category = category.as_str(),
+            "stream delta rejected by content safety policy"
+        );
+        return Err("content blocked by safety policy");
+    }
 
     // 复制所需字段后立即释放 DashMap 分片读锁——不得跨 .await 持有守卫，否则并发写者
     // （register / claim_finalize / remove）会在 DB 往返期间被同步阻塞其 worker 线程。
@@ -647,6 +656,20 @@ pub async fn handle_done(
     } else {
         frame.get("content").and_then(Value::as_str).unwrap_or("")
     };
+    if frame.get("type").and_then(Value::as_str) == Some("done") {
+        if let Some(category) = crate::domain::content_moderation::classify_text(content) {
+            tracing::warn!(
+                bot_id = %bot_id,
+                msg_id = %msg_id,
+                category = category.as_str(),
+                "terminal bot message rejected by content safety policy"
+            );
+            return Err(TerminalError::rejected(
+                "CONTENT_BLOCKED",
+                crate::domain::content_moderation::user_message(),
+            ));
+        }
+    }
     let done_file_ids = parse_file_ids(frame.get("file_ids"));
     let attachment_errors = parse_attachment_errors(frame.get("attachment_errors"));
     let mention_ids = parse_mention_ids(frame.get("mention_ids"));

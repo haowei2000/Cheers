@@ -14,6 +14,10 @@ gateway:
     pullPolicy: IfNotPresent
   replicaCount: 1 # realtime and connector sessions are currently process-local
   corsAllowedOrigins: "https://cheers.example.com"
+  # Add instance-specific prohibited phrases before opening public registration.
+  contentModerationBlockedTerms: ""
+  # Primary moderation alert inbox for new safety reports (metadata-only).
+  moderationAlertEmail: "tocheers@icloud.com"
   mcpPublicUrl: "https://cheers.example.com/mcp"
   resources:
     requests: { cpu: 100m, memory: 256Mi }

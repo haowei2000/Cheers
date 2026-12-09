@@ -35,6 +35,12 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- LiveKit/WebRTC is a linked third-party implementation of standard
+	     transport/media cryptography. Keep the conservative declaration until
+	     the App Store Connect determination and any required documentation are
+	     approved; do not treat "standard" as automatically exempt. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Cheers uses your camera only when you choose to share video in a channel. It never accesses the camera in the background.</string>
 	<key>NSMicrophoneUsageDescription</key>

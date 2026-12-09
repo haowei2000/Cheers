@@ -80,6 +80,70 @@ pub async fn send_enroll_2fa_code(config: &Config, to_email: &str, code: &str) {
     .await;
 }
 
+/// Notify the moderation inbox when a new safety report is filed.
+/// Intentionally omits message body and reporter details (audit IDs only).
+pub async fn send_safety_report_alert(
+    config: &Config,
+    to_email: &str,
+    report_id: &str,
+    reason: &str,
+    target_type: &str,
+    target_id: &str,
+    channel_id: Option<&str>,
+) {
+    let subject = format!("[Cheers Safety] New {reason} report ({target_type})");
+    let channel_line = channel_id
+        .map(|cid| format!("\nChannel ID: {cid}"))
+        .unwrap_or_default();
+    let text = format!(
+        "A new safety report was submitted in Cheers.\n\n\
+         Report ID: {report_id}\n\
+         Reason: {reason}\n\
+         Target type: {target_type}\n\
+         Target ID: {target_id}{channel_line}\n\n\
+         Open /settings/reports in Cheers to review and resolve it."
+    );
+    let html = format!(
+        "<p>A new safety report was submitted in Cheers.</p>\
+         <ul>\
+           <li><strong>Report ID:</strong> <code>{report_id}</code></li>\
+           <li><strong>Reason:</strong> {reason}</li>\
+           <li><strong>Target type:</strong> {target_type}</li>\
+           <li><strong>Target ID:</strong> <code>{target_id}</code></li>\
+           {channel_html}\
+         </ul>\
+         <p>Open <code>/settings/reports</code> in Cheers to review and resolve it.</p>",
+        channel_html = channel_id
+            .map(|cid| format!("<li><strong>Channel ID:</strong> <code>{cid}</code></li>"))
+            .unwrap_or_default()
+    );
+    if config.brevo_api_key.is_some() && config.email_from_email.is_some() {
+        match post_brevo(config, to_email, &subject, &html, &text).await {
+            Ok(()) => {
+                tracing::info!(target: "cheers::email", to = %to_email, kind = "safety_report", report_id = %report_id, "safety report alert sent via Brevo");
+            }
+            Err(e) => {
+                tracing::error!(
+                    target: "cheers::email",
+                    to = %to_email,
+                    kind = "safety_report",
+                    report_id = %report_id,
+                    error = %e,
+                    "Brevo safety report alert failed"
+                );
+            }
+        }
+        return;
+    }
+    tracing::info!(
+        target: "cheers::email",
+        to = %to_email,
+        kind = "safety_report",
+        subject,
+        "safety report alert (dev delivery via log — set BREVO_API_KEY + EMAIL_FROM_EMAIL for real email):\n{text}"
+    );
+}
+
 /// Send the code to `to_email`, preferring Brevo and falling back to log delivery so
 /// the flow still works in dev (or if the provider is briefly unreachable). `kind`
 /// is a short label for the logs (e.g. `registration`).
@@ -138,6 +202,23 @@ async fn send_brevo(
     code: &str,
     text: &str,
 ) -> Result<(), String> {
+    // `code` is our own generated token (uppercase alphanumerics) and the other
+    // parts are static, so no user input is interpolated into this HTML.
+    let html = format!(
+        "<p>{intro}</p>\
+         <p style=\"font-size:24px;font-weight:700;letter-spacing:3px;font-family:monospace;\">{code}</p>\
+         <p style=\"color:#666;\">{CODE_TTL_TEXT} If you didn't request this, you can ignore this email.</p>"
+    );
+    post_brevo(config, to_email, subject, &html, text).await
+}
+
+async fn post_brevo(
+    config: &Config,
+    to_email: &str,
+    subject: &str,
+    html: &str,
+    text: &str,
+) -> Result<(), String> {
     let api_key = config
         .brevo_api_key
         .as_deref()
@@ -147,13 +228,6 @@ async fn send_brevo(
         .as_deref()
         .ok_or("EMAIL_FROM_EMAIL not set")?;
 
-    // `code` is our own generated token (uppercase alphanumerics) and the other
-    // parts are static, so no user input is interpolated into this HTML.
-    let html = format!(
-        "<p>{intro}</p>\
-         <p style=\"font-size:24px;font-weight:700;letter-spacing:3px;font-family:monospace;\">{code}</p>\
-         <p style=\"color:#666;\">{CODE_TTL_TEXT} If you didn't request this, you can ignore this email.</p>"
-    );
     let payload = json!({
         "sender": { "name": config.email_from_name, "email": from_email },
         "to": [{ "email": to_email }],

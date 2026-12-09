@@ -956,6 +956,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             patch(api::compliance::update_report),
         )
         .route(
+            "/api/v1/admin/reports/:report_id/message",
+            delete(api::compliance::delete_reported_message),
+        )
+        .route(
             "/api/v1/channels/:channel_id/ai-disclosures",
             get(api::compliance::disclosures),
         )

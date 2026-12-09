@@ -1,9 +1,9 @@
 pub mod acp_capability;
-pub mod activity_stacks;
 pub mod acp_events;
 pub mod acp_policy;
 pub mod acp_registry;
 pub mod acp_session_updates;
+pub mod activity_stacks;
 pub mod agent_catalog;
 pub mod approval;
 pub mod auth;
@@ -20,6 +20,7 @@ pub mod channel_profiles;
 pub mod channel_seq;
 pub mod commands_store;
 pub mod connector_config;
+pub mod content_moderation;
 pub mod context_bundle;
 pub mod dms;
 pub mod fleet;

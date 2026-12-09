@@ -45,6 +45,25 @@ jobs:
           restore-keys: |
             ios-release-spm-${{ runner.os }}-${{ steps.xcode-cache.outputs.key }}-
 
+      - name: Verify public review dependencies
+        run: |
+          set -euo pipefail
+          for PAGE in privacy.html terms.html support.html account-deletion.html remote-operations.html; do
+            curl --fail --silent --show-error --output /dev/null "https://www.tocheers.com/$PAGE"
+          done
+          for DOMAIN in tocheers.com www.tocheers.com; do
+            HEADERS="$RUNNER_TEMP/aasa-$DOMAIN.headers"
+            BODY="$RUNNER_TEMP/aasa-$DOMAIN.json"
+            STATUS="$(curl --silent --show-error --dump-header "$HEADERS" --output "$BODY" --write-out '%{http_code}' "https://$DOMAIN/.well-known/apple-app-site-association")"
+            test "$STATUS" = "200"
+            grep -Eiq '^content-type:[[:space:]]*application/json([[:space:]]*;|[[:space:]]*$)' "$HEADERS"
+            python3 - "$BODY" <<'PY'
+          import json, pathlib, sys
+          body = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert "8M272Q9TAD.app.cheers.ios" in body["webcredentials"]["apps"]
+          PY
+          done
+
       - name: Prepare signing material
         env:
           P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_P12 }}
@@ -133,6 +152,23 @@ jobs:
             -archivePath "$RUNNER_TEMP/Cheers.xcarchive" \
             -exportPath "$RUNNER_TEMP/export" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
+
+      - name: Validate signed archive compliance
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/Cheers.xcarchive/Products/Applications/Cheers.app"
+          APP_INFO="$APP_PATH/Info.plist"
+          ENTITLEMENTS="$RUNNER_TEMP/Cheers.entitlements.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$APP_INFO")" = "app.cheers.ios"
+          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "true"
+          test -f "$APP_PATH/PrivacyInfo.xcprivacy"
+          codesign -d --entitlements :- "$APP_PATH" > "$ENTITLEMENTS" 2>/dev/null
+          test "$(plutil -extract application-identifier raw "$ENTITLEMENTS")" = "$TEAM_ID.app.cheers.ios"
+          test "$(plutil -extract aps-environment raw "$ENTITLEMENTS")" = "production"
+          plutil -extract com.apple.developer.applesignin xml1 -o - "$ENTITLEMENTS" | grep -q '<string>Default</string>'
+          plutil -extract com.apple.developer.associated-domains xml1 -o - "$ENTITLEMENTS" | grep -q '<string>webcredentials:www.tocheers.com</string>'
 
       - name: Prepare App Store Connect API key
         env:

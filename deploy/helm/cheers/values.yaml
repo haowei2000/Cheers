@@ -26,6 +26,11 @@ gateway:
   # "tauri://localhost,http://tauri.localhost" for the macOS app to connect
   # (the same list also gates the WebSocket Origin check).
   corsAllowedOrigins: ""
+  # Optional public-instance additions to the built-in severe-abuse filter.
+  # Separate exact phrases with commas, semicolons, or newlines.
+  contentModerationBlockedTerms: ""
+  # Optional operator email notified (metadata-only) when a safety report is filed.
+  moderationAlertEmail: ""
   # Canonical externally visible MCP endpoint used as the OAuth resource/audience.
   # Production must use HTTPS; loopback HTTP is accepted only for local development.
   mcpPublicUrl: ""

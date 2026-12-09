@@ -1,7 +1,8 @@
 import { PageLayout, PageSubTabs } from "@/components/ui/page-layout";
 import { SectionNav } from "@/components/ui/section-nav";
+import { UnreadBadge } from "@/components/ui/unread-badge";
 import { ContentActionScope } from "@/components/ui/content-action-scope";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   User,
@@ -18,6 +19,8 @@ import {
 } from "lucide-react";
 import { useAuthStore, useIsAdmin } from "@/stores/authStore";
 import { logout as logoutApi } from "@/api/auth";
+import { listReports, type ContentReport } from "@/api/reports";
+import { useUserSocket } from "@/features/chat/hooks/useUserSocket";
 import { disablePush } from "@/lib/push";
 import { isTauri } from "@/lib/serverConfig";
 import { ScheduledMessagesManager } from "@/features/scheduled/ScheduledMessagesManager";
@@ -93,9 +96,64 @@ export default function SettingsPage() {
   const setToken = useAuthStore((s) => s.setToken);
   const isAdmin = useIsAdmin();
   const params = useParams();
+  const [openReportCount, setOpenReportCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setOpenReportCount(0);
+      return;
+    }
+    let cancelled = false;
+    const countPending = (rows: ContentReport[]) =>
+      rows.filter((r) => r.status === "open" || r.status === "reviewing").length;
+
+    const refreshCount = () => {
+      listReports()
+        .then((rows) => {
+          if (!cancelled) setOpenReportCount(countPending(rows));
+        })
+        .catch(() => {
+          // Non-blocking badge fetch; AdminReports surfaces load errors directly.
+        });
+    };
+    refreshCount();
+
+    const onReportsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<ContentReport[] | undefined>).detail;
+      if (Array.isArray(detail)) setOpenReportCount(countPending(detail));
+      else refreshCount();
+    };
+    const onSafetyReport = () => refreshCount();
+
+    window.addEventListener("cheers:reports-updated", onReportsUpdated);
+    window.addEventListener("cheers:safety-report", onSafetyReport);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("cheers:reports-updated", onReportsUpdated);
+      window.removeEventListener("cheers:safety-report", onSafetyReport);
+    };
+  }, [isAdmin]);
+
+  useUserSocket((frameType, raw) => {
+    if (!isAdmin || frameType !== "notification") return;
+    const payload = raw as { kind?: string } | null;
+    if (payload?.kind === "safety_report") {
+      listReports()
+        .then((rows) =>
+          setOpenReportCount(
+            rows.filter((r) => r.status === "open" || r.status === "reviewing").length
+          )
+        )
+        .catch(() => {});
+    }
+  });
 
   const items = NAV.filter(
     (n) => (!n.adminOnly || isAdmin) && (!n.desktopOnly || isTauri())
+  ).map((n) =>
+    n.id === "reports" && openReportCount > 0
+      ? { ...n, badge: <UnreadBadge>{openReportCount}</UnreadBadge> }
+      : n
   );
 
   // Section lives in the URL (/settings/:section) so reload restores it, each

@@ -194,6 +194,11 @@ export default function ChatLayout() {
       refreshDms();
       return;
     }
+    if (nudge?.kind === "safety_report") {
+      toast("New safety report submitted. Review in Settings → Safety reports.");
+      window.dispatchEvent(new CustomEvent("cheers:safety-report"));
+      return;
+    }
     if (nudge?.kind === "permission_request" || nudge?.kind === "mention") {
       if (
         isTauri() &&
