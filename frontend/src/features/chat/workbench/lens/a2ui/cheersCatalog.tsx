@@ -361,6 +361,7 @@ function CheersSliderView({ labelProp, valueProp, min, max }: { labelProp: unkno
         min={min}
         max={max}
         value={String(num)}
+        className="accent-accent-500 cursor-pointer"
         onChange={(e) => setValue(Number(e.target.value))}
       />
     </Field>

@@ -286,10 +286,10 @@ export function ScheduledMessagesManager() {
           <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
             <Field label="Schedule"><UiSelect value={form.kind} onChange={(event) => setForm({ ...form, kind: event.target.value as FormState["kind"] })}><option value="daily">Daily</option><option value="interval">Interval</option><option value="once">Once</option></UiSelect></Field>
             {form.kind === "once"
-              ? <Field label="Run at"><UiInput type="datetime-local" value={form.runAt} onChange={(event) => setForm({ ...form, runAt: event.target.value })} /></Field>
+              ? <Field label="Run at"><UiInput type="datetime-local" className="dark:[color-scheme:dark]" value={form.runAt} onChange={(event) => setForm({ ...form, runAt: event.target.value })} /></Field>
               : form.kind === "interval"
                 ? <Field label="Every minutes"><UiInput type="number" min={5} max={10080} value={form.everyMinutes} onChange={(event) => setForm({ ...form, everyMinutes: Number(event.target.value) })} /></Field>
-                : <Field label="Local time"><UiInput type="time" value={form.localTime} onChange={(event) => setForm({ ...form, localTime: event.target.value })} /></Field>}
+                : <Field label="Local time"><UiInput type="time" className="dark:[color-scheme:dark]" value={form.localTime} onChange={(event) => setForm({ ...form, localTime: event.target.value })} /></Field>}
           </div>
           {form.kind === "daily" && <Field label="Timezone"><UiSelect value={form.timezone} onChange={(event) => setForm({ ...form, timezone: event.target.value })}>{timezoneOptions.map((timezone) => <option key={timezone} value={timezone}>{timezone}</option>)}</UiSelect></Field>}
           <div className="flex justify-end pt-2">

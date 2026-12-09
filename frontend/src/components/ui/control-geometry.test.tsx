@@ -87,11 +87,11 @@ describe("shared control geometry", () => {
     expect(markup).toContain("pl-9");
   });
 
-  it("keeps toolbar selects in the shared medium-width slot", () => {
+  it("keeps toolbar selects in the shared slot width", () => {
     const markup = renderToStaticMarkup(
       <Select controlWidth="slot" aria-label="Workspace"><option>Personal</option></Select>,
     );
-    expect(markup).toContain("w-32");
+    expect(markup).toContain("w-24");
     expect(markup).toContain("h-9");
     expect(markup).toContain("text-regular");
   });
@@ -109,10 +109,10 @@ describe("shared control geometry", () => {
     const markup = renderToStaticMarkup(
       <Select aria-label="Role"><option>Member</option></Select>,
     );
+    expect(markup).toContain('aria-haspopup="listbox"');
     expect(markup).toContain("bg-control/60");
-    expect(markup).toContain("ring-0");
-    expect(markup).toContain("hover:bg-control-hover");
-    expect(markup).toContain("focus:ring-1");
+    expect(markup).toContain("ring-transparent");
+    expect(markup).toContain("focus-visible:ring-2");
   });
 
   it("supports compact content-width control triggers with matching typography and height", () => {

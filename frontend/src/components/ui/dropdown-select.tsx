@@ -35,6 +35,7 @@ export function withGroups(
 }
 
 export function DropdownSelect({
+  id,
   label,
   leading,
   content = "text",
@@ -54,6 +55,7 @@ export function DropdownSelect({
   className,
   menuClassName,
 }: {
+  id?: string;
   label: ReactNode;
   leading?: ReactNode;
   /** "icon" collapses the trigger to its leading glyph in a square ControlSize box.
@@ -148,6 +150,7 @@ export function DropdownSelect({
     >
       <ControlTrigger
         ref={triggerRef}
+        id={id}
         controlSize={controlSize}
         controlWidth={iconOnly ? "slot" : controlWidth}
         square={iconOnly}
@@ -184,7 +187,7 @@ export function DropdownSelect({
         )}
       </ControlTrigger>
       {open && (
-        <PopoverPanel placement={placement} align={align} className={cn("w-56 p-1", menuClassName)}>
+        <PopoverPanel placement={placement} align={align} className={cn("w-56 max-h-72 overflow-y-auto p-1", menuClassName)}>
           {/* The portalled panel's mouse-down listener prevents its children from reaching outside-dismiss logic. */}
           <div ref={menuRef} id={popupId} role={popupRole} tabIndex={-1} aria-label={ariaLabel} onKeyDown={onMenuKeyDown}>
             {withGroups(options).map(({ option, group }) => {
