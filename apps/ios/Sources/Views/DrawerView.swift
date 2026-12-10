@@ -17,6 +17,7 @@ struct DrawerView: View {
     @State private var showWorkspaceAdmin = false
     @State private var workspaceAvatarImages: [String: UIImage] = [:]
     @State private var leaveTarget: ConversationRow?
+    @State private var highlightedChannelId: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -109,6 +110,13 @@ struct DrawerView: View {
         }
         .task(id: workspaceAvatarRevision) {
             await loadWorkspaceAvatars()
+        }
+        .onChange(of: shell.chatsPath) { _, path in
+            if path.isEmpty, highlightedChannelId != nil {
+                withAnimation(.easeOut(duration: 0.25)) {
+                    highlightedChannelId = nil
+                }
+            }
         }
         .onEdgeSwipe(.right) {
             cycleWorkspace(delta: 1)
@@ -318,7 +326,7 @@ struct DrawerView: View {
             } else {
                 ForEach(scopedRows) { row in
                     drawerRow(row)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                        .listRowInsets(EdgeInsets())
                         .listRowSeparator(.visible)
                         .listRowSeparatorTint(Color(uiColor: .separator))
                         .alignmentGuide(.listRowSeparatorLeading) { _ in 80 }
@@ -326,18 +334,18 @@ struct DrawerView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(Theme.bgApp)
         .refreshable { await convo.load() }
     }
 
     private func drawerRow(_ row: ConversationRow) -> some View {
         Button {
+            highlightedChannelId = row.channel.channelId
             onOpenChannel(row.channel)
         } label: {
             ConversationRowView(row: row)
+                .padding(.horizontal, 16)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(DrawerRowButtonStyle(isSelected: highlightedChannelId == row.channel.channelId))
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button {
                 Task { await toggleMute(row) }
@@ -420,4 +428,19 @@ struct DrawerView: View {
         }
     }
 
+}
+
+private struct DrawerRowButtonStyle: ButtonStyle {
+    let isSelected: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                (configuration.isPressed || isSelected)
+                    ? Color(uiColor: .systemFill)
+                    : Color.clear
+            )
+            .contentShape(Rectangle())
+    }
 }
