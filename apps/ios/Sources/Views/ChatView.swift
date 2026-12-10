@@ -129,7 +129,7 @@ private struct ChannelMessageSearchSheet: View {
                 name: message.senderName,
                 size: 36,
                 monochrome: true,
-                imageURL: member?.avatarUrl.flatMap(URL.init(string:))
+                imageURL: AppModel.resolveServerResourceURL(member?.avatarUrl)
             )
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
@@ -224,6 +224,7 @@ private enum ChatTimelineItem: Identifiable, Hashable {
 
 struct ChatView: View {
     @Environment(AppModel.self) private var app
+    @Environment(ShellModel.self) private var shell
     @State private var model: ChatModel
     @State private var panel: ChannelPanel?
     @State private var forwardMessage: MessageDto?
@@ -284,6 +285,9 @@ struct ChatView: View {
                 composerDock
             }
         }
+        .onRightEdgeSwipe {
+            cycleChannel(delta: 1)
+        }
         .environment(\.openURL, OpenURLAction { url in
             let reference = url.absoluteString
             guard isChannelArtifactReference(reference) else { return .systemAction }
@@ -297,6 +301,16 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 header
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 24)
+                            .onEnded { value in
+                                guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                                      abs(value.translation.width) > 30 else { return }
+                                NativeFeedback.lightImpact()
+                                cycleChannel(delta: value.translation.width < 0 ? 1 : -1)
+                            }
+                    )
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -404,22 +418,31 @@ struct ChatView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .confirmationDialog("Why are you reporting this message?", isPresented: Binding(
+        .alert("Why are you reporting this message?", isPresented: Binding(
             get: { reportTarget != nil }, set: { if !$0 { reportTarget = nil } }
-        ), titleVisibility: .visible) {
+        )) {
             ForEach(["harassment", "spam", "illegal", "privacy", "other"], id: \.self) { reason in
                 Button(reason.capitalized) { submitReport(reason: reason) }
             }
             Button("Cancel", role: .cancel) { reportTarget = nil }
         }
-        .confirmationDialog("Block this user?", isPresented: Binding(
+        .alert("Block this user?", isPresented: Binding(
             get: { blockTarget != nil }, set: { if !$0 { blockTarget = nil } }
-        ), titleVisibility: .visible) {
+        )) {
             Button("Block", role: .destructive) { blockUser() }
             Button("Cancel", role: .cancel) { blockTarget = nil }
         } message: {
             Text("Blocking removes any friendship and prevents direct messages in either direction.")
         }
+    }
+
+    private func cycleChannel(delta: Int) {
+        guard let rows = listModel?.rows else { return }
+        let channels = rows.filter { shell.matchesFilter($0.channel) }.map(\.channel)
+        guard channels.count > 1,
+              let idx = channels.firstIndex(where: { $0.channelId == model.channel.channelId }) else { return }
+        let next = channels[(idx + delta + channels.count) % channels.count]
+        shell.openChat(next)
     }
 
     private var composerDock: some View {
@@ -1635,7 +1658,7 @@ private struct SessionSheet: View {
             .overlay { if isLoading && sessionsByBot.isEmpty { ProgressView() } }
         }
         .task { await load() }
-        .confirmationDialog("Close this session?", isPresented: Binding(
+        .alert("Close this session?", isPresented: Binding(
             get: { closeTarget != nil }, set: { if !$0 { closeTarget = nil } }
         )) {
             Button("Close session", role: .destructive) { Task { await closeSelected() } }

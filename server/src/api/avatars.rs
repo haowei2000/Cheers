@@ -182,6 +182,42 @@ pub async fn get_channel_avatar(
     serve_avatar(&state, "channel", &channel_id, &file).await
 }
 
+/// `POST /api/v1/workspaces/:workspace_id/avatar` — workspace owner/admin only.
+pub async fn upload_workspace_avatar(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(workspace_id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>, AppError> {
+    crate::api::workspaces::ensure_workspace_admin(
+        &state,
+        &workspace_id,
+        &claims.sub,
+        &claims.role,
+    )
+    .await?;
+    let ct = content_type_header(&headers).to_string();
+    let url = store_avatar(&state, "workspace", &workspace_id, &ct, body).await?;
+    let changed = sqlx::query("UPDATE workspaces SET avatar_url = $1 WHERE workspace_id = $2")
+        .bind(&url)
+        .bind(&workspace_id)
+        .execute(&state.db)
+        .await?;
+    if changed.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(json!({ "avatar_url": url })))
+}
+
+/// `GET /api/v1/workspaces/:workspace_id/avatar/:file` — PUBLIC image bytes.
+pub async fn get_workspace_avatar(
+    State(state): State<AppState>,
+    Path((workspace_id, file)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    serve_avatar(&state, "workspace", &workspace_id, &file).await
+}
+
 async fn serve_avatar(
     state: &AppState,
     kind: &str,

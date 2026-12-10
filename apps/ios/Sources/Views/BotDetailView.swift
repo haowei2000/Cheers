@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 /// Bot detail / management sheet: edit profile, reconnect, enable/disable, delete.
@@ -23,7 +22,6 @@ struct BotDetailView: View {
     @State private var showReconnect = false
     @State private var errorText: String?
     @State private var avatarURL: URL?
-    @State private var pickerItem: PhotosPickerItem?
     @State private var isUploadingAvatar = false
     @State private var isDisabled: Bool
 
@@ -32,7 +30,7 @@ struct BotDetailView: View {
         self.onChanged = onChanged
         _displayName = State(initialValue: bot.displayName ?? bot.username ?? "")
         _descriptionText = State(initialValue: bot.description ?? "")
-        _avatarURL = State(initialValue: URL(string: bot.avatarUrl ?? ""))
+        _avatarURL = State(initialValue: AppModel.resolveServerResourceURL(bot.avatarUrl))
         _isDisabled = State(initialValue: bot.isDisabled ?? false)
     }
 
@@ -42,43 +40,50 @@ struct BotDetailView: View {
         SheetScaffold(title: "Bot") {
             Form {
                 Section {
-                    HStack(spacing: 12) {
-                        ZStack(alignment: .bottomTrailing) {
-                            AvatarView(seedId: bot.botId, name: bot.name, size: 52, imageURL: avatarURL)
+                    VStack(spacing: Theme.space2) {
+                        EditableAvatarView(
+                            seedId: bot.botId,
+                            name: bot.name,
+                            size: 68,
+                            imageURL: avatarURL,
+                            isEnabled: canManage,
+                            isUploading: isUploadingAvatar
+                        ) { jpeg in
+                            await uploadAvatar(jpeg: jpeg)
+                        }
+                        if !canManage {
+                            Text(bot.name)
+                                .font(.headline)
+                        }
+                        HStack(spacing: 6) {
                             Circle()
                                 .fill(bot.online ? Theme.online : Theme.textFaint)
-                                .frame(width: 12, height: 12)
-                                .overlay(Circle().stroke(Theme.bgSurface, lineWidth: 2))
-                                .accessibilityLabel(bot.online ? Text("Online") : Text("Offline"))
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            if canManage {
-                                PhotosPicker(selection: $pickerItem, matching: .images) {
-                                    Text(isUploadingAvatar ? "Uploading…" : "Change photo")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.accent)
-                                }
-                                .disabled(isUploadingAvatar)
-                            } else {
-                                Text(bot.name)
-                                    .font(.body.weight(.semibold))
-                            }
+                                .frame(width: 8, height: 8)
                             if let username = bot.username {
                                 Text("@\(username)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.textMuted)
                             }
+                            Text("·")
                             Text(statusLine)
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
                         }
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
                     }
-                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.space1)
+                }
+                .listRowBackground(Color.clear)
 
-                    if canManage {
-                        TextField("Display name", text: $displayName)
-                        TextField("Description", text: $descriptionText, axis: .vertical)
-                            .lineLimit(3...6)
+                if canManage {
+                    Section {
+                        LabeledContent("Name") {
+                            TextField("Display name", text: $displayName)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        LabeledContent("Description") {
+                            TextField("Description", text: $descriptionText, axis: .vertical)
+                                .lineLimit(1...4)
+                                .multilineTextAlignment(.trailing)
+                        }
                     }
                 }
 
@@ -141,6 +146,18 @@ struct BotDetailView: View {
                             }
                         }
                         .disabled(isToggling)
+                        .confirmationDialog(
+                            "Disable \(bot.name)?",
+                            isPresented: $showDisableConfirm,
+                            titleVisibility: .visible
+                        ) {
+                            CheersConfirmationButton(title: "Disable bot", role: .destructive) {
+                                Task { await setDisabled(true) }
+                            }
+                            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
+                        } message: {
+                            Text("This disconnects the bot and stops it from handling new work until it is enabled again.")
+                        }
                     } header: {
                         Text("Availability")
                     } footer: {
@@ -150,6 +167,17 @@ struct BotDetailView: View {
                     Section {
                         CheersButton(title: "Delete bot", systemImage: "trash", variant: .destructive) {
                             showDeleteConfirm = true
+                        }
+                        .confirmationDialog(
+                            "Delete \(bot.name)?",
+                            isPresented: $showDeleteConfirm,
+                            titleVisibility: .visible
+                        ) {
+                            CheersConfirmationButton(title: "Delete bot", role: .destructive) {
+                                Task { await deleteBot() }
+                            }
+                        } message: {
+                            Text("This cannot be undone.")
                         }
                     } header: {
                         Text("Danger zone")
@@ -170,39 +198,17 @@ struct BotDetailView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    if canManage && canSave {
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
+                }
+                if canManage && canSave {
+                    ToolbarItem(placement: .confirmationAction) {
                         Button(isSaving ? "Saving…" : "Save") {
                             Task { await saveProfile() }
                         }
                         .disabled(isSaving)
-                    } else {
-                        CheersContentActionButton(action: .done) { dismiss() }
                     }
                 }
-            }
-            .confirmationDialog(
-                "Disable \(bot.name)?",
-                isPresented: $showDisableConfirm,
-                titleVisibility: .visible
-            ) {
-                CheersConfirmationButton(title: "Disable bot", role: .destructive) {
-                    Task { await setDisabled(true) }
-                }
-                CheersConfirmationButton(title: "Cancel", role: .cancel) {}
-            } message: {
-                Text("This disconnects the bot and stops it from handling new work until it is enabled again.")
-            }
-            .confirmationDialog(
-                "Delete \(bot.name)?",
-                isPresented: $showDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                CheersConfirmationButton(title: "Delete bot", role: .destructive) {
-                    Task { await deleteBot() }
-                }
-            } message: {
-                Text("This cannot be undone.")
             }
             .sheet(isPresented: $showReconnect) {
                 BotOnboardingView(existingBots: [bot], preselectedBot: bot) {
@@ -214,10 +220,6 @@ struct BotDetailView: View {
                 async let live: Void = refreshStatus()
                 async let governance: Void = loadPermissions()
                 _ = await (live, governance)
-            }
-            .onChange(of: pickerItem) { _, item in
-                guard let item else { return }
-                Task { await uploadAvatar(from: item) }
             }
         }
     }
@@ -323,15 +325,11 @@ struct BotDetailView: View {
         }
     }
 
-    private func uploadAvatar(from item: PhotosPickerItem) async {
+    private func uploadAvatar(jpeg: Data) async {
         guard let api = app.api else { return }
         isUploadingAvatar = true
-        defer { isUploadingAvatar = false; pickerItem = nil }
+        defer { isUploadingAvatar = false }
         do {
-            guard let jpeg = try await item.avatarJPEGData() else {
-                errorText = "Could not read the selected photo."
-                return
-            }
             let url = try await api.uploadBotAvatar(botId: bot.botId, data: jpeg, contentType: "image/jpeg")
             avatarURL = app.resolveServerResourceURL(url)
             errorText = nil

@@ -501,7 +501,7 @@ struct FleetView: View {
                     seedId: bot.botId,
                     name: bot.name,
                     size: 44,
-                    imageURL: bot.avatarUrl.flatMap(URL.init(string:))
+                    imageURL: app.resolveServerResourceURL(bot.avatarUrl)
                 )
                 Circle()
                     .fill(bot.isDisabled == true ? Theme.danger : (bot.online ? Theme.online : Theme.textFaint))
@@ -587,8 +587,8 @@ private struct HostDetailView: View {
             .navigationTitle(host.deviceName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    CheersContentActionButton(action: .done) { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
                 }
             }
         }

@@ -1,4 +1,3 @@
-import PhotosUI
 import SwiftUI
 
 /// Name, purpose, visibility, and the danger zone. Editing is gated on the same
@@ -19,7 +18,6 @@ struct ChannelSettingsSheet: View {
     @State private var confirmDelete = false
     @State private var confirmLeave = false
     @State private var avatarURL: URL?
-    @State private var pickerItem: PhotosPickerItem?
     @State private var isUploadingAvatar = false
 
     private var myRole: String? {
@@ -49,16 +47,26 @@ struct ChannelSettingsSheet: View {
                             .foregroundStyle(Theme.danger)
                     }
                 }
-                Section("General") {
-                    if !channel.isDM && canManage {
-                        HStack {
-                            AvatarView(seedId: channel.channelId, name: channel.name, size: 48, imageURL: avatarURL)
-                            PhotosPicker(selection: $pickerItem, matching: .images) {
-                                Text(isUploadingAvatar ? "Uploading…" : "Change photo")
+                if !channel.isDM && canManage {
+                    Section {
+                        VStack(spacing: Theme.space1) {
+                            EditableAvatarView(
+                                seedId: channel.channelId,
+                                name: name.isEmpty ? channel.name : name,
+                                size: 68,
+                                imageURL: avatarURL,
+                                isUploading: isUploadingAvatar
+                            ) { jpeg in
+                                await uploadAvatar(jpeg: jpeg)
                             }
-                            .disabled(isUploadingAvatar)
                         }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Theme.space1)
                     }
+                    .listRowBackground(Color.clear)
+                }
+
+                Section("General") {
                     LabeledContent("Name") {
                         TextField("channel-name", text: $name)
                             .multilineTextAlignment(.trailing)
@@ -111,28 +119,12 @@ struct ChannelSettingsSheet: View {
         }
         .task {
             name = channel.name
-            avatarURL = channel.avatarUrl.flatMap(URL.init(string:))
+            avatarURL = app.resolveServerResourceURL(channel.avatarUrl)
             purpose = channel.purpose ?? ""
             isPublic = channel.channelType == "public"
             if let api = app.api {
                 members = (try? await api.listMembers(channelId: channel.channelId)) ?? []
             }
-        }
-        .onChange(of: pickerItem) { _, item in
-            guard let item else { return }
-            Task { await uploadAvatar(from: item) }
-        }
-        // Destructive actions get an explicit confirm with Cancel as the default —
-        // deleting a channel must never be one stray tap away.
-        .confirmationDialog("Delete #\(channel.name)? Messages and membership are gone for good.",
-                            isPresented: $confirmDelete, titleVisibility: .visible) {
-            CheersConfirmationButton(title: "Delete channel", role: .destructive) { Task { await deleteChannel() } }
-            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Leave #\(channel.name)?",
-                            isPresented: $confirmLeave, titleVisibility: .visible) {
-            CheersConfirmationButton(title: "Leave", role: .destructive) { Task { await leave() } }
-            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
         }
     }
 
@@ -143,10 +135,20 @@ struct ChannelSettingsSheet: View {
                 CheersButton(title: "Leave channel", systemImage: "rectangle.portrait.and.arrow.right", variant: .plain) {
                     confirmLeave = true
                 }
+                .confirmationDialog("Leave #\(channel.name)?",
+                                    isPresented: $confirmLeave, titleVisibility: .visible) {
+                    CheersConfirmationButton(title: "Leave", role: .destructive) { Task { await leave() } }
+                    CheersConfirmationButton(title: "Cancel", role: .cancel) {}
+                }
             }
             if canManage {
                 CheersButton(title: "Delete channel", systemImage: "trash", variant: .destructive) {
                     confirmDelete = true
+                }
+                .confirmationDialog("Delete #\(channel.name)? Messages and membership are gone for good.",
+                                    isPresented: $confirmDelete, titleVisibility: .visible) {
+                    CheersConfirmationButton(title: "Delete channel", role: .destructive) { Task { await deleteChannel() } }
+                    CheersConfirmationButton(title: "Cancel", role: .cancel) {}
                 }
             }
         }
@@ -184,15 +186,11 @@ struct ChannelSettingsSheet: View {
         }
     }
 
-    private func uploadAvatar(from item: PhotosPickerItem) async {
+    private func uploadAvatar(jpeg: Data) async {
         guard let api = app.api else { return }
         isUploadingAvatar = true
-        defer { isUploadingAvatar = false; pickerItem = nil }
+        defer { isUploadingAvatar = false }
         do {
-            guard let jpeg = try await item.avatarJPEGData() else {
-                errorText = "Could not read the selected photo."
-                return
-            }
             let url = try await api.uploadChannelAvatar(channelId: channel.channelId, data: jpeg, contentType: "image/jpeg")
             avatarURL = app.resolveServerResourceURL(url)
             if let refreshed = try? await api.getChannel(channelId: channel.channelId) {

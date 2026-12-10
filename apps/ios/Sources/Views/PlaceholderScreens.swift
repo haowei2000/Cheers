@@ -127,7 +127,8 @@ struct NewConversationSheet: View {
                                 seedId: friend.friendId,
                                 name: friend.displayName ?? friend.username,
                                 size: 34,
-                                monochrome: true
+                                monochrome: true,
+                                imageURL: app.resolveServerResourceURL(friend.avatarURL)
                             )),
                             trailing: busy ? AnyView(ProgressView().controlSize(.small)) : nil
                         ))
@@ -144,7 +145,13 @@ struct NewConversationSheet: View {
                         CheersNavigationItem(row: CheersItemRow(
                             title: bot.name,
                             subtitle: bot.online ? "Online" : "Offline",
-                            leading: AnyView(AvatarView(seedId: bot.botId, name: bot.name, size: 34, monochrome: true)),
+                            leading: AnyView(AvatarView(
+                                seedId: bot.botId,
+                                name: bot.name,
+                                size: 34,
+                                monochrome: true,
+                                imageURL: app.resolveServerResourceURL(bot.avatarUrl)
+                            )),
                             criticalStatus: AnyView(Text("BOT").font(.caption2.bold()).foregroundStyle(Theme.botBadgeText)),
                             trailing: busy ? AnyView(ProgressView().controlSize(.small)) : nil
                         ))

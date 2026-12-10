@@ -31,8 +31,17 @@ struct DrawerView: View {
                         workspaceMenu
                     } label: {
                         HStack(spacing: 8) {
-                            workspaceGlyph
-                            Text(shell.selectedWorkspace?.name ?? "All conversations")
+                            ZStack(alignment: .topTrailing) {
+                                workspaceGlyph
+                                if hasUnreadInOtherWorkspaces {
+                                    Circle()
+                                        .fill(Theme.accent)
+                                        .frame(width: 8, height: 8)
+                                        .overlay(Circle().stroke(Theme.bgApp, lineWidth: 1.5))
+                                        .offset(x: 2, y: -2)
+                                }
+                            }
+                            Text(selectedWorkspaceTitle)
                                 .font(.headline)
                                 .lineLimit(1)
                             Image(systemName: CheersSymbol.Action.dropdown)
@@ -101,6 +110,27 @@ struct DrawerView: View {
         .task(id: workspaceAvatarRevision) {
             await loadWorkspaceAvatars()
         }
+        .onEdgeSwipe(.right) {
+            cycleWorkspace(delta: 1)
+        }
+        .onEdgeSwipe(.left) {
+            cycleWorkspace(delta: -1)
+        }
+    }
+
+    private func cycleWorkspace(delta: Int) {
+        var orderedIds: [String?] = [nil]
+        if let personal = shell.personalWorkspace {
+            orderedIds.append(personal.workspaceId)
+        }
+        orderedIds.append(contentsOf: shell.workspaces.map(\.workspaceId))
+        guard orderedIds.count > 1 else { return }
+        let currentId = shell.selectedWorkspace?.workspaceId
+        let currentIndex = orderedIds.firstIndex(where: { $0 == currentId }) ?? 0
+        let nextIndex = (currentIndex + delta + orderedIds.count) % orderedIds.count
+        withAnimation(.easeInOut(duration: 0.18)) {
+            shell.selectWorkspace(orderedIds[nextIndex])
+        }
     }
 
     // MARK: Workspace bar (compact — tap OR long-press to switch)
@@ -108,13 +138,21 @@ struct DrawerView: View {
     /// One compact row: the current workspace glyph + name, a chevron hint, and
     /// (for team workspaces) a settings gear that opens Manage workspace. Tap/long-press
     /// the name row opens the workspace switcher.
+    private var selectedWorkspaceTitle: String {
+        guard let ws = shell.selectedWorkspace else { return String(localized: "All conversations") }
+        if shell.personalWorkspace?.workspaceId == ws.workspaceId {
+            return String(localized: "Personal")
+        }
+        return ws.name
+    }
+
     private var workspaceGlyph: some View {
         Group {
             if let ws = shell.selectedWorkspace {
                 if shell.personalWorkspace?.workspaceId == ws.workspaceId {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Theme.online)
-                        .overlay(Image(systemName: "house.fill").font(.subheadline.weight(.medium)).foregroundStyle(.white))
+                        .fill(Theme.bgRaised)
+                        .overlay(Image(systemName: "house.fill").font(.subheadline.weight(.medium)).foregroundStyle(Theme.textSecondary))
                 } else if let image = workspaceAvatarImages[ws.workspaceId] {
                     Image(uiImage: image)
                         .resizable()
@@ -123,8 +161,8 @@ struct DrawerView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Theme.avatarColor(for: ws.workspaceId))
-                        .overlay(Text(Theme.initials(ws.name)).font(.subheadline.weight(.semibold)).foregroundStyle(.white))
+                        .fill(Theme.bgRaised)
+                        .overlay(Image(systemName: "building.2").font(.subheadline.weight(.medium)).foregroundStyle(Theme.textSecondary))
                 }
             } else {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -135,37 +173,68 @@ struct DrawerView: View {
         .frame(width: 28, height: 28)
     }
 
+    private var totalUnreadCount: Int {
+        convo.rows.reduce(0) { $0 + $1.unreadCount }
+    }
+
+    private func unreadCount(for workspaceId: String) -> Int {
+        convo.rows.reduce(0) { sum, row in
+            row.channel.workspaceId == workspaceId ? sum + row.unreadCount : sum
+        }
+    }
+
+    private var hasUnreadInOtherWorkspaces: Bool {
+        guard let selectedId = shell.selectedWorkspace?.workspaceId else { return false }
+        return convo.rows.contains { row in
+            row.unreadCount > 0 && row.channel.workspaceId != selectedId
+        }
+    }
+
     @ViewBuilder
     private var workspaceMenu: some View {
-        Button { shell.selectWorkspace(nil) } label: { Label("All conversations", systemImage: "square.grid.2x2") }
-        if let personal = shell.personalWorkspace {
-            Button { shell.selectWorkspace(personal.workspaceId) } label: { Label("Personal", systemImage: "house") }
+        workspaceMenuButton(
+            title: String(localized: "All conversations"),
+            systemImage: "square.grid.2x2",
+            avatarImage: nil,
+            unread: totalUnreadCount,
+            isSelected: shell.selectedWorkspace == nil
+        ) {
+            shell.selectWorkspace(nil)
         }
-        ForEach(shell.workspaces) { ws in
-            Button { shell.selectWorkspace(ws.workspaceId) } label: {
-                if let image = workspaceAvatarImages[ws.workspaceId] {
-                    Label {
-                        Text(ws.name)
-                    } icon: {
-                        Image(uiImage: image)
-                            .resizable()
-                            .renderingMode(.original)
-                            .scaledToFill()
-                            .frame(width: 22, height: 22)
-                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                    }
-                } else {
-                    Label(ws.name, systemImage: "building.2")
-                }
+
+        if let personal = shell.personalWorkspace {
+            workspaceMenuButton(
+                title: String(localized: "Personal"),
+                systemImage: "house.fill",
+                avatarImage: nil,
+                unread: unreadCount(for: personal.workspaceId),
+                isSelected: shell.selectedWorkspace?.workspaceId == personal.workspaceId
+            ) {
+                shell.selectWorkspace(personal.workspaceId)
             }
         }
+
+        ForEach(shell.workspaces) { ws in
+            workspaceMenuButton(
+                title: ws.name,
+                systemImage: "building.2",
+                avatarImage: workspaceAvatarImages[ws.workspaceId],
+                unread: unreadCount(for: ws.workspaceId),
+                isSelected: shell.selectedWorkspace?.workspaceId == ws.workspaceId
+            ) {
+                shell.selectWorkspace(ws.workspaceId)
+            }
+        }
+
         if shell.isLoadingWorkspaces,
            shell.personalWorkspace == nil,
            shell.workspaces.isEmpty {
             Label("Loading workspaces…", systemImage: "arrow.triangle.2.circlepath")
                 .foregroundStyle(Theme.textMuted)
         }
+
         Divider()
+
         Button { showNewWorkspace = true } label: {
             Label("New workspace", systemImage: "plus")
         }
@@ -173,6 +242,33 @@ struct DrawerView: View {
             Label("Workspace Config", systemImage: "gearshape")
         }
         .disabled(!canConfigureSelectedWorkspace)
+    }
+
+    private func workspaceMenuButton(
+        title: String,
+        systemImage: String,
+        avatarImage: UIImage?,
+        unread: Int,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let labelTitle = unread > 0 ? "\(title) (\(unread))" : title
+        return Toggle(isOn: Binding(
+            get: { isSelected },
+            set: { _ in action() }
+        )) {
+            Text(labelTitle)
+            if let avatarImage {
+                Image(uiImage: avatarImage)
+                    .resizable()
+                    .renderingMode(.original)
+                    .scaledToFill()
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            } else {
+                Image(systemName: systemImage)
+            }
+        }
     }
 
     // MARK: Channel + DM list

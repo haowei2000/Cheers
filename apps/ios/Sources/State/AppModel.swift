@@ -581,10 +581,15 @@ final class AppModel {
     }
 
     func resolveServerResourceURL(_ raw: String?) -> URL? {
+        Self.resolveServerResourceURL(raw, against: serverURLString)
+    }
+
+    static func resolveServerResourceURL(_ raw: String?, against serverURLString: String? = nil) -> URL? {
         guard let raw, !raw.isEmpty else { return nil }
         if let absolute = URL(string: raw), absolute.scheme != nil { return absolute }
-        guard let baseURL,
-              var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+        let server = serverURLString ?? UserDefaults.standard.string(forKey: Keys.serverURL) ?? defaultServerURL
+        guard let base = APIClient.normalizeBaseURL(server),
+              var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             return nil
         }
         components.path = ""

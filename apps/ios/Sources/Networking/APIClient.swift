@@ -551,6 +551,10 @@ struct APIClient: Sendable {
         try await uploadAvatar(path: "/channels/\(channelId)/avatar", data: data, contentType: contentType)
     }
 
+    func uploadWorkspaceAvatar(workspaceId: String, data: Data, contentType: String) async throws -> String {
+        try await uploadAvatar(path: "/workspaces/\(workspaceId)/avatar", data: data, contentType: contentType)
+    }
+
     private func uploadAvatar(path: String, data: Data, contentType: String) async throws -> String {
         struct Resp: Decodable {
             let avatarURL: String

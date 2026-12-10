@@ -163,24 +163,24 @@ struct ApprovalSheetView: View {
                 ) {
                     showApprovalConfirm = true
                 }
+                .confirmationDialog(
+                    "Approve this request?",
+                    isPresented: $showApprovalConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("Approve request") {
+                        Task { await resolve(with: selectedOptionId) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Confirm that you reviewed the command, files, and changes above.")
+                }
             }
         }
         .onAppear {
             if selectedOptionId == nil {
                 selectedOptionId = request.radioOptions.first?.optionId
             }
-        }
-        .confirmationDialog(
-            "Approve this request?",
-            isPresented: $showApprovalConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Approve request") {
-                Task { await resolve(with: selectedOptionId) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Confirm that you reviewed the command, files, and changes above.")
         }
     }
 

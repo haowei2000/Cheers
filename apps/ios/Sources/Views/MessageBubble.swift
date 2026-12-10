@@ -94,6 +94,9 @@ struct MessageBubbleView: View {
     /// Compact message-record control. Incoming bot state lives in the
     /// identity rail; the fallback placement adapts to scarce message width.
     var recordAccessory: AnyView? = nil
+    @State private var swipeOffset: CGFloat = 0
+    @State private var didTriggerReplyHaptic = false
+
     var body: some View {
         HStack(alignment: .top, spacing: Theme.space2) {
             if isOwn {
@@ -130,6 +133,43 @@ struct MessageBubbleView: View {
         }
         // Outer ChatTimelineRow owns inter-message gaps; keep chrome tight.
         .padding(.horizontal, nested ? Theme.space3 : Theme.space4)
+        .offset(x: swipeOffset)
+        .overlay(alignment: swipeOffset >= 0 ? .leading : .trailing) {
+            if onReply != nil, abs(swipeOffset) > 12 {
+                Image(systemName: "arrowshape.turn.up.left.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(abs(swipeOffset) >= 48 ? Theme.accent : Theme.textMuted)
+                    .padding(.horizontal, Theme.space3)
+                    .opacity(min(1, abs(swipeOffset) / 40))
+                    .scaleEffect(abs(swipeOffset) >= 48 ? 1.15 : 0.9)
+            }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18)
+                .onChanged { value in
+                    guard onReply != nil,
+                          abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    let clamped = max(-68, min(68, value.translation.width))
+                    swipeOffset = clamped
+                    if abs(clamped) >= 48, !didTriggerReplyHaptic {
+                        didTriggerReplyHaptic = true
+                        NativeFeedback.selection()
+                    } else if abs(clamped) < 40 {
+                        didTriggerReplyHaptic = false
+                    }
+                }
+                .onEnded { value in
+                    guard onReply != nil else { return }
+                    let triggered = abs(swipeOffset) >= 48
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                        swipeOffset = 0
+                    }
+                    didTriggerReplyHaptic = false
+                    if triggered {
+                        onReply?()
+                    }
+                }
+        )
     }
 
     /// Message text owns the scarce horizontal space on iPhone and at
@@ -197,7 +237,6 @@ struct MessageBubbleView: View {
         identityLayout == .rail
             && !nested
             && !dynamicTypeSize.isAccessibilitySize
-            && identityRecordAccessory == nil
     }
 
     private var senderName: String {
@@ -208,18 +247,9 @@ struct MessageBubbleView: View {
     private var identitySlot: some View {
         VStack(spacing: Theme.space1) {
             if showAvatar {
-                VStack(spacing: Theme.space1) {
-                    senderAvatar
-                    if showsName {
-                        Text(senderName)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(message.isBot ? "\(senderName), bot" : senderName)
+                senderAvatar
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(message.isBot ? "\(senderName), bot" : senderName)
             } else {
                 // A consecutive row preserves the identity alignment above it.
                 Color.clear.frame(height: 1)
@@ -236,8 +266,7 @@ struct MessageBubbleView: View {
     }
 
     private var identityColumnWidth: CGFloat {
-        let identityWidth = showsName ? Theme.identityRail : Theme.messageAvatar
-        return identityRecordAccessory == nil ? identityWidth : max(identityWidth, Theme.hitMin)
+        max(Theme.messageAvatar, Theme.hitMin)
     }
 
     @ViewBuilder
@@ -275,6 +304,12 @@ struct MessageBubbleView: View {
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if !isOwn && showAvatar && showsName {
+                Text(senderName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
             if let repliedTo {
                 replyQuote(repliedTo)
             }
