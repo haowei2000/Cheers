@@ -199,11 +199,13 @@ pub async fn upload_workspace_avatar(
     .await?;
     let ct = content_type_header(&headers).to_string();
     let url = store_avatar(&state, "workspace", &workspace_id, &ct, body).await?;
-    let changed = sqlx::query("UPDATE workspaces SET avatar_url = $1 WHERE workspace_id = $2")
-        .bind(&url)
-        .bind(&workspace_id)
-        .execute(&state.db)
-        .await?;
+    let changed = sqlx::query!(
+        "UPDATE workspaces SET avatar_url = $1 WHERE workspace_id = $2",
+        &url,
+        &workspace_id,
+    )
+    .execute(&state.db)
+    .await?;
     if changed.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }

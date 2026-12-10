@@ -728,7 +728,8 @@ private struct ProfileEditorView: View {
                                 name: displayName.isEmpty ? app.session?.username : displayName,
                                 size: 76,
                                 imageURL: avatarURL,
-                                isUploading: isUploadingAvatar
+                                isUploading: isUploadingAvatar,
+                                onError: { errorText = $0 }
                             ) { jpeg in
                                 await uploadAvatar(jpeg: jpeg)
                             }
@@ -1674,7 +1675,8 @@ struct WorkspaceAdminSheet: View {
                             name: name.isEmpty ? workspace.name : name,
                             size: 72,
                             imageURL: avatarURL,
-                            isUploading: isUploadingAvatar
+                            isUploading: isUploadingAvatar,
+                            onError: { errorText = $0 }
                         ) { jpeg in
                             await uploadAvatar(jpeg: jpeg)
                         }
@@ -1775,8 +1777,9 @@ struct WorkspaceAdminSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     CheersContentActionButton(action: .dismiss) {
                         Task {
-                            await saveName()
-                            dismiss()
+                            if await saveName() {
+                                dismiss()
+                            }
                         }
                     }
                 }
@@ -1819,12 +1822,20 @@ struct WorkspaceAdminSheet: View {
         } catch { errorText = apiMessage(error) }
     }
 
-    private func saveName() async {
+    @discardableResult
+    private func saveName() async -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != workspace.name, let api = app.api else { return }
-        await run {
+        guard !trimmed.isEmpty, trimmed != workspace.name, let api = app.api else { return true }
+        isBusy = true
+        defer { isBusy = false }
+        do {
             _ = try await api.updateWorkspace(workspaceId: workspace.workspaceId, name: trimmed)
             await shell.loadWorkspaces()
+            errorText = nil
+            return true
+        } catch {
+            errorText = apiMessage(error)
+            return false
         }
     }
 

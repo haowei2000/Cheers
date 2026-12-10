@@ -140,7 +140,7 @@ struct MessageBubbleView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(abs(swipeOffset) >= 48 ? Theme.accent : Theme.textMuted)
                     .padding(.horizontal, Theme.space3)
-                    .opacity(min(1, abs(swipeOffset) / 40))
+                    .opacity(min(1.0, Double(abs(swipeOffset) / 40.0)))
                     .scaleEffect(abs(swipeOffset) >= 48 ? 1.15 : 0.9)
             }
         }

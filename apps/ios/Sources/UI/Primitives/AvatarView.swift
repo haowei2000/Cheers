@@ -80,6 +80,7 @@ struct EditableAvatarView: View {
     var imageURL: URL? = nil
     var isEnabled: Bool = true
     var isUploading: Bool = false
+    var onError: ((String) -> Void)? = nil
     let onSelectJPEG: (Data) async -> Void
 
     @State private var pickerItem: PhotosPickerItem?
@@ -102,8 +103,14 @@ struct EditableAvatarView: View {
             guard let item else { return }
             Task {
                 defer { pickerItem = nil }
-                if let jpeg = try? await item.avatarJPEGData() {
+                do {
+                    guard let jpeg = try await item.avatarJPEGData() else {
+                        onError?(String(localized: "Could not read the selected photo."))
+                        return
+                    }
                     await onSelectJPEG(jpeg)
+                } catch {
+                    onError?((error as? APIError)?.errorDescription ?? error.localizedDescription)
                 }
             }
         }

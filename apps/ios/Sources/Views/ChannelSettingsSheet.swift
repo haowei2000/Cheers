@@ -55,7 +55,8 @@ struct ChannelSettingsSheet: View {
                                 name: name.isEmpty ? channel.name : name,
                                 size: 68,
                                 imageURL: avatarURL,
-                                isUploading: isUploadingAvatar
+                                isUploading: isUploadingAvatar,
+                                onError: { errorText = $0 }
                             ) { jpeg in
                                 await uploadAvatar(jpeg: jpeg)
                             }

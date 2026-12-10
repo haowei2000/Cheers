@@ -47,7 +47,8 @@ struct BotDetailView: View {
                             size: 68,
                             imageURL: avatarURL,
                             isEnabled: canManage,
-                            isUploading: isUploadingAvatar
+                            isUploading: isUploadingAvatar,
+                            onError: { errorText = $0 }
                         ) { jpeg in
                             await uploadAvatar(jpeg: jpeg)
                         }
