@@ -830,19 +830,19 @@ private struct ActivityStackDetailSheet: View {
                     ) {
                         showDeleteConfirm = true
                     }
+                    .confirmationDialog(
+                        "Delete \(initialStack.title)?",
+                        isPresented: $showDeleteConfirm,
+                        titleVisibility: .visible
+                    ) {
+                        CheersConfirmationButton(title: "Delete stack", role: .destructive) {
+                            Task { await deleteStack() }
+                        }
+                        CheersConfirmationButton(title: "Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This permanently deletes the stack and its attached items and links.")
+                    }
                 }
-            }
-            .confirmationDialog(
-                "Delete \(initialStack.title)?",
-                isPresented: $showDeleteConfirm,
-                titleVisibility: .visible
-            ) {
-                CheersConfirmationButton(title: "Delete stack", role: .destructive) {
-                    Task { await deleteStack() }
-                }
-                CheersConfirmationButton(title: "Cancel", role: .cancel) {}
-            } message: {
-                Text("This permanently deletes the stack and its attached items and links.")
             }
             .navigationTitle(initialStack.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -1240,8 +1240,8 @@ private struct AuditDetailSheet: View {
             .navigationTitle("Approval detail")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
                 }
             }
         }

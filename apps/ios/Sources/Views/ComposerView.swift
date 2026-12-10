@@ -145,36 +145,23 @@ struct ComposerView: View {
         Group {
             if filteredMentionPool.isEmpty {
                 Label("No mentions found", systemImage: "at")
-                    .font(.subheadline)
+                    .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
             } else {
-                List {
-                    ForEach(filteredGroups) { candidate in
-                        mentionRow(candidate)
-                    }
-                    if !filteredBots.isEmpty {
-                        Section("Bots") {
-                            ForEach(filteredBots) { candidate in
-                                mentionRow(candidate)
-                            }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(filteredMentionPool) { candidate in
+                            mentionChip(candidate)
                         }
                     }
-                    if !filteredPeople.isEmpty {
-                        Section("People") {
-                            ForEach(filteredPeople) { candidate in
-                                mentionRow(candidate)
-                            }
-                        }
-                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .frame(height: mentionPickerHeight)
+                .frame(height: 44)
             }
         }
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityLabel("Mention suggestions")
     }
 
@@ -187,36 +174,31 @@ struct ComposerView: View {
         }
     }
 
-    private var mentionPickerHeight: CGFloat {
-        let rowHeight: CGFloat = 56
-        let sectionHeaderHeight: CGFloat = 28
-        let sectionCount = [filteredBots, filteredPeople].filter { !$0.isEmpty }.count
-        return min(280, CGFloat(filteredMentionPool.count) * rowHeight + CGFloat(sectionCount) * sectionHeaderHeight)
-    }
-
-    private var filteredGroups: [MentionCandidate] {
-        filteredMentionPool.filter { $0.kind == .group }
-    }
-
-    private var filteredBots: [MentionCandidate] {
-        filteredMentionPool.filter { $0.kind == .bot }
-    }
-
-    private var filteredPeople: [MentionCandidate] {
-        filteredMentionPool.filter { $0.kind == .user }
-    }
-
-    private func mentionRow(_ candidate: MentionCandidate) -> some View {
+    private func mentionChip(_ candidate: MentionCandidate) -> some View {
         Button {
             pick(candidate)
         } label: {
-            CheersNavigationItem(row: CheersItemRow(
-                title: "@\(candidate.label)",
-                subtitle: candidate.sublabel.map { candidate.kind == .group ? $0 : "@\($0)" },
-                leading: AnyView(mentionIcon(candidate)),
-                criticalStatus: candidate.kind == .bot && candidate.isOnline == false ? AnyView(Text("OFFLINE").font(.caption2.bold()).foregroundStyle(Theme.textFaint)) : nil,
-                status: candidate.kind == .bot ? AnyView(Text("BOT").font(.caption2.bold()).foregroundStyle(Theme.textMuted)) : nil
-            ))
+            HStack(spacing: 6) {
+                mentionIcon(candidate)
+                Text("@\(candidate.label)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                if candidate.kind == .bot {
+                    Text("BOT")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 10)
+            .frame(minHeight: 36)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Theme.border, lineWidth: 0.5)
+            )
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .opacity(candidate.kind == .bot && candidate.isOnline == false ? 0.55 : 1)
@@ -227,16 +209,16 @@ struct ComposerView: View {
     private func mentionIcon(_ candidate: MentionCandidate) -> some View {
         if candidate.kind == .group {
             Image(systemName: groupMentionIcon(candidate.id))
-                .font(.title3)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.tint)
-                .frame(width: 40, height: 40)
+                .frame(width: 24, height: 24)
                 .background(.quaternary, in: Circle())
                 .accessibilityHidden(true)
         } else {
             AvatarView(
                 seedId: candidate.id,
                 name: candidate.label,
-                size: 40,
+                size: 24,
                 imageURL: resolveAvatarURL(candidate.avatarURL)
             )
         }
