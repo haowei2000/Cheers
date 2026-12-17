@@ -3,7 +3,7 @@ import {
   parseGitStatusResult,
   parseToolPresentation,
   toolPresentationFromTrace,
-} from "./toolPresentation";
+} from "./tool-presentation";
 
 describe("ToolPresentation v1", () => {
   it("parses one canonical file descriptor", () => {

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT target_type, target_id FROM content_reports WHERE report_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "target_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c60cc4d66ba1a1e582642976f6150013d72d1c48721c16dbb0854b69c669dbb1"
+}

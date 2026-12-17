@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Bell } from "lucide-react";
+import { Bell } from "@/components/icons/actions/action-icons";
 import { controlIconClasses, useControlSize } from "@/components/ui/control-size";
 import { Dialog } from "@/components/ui/dialog";
 import { IconButton } from "@/components/ui/icon-button";

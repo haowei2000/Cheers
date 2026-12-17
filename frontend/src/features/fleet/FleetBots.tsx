@@ -1,6 +1,6 @@
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { BotIcon } from "@/components/icons/features/editorial-icons";
 
-import { Plus } from "lucide-react";
+import { Plus } from "@/components/icons/actions/action-icons";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

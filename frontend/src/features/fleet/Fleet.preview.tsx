@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { Laptop } from "lucide-react";
-import { BotIcon, FleetIcon } from "@/components/ui/editorial-icons";
+import { Laptop } from "@/components/icons/actions/action-icons";
+import { BotIcon, FleetIcon } from "@/components/icons/features/editorial-icons";
 import { PageLayout } from "@/components/ui/page-layout";
 import { SectionNav } from "@/components/ui/section-nav";
 import { SettingsSection } from "@/components/ui/settings-card";

@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { RouteChromeHeader } from "@/features/desktop/RouteChromeHeader";
 import { cn } from "@/lib/cn";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Breadcrumb, type BreadcrumbItem } from "./breadcrumb";
 import { ButtonGroup } from "./button-group";
 import type { ControlSize } from "./control-size";

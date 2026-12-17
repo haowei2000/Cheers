@@ -29,6 +29,39 @@ export const editorialIconNames = [
 
 export type EditorialIconName = (typeof editorialIconNames)[number];
 
+export const editorialIconLabels: Record<EditorialIconName, string> = {
+  addContext: "Add context",
+  annotation: "Annotation",
+  correspondence: "Correspondence",
+  reply: "Reply",
+  thread: "Thread",
+  section: "Section / channel",
+  edition: "Edition / workspace",
+  editorialDesk: "Editorial desk",
+  excerpt: "Context excerpt",
+  attachment: "Attachment",
+  proof: "Proof / plan",
+  approvalSeal: "Approval seal",
+  dispatch: "Dispatch / notice",
+  archive: "Archive",
+  agentMark: "Agent mark",
+  bot: "Bot",
+  fleet: "Fleet",
+  session: "Session",
+  taskDocket: "Task docket",
+  diffProof: "Diff proof",
+  collection: "Collection folio",
+  tab: "Tab sheet",
+};
+
+export const annotationIconPaths = [
+  "M4 5.5h16v11H9l-4 3v-3H4z",
+  "M8 9h8M8 12.5h6",
+] as const;
+
+/** Shared non-React markup for CodeMirror gutters and other DOM-only hosts. */
+export const annotationIconSvgMarkup = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${annotationIconPaths.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+
 const iconArtwork: Record<EditorialIconName, ReactNode> = {
   addContext: (
     <>
@@ -47,8 +80,7 @@ const iconArtwork: Record<EditorialIconName, ReactNode> = {
       {/* A durable note uses one uninterrupted silhouette. The previous
           double-card drawing broke into several short strokes at toolbar size
           and read as visual noise rather than a saved annotation. */}
-      <path d="M4 5.5h16v11H9l-4 3v-3H4z" />
-      <path d="M8 9h8M8 12.5h6" />
+      {annotationIconPaths.map((d) => <path key={d} d={d} />)}
     </>
   ),
   correspondence: (

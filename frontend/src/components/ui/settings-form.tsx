@@ -1,6 +1,6 @@
 import type { FormEvent, ReactNode } from "react";
-import { Check } from "lucide-react";
-import { ActionButton } from "./action-button";
+import { Check } from "@/components/icons/actions/action-icons";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Banner } from "./banner";
 import { ButtonGroup } from "./button-group";
 import { SettingsCardSection } from "./settings-card";

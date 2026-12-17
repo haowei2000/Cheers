@@ -26,12 +26,29 @@ export default tseslint.config(
     },
     rules: {
       ...accessibilityWarnings,
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "lucide-react",
+              message: "Import shared glyphs from @/components/icons/actions/action-icons; Lucide is an icon-library implementation detail.",
+            },
+          ],
+        },
+      ],
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
       "@typescript-eslint/no-unused-vars": [
         "warn",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
+    },
+  },
+  {
+    files: ["src/components/icons/actions/action-icons.ts"],
+    rules: {
+      "no-restricted-imports": "off",
     },
   },
   {

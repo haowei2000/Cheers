@@ -32,7 +32,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Field } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
-import { Eye, EyeOff, Fingerprint, Mail } from "lucide-react";
+import { Eye, EyeOff, Fingerprint, Mail } from "@/components/icons/actions/action-icons";
 import {
   PublicPageShell,
   publicLinkClass,

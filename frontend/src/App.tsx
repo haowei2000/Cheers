@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
-import { Lock } from "lucide-react";
+import { Lock } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Spinner as LoadingIcon } from "@/components/ui/spinner";
 import {

@@ -3,7 +3,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { AddContextIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon } from "@/components/icons";
 import {
   pointRect,
   preservesNativeContextMenu,

@@ -1,5 +1,5 @@
 import { FileIcon, defaultStyles, type DefaultExtensionType, type FileIconProps } from "react-file-icon";
-import { Folder } from "lucide-react";
+import { Folder } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 
 export function fileExtensionOf(name: string): string {

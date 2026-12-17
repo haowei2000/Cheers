@@ -1,7 +1,7 @@
 import { HelpLabel } from "@/components/ui/help-text";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useRef, useState, type ReactNode } from "react";
-import { Ban, KeyRound, Power, RefreshCw, Trash2 } from "lucide-react";
+import { Ban, KeyRound, Power, RefreshCw, Trash2 } from "@/components/icons/actions/action-icons";
 
 import {
   activateConnectorHost,
@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { messageOf, notify } from "@/lib/notify";
 import { MenuOption } from "@/components/ui/menu-option";

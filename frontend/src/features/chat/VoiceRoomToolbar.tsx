@@ -1,4 +1,4 @@
-import { Captions, Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX } from "lucide-react";
+import { Captions, Mic, MicOff, Phone, PhoneOff, Volume2, VolumeX } from "@/components/icons/actions/action-icons";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";

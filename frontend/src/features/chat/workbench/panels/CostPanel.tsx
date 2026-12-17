@@ -9,7 +9,7 @@
 // FOLLOW-UP (out of scope here): the chain-budget pause-gate (block a turn when a
 // channel's cumulative cost crosses a cap) lives in shared dispatch, not this read
 // panel; wire it where turns are admitted, not in the dashboard.
-import { Coins, Gauge } from "lucide-react";
+import { Coins, Gauge } from "@/components/icons/actions/action-icons";
 import { Avatar } from "@/components/ui/avatar";
 import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";

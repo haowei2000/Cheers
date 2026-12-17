@@ -1,8 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Download, Terminal, Wrench } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Download, Terminal, Wrench } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
-import { agentIconFor, AgentGlyph } from "@/components/ui/agentIcons";
+import { agentIconFor, AgentGlyph } from "@/components/icons";
 import { invokeDesktop } from "@/lib/desktop";
 import { avatarSizeClasses } from "@/components/ui/content-size";
 import { ItemList, OperationsItem } from "@/components/ui/item";

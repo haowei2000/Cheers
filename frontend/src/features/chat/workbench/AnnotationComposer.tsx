@@ -1,6 +1,6 @@
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Button as UiButton } from "@/components/ui/button";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons";
 import { usePopoverDismiss } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { disarmHover } from "@/lib/hoverIntent";

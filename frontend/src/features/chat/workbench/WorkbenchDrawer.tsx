@@ -1,7 +1,7 @@
 import { useManagedPanel } from "@/components/ui/managed-panel";
 import { Banner } from "@/components/ui/banner";
 import { Fragment, memo, useMemo, useState } from "react";
-import { Package } from "lucide-react";
+import { Package } from "@/components/icons/actions/action-icons";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { GlanceRow } from "@/components/ui/glance-row";

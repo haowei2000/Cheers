@@ -1,4 +1,4 @@
-import { MoveDiagonal2 } from "lucide-react";
+import { MoveDiagonal2 } from "@/components/icons/actions/action-icons";
 import type { WindowDrag } from "@/hooks/useWindowDrag";
 
 // Bottom-right resize grip for the floating windows (spread `resizeProps` from

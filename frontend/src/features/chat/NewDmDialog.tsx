@@ -1,8 +1,8 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/search-input";
 import { useEffect, useRef, useState } from "react";
-import { User, X } from "lucide-react";
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { User, X } from "@/components/icons/actions/action-icons";
+import { BotIcon } from "@/components/icons";
 import toast from "react-hot-toast";
 import { createDm } from "@/api/channels";
 import { searchUsers, type UserSearchResult } from "@/api/users";

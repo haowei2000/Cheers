@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { Settings } from "lucide-react";
+import { Settings } from "@/components/icons/actions/action-icons";
 import { describe, expect, it } from "vitest";
 import { FloatPage } from "./float-page";
 import { PageSubTabs } from "./page-layout";

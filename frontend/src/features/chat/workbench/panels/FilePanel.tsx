@@ -2,8 +2,8 @@ import type { SavedAnnotation } from "@/api/annotations";
 import toast from "react-hot-toast";
 import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { Button as UiButton } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
-import { AddContextIcon, AnnotationIcon } from "@/components/ui/editorial-icons";
+import { ActionButton } from "@/components/icons";
+import { AddContextIcon, AnnotationIcon } from "@/components/icons";
 import { Input as UiInput } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -29,7 +29,7 @@ import {
   Layers,
   Pin,
   Link as LinkIcon,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import type { WorkbenchContext } from "../context";
 import type { FsEntry } from "../fsClient";
 import { errMsg, useFileSession } from "../jsonFile";

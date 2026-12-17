@@ -1,8 +1,8 @@
 import { createContext, useContext, useId, useState, type ReactNode } from "react";
-import { ArrowUpRight, Info } from "lucide-react";
-import { ActionButton } from "@/components/ui/action-button";
+import { ArrowUpRight, Info } from "@/components/icons/actions/action-icons";
+import { ActionButton } from "@/components/icons";
 import { ControlTrigger } from "@/components/ui/control-trigger";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons";
 import { Tip } from "@/components/ui/tip";
 import { LocatorOpenContext } from "./messageLinks";
 import { parseLocator } from "./locator";

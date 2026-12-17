@@ -5,7 +5,7 @@ import { Button as UiButton } from "@/components/ui/button";
 // the name and the description are AGENT-PRODUCED and UNTRUSTED: they render as
 // inert text only — never as HTML.
 import { Fragment } from "react";
-import { Terminal } from "lucide-react";
+import { Terminal } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { highlightedClasses } from "@/components/ui/selection";
 

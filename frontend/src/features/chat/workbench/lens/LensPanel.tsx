@@ -1,8 +1,8 @@
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { pointRect, useContextActions } from "@/components/ui/context-actions";
-import { AddContextIcon, AnnotationIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon, AnnotationIcon } from "@/components/icons";
 import { rangedFileContextItem, workbenchFileContextItem, locatorToContextItem, useContextPickStore, type ContextItem } from "@/features/chat/context/contextPick";
-import { Code2, Copy, Trash2 } from "lucide-react";
+import { Code2, Copy, Trash2 } from "@/components/icons/actions/action-icons";
 import { useEffect, useMemo, useRef } from "react";
 import toast from "react-hot-toast";
 import type { FsClient } from "../fsClient";

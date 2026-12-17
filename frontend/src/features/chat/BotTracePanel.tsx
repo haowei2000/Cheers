@@ -1,32 +1,17 @@
 import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { eventTarget, sameTarget } from "@/features/annotations/model";
 import { useContextSurface } from "@/components/ui/context-actions";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons/features/editorial-icons";
 import { Button as UiButton } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronRight,
   ChevronDown,
-  Wrench,
-  ListTodo,
-  ShieldCheck,
-  Check,
-  X,
-  XCircle,
-  Clock,
-  Zap,
-  Loader2,
-  FileSearch,
-  Pencil,
-  FilePlus2,
-  Terminal,
-  Search,
-  GitBranch,
-  GitCommit,
   KeyRound,
-  type LucideIcon,
-} from "lucide-react";
+  Loader2,
+  ShieldCheck,
+} from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { fetchMessageTrace } from "@/api/approval";
 import { Badge } from "@/components/ui/badge";
@@ -51,11 +36,13 @@ import { PermissionCard } from "./PermissionCard";
 import { coalesceTraceEvents } from "./traceEvent";
 import { isUnresolvedApproval } from "./messageTree";
 import {
+  gitTraceEventTypes,
   parseGitStatusResult,
+  toolEventVisuals,
   toolPresentationFromTrace,
-  type ToolEventType,
+  traceEventVisual,
   type ToolPresentation,
-} from "./toolPresentation";
+} from "@/components/icons";
 
 interface Props {
   channelId: string;
@@ -76,80 +63,6 @@ interface Props {
   showToggle?: boolean;
   /** Inline messages show only live/urgent state; the record owns full history. */
   view?: "inline" | "record";
-}
-
-type EventVisual = { Icon: LucideIcon; tone: string; label: string };
-
-// The Gateway event type is the only tool-display routing input. Adding a new
-// visual treatment requires a new backend event type and an explicit entry here.
-const TOOL_EVENT_META: Record<ToolEventType, EventVisual> = {
-  file_read: { Icon: FileSearch, tone: "text-content-muted", label: "Read" },
-  file_edit: { Icon: Pencil, tone: "text-content-muted", label: "Edit" },
-  file_write: { Icon: FilePlus2, tone: "text-content-muted", label: "Write" },
-  file_delete: { Icon: XCircle, tone: "text-danger-400/70", label: "Delete" },
-  file_move: { Icon: Wrench, tone: "text-content-muted", label: "Move" },
-  file_access: { Icon: FileSearch, tone: "text-content-muted", label: "File" },
-  shell_command: { Icon: Terminal, tone: "text-content-muted", label: "Run" },
-  web_search: { Icon: Search, tone: "text-content-muted", label: "Web search" },
-  web_fetch: { Icon: Search, tone: "text-content-muted", label: "Web fetch" },
-  search_results: { Icon: Search, tone: "text-content-muted", label: "Search" },
-  git_status: { Icon: GitBranch, tone: "text-content-muted", label: "Git status" },
-  git_diff: { Icon: GitBranch, tone: "text-content-muted", label: "Git diff" },
-  git_show: { Icon: GitCommit, tone: "text-content-muted", label: "Git show" },
-  git_log: { Icon: GitCommit, tone: "text-content-muted", label: "Git log" },
-  git_commit: { Icon: GitCommit, tone: "text-content-muted", label: "Git commit" },
-  git_remote: { Icon: GitBranch, tone: "text-content-muted", label: "Git remote" },
-  git_command: { Icon: GitBranch, tone: "text-content-muted", label: "Git command" },
-};
-
-const GIT_EVENT_TYPES = new Set<ToolEventType>([
-  "git_status", "git_diff", "git_show", "git_log", "git_commit", "git_remote", "git_command",
-]);
-
-/** Icon + tone + short label for a persisted trace row. Approval rows get the
- *  shield/check/x family; agent-progress rows map by phase. */
-// Keep the timeline quiet and monochrome (Codex/Claude style): icons carry the
-// category, but the palette stays muted zinc so steps read as ambient progress
-// rather than a loud status board. Color is reserved for genuine failures (and a
-// soft amber for a still-pending approval).
-function eventMeta(e: TraceEvent): EventVisual {
-  if (e.kind === "approval") {
-    const ak = e.approval_kind ?? "";
-    if (ak === "resolved") {
-      const ok = (e.decision ?? "").startsWith("allow");
-      return ok
-        ? { Icon: Check, tone: "text-content-muted", label: "Approved" }
-        : { Icon: X, tone: "text-danger-400/70", label: "Denied" };
-    }
-    if (ak === "expired" || ak === "rejected") {
-      return { Icon: X, tone: "text-content-muted", label: ak === "expired" ? "Expired" : "Rejected" };
-    }
-    if (ak === "auto_allowed") {
-      return { Icon: Check, tone: "text-content-muted", label: "Auto-allowed" };
-    }
-    return { Icon: ShieldCheck, tone: "text-warning-400/70", label: "Approval" };
-  }
-  const presentation = toolPresentationFromTrace(e);
-  if (presentation) return TOOL_EVENT_META[presentation.event_type];
-  if (isMcpStartupError(e)) {
-    return { Icon: KeyRound, tone: "text-warning-400/90", label: "MCP login required" };
-  }
-  switch (e.phase) {
-    case "tool_call":
-    case "tool_call_update":
-      return { Icon: Wrench, tone: "text-content-muted", label: "Tool" };
-    case "plan":
-      return { Icon: ListTodo, tone: "text-content-muted", label: "Plan" };
-    case "prompt_finished":
-      return { Icon: Check, tone: "text-content-muted", label: "Done" };
-    case "prompt_started":
-      return { Icon: Zap, tone: "text-content-muted", label: "Start" };
-    case "prompt_failed":
-    case "terminal_ack_failed":
-      return { Icon: XCircle, tone: "text-danger-400/70", label: "Failed" };
-    default:
-      return { Icon: Clock, tone: "text-content-muted", label: e.phase || "Event" };
-  }
 }
 
 /**
@@ -463,7 +376,7 @@ function TraceEventInspector({ event }: { event: TraceEvent }) {
         <div className="rounded-sm bg-control/35 px-3 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-content-secondary">
-              {TOOL_EVENT_META[presentation.event_type].label}
+              {toolEventVisuals[presentation.event_type].label}
             </span>
             {presentation.risk && (
               <span className="text-minimal text-content-muted">
@@ -633,7 +546,9 @@ function TraceItem({
   onApprovalResolved?: () => void;
   view: "inline" | "record";
 }) {
-  const { Icon, tone, label } = eventMeta(event);
+  const { Icon, tone, label } = traceEventVisual(event, {
+    mcpStartupError: isMcpStartupError(event),
+  });
   const pendingData = pendingApproval
     ? (pendingApproval.content_data as PermissionContentData | null | undefined)
     : null;
@@ -650,7 +565,7 @@ function TraceItem({
     ? "text-warning-400/90"
     : event.status === "failed"
       ? "text-danger-400/80"
-      : presentation && GIT_EVENT_TYPES.has(presentation.event_type) && event.status === "completed"
+      : presentation && gitTraceEventTypes.has(presentation.event_type) && event.status === "completed"
         ? "text-success-400/80"
         : "text-content-muted";
   const statusText = needsAction

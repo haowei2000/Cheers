@@ -99,8 +99,8 @@ struct PasskeySettingsView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
                 }
             }
             .task { await reload() }

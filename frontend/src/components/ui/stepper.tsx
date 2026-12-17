@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { Separator } from "./separator";
 

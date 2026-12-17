@@ -69,6 +69,7 @@ enum MessageIdentityLayout {
 struct MessageBubbleView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let message: MessageDto
     let isOwn: Bool
     let showAvatar: Bool
@@ -90,9 +91,12 @@ struct MessageBubbleView: View {
     var onReport: (() -> Void)? = nil
     var onBlock: (() -> Void)? = nil
     var onStop: (() -> Void)? = nil
-    /// Compact message-record control. Kept beside the bubble so completed
-    /// activity never creates a second text row below the message.
+    /// Compact message-record control. Incoming bot state lives in the
+    /// identity rail; the fallback placement adapts to scarce message width.
     var recordAccessory: AnyView? = nil
+    @State private var swipeOffset: CGFloat = 0
+    @State private var didTriggerReplyHaptic = false
+
     var body: some View {
         HStack(alignment: .top, spacing: Theme.space2) {
             if isOwn {
@@ -100,38 +104,139 @@ struct MessageBubbleView: View {
             } else {
                 identitySlot
             }
-            bubble
-            if let recordAccessory {
-                recordAccessory
-            }
-            if message.isBot, message.isPartial == true, let onStop {
-                Button {
-                    NativeFeedback.lightImpact()
-                    onStop()
-                } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.caption.weight(.semibold))
+
+            if stacksAccessoriesBelow, hasMessageAccessory {
+                VStack(alignment: .leading, spacing: Theme.messageInnerGap) {
+                    bubble
+                        .layoutPriority(1)
+                    HStack(spacing: Theme.space2) {
+                        if let contentRecordAccessory {
+                            contentRecordAccessory
+                        }
+                        contentStopControl
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .controlSize(.small)
-                .tint(Theme.textSecondary)
-                .frame(width: Theme.hitMin, height: Theme.hitMin)
-                .accessibilityLabel("Stop response")
-                .accessibilityHint("Stops this response and any bot-to-bot chain it started")
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                bubble
+                    .layoutPriority(1)
+                if let contentRecordAccessory {
+                    contentRecordAccessory
+                }
+                contentStopControl
             }
+
             if !isOwn {
                 Spacer(minLength: Theme.space2)
             }
         }
         // Outer ChatTimelineRow owns inter-message gaps; keep chrome tight.
         .padding(.horizontal, nested ? Theme.space3 : Theme.space4)
+        .offset(x: swipeOffset)
+        .overlay(alignment: swipeOffset >= 0 ? .leading : .trailing) {
+            if onReply != nil, abs(swipeOffset) > 12 {
+                Image(systemName: "arrowshape.turn.up.left.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(abs(swipeOffset) >= 48 ? Theme.accent : Theme.textMuted)
+                    .padding(.horizontal, Theme.space3)
+                    .opacity(min(1.0, Double(abs(swipeOffset) / 40.0)))
+                    .scaleEffect(abs(swipeOffset) >= 48 ? 1.15 : 0.9)
+            }
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 18)
+                .onChanged { value in
+                    guard onReply != nil,
+                          abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    let clamped = max(-68, min(68, value.translation.width))
+                    swipeOffset = clamped
+                    if abs(clamped) >= 48, !didTriggerReplyHaptic {
+                        didTriggerReplyHaptic = true
+                        NativeFeedback.selection()
+                    } else if abs(clamped) < 40 {
+                        didTriggerReplyHaptic = false
+                    }
+                }
+                .onEnded { value in
+                    guard onReply != nil else { return }
+                    let triggered = abs(swipeOffset) >= 48
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.8)) {
+                        swipeOffset = 0
+                    }
+                    didTriggerReplyHaptic = false
+                    if triggered {
+                        onReply?()
+                    }
+                }
+        )
+    }
+
+    /// Message text owns the scarce horizontal space on iPhone and at
+    /// accessibility sizes. Record/stop controls remain adjacent to their
+    /// message, but move below it instead of narrowing long-form content.
+    private var stacksAccessoriesBelow: Bool {
+        horizontalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var hasMessageAccessory: Bool {
+        contentRecordAccessory != nil || (!stopBelongsToIdentity && hasStopControl)
+    }
+
+    /// Bot execution state belongs to the sender identity on incoming rows.
+    /// Keeping it in the rail makes live progress visible without taxing the
+    /// message's reading width.
+    private var identityRecordAccessory: AnyView? {
+        guard !isOwn else { return nil }
+        return recordAccessory
+    }
+
+    private var contentRecordAccessory: AnyView? {
+        guard isOwn else { return nil }
+        return recordAccessory
+    }
+
+    private var hasStopControl: Bool {
+        message.isBot && message.isPartial == true && onStop != nil
+    }
+
+    private var stopBelongsToIdentity: Bool {
+        !isOwn && identityRecordAccessory != nil && hasStopControl
+    }
+
+    @ViewBuilder
+    private var contentStopControl: some View {
+        if !stopBelongsToIdentity {
+            stopControl
+        }
+    }
+
+    @ViewBuilder
+    private var stopControl: some View {
+        if message.isBot, message.isPartial == true, let onStop {
+            Button {
+                NativeFeedback.lightImpact()
+                onStop()
+            } label: {
+                Image(systemName: "stop.fill")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .controlSize(.small)
+            .tint(Theme.textSecondary)
+            .frame(width: Theme.hitMin, height: Theme.hitMin)
+            .accessibilityLabel("Stop response")
+            .accessibilityHint("Stops this response and any bot-to-bot chain it started")
+        }
     }
 
     /// Chat shows avatar + name in the rail. A threaded reply, or a type size too
     /// large to spare the rail, shows the avatar alone (DESIGN_LANGUAGE §8).
     private var showsName: Bool {
-        identityLayout == .rail && !nested && !dynamicTypeSize.isAccessibilitySize
+        identityLayout == .rail
+            && !nested
+            && !dynamicTypeSize.isAccessibilitySize
     }
 
     private var senderName: String {
@@ -140,24 +245,28 @@ struct MessageBubbleView: View {
 
     @ViewBuilder
     private var identitySlot: some View {
-        if showAvatar {
-            VStack(spacing: Theme.space1) {
+        VStack(spacing: Theme.space1) {
+            if showAvatar {
                 senderAvatar
-                if showsName {
-                    Text(senderName)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(message.isBot ? "\(senderName), bot" : senderName)
+            } else {
+                // A consecutive row preserves the identity alignment above it.
+                Color.clear.frame(height: 1)
             }
-            .frame(width: showsName ? Theme.identityRail : Theme.messageAvatar)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(message.isBot ? "\(senderName), bot" : senderName)
-        } else {
-            // A consecutive row indents to what the identity above it reserved.
-            Color.clear.frame(width: showsName ? Theme.identityRail : Theme.messageAvatar, height: 1)
+
+            if let identityRecordAccessory {
+                identityRecordAccessory
+            }
+            if stopBelongsToIdentity {
+                stopControl
+            }
         }
+        .frame(width: identityColumnWidth)
+    }
+
+    private var identityColumnWidth: CGFloat {
+        max(Theme.messageAvatar, Theme.hitMin)
     }
 
     @ViewBuilder
@@ -195,6 +304,12 @@ struct MessageBubbleView: View {
 
     private var bubble: some View {
         VStack(alignment: .leading, spacing: 4) {
+            if !isOwn && showAvatar && showsName {
+                Text(senderName)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
             if let repliedTo {
                 replyQuote(repliedTo)
             }
@@ -609,6 +724,162 @@ struct MessageContentView: View {
         return result
     }
 }
+
+#if DEBUG
+/// Deterministic message surface for simulator and screenshot verification.
+/// It exercises the compact iPhone layout without requiring an authenticated
+/// backend session or weakening production session handling.
+struct MessageTraceFixtureView: View {
+    @State private var isRunning = true
+
+    private let ownMessage = Self.message(
+        id: "fixture-user",
+        senderType: "user",
+        senderName: "MA",
+        content: "@My assistant 现在是什么原因用不了"
+    )
+
+    private let botMessage = Self.message(
+        id: "fixture-bot",
+        senderType: "bot",
+        senderName: "My assistant",
+        content: "我正在检查连接器如何注入 MCP 工具，并对照当前会话实际暴露的工具列表。工具调用状态会持续显示在头像下方，同时消息正文保留完整的阅读宽度。",
+        isPartial: true
+    )
+
+    private let mockTraceEvents = [
+        Self.trace(
+            id: "fixture-read",
+            status: "completed",
+            eventType: "file_read",
+            title: "Read connector configuration",
+            detailKey: "path",
+            detail: "packages/cheers-acp-connector-rs/src/main.rs"
+        ),
+        Self.trace(
+            id: "fixture-search",
+            status: "completed",
+            eventType: "web_search",
+            title: "Check MCP-over-ACP behavior",
+            detailKey: "query",
+            detail: "MCP over ACP tool delivery"
+        ),
+        Self.trace(
+            id: "fixture-run",
+            status: "in_progress",
+            eventType: "shell_command",
+            title: "Inspect connector tools",
+            detailKey: "command",
+            detail: "rg MCP apps/ios"
+        ),
+    ]
+
+    private var displayedTraceEvents: [TraceEventDto] {
+        guard !isRunning else { return mockTraceEvents }
+        var events = mockTraceEvents
+        events[events.count - 1].status = "completed"
+        events[events.count - 1].isTerminal = true
+        return events
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: Theme.messageGroupGap) {
+                    MessageBubbleView(
+                        message: ownMessage,
+                        isOwn: true,
+                        showAvatar: false
+                    )
+                    MessageBubbleView(
+                        message: botMessage,
+                        isOwn: false,
+                        showAvatar: true,
+                        onStop: isRunning ? { isRunning = false } : nil,
+                        recordAccessory: AnyView(
+                            BotTracePanelView(
+                                channelId: "fixture-channel",
+                                msgId: botMessage.msgId,
+                                liveEvents: displayedTraceEvents,
+                                isRunning: isRunning,
+                                reportedTraceCount: mockTraceEvents.count
+                            )
+                        )
+                    )
+                }
+                .padding(.vertical, Theme.space4)
+            }
+            .background(Theme.bgApp)
+            .navigationTitle("My assistant")
+            .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier("message-trace-fixture")
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private static func message(
+        id: String,
+        senderType: String,
+        senderName: String,
+        content: String,
+        isPartial: Bool = false
+    ) -> MessageDto {
+        MessageDto(
+            v: 1,
+            msgId: id,
+            channelId: "fixture-channel",
+            channelSeq: 1,
+            depth: 0,
+            senderType: senderType,
+            senderId: "fixture-\(senderType)",
+            senderName: senderName,
+            content: content,
+            msgType: "text",
+            isPartial: isPartial,
+            isDeleted: false,
+            replyToMsgId: nil,
+            threadRootMsgId: nil,
+            fileIds: nil,
+            mentions: nil,
+            files: nil,
+            createdAt: "2026-12-04T10:00:00Z",
+            contentData: nil,
+            contextBundle: nil,
+            traceCount: isPartial ? 1 : nil,
+            traceHasFailure: false
+        )
+    }
+
+    private static func trace(
+        id: String,
+        status: String,
+        eventType: String,
+        title: String,
+        detailKey: String,
+        detail: String
+    ) -> TraceEventDto {
+        TraceEventDto(
+            id: id,
+            msgId: "fixture-bot",
+            kind: "trace",
+            phase: "tool_call",
+            status: status,
+            title: title,
+            data: .object([
+                "presentation": .object([
+                    "v": .number(2),
+                    "event_type": .string(eventType),
+                    "family": .string("fixture"),
+                    "operation": .string("inspect"),
+                    detailKey: .string(detail),
+                ]),
+            ]),
+            isTerminal: status == "completed",
+            createdAt: "2026-12-04T10:00:00Z"
+        )
+    }
+}
+#endif
 
 #Preview("Undelivered attachments") {
     VStack(alignment: .leading, spacing: Theme.space2) {

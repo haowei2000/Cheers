@@ -159,9 +159,11 @@ test("permission sections and bot switching load independent social access polic
   await nav.getByRole("button", { name: "Operational", exact: true }).click();
   await nav.getByRole("button", { name: "Social", exact: true }).click();
   await expect(page.getByRole("radiogroup", { name: "Bot discovery", exact: true })).toBeVisible();
-  await page.getByLabel("Bot", { exact: true }).selectOption("bot-2");
+  await page.getByLabel("Bot", { exact: true }).click();
+  await page.getByRole("option", { name: "Babbage", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Public", exact: true })).toHaveAttribute("aria-checked", "true");
-  await page.getByLabel("Bot", { exact: true }).selectOption("bot-1");
+  await page.getByLabel("Bot", { exact: true }).click();
+  await page.getByRole("option", { name: "Ada", exact: true }).click();
   await expect(page.getByRole("radio", { name: "Private", exact: true })).toHaveAttribute("aria-checked", "true");
   expect(state.writes.some((w) => w.endsWith("/bots/bot-1/social-policy"))).toBe(true);
   expect(state.errors).toEqual([]);

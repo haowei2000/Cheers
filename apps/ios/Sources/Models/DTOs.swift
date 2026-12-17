@@ -785,6 +785,7 @@ struct WorkspaceMemberDto: Decodable, Identifiable, Hashable {
     let memberType: String
     let username: String
     let displayName: String?
+    let avatarUrl: String?
     let role: String
     let status: String
 
@@ -799,6 +800,7 @@ struct WorkspaceMemberDto: Decodable, Identifiable, Hashable {
         case botId = "bot_id"
         case username
         case displayName = "display_name"
+        case avatarUrl = "avatar_url"
         case role, status
     }
 
@@ -815,6 +817,7 @@ struct WorkspaceMemberDto: Decodable, Identifiable, Hashable {
             ?? (botId == nil ? "user" : "bot")
         username = try values.decode(String.self, forKey: .username)
         displayName = try values.decodeIfPresent(String.self, forKey: .displayName)
+        avatarUrl = try values.decodeIfPresent(String.self, forKey: .avatarUrl)
         role = try values.decode(String.self, forKey: .role)
         status = try values.decode(String.self, forKey: .status)
     }

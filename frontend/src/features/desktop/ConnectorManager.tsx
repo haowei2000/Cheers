@@ -15,7 +15,7 @@ import {
   Square,
   Ticket,
   Trash2,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

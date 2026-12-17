@@ -5,11 +5,11 @@ import {
   useState,
   type ComponentType,
 } from "react";
-import { Folder, Plus, type LucideIcon } from "lucide-react";
+import { Folder, Plus, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { Button as UiButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DropdownSelect, type DropdownSelectOption } from "@/components/ui/dropdown-select";
-import { AddContextIcon, TabIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon, TabIcon } from "@/components/icons";
 import { useContextSurface } from "@/components/ui/context-actions";
 import type { AdaptiveControlPresentation } from "@/components/ui/adaptive-control-group";
 import { cn } from "@/lib/cn";
@@ -156,9 +156,9 @@ export function NewCollectionDialog({
                   onSelect(template);
                   onClose();
                 }}
-                className="justify-start gap-3 rounded text-left hover:bg-control/60"
+                className="justify-start gap-3 rounded-sm text-left hover:bg-control/60"
               >
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-control text-content-primary">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-sm bg-control text-content-primary">
                   <Icon className={cn("h-4 w-4", meta.color)} aria-hidden="true" />
                 </div>
                 <div className="min-w-0 flex-1 py-1">

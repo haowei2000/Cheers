@@ -1,5 +1,5 @@
 import { forwardRef, type AnchorHTMLAttributes } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 
 export interface TextLinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {

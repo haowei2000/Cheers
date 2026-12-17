@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { Bell, History, Mail, ShieldCheck } from "lucide-react";
-import { ActionButton } from "@/components/ui/action-button";
+import { Bell, History, Mail, ShieldCheck } from "@/components/icons/actions/action-icons";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { PageLayout } from "@/components/ui/page-layout";
 import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
 import { UnreadBadge } from "@/components/ui/unread-badge";

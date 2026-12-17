@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-react";
+import { Loader2 } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { contentIconClasses, type ContentSize } from "./content-size";
 

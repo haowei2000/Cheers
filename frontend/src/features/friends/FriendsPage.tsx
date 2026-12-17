@@ -17,9 +17,9 @@ import {
   Ban,
   Users,
   MessageSquare,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Avatar } from "@/components/ui/avatar";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { controlIconClasses } from "@/components/ui/control-size";

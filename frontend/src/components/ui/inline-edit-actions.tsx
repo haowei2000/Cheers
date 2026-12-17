@@ -1,5 +1,5 @@
 import { type ControlSize } from "./control-size";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons";
 
 export function InlineEditActions({
   label,

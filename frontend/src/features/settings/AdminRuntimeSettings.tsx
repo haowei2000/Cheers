@@ -1,6 +1,6 @@
 import { AsyncContent } from "@/components/ui/async-content";
 import { useCallback, useEffect, useState } from "react";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Banner } from "@/components/ui/banner";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
@@ -10,7 +10,7 @@ import { SettingsCard } from "@/components/ui/settings-card";
 import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Textarea } from "@/components/ui/textarea";
 import toast from "react-hot-toast";
-import { History } from "lucide-react";
+import { History } from "@/components/icons/actions/action-icons";
 import { useIsAdmin } from "@/stores/authStore";
 import {
   listRuntimeSettingRevisions,

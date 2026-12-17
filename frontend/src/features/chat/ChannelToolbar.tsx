@@ -1,6 +1,6 @@
 import { AnnotationsLauncher } from "@/features/annotations/AnnotationProvider";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, LayoutGrid, Settings, Users } from "lucide-react";
+import { Check, LayoutGrid, Settings, Users } from "@/components/icons/actions/action-icons";
 import { Button } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { controlIconClasses } from "@/components/ui/control-size";

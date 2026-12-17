@@ -1,10 +1,10 @@
 import { HelpLabel } from "@/components/ui/help-text";
 import { Select as UiSelect } from "@/components/ui/select";
 import { useEffect, useState } from "react";
-import { FolderPlus, Settings2 } from "lucide-react";
+import { FolderPlus, Settings2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";

@@ -1,13 +1,13 @@
 import { Button as UiButton } from "@/components/ui/button";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { Settings, LogOut, Plus, Users } from "lucide-react";
+import { Settings, LogOut, Plus, Users } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { cn } from "@/lib/cn";
 import { Avatar } from "@/components/ui/avatar";
 import { IconButton } from "@/components/ui/icon-button";
 import { ControlSizeProvider, controlIconClasses } from "@/components/ui/control-size";
-import { FleetIcon } from "@/components/ui/editorial-icons";
+import { FleetIcon } from "@/components/icons";
 import { useChatStore } from "@/stores/chatStore";
 import { useAuthStore } from "@/stores/authStore";
 import { disablePush } from "@/lib/push";

@@ -806,6 +806,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             post(api::avatars::upload_channel_avatar),
         )
         .route(
+            "/api/v1/workspaces/:workspace_id/avatar",
+            post(api::avatars::upload_workspace_avatar),
+        )
+        .route(
             "/api/v1/files/:file_id/confirm",
             post(api::files::confirm_upload),
         )
@@ -954,6 +958,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/admin/reports/:report_id",
             patch(api::compliance::update_report),
+        )
+        .route(
+            "/api/v1/admin/reports/:report_id/message",
+            delete(api::compliance::delete_reported_message),
         )
         .route(
             "/api/v1/channels/:channel_id/ai-disclosures",
@@ -1211,6 +1219,10 @@ fn build_public_routes(state: &AppState) -> Router<AppState> {
         .route(
             "/api/v1/channels/:channel_id/avatar/:file",
             get(api::avatars::get_channel_avatar),
+        )
+        .route(
+            "/api/v1/workspaces/:workspace_id/avatar/:file",
+            get(api::avatars::get_workspace_avatar),
         )
 }
 

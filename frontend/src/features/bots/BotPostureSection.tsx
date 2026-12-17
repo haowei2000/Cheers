@@ -1,6 +1,6 @@
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
-import { BrandIcon } from "@/components/ui/brand-icons";
+import { BrandIcon } from "@/components/icons/brands/service-brands";
 import { Button as UiButton } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { Input as UiInput } from "@/components/ui/input";

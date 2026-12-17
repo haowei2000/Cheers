@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { Check, X } from "@/components/icons/actions/action-icons";
+import { BotIcon } from "@/components/icons";
 import toast from "react-hot-toast";
 import {
   cancelTaskClaim,

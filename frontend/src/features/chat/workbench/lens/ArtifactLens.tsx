@@ -8,7 +8,7 @@ import { ExecutionLink } from "../../RemoteTerminal";
 import { Button } from "@/components/ui/button";
 import { createArtifactRequestGate, type ArtifactRequestState } from "./artifactRequestGate";
 import { inspectableIdLineRange } from "../contextSource";
-import { Code2 } from "lucide-react";
+import { Code2 } from "@/components/icons/actions/action-icons";
 import { moveCodeCanvasCard } from "./codeCanvasSource";
 import { MAX_ARTIFACT_SOURCE_LENGTH } from "./artifactLimits";
 import reactRuntime from "virtual:artifact-react-runtime";

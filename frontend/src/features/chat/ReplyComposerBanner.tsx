@@ -1,8 +1,8 @@
 /** @file Composer banner that identifies the message currently being replied to. */
 
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { contentIconClasses } from "@/components/ui/content-size";
-import { Reply, TextQuote } from "lucide-react";
+import { Reply, TextQuote } from "@/components/icons/actions/action-icons";
 import type { Message } from "@/types";
 import { replyPreviewOf } from "./replyPreview";
 

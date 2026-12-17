@@ -27,7 +27,7 @@ export const ButtonGroup = forwardRef<
         data-button-group=""
         className={cn(
           "flex max-w-full flex-wrap items-center gap-1 *:shrink-0",
-          floating && "floating-control-surface rounded-concentric p-1",
+          floating && "floating-control-surface",
           className,
         )}
       >

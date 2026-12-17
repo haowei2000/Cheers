@@ -32,10 +32,10 @@ final class AuthenticationAccessibilityUITests: XCTestCase {
         ]
         app.launch()
 
-        let serverIdentity = app.descendants(matching: .any)["server-identity-card"]
+        let serverIdentity = app.buttons["server-identity-card"]
         XCTAssertTrue(serverIdentity.waitForExistence(timeout: 10))
+        XCTAssertEqual(serverIdentity.label, "Server, Cheers Cloud")
         XCTAssertTrue(app.buttons["Sign in"].exists)
-        XCTAssertTrue(app.buttons["Advanced server settings"].exists)
     }
 
     func testCustomServerWarningAtLargestAccessibilityTextSize() {
@@ -49,9 +49,9 @@ final class AuthenticationAccessibilityUITests: XCTestCase {
         ]
         app.launch()
 
-        let advanced = app.buttons["Advanced server settings"]
-        XCTAssertTrue(advanced.waitForExistence(timeout: 10))
-        advanced.tap()
+        let serverIdentity = app.buttons["server-identity-card"]
+        XCTAssertTrue(serverIdentity.waitForExistence(timeout: 10))
+        serverIdentity.tap()
 
         let serverField = app.textFields["server-url-field"]
         XCTAssertTrue(serverField.waitForExistence(timeout: 5))
@@ -59,8 +59,7 @@ final class AuthenticationAccessibilityUITests: XCTestCase {
         serverField.typeKey("a", modifierFlags: .command)
         serverField.typeText("http://localhost:30080/api/v1")
 
-        let identity = app.descendants(matching: .any)["server-identity-card"]
-        XCTAssertTrue(identity.waitForExistence(timeout: 5))
+        XCTAssertTrue(serverIdentity.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Accounts and data on this server may differ from Cheers Cloud."].exists)
     }
 }

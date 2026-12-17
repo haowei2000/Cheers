@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pencil, ShieldCheck, Trash2 } from "lucide-react";
+import { Pencil, ShieldCheck, Trash2 } from "@/components/icons/actions/action-icons";
 import { notify, messageOf } from "@/lib/notify";
 import {
   getBotGrants,

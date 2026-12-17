@@ -1,5 +1,5 @@
 import { useMemo, useState, type ComponentType, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { controlIconClasses } from "./control-size";
 import { ControlTrigger } from "./control-trigger";

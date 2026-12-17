@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Lock } from "lucide-react";
+import { Lock } from "@/components/icons/actions/action-icons";
 import { LockOff, SlashedIcon, withSlash, SLASH_PATH } from "./slashed-icon";
 
 describe("slashed-icon", () => {

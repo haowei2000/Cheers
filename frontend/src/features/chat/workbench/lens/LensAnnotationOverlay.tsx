@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import type { Annotation } from "../annotations";
 import { sourcePathKey } from "../annotations";

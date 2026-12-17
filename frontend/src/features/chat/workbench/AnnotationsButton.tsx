@@ -1,6 +1,6 @@
 import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { IconButton } from "@/components/ui/icon-button";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons";
 import type { Annotation } from "./annotations";
 import { resolveAnnotation } from "./annotations";
 

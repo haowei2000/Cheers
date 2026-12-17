@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
-import { Copy, Link2, Trash2 } from "lucide-react";
+import { Copy, Link2, Trash2 } from "@/components/icons/actions/action-icons";
 import {
   createInviteLink,
   inviteUrl,

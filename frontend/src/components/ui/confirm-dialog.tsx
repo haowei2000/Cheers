@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle } from "@/components/icons/actions/action-icons";
 import { Dialog } from "./dialog";
 import { Button } from "./button";
-import type { ActionKey } from "./action-labels";
+import type { ActionKey } from "@/components/icons/actions/action-labels";
 
 /**
  * The confirm step for a destructive action (DESIGN.md §2.15 + §7).

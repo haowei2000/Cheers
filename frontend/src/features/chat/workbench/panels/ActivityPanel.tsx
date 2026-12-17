@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { Activity, Bot, CircleDot, Plus, Search, SlidersHorizontal, UserRound } from "lucide-react";
+import { Activity, Bot, CircleDot, Plus, Search, SlidersHorizontal, UserRound } from "@/components/icons/actions/action-icons";
 import {
   attachActivityStackItem,
   createActivityStack,

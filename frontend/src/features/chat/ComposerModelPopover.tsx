@@ -1,11 +1,9 @@
 import { ComposerToolbarButton } from "@/components/ui/composer-toolbar-button";
 import { useCallback, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { cn } from "@/lib/cn";
+import { DropdownIndicator } from "@/components/icons";
 import { usePopoverDismiss, PopoverPanel } from "@/components/ui/popover";
 import { ComposerBotSettings, type MentionedBot } from "./ComposerBotSettings";
 import { useBotControls, resolveTargetSession, type BotControlsEntry } from "./sessionControlsCache";
-import { controlIconClasses } from "@/components/ui/control-size";
 
 export function effectiveModelLabel(data: BotControlsEntry | undefined, selectedSessionId: string) {
   const option = data?.controls.config_options.find((opt) => opt.id === "model") ??
@@ -72,9 +70,7 @@ export function ComposerModelPopover({
         aria-haspopup="dialog"
       >
         <span className="min-w-0 flex-1 truncate">{currentValue}</span>
-        <ChevronDown
-          className={cn(controlIconClasses.regular, "shrink-0 transition-transform", open && "rotate-180")}
-        />
+        <DropdownIndicator expanded={open} />
       </ComposerToolbarButton>
 
       {open && (

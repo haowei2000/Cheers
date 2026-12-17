@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
-import { Clock } from "lucide-react";
+import { Clock } from "@/components/icons/actions/action-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Avatar } from "@/components/ui/avatar";
@@ -199,7 +199,7 @@ export function UserProfileDialog({
 
         {/* Bio */}
         {user.bio ? (
-          <div className="rounded bg-surface-raised p-3 text-compact text-content-secondary leading-reading">
+          <div className="rounded-sm bg-surface-raised p-3 text-compact text-content-secondary leading-reading">
             {user.bio}
           </div>
         ) : (
@@ -208,7 +208,7 @@ export function UserProfileDialog({
 
         {/* Note input when adding friend */}
         {showNoteInput && status === "none" && (
-          <div className="space-y-2 rounded bg-surface-raised p-3">
+          <div className="space-y-2 rounded-sm bg-surface-raised p-3">
             {/* eslint-disable-next-line jsx-a11y/label-has-for -- The Textarea component forwards the matching id to its native textarea. */}
             <label htmlFor="friend-verification-message" className="block text-minimal font-medium text-content-primary">
               Verification Message (Optional)

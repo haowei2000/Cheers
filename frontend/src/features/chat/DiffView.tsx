@@ -16,7 +16,7 @@ import { ControlTrigger } from "@/components/ui/control-trigger";
  */
 
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "@/components/icons/actions/action-icons";
 import { DiffLineItem } from "@/components/ui/item";
 
 type DiffKind = "add" | "del" | "hunk" | "meta" | "ctx";

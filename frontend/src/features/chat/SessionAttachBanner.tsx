@@ -1,10 +1,10 @@
 /** @file Composer banner that attaches a session pasted from another app (Codex, Claude Code). */
 
 import { useCallback, useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { X } from "@/components/icons/actions/action-icons";
 import { Button } from "@/components/ui/button";
 import { contentIconClasses } from "@/components/ui/content-size";
-import { EditorialIcon } from "@/components/ui/editorial-icons";
+import { EditorialIcon } from "@/components/icons";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import {

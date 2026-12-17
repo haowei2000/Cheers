@@ -1,11 +1,11 @@
 import { memo, useMemo } from "react";
 import { Button as UiButton } from "@/components/ui/button";
-import { AddContextIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon } from "@/components/icons/features/editorial-icons";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { workbenchControlSize } from "./workbench-control";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { PageSubTabs } from "@/components/ui/page-layout";
-import { LayoutDashboard, ListFilter } from "lucide-react";
+import { LayoutDashboard, ListFilter } from "@/components/icons/actions/action-icons";
 import { addToContextTitle } from "@/features/chat/context/contextLabels";
 import { sessionTag } from "@/features/chat/sessionLabel";
 import type { SendResourceReq } from "./fsClient";

@@ -33,6 +33,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { json } from "@codemirror/lang-json";
 import { tags as t } from "@lezer/highlight";
 import { useTheme } from "@/components/ui/theme";
+import { annotationIconSvgMarkup } from "@/components/icons";
 
 // A small, embeddable code editor for the workbench Raw mode. Like the <textarea> it
 // replaces, it renders content as INERT TEXT (CodeMirror writes into DOM text nodes, never
@@ -173,7 +174,7 @@ class AnnotationGutterMarker extends GutterMarker {
     el.className = `cm-annotation-marker${this.isActive ? " cm-annotation-marker-active" : ""}`;
     el.title = `Note on ${this.note.label}: ${this.note.note}`;
     el.setAttribute("aria-label", `Note on ${this.note.label}`);
-    el.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5h8L18.5 9.5v10H5.5z"/><path d="M13.5 4.5v5h5"/><path d="M8.75 13h6.5M8.75 16.25h4"/></svg>`;
+    el.innerHTML = annotationIconSvgMarkup;
     if (this.onSelect) {
       el.onclick = (e) => {
         e.stopPropagation();

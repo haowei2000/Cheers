@@ -20,7 +20,7 @@ import {
   RotateCcw,
   Server,
   TriangleAlert,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { registerLens, type LensProps } from "./registry";
 import { sourcePathKey } from "../annotations";
 import { CanvasLens } from "../canvas/CanvasLens";
@@ -28,7 +28,7 @@ import { ArtifactLens } from "./ArtifactLens";
 import { A2UILens } from "./a2ui/A2UILens";
 import { isComposing } from "@/lib/ime";
 import { WorkbenchItem } from "@/components/ui/item";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { ResponsiveActionButton } from "@/components/ui/responsive-action-button";
 import { workbenchControlSize } from "../workbench-control";
 

@@ -1,6 +1,6 @@
 import { createRoot, type Root } from "react-dom/client";
 import { useCallback, useRef, useState } from "react";
-import { LayoutGrid, Paperclip } from "lucide-react";
+import { LayoutGrid, Paperclip } from "@/components/icons/actions/action-icons";
 import { ContextActionsProvider } from "@/components/ui/context-actions";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { Button } from "@/components/ui/button";

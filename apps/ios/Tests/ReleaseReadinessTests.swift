@@ -2,6 +2,25 @@ import XCTest
 @testable import Cheers
 
 final class ReleaseReadinessTests: XCTestCase {
+    func testCompletedTraceFailureOverridesToolSymbol() {
+        XCTAssertEqual(
+            TraceRecordVisualState.resolve(
+                isRunning: false,
+                hasFailure: true,
+                currentEventSymbol: "terminal"
+            ),
+            .failure
+        )
+        XCTAssertEqual(
+            TraceRecordVisualState.resolve(
+                isRunning: true,
+                hasFailure: true,
+                currentEventSymbol: "terminal"
+            ),
+            .event(symbol: "terminal")
+        )
+    }
+
     func testGitHubSignInCapabilityAndOptionalProviders() throws {
         let enabled = try JSONDecoder().decode(AuthCapabilities.self,
             from: Data("{\"providers\":{\"github\":true,\"google\":true}}".utf8))

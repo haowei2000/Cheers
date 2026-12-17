@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowLeft, Hash, Mail } from "lucide-react";
+import { ArrowLeft, Hash, Mail } from "@/components/icons/actions/action-icons";
 import { Button as UiButton } from "@/components/ui/button";
 import { WindowChromeActions } from "@/features/desktop/WindowChromeActions";
 import { useWindowChromePlacement } from "@/features/desktop/WindowChromeContext";

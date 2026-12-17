@@ -1,7 +1,7 @@
 /** @file Composer banner showing switchable suggested questions for the active bot turn. */
 
 import { Button as UiButton } from "@/components/ui/button";
-import { X } from "lucide-react";
+import { X } from "@/components/icons/actions/action-icons";
 import {
   formatSuggestionDisplayText,
   type SuggestedQuestion,

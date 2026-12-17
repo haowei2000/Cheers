@@ -2,7 +2,7 @@ import { useEffect,useMemo,useState } from "react";
 import { readResourceDraft,writeResourceDraft } from "@/api/resources";
 import { apiBase } from "@/lib/serverConfig";
 import { useAuthStore } from "@/stores/authStore";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { createResourceDraft,type DraftState } from "./resourceDraft";
 

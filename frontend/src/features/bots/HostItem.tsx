@@ -8,14 +8,14 @@ import {
   PauseCircle,
   Wifi,
   WifiOff,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import {
   listConnectorHosts,
   type ConnectorHost,
   type McpDeliveryReport,
 } from "@/api/bots";
 import { Avatar } from "@/components/ui/avatar";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { ButtonGroup } from "@/components/ui/button-group";

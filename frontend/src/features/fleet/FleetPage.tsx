@@ -9,12 +9,12 @@ import {
   History,
   Laptop,
   ShieldAlert,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { isTauri } from "@/lib/serverConfig";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Dialog } from "@/components/ui/dialog";
-import { BotIcon, FleetIcon } from "@/components/ui/editorial-icons";
+import { BotIcon, FleetIcon } from "@/components/icons/features/editorial-icons";
 import { MenuOption } from "@/components/ui/menu-option";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
 import {

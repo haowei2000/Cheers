@@ -1,7 +1,7 @@
 import { RemoteTerminal } from "./RemoteTerminal";
 import { Button as UiButton } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
-import { AddContextIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon } from "@/components/icons/features/editorial-icons";
 import { cn } from "@/lib/cn";
 import { DropdownSelect, type DropdownSelectOption } from "@/components/ui/dropdown-select";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -41,7 +41,7 @@ import {
   RefreshCw,
   Save,
   X,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import {
   downloadWorkspaceFile,
   getGitCommitFiles,

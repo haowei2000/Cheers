@@ -1,5 +1,5 @@
 import { Button as UiButton } from "@/components/ui/button";
-import { Pin } from "lucide-react";
+import { Pin } from "@/components/icons/actions/action-icons";
 
 // Pin a file's content into every bot prompt (the semantic layer). Shared by the File
 // panel and lens views so the toggle looks/behaves identically everywhere.

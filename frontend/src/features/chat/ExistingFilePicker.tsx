@@ -1,7 +1,7 @@
 import { HelpLabel } from "@/components/ui/help-text";
 import { Button as UiButton } from "@/components/ui/button";
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2 } from "@/components/icons/actions/action-icons";
 import { BallotCheckbox } from "@/components/ui/ballot-checkbox";
 import { listChannelFiles } from "@/api/files";
 import type { FileInfo } from "@/types";

@@ -24,6 +24,8 @@ struct SettingsView: View {
     @State private var showWorkspaceAdmin = false
     @State private var showAccountSessions = false
     @State private var showSwitchServerConfirm = false
+    @State private var showSearchSwitchServerConfirm = false
+    @State private var showSearchSignOutConfirm = false
     @State private var appleIdentity: ExternalIdentityStatusDto?
     @State private var googleIdentity: ExternalIdentityStatusDto?
     @State private var githubIdentity: ExternalIdentityStatusDto?
@@ -55,28 +57,6 @@ struct SettingsView: View {
                 }
                 .labelStyle(.iconOnly)
             }
-        }
-        .confirmationDialog(
-            "Sign out of Cheers?",
-            isPresented: $showSignOutConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Sign out", role: .destructive) {
-                signOut()
-            }
-        } message: {
-            Text("This revokes your sessions on this server.")
-        }
-        .confirmationDialog(
-            "Switch server?",
-            isPresented: $showSwitchServerConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Switch server", role: .destructive) {
-                Task { await app.switchServer() }
-            }
-        } message: {
-            Text("Signs you out and lets you pick a different server URL on the next login.")
         }
         .sheet(isPresented: $showChangePassword) {
             ChangePasswordSheet()
@@ -210,6 +190,17 @@ struct SettingsView: View {
                 Text("Switch server")
                     .foregroundStyle(Theme.accent)
             }
+            .confirmationDialog(
+                "Switch server?",
+                isPresented: $showSwitchServerConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Switch server", role: .destructive) {
+                    Task { await app.switchServer() }
+                }
+            } message: {
+                Text("Signs you out and lets you pick a different server URL on the next login.")
+            }
             .listRowBackground(Theme.bgSurface)
         } header: {
             sectionHeader("Server")
@@ -224,7 +215,7 @@ struct SettingsView: View {
     private var searchResultsSections: some View {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let matches: [(String, String, () -> Void)] = [
-            ("Switch server", "server.rack", { showSwitchServerConfirm = true }),
+            ("Switch server", "server.rack", { showSearchSwitchServerConfirm = true }),
             ("Notifications", "bell.badge", { openNotificationSettings() }),
             ("Scheduled tasks", "calendar.badge.clock", { showScheduled = true }),
             ("Change email", "envelope", { showChangeEmail = true }),
@@ -234,7 +225,7 @@ struct SettingsView: View {
             ("Blocked users", "hand.raised", { showBlockedUsers = true }),
             ("External AI permissions", "brain.head.profile", { showAIConsents = true }),
             ("Devices and sessions", "laptopcomputer.and.iphone", { showAccountSessions = true }),
-            ("Sign out", "rectangle.portrait.and.arrow.right", { showSignOutConfirm = true }),
+            ("Sign out", "rectangle.portrait.and.arrow.right", { showSearchSignOutConfirm = true }),
             ("Delete account", "trash", { showDeleteAccount = true }),
         ].filter { $0.0.lowercased().contains(q) }
 
@@ -253,6 +244,34 @@ struct SettingsView: View {
                 }
                 ForEach(matches, id: \.0) { item in
                     settingsNavRow(item.0, systemImage: item.1, action: item.2)
+                        .confirmationDialog(
+                            "Switch server?",
+                            isPresented: Binding(
+                                get: { item.0 == "Switch server" && showSearchSwitchServerConfirm },
+                                set: { if !$0 { showSearchSwitchServerConfirm = false } }
+                            ),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Switch server", role: .destructive) {
+                                Task { await app.switchServer() }
+                            }
+                        } message: {
+                            Text("Signs you out and lets you pick a different server URL on the next login.")
+                        }
+                        .confirmationDialog(
+                            "Sign out of Cheers?",
+                            isPresented: Binding(
+                                get: { item.0 == "Sign out" && showSearchSignOutConfirm },
+                                set: { if !$0 { showSearchSignOutConfirm = false } }
+                            ),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Sign out", role: .destructive) {
+                                signOut()
+                            }
+                        } message: {
+                            Text("This revokes your sessions on this server.")
+                        }
                 }
             }
         }
@@ -288,6 +307,17 @@ struct SettingsView: View {
             Button { showSwitchServerConfirm = true } label: {
                 Label("Switch server", systemImage: "arrow.triangle.2.circlepath")
                     .foregroundStyle(Theme.accent)
+            }
+            .confirmationDialog(
+                "Switch server?",
+                isPresented: $showSwitchServerConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Switch server", role: .destructive) {
+                    Task { await app.switchServer() }
+                }
+            } message: {
+                Text("Signs you out and lets you pick a different server URL on the next login.")
             }
             .listRowBackground(Theme.bgSurface)
 
@@ -390,6 +420,17 @@ struct SettingsView: View {
                 }
             }
             .disabled(isSigningOut)
+            .confirmationDialog(
+                "Sign out of Cheers?",
+                isPresented: $showSignOutConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Sign out", role: .destructive) {
+                    signOut()
+                }
+            } message: {
+                Text("This revokes your sessions on this server.")
+            }
             .listRowBackground(Theme.bgSurface)
 
             Button { showDeleteAccount = true } label: {
@@ -508,6 +549,17 @@ struct SettingsView: View {
                 }
             }
             .disabled(isSigningOut)
+            .confirmationDialog(
+                "Sign out of Cheers?",
+                isPresented: $showSignOutConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Sign out", role: .destructive) {
+                    signOut()
+                }
+            } message: {
+                Text("This revokes your sessions on this server.")
+            }
             .listRowBackground(Theme.bgSurface)
 
             Button { showDeleteAccount = true } label: {
@@ -651,7 +703,6 @@ private struct ProfileEditorView: View {
     @State private var statusText = ""
     @State private var bio = ""
     @State private var avatarURL: URL?
-    @State private var pickerItem: PhotosPickerItem?
     @State private var isLoading = true
     @State private var isSaving = false
     @State private var isUploadingAvatar = false
@@ -671,27 +722,33 @@ private struct ProfileEditorView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 } else {
                     Section {
-                        HStack(spacing: 14) {
-                            AvatarView(
+                        VStack(spacing: Theme.space2) {
+                            EditableAvatarView(
                                 seedId: app.session?.userId ?? "?",
                                 name: displayName.isEmpty ? app.session?.username : displayName,
-                                size: 64,
-                                imageURL: avatarURL
-                            )
-                            VStack(alignment: .leading, spacing: 8) {
-                                PhotosPicker(selection: $pickerItem, matching: .images) {
-                                    Text(isUploadingAvatar ? "Uploading…" : "Change photo")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(Theme.accent)
-                                }
-                                .disabled(isUploadingAvatar)
-                                .helpExplanation("JPEG or PNG, used across Cheers clients.")
-
+                                size: 76,
+                                imageURL: avatarURL,
+                                isUploading: isUploadingAvatar,
+                                onError: { errorText = $0 }
+                            ) { jpeg in
+                                await uploadAvatar(jpeg: jpeg)
+                            }
+                            if let username = app.session?.username {
+                                Text("@\(username)")
+                                    .font(.footnote)
+                                    .foregroundStyle(Theme.textMuted)
                             }
                         }
-                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, Theme.space2)
+                    }
+                    .listRowBackground(Color.clear)
 
-                        TextField("Display name", text: $displayName)
+                    Section {
+                        LabeledContent("Name") {
+                            TextField("Display name", text: $displayName)
+                                .multilineTextAlignment(.trailing)
+                        }
                         Menu {
                             ForEach(Self.statusPresets, id: \.1) { emoji, text in
                                 Button("\(emoji) \(text)") {
@@ -749,10 +806,6 @@ private struct ProfileEditorView: View {
                 }
             }
             .task { await load() }
-            .onChange(of: pickerItem) { _, item in
-                guard let item else { return }
-                Task { await uploadAvatar(from: item) }
-            }
     }
 
     private func load() async {
@@ -774,17 +827,10 @@ private struct ProfileEditorView: View {
         }
     }
 
-    private func uploadAvatar(from item: PhotosPickerItem) async {
+    private func uploadAvatar(jpeg: Data) async {
         isUploadingAvatar = true
-        defer {
-            isUploadingAvatar = false
-            pickerItem = nil
-        }
+        defer { isUploadingAvatar = false }
         do {
-            guard let jpeg = try await item.avatarJPEGData() else {
-                errorText = "Could not read the selected photo."
-                return
-            }
             let urlString = try await app.api?.uploadUserAvatar(data: jpeg, contentType: "image/jpeg")
             avatarURL = app.resolveServerResourceURL(urlString)
             app.applyProfileAvatarURL(urlString)
@@ -1452,7 +1498,12 @@ private struct BlockedUsersSheet: View {
                     CheersEntityItem(row: CheersItemRow(
                         title: user.displayName ?? user.username,
                         subtitle: "@\(user.username)",
-                        leading: AnyView(AvatarView(seedId: user.userId, name: user.displayName ?? user.username, size: Theme.avatarList)),
+                        leading: AnyView(AvatarView(
+                            seedId: user.userId,
+                            name: user.displayName ?? user.username,
+                            size: Theme.avatarList,
+                            imageURL: app.resolveServerResourceURL(user.avatarURL)
+                        )),
                         criticalStatus: AnyView(Text("BLOCKED").font(.caption2.bold()).foregroundStyle(Theme.danger)),
                         actions: AnyView(Button("Unblock") { Task { await unblock(user) } })
                     ))
@@ -1460,7 +1511,7 @@ private struct BlockedUsersSheet: View {
                 if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("Blocked Users")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CheersContentActionButton(action: .dismiss) { dismiss() } } }
             .task { await load() }
         }
     }
@@ -1573,7 +1624,7 @@ private struct AIConsentSettingsSheet: View {
                 if let errorText { CheersBanner(severity: .error, message: errorText) }
             }
             .navigationTitle("External AI Permissions")
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CheersContentActionButton(action: .dismiss) { dismiss() } } }
             .task { await load() }
         }
     }
@@ -1585,10 +1636,9 @@ private struct AIConsentSettingsSheet: View {
 
 struct WorkspaceAdminSheet: View {
     private enum Confirmation: Identifiable {
-        case remove(WorkspaceMemberDto), leave, delete
+        case leave, delete
         var id: String {
             switch self {
-            case .remove(let member): return "remove-\(member.userId)"
             case .leave: return "leave"
             case .delete: return "delete"
             }
@@ -1601,12 +1651,11 @@ struct WorkspaceAdminSheet: View {
 
     let workspace: WorkspaceDto
     @State private var name: String
+    @State private var avatarURL: URL?
+    @State private var isUploadingAvatar = false
+    @FocusState private var isNameFocused: Bool
     @State private var members: [WorkspaceMemberDto] = []
-    @State private var manageableBots: [BotDto] = []
-    @State private var inviteMemberType = "user"
-    @State private var inviteIdentifier = ""
-    @State private var inviteBotId = ""
-    @State private var inviteRole = "member"
+    @State private var showMembersSheet = false
     @State private var isBusy = false
     @State private var confirmation: Confirmation?
     @State private var errorText: String?
@@ -1619,75 +1668,102 @@ struct WorkspaceAdminSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    VStack(spacing: Theme.space2) {
+                        EditableAvatarView(
+                            seedId: workspace.workspaceId,
+                            name: name.isEmpty ? workspace.name : name,
+                            size: 72,
+                            imageURL: avatarURL,
+                            isUploading: isUploadingAvatar,
+                            onError: { errorText = $0 }
+                        ) { jpeg in
+                            await uploadAvatar(jpeg: jpeg)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Theme.space1)
+                }
+                .listRowBackground(Color.clear)
+
                 Section("Workspace") {
-                    TextField("Workspace name", text: $name)
-                    Button("Save name") { Task { await saveName() } }
-                        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == workspace.name || isBusy)
+                    LabeledContent("Name") {
+                        TextField("Workspace name", text: $name)
+                            .multilineTextAlignment(.trailing)
+                            .focused($isNameFocused)
+                            .submitLabel(.done)
+                            .onSubmit { Task { await saveName() } }
+                    }
                 }
 
                 Section {
-                    Picker("Member type", selection: $inviteMemberType) {
-                        Text("Person").tag("user")
-                        Text("Bot").tag("bot")
-                    }
-                    .pickerStyle(.segmented)
-                    if inviteMemberType == "bot" {
-                        Picker("Bot", selection: $inviteBotId) {
-                            Text("Choose a bot").tag("")
-                            ForEach(manageableBots) { bot in
-                                Text(bot.name).tag(bot.botId)
-                            }
-                        }
-                    } else {
-                        TextField("Exact username or email", text: $inviteIdentifier)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
-                    Picker("Role", selection: $inviteRole) {
-                        Text("Member").tag("member")
-                        if inviteMemberType == "bot" {
-                            Text("Read only").tag("readonly")
-                        } else {
-                            Text("Admin").tag("admin")
-                            Text("Owner").tag("owner")
-                        }
-                    }
-                    Button(inviteMemberType == "bot" ? "Add bot" : "Send invitation") { Task { await invite() } }
-                        .disabled((inviteMemberType == "bot"
-                            ? inviteBotId.isEmpty
-                            : inviteIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) || isBusy)
-                } header: {
-                    Text("Invite member")
-                        .helpExplanation(inviteMemberType == "bot"
-                        ? "Bots and people use the same workspace membership. Bots join immediately."
-                        : "People remain pending until they accept. Only owners can grant the owner role.")
-        }
-
-                Section("Members") {
-                    if members.isEmpty, errorText == nil { ProgressView() }
-                    ForEach(members) { member in
-                        CheersEntityItem(row: CheersItemRow(
-                            title: member.name,
-                            subtitle: "@\(member.username) · \(member.status)",
-                            leading: member.memberType == "bot"
-                                ? AnyView(Image(systemName: "cpu").foregroundStyle(Theme.accent))
-                                : AnyView(AvatarView(seedId: member.memberId, name: member.name, size: 36)),
-                            criticalStatus: member.status == "pending" ? AnyView(Text("PENDING").font(.caption2.bold()).foregroundStyle(Theme.warning)) : nil,
-                            status: AnyView(Text(member.role.uppercased()).font(.caption2.bold()).foregroundStyle(Theme.textMuted)),
-                            actions: member.memberType == "user" && member.memberId == app.session?.userId ? nil : AnyView(Menu(member.role.capitalized) {
-                                    ForEach(member.memberType == "bot" ? ["member", "readonly"] : ["member", "admin", "owner"], id: \.self) { role in
-                                        Button(role.capitalized) { Task { await setRole(member, role: role) } }
+                    Button { showMembersSheet = true } label: {
+                        HStack(spacing: Theme.space3) {
+                            if !members.isEmpty {
+                                HStack(spacing: -8) {
+                                    ForEach(members.prefix(4)) { member in
+                                        AvatarView(
+                                            seedId: member.memberId,
+                                            name: member.name,
+                                            size: 28,
+                                            monochrome: member.memberType == "bot",
+                                            imageURL: app.resolveServerResourceURL(member.avatarUrl)
+                                        )
+                                        .overlay(Circle().stroke(Theme.bgSurface, lineWidth: 1.5))
                                     }
-                                    Divider()
-                                    Button("Remove", role: .destructive) { confirmation = .remove(member) }
-                                })
-                        ))
+                                }
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Members")
+                                    .foregroundStyle(Theme.textBody)
+                                Text(membersSummaryText)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textMuted)
+                            }
+                            Spacer()
+                            if !members.isEmpty {
+                                Text("\(members.count)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Theme.textMuted)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.textFaint)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
 
                 Section("Danger zone") {
                     Button("Leave workspace", role: .destructive) { confirmation = .leave }
+                        .confirmationDialog(
+                            "Leave \(workspace.name)?",
+                            isPresented: Binding(
+                                get: { if case .leave = confirmation { return true }; return false },
+                                set: { if !$0 { confirmation = nil } }
+                            ),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Leave workspace", role: .destructive) { Task { await performConfirmation() } }
+                            Button("Cancel", role: .cancel) { confirmation = nil }
+                        } message: {
+                            Text("You lose access to this workspace. The last owner cannot leave.")
+                        }
                     Button("Delete workspace", role: .destructive) { confirmation = .delete }
+                        .confirmationDialog(
+                            "Delete \(workspace.name)?",
+                            isPresented: Binding(
+                                get: { if case .delete = confirmation { return true }; return false },
+                                set: { if !$0 { confirmation = nil } }
+                            ),
+                            titleVisibility: .visible
+                        ) {
+                            Button("Delete workspace", role: .destructive) { Task { await performConfirmation() } }
+                            Button("Cancel", role: .cancel) { confirmation = nil }
+                        } message: {
+                            Text("The workspace and its contents are permanently removed.")
+                        }
                 }
 
                 if let errorText {
@@ -1697,47 +1773,44 @@ struct WorkspaceAdminSheet: View {
             .disabled(isBusy)
             .navigationTitle("Workspace Admin")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) {
+                        Task {
+                            if await saveName() {
+                                dismiss()
+                            }
+                        }
+                    }
+                }
+            }
             .task {
+                avatarURL = app.resolveServerResourceURL(workspace.avatarUrl)
                 await loadMembers()
-                await loadBots()
             }
-            .onChange(of: inviteMemberType) { _, _ in inviteRole = "member" }
-            .confirmationDialog(confirmationTitle, isPresented: Binding(
-                get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }
-            ), titleVisibility: .visible) {
-                Button(confirmationButtonTitle, role: .destructive) { Task { await performConfirmation() } }
-                Button("Cancel", role: .cancel) { confirmation = nil }
-            } message: {
-                Text(confirmationMessage)
+            .onChange(of: isNameFocused) { _, focused in
+                if !focused {
+                    Task { await saveName() }
+                }
+            }
+            .sheet(isPresented: $showMembersSheet) {
+                WorkspaceMembersSheet(workspace: workspace, members: $members)
+                    .environment(app)
+                    .cheersSheetDetents()
             }
         }
     }
 
-    private var confirmationTitle: String {
-        switch confirmation {
-        case .remove(let member): return "Remove \(member.name)?"
-        case .leave: return "Leave \(workspace.name)?"
-        case .delete: return "Delete \(workspace.name)?"
-        case nil: return "Confirm action"
+    private var membersSummaryText: String {
+        if members.isEmpty {
+            return errorText == nil ? "Loading…" : "No members"
         }
-    }
-
-    private var confirmationButtonTitle: String {
-        switch confirmation {
-        case .remove: return "Remove member"
-        case .leave: return "Leave workspace"
-        case .delete: return "Delete workspace"
-        case nil: return "Confirm"
-        }
-    }
-
-    private var confirmationMessage: String {
-        switch confirmation {
-        case .remove: return "The person loses access to workspace channels."
-        case .leave: return "You lose access to this workspace. The last owner cannot leave."
-        case .delete: return "The workspace and its contents are permanently removed."
-        case nil: return ""
+        let people = members.filter { $0.memberType != "bot" }.count
+        let bots = members.filter { $0.memberType == "bot" }.count
+        switch (people, bots) {
+        case (_, 0): return "\(people) \(people == 1 ? "person" : "people")"
+        case (0, _): return "\(bots) \(bots == 1 ? "bot" : "bots")"
+        default: return "\(people) \(people == 1 ? "person" : "people") · \(bots) \(bots == 1 ? "bot" : "bots")"
         }
     }
 
@@ -1749,49 +1822,34 @@ struct WorkspaceAdminSheet: View {
         } catch { errorText = apiMessage(error) }
     }
 
-    private func loadBots() async {
-        guard let api = app.api else { return }
+    @discardableResult
+    private func saveName() async -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != workspace.name, let api = app.api else { return true }
+        isBusy = true
+        defer { isBusy = false }
         do {
-            manageableBots = try await api.listBots().filter { ($0.canManage ?? false) && !($0.isDisabled ?? false) }
-        } catch { errorText = apiMessage(error) }
-    }
-
-    private func saveName() async {
-        guard let api = app.api else { return }
-        await run {
-            _ = try await api.updateWorkspace(workspaceId: workspace.workspaceId, name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+            _ = try await api.updateWorkspace(workspaceId: workspace.workspaceId, name: trimmed)
             await shell.loadWorkspaces()
+            errorText = nil
+            return true
+        } catch {
+            errorText = apiMessage(error)
+            return false
         }
     }
 
-    private func invite() async {
+    private func uploadAvatar(jpeg: Data) async {
         guard let api = app.api else { return }
-        await run {
-            if inviteMemberType == "bot" {
-                try await api.addWorkspaceMember(
-                    workspaceId: workspace.workspaceId,
-                    memberId: inviteBotId,
-                    memberType: "bot",
-                    role: inviteRole
-                )
-                inviteBotId = ""
-            } else {
-                try await api.inviteWorkspaceMember(
-                    workspaceId: workspace.workspaceId,
-                    identifier: inviteIdentifier.trimmingCharacters(in: .whitespacesAndNewlines),
-                    role: inviteRole
-                )
-                inviteIdentifier = ""
-            }
-            await loadMembers()
-        }
-    }
-
-    private func setRole(_ member: WorkspaceMemberDto, role: String) async {
-        guard let api = app.api else { return }
-        await run {
-            try await api.setWorkspaceMemberRole(workspaceId: workspace.workspaceId, userId: member.userId, role: role)
-            await loadMembers()
+        isUploadingAvatar = true
+        defer { isUploadingAvatar = false }
+        do {
+            let url = try await api.uploadWorkspaceAvatar(workspaceId: workspace.workspaceId, data: jpeg, contentType: "image/jpeg")
+            avatarURL = app.resolveServerResourceURL(url)
+            await shell.loadWorkspaces()
+            errorText = nil
+        } catch {
+            errorText = apiMessage(error)
         }
     }
 
@@ -1800,9 +1858,6 @@ struct WorkspaceAdminSheet: View {
         confirmation = nil
         await run {
             switch action {
-            case .remove(let member):
-                try await api.removeWorkspaceMember(workspaceId: workspace.workspaceId, userId: member.userId)
-                await loadMembers()
             case .leave:
                 try await api.leaveWorkspace(workspaceId: workspace.workspaceId)
                 shell.selectWorkspace(nil)
@@ -1857,7 +1912,7 @@ private struct AccountSessionsSheet: View {
             }
             .navigationTitle("Devices & Sessions")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { CheersContentActionButton(action: .dismiss) { dismiss() } } }
             .refreshable { await load() }
             .task { await load() }
         }
@@ -1883,5 +1938,301 @@ private struct AccountSessionsSheet: View {
     private func relativeDate(_ value: String) -> String {
         guard let date = ISO8601DateFormatter().date(from: value) else { return value }
         return date.formatted(.relative(presentation: .named))
+    }
+}
+
+private struct WorkspaceMembersSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    let workspace: WorkspaceDto
+    @Binding var members: [WorkspaceMemberDto]
+
+    @State private var query = ""
+    @State private var showSearch = false
+    @State private var showAddMember = false
+    @State private var removeTarget: WorkspaceMemberDto?
+    @State private var isBusy = false
+    @State private var errorText: String?
+
+    private var filteredMembers: [WorkspaceMemberDto] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return members }
+        return members.filter {
+            $0.name.lowercased().contains(q)
+                || $0.username.lowercased().contains(q)
+                || $0.role.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let errorText {
+                    Section { CheersBanner(severity: .error, message: errorText) }
+                }
+                if filteredMembers.isEmpty {
+                    Section {
+                        if query.isEmpty {
+                            ContentUnavailableView("No members", systemImage: "person.2")
+                        } else {
+                            ContentUnavailableView.search(text: query)
+                        }
+                    }
+                } else {
+                    Section {
+                        ForEach(filteredMembers) { member in
+                            memberRow(member)
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .disabled(isBusy)
+            .navigationTitle("Members")
+            .navigationBarTitleDisplayMode(.inline)
+            .cheersOptionalSearch(text: $query, isPresented: $showSearch, prompt: "Search members")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .done) { dismiss() }
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button("Add member", systemImage: CheersSymbol.Action.add) {
+                        showAddMember = true
+                    }
+                    Button("Search", systemImage: CheersSymbol.Action.search) {
+                        showSearch = true
+                    }
+                    .labelStyle(.iconOnly)
+                }
+            }
+            .refreshable { await reloadMembers() }
+            .sheet(isPresented: $showAddMember) {
+                WorkspaceAddMemberSheet(workspace: workspace, existingMembers: members) {
+                    await reloadMembers()
+                }
+                .environment(app)
+                .cheersSheetDetents()
+            }
+        }
+    }
+
+    private func memberRow(_ member: WorkspaceMemberDto) -> some View {
+        CheersEntityItem(row: CheersItemRow(
+            title: member.name,
+            subtitle: "@\(member.username) · \(member.status)",
+            leading: member.memberType == "bot"
+                ? AnyView(Image(systemName: "cpu").foregroundStyle(Theme.accent))
+                : AnyView(AvatarView(
+                    seedId: member.memberId,
+                    name: member.name,
+                    size: 36,
+                    imageURL: app.resolveServerResourceURL(member.avatarUrl)
+                )),
+            criticalStatus: member.status == "pending" ? AnyView(Text("PENDING").font(.caption2.bold()).foregroundStyle(Theme.warning)) : nil,
+            status: AnyView(Text(member.role.uppercased()).font(.caption2.bold()).foregroundStyle(Theme.textMuted)),
+            actions: member.memberType == "user" && member.memberId == app.session?.userId ? nil : AnyView(Menu(member.role.capitalized) {
+                ForEach(member.memberType == "bot" ? ["member", "readonly"] : ["member", "admin", "owner"], id: \.self) { role in
+                    Button(role.capitalized) { Task { await setRole(member, role: role) } }
+                }
+                Divider()
+                Button("Remove", role: .destructive) { removeTarget = member }
+            })
+        ))
+        .confirmationDialog(
+            "Remove \(member.name)?",
+            isPresented: Binding(
+                get: { removeTarget?.userId == member.userId },
+                set: { if !$0 { removeTarget = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Remove member", role: .destructive) {
+                removeTarget = nil
+                Task { await remove(member) }
+            }
+            Button("Cancel", role: .cancel) { removeTarget = nil }
+        } message: {
+            Text("The member loses access to workspace channels.")
+        }
+    }
+
+    private func reloadMembers() async {
+        guard let api = app.api else { return }
+        do {
+            members = try await api.listWorkspaceMembers(workspaceId: workspace.workspaceId)
+            errorText = nil
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func setRole(_ member: WorkspaceMemberDto, role: String) async {
+        guard let api = app.api else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await api.setWorkspaceMemberRole(workspaceId: workspace.workspaceId, userId: member.userId, role: role)
+            await reloadMembers()
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func remove(_ member: WorkspaceMemberDto) async {
+        guard let api = app.api else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await api.removeWorkspaceMember(workspaceId: workspace.workspaceId, userId: member.userId)
+            await reloadMembers()
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+}
+
+private struct WorkspaceAddMemberSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+
+    let workspace: WorkspaceDto
+    let existingMembers: [WorkspaceMemberDto]
+    let onAdded: () async -> Void
+
+    @State private var query = ""
+    @State private var role = "member"
+    @State private var manageableBots: [BotDto] = []
+    @State private var isBusy = false
+    @State private var errorText: String?
+
+    private var existingBotIds: Set<String> {
+        Set(existingMembers.filter { $0.memberType == "bot" }.map(\.memberId))
+    }
+
+    private var availableBots: [BotDto] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return manageableBots.filter { bot in
+            guard !existingBotIds.contains(bot.botId) else { return false }
+            guard !q.isEmpty else { return true }
+            return bot.name.lowercased().contains(q)
+                || (bot.username?.lowercased().contains(q) ?? false)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Username, email, or bot name", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.send)
+                        .onSubmit {
+                            if !trimmedQuery.isEmpty {
+                                Task { await inviteByIdentifier() }
+                            }
+                        }
+
+                    Picker("Role", selection: $role) {
+                        Text("Member").tag("member")
+                        Text("Admin").tag("admin")
+                        Text("Owner").tag("owner")
+                    }
+                } footer: {
+                    Text("Enter a username or email to invite someone, or tap a bot below to add it.")
+                }
+
+                if !trimmedQuery.isEmpty {
+                    Section {
+                        Button {
+                            Task { await inviteByIdentifier() }
+                        } label: {
+                            Label("Invite \"\(trimmedQuery)\"", systemImage: "paperplane")
+                        }
+                        .disabled(isBusy)
+                    }
+                }
+
+                if !availableBots.isEmpty {
+                    Section("Bots") {
+                        ForEach(availableBots) { bot in
+                            Button {
+                                Task { await addBot(bot) }
+                            } label: {
+                                CheersEntityItem(row: CheersItemRow(
+                                    title: bot.name,
+                                    subtitle: bot.username.map { "@\($0)" },
+                                    leading: AnyView(AvatarView(
+                                        seedId: bot.botId,
+                                        name: bot.name,
+                                        size: 32,
+                                        monochrome: true,
+                                        imageURL: app.resolveServerResourceURL(bot.avatarUrl)
+                                    )),
+                                    status: AnyView(CheersBadge(text: "BOT", tone: .neutral)),
+                                    trailing: AnyView(Image(systemName: "plus.circle").foregroundStyle(Theme.accent))
+                                ))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isBusy)
+                        }
+                    }
+                }
+
+                if let errorText {
+                    Section { CheersBanner(severity: .error, message: errorText) }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("Add member")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .cancel) { dismiss() }
+                }
+            }
+            .task { await loadBots() }
+        }
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func loadBots() async {
+        guard let api = app.api else { return }
+        do {
+            manageableBots = try await api.listBots().filter { ($0.canManage ?? false) && !($0.isDisabled ?? false) }
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func inviteByIdentifier() async {
+        guard !trimmedQuery.isEmpty, let api = app.api else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await api.inviteWorkspaceMember(workspaceId: workspace.workspaceId, identifier: trimmedQuery, role: role)
+            await onAdded()
+            dismiss()
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func addBot(_ bot: BotDto) async {
+        guard let api = app.api else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let botRole = role == "readonly" ? "readonly" : "member"
+            try await api.addWorkspaceMember(workspaceId: workspace.workspaceId, memberId: bot.botId, memberType: "bot", role: botRole)
+            await onAdded()
+            dismiss()
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
     }
 }

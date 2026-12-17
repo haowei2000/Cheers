@@ -21,7 +21,7 @@ import {
   Copy,
   Forward,
   WifiOff,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { listMessages, sendMessage, sendResourceInteraction } from "@/api/messages";
 import {

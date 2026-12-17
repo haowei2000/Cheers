@@ -2,7 +2,7 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { IconButton } from "@/components/ui/icon-button";
 import { useCallback, useEffect, useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
-import { RefreshCw, ArrowUpCircle, ArrowDownCircle } from "lucide-react";
+import { RefreshCw, ArrowUpCircle, ArrowDownCircle } from "@/components/icons/actions/action-icons";
 import { listBotConnectionEvents, type BotConnectionEvent } from "@/api/bots";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";
 

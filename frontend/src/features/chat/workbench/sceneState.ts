@@ -8,9 +8,9 @@ import {
   FileText,
   Folder,
   Server,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
-import { AddContextIcon, CollectionIcon } from "@/components/ui/editorial-icons";
+import { AddContextIcon, CollectionIcon } from "@/components/icons";
 import type { ContextAction } from "@/components/ui/context-actions";
 import type { TemplateManifest } from "./manifest";
 import type { WorkbenchSceneState } from "./WorkbenchDrawer";

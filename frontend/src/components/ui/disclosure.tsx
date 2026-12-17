@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { controlIconClasses, useControlSize, type ControlSize } from "./control-size";
 import { ControlTrigger } from "./control-trigger";

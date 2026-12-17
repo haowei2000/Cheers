@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, FileText, Plus, RefreshCw, Workflow } from "lucide-react";
+import { ChevronRight, Copy, FileText, Plus, RefreshCw, Workflow } from "@/components/icons/actions/action-icons";
 import { FileGlyph } from "@/components/ui/file-icon";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { EmptyState } from "@/components/ui/empty-state";

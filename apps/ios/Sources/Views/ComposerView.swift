@@ -35,7 +35,6 @@ struct ComposerView: View {
     @FocusState private var isFocused: Bool
     @State private var dictation = ComposerDictationController()
     @State private var showMentionPicker = false
-    @State private var mentionSearch = ""
 
     init(
         initialText: String,
@@ -107,7 +106,12 @@ struct ComposerView: View {
     }
 
     var body: some View {
-        inputRow
+        VStack(spacing: 4) {
+            if showMentionPicker {
+                mentionPicker
+            }
+            inputRow
+        }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onChange(of: clearTick) {
@@ -132,62 +136,37 @@ struct ComposerView: View {
             }
         }
         .onChange(of: text) { oldValue, newValue in
-            guard newValue != oldValue,
-                  newValue.last == "@",
-                  mentionToken?.query.isEmpty == true,
-                  !mentionPool.isEmpty else { return }
-            presentMentionPicker()
-        }
-        .onChange(of: showMentionPicker) { _, isPresented in
-            if !isPresented { mentionSearch = "" }
+            guard newValue != oldValue else { return }
+            showMentionPicker = mentionToken != nil && !mentionPool.isEmpty
         }
     }
 
-    private var mentionPickerSheet: some View {
-        NavigationStack {
-            Group {
-                if filteredMentionPool.isEmpty {
-                    ContentUnavailableView.search(text: mentionSearch)
-                } else {
-                    List {
-                        if !filteredGroups.isEmpty {
-                            Section("Groups") {
-                                ForEach(filteredGroups) { candidate in
-                                    mentionRow(candidate)
-                                }
-                            }
-                        }
-                        if !filteredBots.isEmpty {
-                            Section("Bots") {
-                                ForEach(filteredBots) { candidate in
-                                    mentionRow(candidate)
-                                }
-                            }
-                        }
-                        if !filteredPeople.isEmpty {
-                            Section("People") {
-                                ForEach(filteredPeople) { candidate in
-                                    mentionRow(candidate)
-                                }
-                            }
+    private var mentionPicker: some View {
+        Group {
+            if filteredMentionPool.isEmpty {
+                Label("No mentions found", systemImage: "at")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(filteredMentionPool) { candidate in
+                            mentionChip(candidate)
                         }
                     }
-                    .listStyle(.insetGrouped)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
                 }
-            }
-            .navigationTitle("Mention")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $mentionSearch, prompt: "Search people and groups")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { showMentionPicker = false }
-                }
+                .frame(height: 44)
             }
         }
+        .accessibilityLabel("Mention suggestions")
     }
 
     private var filteredMentionPool: [MentionCandidate] {
-        let query = mentionSearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = mentionToken?.query.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !query.isEmpty else { return mentionPool }
         return mentionPool.filter { candidate in
             candidate.label.localizedCaseInsensitiveContains(query)
@@ -195,29 +174,31 @@ struct ComposerView: View {
         }
     }
 
-    private var filteredGroups: [MentionCandidate] {
-        filteredMentionPool.filter { $0.kind == .group }
-    }
-
-    private var filteredBots: [MentionCandidate] {
-        filteredMentionPool.filter { $0.kind == .bot }
-    }
-
-    private var filteredPeople: [MentionCandidate] {
-        filteredMentionPool.filter { $0.kind == .user }
-    }
-
-    private func mentionRow(_ candidate: MentionCandidate) -> some View {
+    private func mentionChip(_ candidate: MentionCandidate) -> some View {
         Button {
             pick(candidate)
         } label: {
-            CheersNavigationItem(row: CheersItemRow(
-                title: "@\(candidate.label)",
-                subtitle: candidate.sublabel.map { candidate.kind == .group ? $0 : "@\($0)" },
-                leading: AnyView(mentionIcon(candidate)),
-                criticalStatus: candidate.kind == .bot && candidate.isOnline == false ? AnyView(Text("OFFLINE").font(.caption2.bold()).foregroundStyle(Theme.textFaint)) : nil,
-                status: candidate.kind == .bot ? AnyView(Text("BOT").font(.caption2.bold()).foregroundStyle(Theme.textMuted)) : nil
-            ))
+            HStack(spacing: 6) {
+                mentionIcon(candidate)
+                Text("@\(candidate.label)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                if candidate.kind == .bot {
+                    Text("BOT")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Theme.textMuted)
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 10)
+            .frame(minHeight: 36)
+            .background(.regularMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Theme.border, lineWidth: 0.5)
+            )
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .opacity(candidate.kind == .bot && candidate.isOnline == false ? 0.55 : 1)
@@ -228,29 +209,23 @@ struct ComposerView: View {
     private func mentionIcon(_ candidate: MentionCandidate) -> some View {
         if candidate.kind == .group {
             Image(systemName: groupMentionIcon(candidate.id))
-                .font(.title3)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.tint)
-                .frame(width: 40, height: 40)
+                .frame(width: 24, height: 24)
                 .background(.quaternary, in: Circle())
                 .accessibilityHidden(true)
         } else {
             AvatarView(
                 seedId: candidate.id,
                 name: candidate.label,
-                size: 40,
+                size: 24,
                 imageURL: resolveAvatarURL(candidate.avatarURL)
             )
         }
     }
 
     private func groupMentionIcon(_ id: String) -> String {
-        switch id {
-        case "all": return "person.3.fill"
-        case "bots": return "cpu"
-        case "humans": return "person.2.fill"
-        case "here": return "location.fill"
-        default: return "at"
-        }
+        id == "all" ? "person.3.fill" : "at"
     }
 
     private func resolveAvatarURL(_ raw: String?) -> URL? {
@@ -269,14 +244,14 @@ struct ComposerView: View {
     private var inputRow: some View {
         HStack(alignment: .center, spacing: 2) {
             Menu {
-                Button { onUploadFile() } label: { Label("Upload file", systemImage: "paperclip") }
-                Button { onBrowseFiles() } label: { Label("Artifacts", systemImage: "folder") }
-                Button { onAddContext() } label: { Label("Add context", systemImage: "link.badge.plus") }
+                Button { onUploadFile() } label: { Label("Upload file", systemImage: CheersSymbol.Action.attachFile) }
+                Button { onBrowseFiles() } label: { Label("Artifacts", systemImage: CheersSymbol.Feature.artifacts) }
+                Button { onAddContext() } label: { Label("Add context", systemImage: CheersSymbol.Action.addContext) }
                 Divider()
-                Button { onChooseSession() } label: { Label("Choose session", systemImage: "square.stack.3d.up") }
-                Button { onModelSettings() } label: { Label("Model & bot settings", systemImage: "slider.horizontal.3") }
+                Button { onChooseSession() } label: { Label("Choose session", systemImage: CheersSymbol.Feature.sessions) }
+                Button { onModelSettings() } label: { Label("Model & bot settings", systemImage: CheersSymbol.Feature.modelSettings) }
             } label: {
-                Image(systemName: "plus")
+                Image(systemName: CheersSymbol.Action.add)
                     .font(.title3.weight(.medium))
                     .frame(width: Theme.hitMin, height: Theme.hitMin)
                     .contentShape(Rectangle())
@@ -303,15 +278,6 @@ struct ComposerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Mention someone")
-            .popover(
-                isPresented: $showMentionPicker,
-                attachmentAnchor: .rect(.bounds),
-                arrowEdge: .bottom
-            ) {
-                mentionPickerSheet
-                    .frame(idealWidth: 360, minHeight: 420)
-                    .presentationCompactAdaptation(.popover)
-            }
             .contextMenu {
                 ForEach(mentionPool.filter { $0.kind == .group }) { candidate in
                     Button {
@@ -413,8 +379,11 @@ struct ComposerView: View {
 
     private func presentMentionPicker() {
         guard !mentionPool.isEmpty else { return }
-        isFocused = false
         showMentionPicker = true
+        Task { @MainActor in
+            await Task.yield()
+            isFocused = true
+        }
     }
 
     private func quickPick(_ candidate: MentionCandidate) {

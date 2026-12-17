@@ -5,7 +5,7 @@ import {
   AnnotationIcon,
   EditorialIcon,
   editorialIconNames,
-} from "@/components/ui/editorial-icons";
+} from "@/components/icons/features/editorial-icons";
 
 describe("EditorialIcon", () => {
   it("renders every registered semantic icon on the shared 24 grid", () => {

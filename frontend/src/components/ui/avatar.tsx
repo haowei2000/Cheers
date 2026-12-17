@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { initials, avatarColor } from "@/lib/format";
-import { agentIconFor, AgentGlyph } from "@/components/ui/agentIcons";
+import { agentIconFor, AgentGlyph } from "@/components/icons";
 import { resolveServerUrl } from "@/lib/serverConfig";
 import { avatarSizeClasses, type ContentSize } from "@/components/ui/content-size";
 import { PresenceDot } from "@/components/ui/presence-dot";

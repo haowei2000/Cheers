@@ -20,6 +20,7 @@ pub mod channel_profiles;
 pub mod channel_seq;
 pub mod commands_store;
 pub mod connector_config;
+pub mod content_moderation;
 pub mod context_bundle;
 pub mod dms;
 pub mod fleet;

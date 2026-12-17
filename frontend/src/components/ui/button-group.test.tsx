@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Plus } from "lucide-react";
+import { Plus } from "@/components/icons/actions/action-icons";
 import { ButtonGroup } from "./button-group";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons";
 import { ChoiceGroup } from "./choice-button";
 import { Button } from "./button";
 import { ControlSizeProvider } from "./control-size";
@@ -22,6 +22,7 @@ describe("ButtonGroup", () => {
     expect(html).toContain('aria-checked="true"');
     expect(html.match(/data-control-size="compact"/g)).toHaveLength(3);
     expect(html).not.toContain("overflow-hidden rounded-concentric");
+    expect(html).toContain('*:shrink-0 floating-control-surface">');
     expect(html).toContain("flex-wrap");
   });
 

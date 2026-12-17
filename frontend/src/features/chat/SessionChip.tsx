@@ -17,7 +17,8 @@ import { MenuOption } from "@/components/ui/menu-option";
 // changes, so fetch-on-open is the freshness model.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { Check, ChevronDown, Layers, LayoutDashboard, Plus } from "lucide-react";
+import { Check, Layers, LayoutDashboard, Plus } from "@/components/icons/actions/action-icons";
+import { DropdownIndicator } from "@/components/icons";
 import { cn } from "@/lib/cn";
 import {
   getSessionControls,
@@ -347,7 +348,7 @@ export function SessionChip({
         aria-label={selected ? `Pinned to @${selected.bot_name}; mentions ignored; workspace ${selectedDirectory ?? "Bot default"}; session ${sessionTag(selected)}` : "Workspace and session target: Auto"}
       >
         <span className="min-w-0 flex-1 truncate">{selected ? selected.bot_name : "Auto"}</span>
-        <ChevronDown className={cn(controlIconClasses.regular, "shrink-0 transition-transform", open && "rotate-180")} />
+        <DropdownIndicator expanded={open} />
       </ComposerToolbarButton>
       {selected && (
         <span

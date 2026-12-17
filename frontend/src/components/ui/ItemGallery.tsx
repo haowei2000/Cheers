@@ -1,10 +1,15 @@
-import { Activity, AlertCircle, AlertTriangle, CircleCheck, ClipboardList, DollarSign, Hash, Info, LayoutDashboard, Lock, MessageSquarePlus, Plus, User, Users, X } from "lucide-react";
+import { Activity, AlertCircle, AlertTriangle, CircleCheck, ClipboardList, DollarSign, Hash, Info, LayoutDashboard, Lock, MessageSquarePlus, Plus, User, Users, X } from "@/components/icons/actions/action-icons";
 import { useState } from "react";
 import {
+  AgentGlyph,
   EditorialIcon,
+  LoginProviderMark,
+  acpAgentBrandKeys,
+  agentBrandIcons,
+  editorialIconLabels,
   editorialIconNames,
-  type EditorialIconName,
-} from "@/components/ui/editorial-icons";
+  loginProviderBrandDefinitions,
+} from "@/components/icons";
 import {
   DiffLineItem,
   EntityItem,
@@ -21,7 +26,7 @@ import type { PresentationLevel } from "@/components/ui/presentation";
 import { cn } from "@/lib/cn";
 import { ControlSizeProvider, type ControlSize } from "@/components/ui/control-size";
 import { Button } from "@/components/ui/button";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { AdaptiveControlGroup } from "@/components/ui/adaptive-control-group";
 import { IconButton } from "@/components/ui/icon-button";
@@ -106,31 +111,6 @@ const traceGalleryEvents: TraceEvent[] = [
     data: { presentation: { v: 2, event_type: "shell_command", family: "shell", operation: "run", confidence: "explicit", matched_by: "gallery", command: "pnpm typecheck" } },
   },
 ];
-
-const iconLabels: Record<EditorialIconName, string> = {
-  addContext: "Add context",
-  annotation: "Annotation",
-  correspondence: "Correspondence",
-  reply: "Reply",
-  thread: "Thread",
-  section: "Section / channel",
-  edition: "Edition / workspace",
-  editorialDesk: "Editorial desk",
-  excerpt: "Context excerpt",
-  attachment: "Attachment",
-  proof: "Proof / plan",
-  approvalSeal: "Approval seal",
-  dispatch: "Dispatch / notice",
-  archive: "Archive",
-  agentMark: "Agent mark",
-  bot: "Bot",
-  fleet: "Fleet",
-  session: "Session",
-  taskDocket: "Task docket",
-  diffProof: "Diff proof",
-  collection: "Collection folio",
-  tab: "Tab sheet",
-};
 
 /** Development/visual-test gallery. It is intentionally not exposed as a product route. */
 export function ItemGallery() {
@@ -606,6 +586,40 @@ export function ItemGallery() {
         </div>
       </section>
 
+      <section aria-labelledby="brand-icon-register" className="mt-4 border-y border-zinc-700 py-3">
+        <div className="mb-3 border-b border-zinc-600 pb-2">
+          <p className="font-utility text-compact font-semibold uppercase tracking-overline text-content-muted">Official marks · identity only</p>
+          <h2 id="brand-icon-register" className="font-display text-comfortable font-semibold tracking-display">Third-party Brand Register</h2>
+        </div>
+        <p className="mb-2 font-utility text-compact text-content-muted">Login providers</p>
+        <div className="flex flex-wrap items-center gap-4">
+          {loginProviderBrandDefinitions.map(({ key, label, availability }) => (
+            <figure key={key} className="m-0 flex items-center gap-2">
+              <LoginProviderMark provider={key} className="h-5 w-5" />
+              <figcaption className="font-utility text-compact text-content-muted">
+                {label}{availability === "supported" ? " · supported" : " · icon only"}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+        <p className="mb-2 mt-4 font-utility text-compact text-content-muted">Agents and integrations</p>
+        <div className="flex flex-wrap items-center gap-4">
+          {agentBrandIcons.map((brand) => (
+            <figure key={brand.title} className="m-0 flex items-center gap-2">
+              <span
+                className="flex h-7 w-7 items-center justify-center rounded-full"
+                style={{ backgroundColor: brand.bg, color: brand.fg }}
+              >
+                <AgentGlyph icon={brand} className="h-5 w-5" />
+              </span>
+              <figcaption className="font-utility text-compact text-content-muted">
+                {brand.title}{acpAgentBrandKeys.has(brand.key) ? " · ACP" : ""}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </section>
+
       <section aria-labelledby="action-register" className="mt-4 border-y border-zinc-700 py-3">
         <div className="mb-3 border-b border-zinc-600 pb-2">
           <p className="font-utility text-compact font-semibold uppercase tracking-overline text-content-muted">Action + context contract</p>
@@ -690,17 +704,17 @@ export function ItemGallery() {
               className="m-0 min-h-24 border-b border-r border-zinc-700 px-2 py-3"
             >
               <div className="mb-3 flex items-start justify-between text-content-secondary">
-                <div className="flex items-center gap-2" aria-label={`${iconLabels[name]} size variants`}>
-                  <EditorialIcon name={name} title={`${iconLabels[name]}, small`} contentSize="small" />
-                  <EditorialIcon name={name} title={`${iconLabels[name]}, regular`} contentSize="regular" />
-                  <EditorialIcon name={name} title={`${iconLabels[name]}, large`} contentSize="large" />
+                <div className="flex items-center gap-2" aria-label={`${editorialIconLabels[name]} size variants`}>
+                  <EditorialIcon name={name} title={`${editorialIconLabels[name]}, small`} contentSize="small" />
+                  <EditorialIcon name={name} title={`${editorialIconLabels[name]}, regular`} contentSize="regular" />
+                  <EditorialIcon name={name} title={`${editorialIconLabels[name]}, large`} contentSize="large" />
                 </div>
                 <span className="font-utility text-minimal tabular-nums text-content-muted">
                   {String(index + 1).padStart(2, "0")}
                 </span>
               </div>
               <figcaption className="font-reading text-compact leading-4 text-content-muted">
-                {iconLabels[name]}
+                {editorialIconLabels[name]}
               </figcaption>
             </figure>
           ))}

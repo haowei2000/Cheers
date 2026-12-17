@@ -1,6 +1,6 @@
 import { InputWithLeadingIcon } from "@/components/ui/input-with-leading-icon";
 import { useEffect, useState } from "react";
-import { FolderGit2, GitFork, Hash, Link2, Lock, MessagesSquare, Server, Volume2 } from "lucide-react";
+import { FolderGit2, GitFork, Hash, Link2, Lock, MessagesSquare, Server, Volume2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { addChannelMember, createChannel, deleteChannel } from "@/api/channels";
 import { putCodeProfile } from "@/api/channelProfiles";
@@ -16,14 +16,14 @@ import {
 import { useChatStore } from "@/stores/chatStore";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { ChoiceGroup } from "@/components/ui/choice-button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
 import { Select } from "@/components/ui/select";
 import { isComposing } from "@/lib/ime";
 import type { ConversationMode } from "./ConversationModePicker";
 import { Button } from "@/components/ui/button";
-import { GitHubMark } from "@/components/ui/provider-marks";
+import { GitHubMark } from "@/components/icons/brands/provider-marks";
 import { invokeDesktop } from "@/lib/desktop";
 import { isTauri } from "@/lib/serverConfig";
 import { getFleetHosts, type FleetHost } from "@/api/fleet";

@@ -1,6 +1,6 @@
 import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Send, Zap } from "lucide-react";
+import { Send, Zap } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";

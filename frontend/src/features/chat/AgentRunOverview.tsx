@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, CircleHelp, Clock, ListTree, ShieldCheck, Square } from "lucide-react";
+import { AlertCircle, Check, CircleHelp, Clock, ListTree, ShieldCheck, Square } from "@/components/icons/actions/action-icons";
 import type { Message, TraceEvent } from "@/types";
 import { fetchMessageTrace } from "@/api/approval";
 import { ControlTrigger } from "@/components/ui/control-trigger";

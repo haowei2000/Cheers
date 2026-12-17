@@ -13,7 +13,7 @@ import { Button as UiButton } from "@/components/ui/button";
 // generic "ACP permission request". The drawer owns expansion, so only one
 // record reveals its raw choice and tool detail at a time.
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ShieldCheck, Check, X, Clock, ShieldQuestion, ChevronRight, MessageSquareText } from "lucide-react";
+import { ShieldCheck, Check, X, Clock, ShieldQuestion, ChevronRight, MessageSquareText } from "@/components/icons/actions/action-icons";
 import { listApprovalAudit, type AuditEvent } from "@/api/approval";
 import { listChannelMembers } from "@/api/channels";
 import type { MemberItem } from "@/types";

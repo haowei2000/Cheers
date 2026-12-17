@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter, Routes, Route, Link } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "./theme";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons";
 import { useAuthStore } from "@/stores/authStore";
 import { useActivityUiStore } from "@/stores/activityUiStore";
 import PermissionsPage from "@/features/permissions/PermissionsPage";

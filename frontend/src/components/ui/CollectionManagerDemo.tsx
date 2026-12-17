@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link2, Pencil, Radio, Trash2 } from "lucide-react";
+import { Link2, Pencil, Radio, Trash2 } from "@/components/icons/actions/action-icons";
 import {
   CollectionDeleteItem,
   CollectionEditorItem,

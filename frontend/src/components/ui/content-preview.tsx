@@ -3,7 +3,7 @@ import hljs from "highlight.js/lib/common";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { cn } from "@/lib/cn";
 import { notify } from "@/lib/notify";
-import { ActionButton } from "./action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { ControlTrigger } from "./control-trigger";
 
 export const DEFAULT_PREVIEW_LIMIT = 12_000;

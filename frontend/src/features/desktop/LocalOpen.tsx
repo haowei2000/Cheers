@@ -1,12 +1,11 @@
 import { Tip } from "@/components/ui/tip";
 import { Button as UiButton } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import toast from "react-hot-toast";
 import { invokeDesktop } from "@/lib/desktop";
 import { isTauri } from "@/lib/serverConfig";
 import { openDesktopFile, probeDesktopFile as probeLocal } from "@/lib/desktopResource";
-import { OpenerGlyph } from "./openerIcons";
+import { DropdownIndicator, OpenerGlyph } from "@/components/icons";
 import type { Opener } from "./ConnectorChanges";
 
 // The opener list is fixed for the session. Locality is decided per file at
@@ -115,7 +114,7 @@ export function LocalOpen({
         <UiButton action="open" variant="plain"
           onClick={() => void open(selected.key)}
           title={`Open in ${selected.label}${suffix}`}
-          controlSize="compact" className="flex items-center justify-center rounded-l"
+          controlSize="compact" className="flex items-center justify-center rounded-l-sm"
         >
           <OpenerGlyph k={selected.key} />
         </UiButton>
@@ -123,9 +122,9 @@ export function LocalOpen({
           onClick={() => setMenuOpen((o) => !o)}
           title="Open in another app"
           aria-label="Choose an app to open in"
-          controlSize="compact" className="flex items-center rounded-r text-content-primary hover:text-content-strong"
+          controlSize="compact" className="flex items-center rounded-r-sm text-content-primary hover:text-content-strong"
         >
-          <ChevronDown className="w-3.5 h-3.5" />
+          <DropdownIndicator contentSize="small" />
         </UiButton>
       </div>
       {menuOpen && (

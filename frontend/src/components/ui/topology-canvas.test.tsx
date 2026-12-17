@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Layers } from "lucide-react";
+import { Layers } from "@/components/icons/actions/action-icons";
 import { TopologyCanvas } from "./topology-canvas";
 
 describe("TopologyCanvas", () => {

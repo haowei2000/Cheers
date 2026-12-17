@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Hash } from "lucide-react";
+import { Hash } from "@/components/icons/actions/action-icons";
 import {
   DesktopTitlebarChrome,
   resolveDesktopParentPath,

@@ -2,7 +2,7 @@ import { HelpLabel } from "@/components/ui/help-text";
 import { selectedContainerClasses } from "@/components/ui/selection";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { Boxes, Database, ExternalLink, FileText, Link2, Maximize2, Minus, Plus, RotateCcw, Trash2, Undo2 } from "lucide-react";
+import { Boxes, Database, ExternalLink, FileText, Link2, Maximize2, Minus, Plus, RotateCcw, Trash2, Undo2 } from "@/components/icons/actions/action-icons";
 import { Button as UiButton } from "@/components/ui/button";
 import { FLOATING_CHROME_CONTROL_SIZE } from "@/components/ui/control-size";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";

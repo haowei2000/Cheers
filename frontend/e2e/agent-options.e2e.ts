@@ -10,17 +10,17 @@ function fixture(scenario: string, theme = "light") {
 test("mounted settings and model label recover from an initially empty advertisement", async ({ page }) => {
   await page.goto(fixture("discovery"), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Advanced configuration override" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Model", exact: true })).toHaveCount(0);
 
   // No reload, focus change, or explicit refresh: the existing observers must
   // discover the later catalogue and keep default/session values distinct.
   const model = page.getByRole("button", { name: "Model and bot settings: GPT-5 fast", exact: true });
   await expect(model).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("gpt-default");
+  await expect(page.getByRole("button", { name: "Model", exact: true })).toContainText("GPT-5");
   await model.click();
   const dialog = page.getByRole("dialog", { name: "Model and bot settings" });
-  const sessionModel = dialog.getByRole("combobox", { name: "Model for @hwcodex", exact: true });
-  await expect(sessionModel).toHaveValue("gpt-session");
+  const sessionModel = dialog.getByRole("button", { name: "Model for @hwcodex", exact: true });
+  await expect(sessionModel).toContainText("GPT-5 fast");
   await sessionModel.focus();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -36,10 +36,10 @@ test("failed options are visible and retryable in both settings surfaces", async
   await page.goto(fixture("error"), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("alert")).toContainText("Could not load agent options");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Model", exact: true })).toHaveValue("gpt-default");
+  await expect(page.getByRole("button", { name: "Model", exact: true })).toContainText("GPT-5");
   await page.getByRole("button", { name: /^Model and bot settings:/ }).click();
   await expect(page.getByRole("dialog", { name: "Model and bot settings" })
-    .getByRole("combobox", { name: "Model for @hwcodex", exact: true })).toHaveValue("gpt-session");
+    .getByRole("button", { name: "Model for @hwcodex", exact: true })).toContainText("GPT-5 fast");
 });
 
 async function checkLayout(page: Page, width: number, touch = false) {

@@ -3,12 +3,12 @@ import { notify, messageOf } from "@/lib/notify";
 import {
   listBots,
 } from "@/api/bots";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { AsyncContent } from "@/components/ui/async-content";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { BotIcon } from "@/components/ui/editorial-icons";
+import { BotIcon } from "@/components/icons/features/editorial-icons";
 import { EmptyState } from "@/components/ui/empty-state";
 import { EntityItem, ItemList } from "@/components/ui/item";
 import { SettingsSection } from "@/components/ui/settings-card";

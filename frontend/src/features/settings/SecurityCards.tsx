@@ -9,7 +9,7 @@ import {
   Laptop,
   ShieldCheck,
   Smartphone,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import QRCode from "qrcode";
 import toast from "react-hot-toast";
 import {
@@ -35,7 +35,7 @@ import {
   type TwoFactorStatus,
 } from "@/api/auth";
 import { createPasskey, passkeyTransactionId } from "@/lib/webauthn";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog } from "@/components/ui/dialog";

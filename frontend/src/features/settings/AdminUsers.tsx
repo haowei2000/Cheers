@@ -5,9 +5,9 @@ import {
   ShieldBan,
   ShieldCheck,
   UserPlus,
-} from "lucide-react";
+} from "@/components/icons/actions/action-icons";
 import { Avatar } from "@/components/ui/avatar";
-import { ActionButton } from "@/components/ui/action-button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { CollectionConfirmationItem, CollectionEmptyItem, CollectionManager } from "@/components/ui/collection-manager";

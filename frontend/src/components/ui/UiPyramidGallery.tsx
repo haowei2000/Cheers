@@ -11,8 +11,8 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
-} from "lucide-react";
-import { ActionButton } from "./action-button";
+} from "@/components/icons/actions/action-icons";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { Avatar } from "./avatar";
 import { Badge } from "./badge";
 import { Banner } from "./banner";
@@ -29,7 +29,7 @@ import { DataTable, type DataTableColumn } from "./data-table";
 import { Dialog } from "./dialog";
 import { Disclosure } from "./disclosure";
 import { DropdownSelect } from "./dropdown-select";
-import { EditorialIcon } from "./editorial-icons";
+import { EditorialIcon } from "@/components/icons/features/editorial-icons";
 import { EmptyState } from "./empty-state";
 import { ErrorState } from "./error-state";
 import { Field } from "./field";
