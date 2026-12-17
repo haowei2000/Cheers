@@ -197,10 +197,14 @@ final class ShellModel {
     // MARK: Navigation helpers
 
     func openChat(_ channel: ChannelDto) {
-        currentChannel = channel
-        UserDefaults.standard.set(channel.channelId, forKey: lastChannelKey)
+        recordChannelVisit(channel)
         selectedSection = .chats
         chatsPath = [.channel(channel.channelId)]
+    }
+
+    func recordChannelVisit(_ channel: ChannelDto) {
+        currentChannel = channel
+        UserDefaults.standard.set(channel.channelId, forKey: lastChannelKey)
     }
 
     /// Adopt an edited channel (rename, purpose, visibility) without leaving it.

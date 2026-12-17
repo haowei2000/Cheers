@@ -975,7 +975,7 @@ private struct RawFileEditor: View {
                 .disabled(isLoading || isSaving || content == original)
             }
         }
-        .confirmationDialog("This file changed while you were editing", isPresented: $showConflict, titleVisibility: .visible) {
+        .alert("This file changed while you were editing", isPresented: $showConflict) {
             Button("Reload latest version", role: .destructive) { Task { await load() } }
             Button("Keep my draft") { status = "Draft kept. Review it, then save again after reloading the latest version." }
         } message: {
@@ -1062,7 +1062,7 @@ private struct FileContentView: View {
         .navigationTitle(node.name)
         .navigationBarTitleDisplayMode(.inline)
         .overlay { if isSaving { ProgressView().padding(12).background(.regularMaterial, in: Capsule()) } }
-        .confirmationDialog("This item changed while you were editing", isPresented: $showConflict, titleVisibility: .visible) {
+        .alert("This item changed while you were editing", isPresented: $showConflict) {
             Button("Reload latest version", role: .destructive) { Task { await load() } }
             Button("Cancel") {}
         } message: {
@@ -2030,7 +2030,7 @@ struct RemoteWorkspaceSheet: View {
             else { Task { await loadTree(path: "") } }
         }
         .onChange(of: botId) { resetAndLoad() }
-        .confirmationDialog("This file changed on the agent's machine", isPresented: $showConflict) {
+        .alert("This file changed on the agent's machine", isPresented: $showConflict) {
             Button("Reload remote version") { Task { await reloadOpenFile() } }
             Button("Overwrite remote version", role: .destructive) { Task { await save(force: true) } }
             Button("Cancel", role: .cancel) {}

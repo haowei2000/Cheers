@@ -63,8 +63,8 @@ struct MembersSheet: View {
                             }
                         }
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        CheersContentActionButton(action: .done) { dismiss() }
+                    ToolbarItem(placement: .cancellationAction) {
+                        CheersContentActionButton(action: .dismiss) { dismiss() }
                     }
                 }
         }
@@ -73,39 +73,6 @@ struct MembersSheet: View {
             InviteSheet(channel: channel, onChanged: { Task { await load() } })
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-        }
-        .confirmationDialog(
-            "Change role",
-            isPresented: Binding(get: { roleTarget != nil }, set: { if !$0 { roleTarget = nil } }),
-            titleVisibility: .visible
-        ) {
-            if let target = roleTarget {
-                // Bots may only hold member/readonly — the server rejects the rest.
-                ForEach(target.isBot ? ["member", "readonly"] : ["owner", "admin", "member", "readonly"], id: \.self) { role in
-                    CheersConfirmationButton(title: role.capitalized) { Task { await setRole(target, role) } }
-                }
-            }
-            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
-        }
-        .confirmationDialog("Report this user?", isPresented: Binding(get: { reportTarget != nil }, set: { if !$0 { reportTarget = nil } }), titleVisibility: .visible) {
-            ForEach(["harassment", "spam", "illegal", "privacy", "other"], id: \.self) { reason in
-                CheersConfirmationButton(title: reason.capitalized) { Task { await report(reason) } }
-            }
-            CheersConfirmationButton(title: "Cancel", role: .cancel) { reportTarget = nil }
-        }
-        .cheersDestructiveConfirm(
-            "Block this user?",
-            item: $blockTarget,
-            actionTitle: "Block"
-        ) { _ in
-            Task { await block() }
-        }
-        .cheersDestructiveConfirm(
-            removeTarget.map { "Remove \($0.name) from #\(channel.name)?" } ?? "",
-            item: $removeTarget,
-            actionTitle: "Remove"
-        ) { target in
-            Task { await remove(target) }
         }
     }
 
@@ -143,7 +110,13 @@ struct MembersSheet: View {
             title: member.name,
             subtitle: subtitle,
             leading: AnyView(ZStack(alignment: .bottomTrailing) {
-                AvatarView(seedId: member.memberId, name: member.name, size: 34, monochrome: true)
+                AvatarView(
+                    seedId: member.memberId,
+                    name: member.name,
+                    size: 34,
+                    monochrome: true,
+                    imageURL: app.resolveServerResourceURL(member.avatarUrl)
+                )
                 if member.isOnline == true {
                     Circle()
                         .fill(Theme.online)
@@ -156,6 +129,47 @@ struct MembersSheet: View {
             status: member.isBot ? AnyView(CheersBadge(text: "BOT", tone: .neutral)) : (member.isOnline == true ? AnyView(CheersBadge(text: "ONLINE", tone: .success)) : nil),
             actions: AnyView(rowMenu(member))
         ))
+        .confirmationDialog(
+            "Change role",
+            isPresented: Binding(get: { roleTarget?.id == member.id }, set: { if !$0 { roleTarget = nil } }),
+            titleVisibility: .visible
+        ) {
+            // Bots may only hold member/readonly — the server rejects the rest.
+            ForEach(member.isBot ? ["member", "readonly"] : ["owner", "admin", "member", "readonly"], id: \.self) { role in
+                CheersConfirmationButton(title: role.capitalized) { Task { await setRole(member, role) } }
+            }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            "Report this user?",
+            isPresented: Binding(get: { reportTarget?.id == member.id }, set: { if !$0 { reportTarget = nil } }),
+            titleVisibility: .visible
+        ) {
+            ForEach(["harassment", "spam", "illegal", "privacy", "other"], id: \.self) { reason in
+                CheersConfirmationButton(title: reason.capitalized) { Task { await report(reason) } }
+            }
+            CheersConfirmationButton(title: "Cancel", role: .cancel) { reportTarget = nil }
+        }
+        .cheersDestructiveConfirm(
+            "Block this user?",
+            item: Binding(
+                get: { blockTarget?.id == member.id ? blockTarget : nil },
+                set: { blockTarget = $0 }
+            ),
+            actionTitle: "Block"
+        ) { _ in
+            Task { await block() }
+        }
+        .cheersDestructiveConfirm(
+            "Remove \(member.name) from #\(channel.name)?",
+            item: Binding(
+                get: { removeTarget?.id == member.id ? removeTarget : nil },
+                set: { removeTarget = $0 }
+            ),
+            actionTitle: "Remove"
+        ) { target in
+            Task { await remove(target) }
+        }
     }
 
     /// Role change is unavailable for pending invites (no endpoint) and for
@@ -289,8 +303,8 @@ struct InviteSheet: View {
             .navigationTitle("Add to #\(channel.name)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    CheersContentActionButton(action: .done) { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
                 }
             }
         }
@@ -338,7 +352,13 @@ struct InviteSheet: View {
             CheersEntityItem(row: CheersItemRow(
                 title: item.name,
                 subtitle: already ? "Already in this channel" : item.requiresWorkspaceAcceptance == true ? "Workspace acceptance required first" : nil,
-                leading: AnyView(AvatarView(seedId: item.memberId, name: item.name, size: 32, monochrome: true)),
+                leading: AnyView(AvatarView(
+                    seedId: item.memberId,
+                    name: item.name,
+                    size: 32,
+                    monochrome: true,
+                    imageURL: app.resolveServerResourceURL(item.avatarUrl)
+                )),
                 criticalStatus: already ? AnyView(Text("MEMBER").font(.caption2.bold()).foregroundStyle(Theme.textMuted)) : nil,
                 status: item.isBot ? AnyView(Text("BOT").font(.caption2.bold()).foregroundStyle(Theme.botBadgeText)) : nil,
                 trailing: already ? nil : AnyView(Image(systemName: "plus.circle").foregroundStyle(Theme.accent))

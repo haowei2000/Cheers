@@ -133,6 +133,13 @@ struct AppShellView: View {
                     SettingsView()
                 }
             }
+            .onChange(of: shell.chatsPath) { _, path in
+                if case .channel(let channelId) = path.last,
+                   let ch = channel(for: channelId),
+                   shell.currentChannel?.channelId != channelId {
+                    shell.recordChannelVisit(ch)
+                }
+            }
         }
     }
 

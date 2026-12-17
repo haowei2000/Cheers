@@ -501,7 +501,7 @@ struct FleetView: View {
                     seedId: bot.botId,
                     name: bot.name,
                     size: 44,
-                    imageURL: bot.avatarUrl.flatMap(URL.init(string:))
+                    imageURL: app.resolveServerResourceURL(bot.avatarUrl)
                 )
                 Circle()
                     .fill(bot.isDisabled == true ? Theme.danger : (bot.online ? Theme.online : Theme.textFaint))
@@ -530,6 +530,7 @@ struct FleetView: View {
 
 private struct HostDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppModel.self) private var app
     let host: FleetHostDto
     let linkedBot: BotDto?
     let onManageBot: (BotDto) -> Void
@@ -556,7 +557,43 @@ private struct HostDetailView: View {
                 }
 
                 Section("Connection") {
-                    LabeledContent("Bot", value: host.botName)
+                    if let linkedBot {
+                        Button {
+                            onManageBot(linkedBot)
+                        } label: {
+                            LabeledContent {
+                                HStack(spacing: 8) {
+                                    AvatarView(
+                                        seedId: linkedBot.botId,
+                                        name: linkedBot.name,
+                                        size: 24,
+                                        imageURL: app.resolveServerResourceURL(linkedBot.avatarUrl)
+                                    )
+                                    Text(linkedBot.name)
+                                        .foregroundStyle(Theme.textSecondary)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Theme.textFaint)
+                                }
+                            } label: {
+                                Text("Bot")
+                                    .foregroundStyle(Theme.textPrimary)
+                            }
+                        }
+                        .accessibilityHint("Opens bot management")
+                    } else {
+                        LabeledContent("Bot") {
+                            HStack(spacing: 8) {
+                                AvatarView(
+                                    seedId: host.botId,
+                                    name: host.botName,
+                                    size: 24,
+                                    imageURL: nil
+                                )
+                                Text(host.botName)
+                            }
+                        }
+                    }
                     LabeledContent("Agent type", value: host.agentType)
                     LabeledContent("MCP state", value: host.mcpConnectionState.replacingOccurrences(of: "_", with: " "))
                     if let version = host.connectorVersion, !version.isEmpty {
@@ -575,20 +612,12 @@ private struct HostDetailView: View {
                         Text("Host ID")
                     }
                 }
-
-                if let linkedBot {
-                    Section {
-                        Button("Manage \(linkedBot.name)") {
-                            onManageBot(linkedBot)
-                        }
-                    }
-                }
             }
             .navigationTitle(host.deviceName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    CheersContentActionButton(action: .done) { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    CheersContentActionButton(action: .dismiss) { dismiss() }
                 }
             }
         }

@@ -498,13 +498,12 @@ private struct CheersDestructiveConfirmModifier<Item>: ViewModifier {
     let onConfirm: (Item) -> Void
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(
+        content.alert(
             title,
             isPresented: Binding(
                 get: { item != nil },
                 set: { if !$0 { item = nil } }
-            ),
-            titleVisibility: .visible
+            )
         ) {
             Button(actionTitle, role: .destructive) {
                 guard let current = item else { return }
@@ -551,6 +550,121 @@ extension View {
             isPresented: isPresented,
             prompt: prompt
         ))
+    }
+
+    /// Triggers `action` when the user swipes inward from the right screen edge.
+    func onRightEdgeSwipe(action: @escaping () -> Void) -> some View {
+        onEdgeSwipe(.right, action: action)
+    }
+
+    /// Triggers `action` when the user swipes inward from `edge` (`.left` or `.right`).
+    func onEdgeSwipe(_ edge: UIRectEdge, action: @escaping () -> Void) -> some View {
+        background(EdgeSwipeHost(edge: edge, action: action))
+    }
+}
+
+private struct EdgeSwipeHost: UIViewControllerRepresentable {
+    let edge: UIRectEdge
+    let action: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(edge: edge, action: action)
+    }
+
+    func makeUIViewController(context: Context) -> HostViewController {
+        let controller = HostViewController()
+        controller.coordinator = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: HostViewController, context: Context) {
+        context.coordinator.edge = edge
+        context.coordinator.action = action
+        uiViewController.coordinator = context.coordinator
+        uiViewController.attachIfNeeded(edge: edge)
+    }
+
+    static func dismantleUIViewController(_ uiViewController: HostViewController, coordinator: Coordinator) {
+        uiViewController.detach()
+    }
+
+    final class HostViewController: UIViewController {
+        weak var coordinator: Coordinator?
+        private weak var attachedView: UIView?
+        private var recognizer: UIScreenEdgePanGestureRecognizer?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            if let edge = coordinator?.edge {
+                attachIfNeeded(edge: edge)
+            }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            detach()
+        }
+
+        func attachIfNeeded(edge: UIRectEdge) {
+            guard let targetView = view.window else { return }
+            if attachedView === targetView, let recognizer, recognizer.edges == edge { return }
+            detach()
+            let gesture = UIScreenEdgePanGestureRecognizer(
+                target: coordinator,
+                action: #selector(Coordinator.handlePan(_:))
+            )
+            gesture.edges = edge
+            gesture.cancelsTouchesInView = false
+            gesture.delegate = coordinator
+            targetView.addGestureRecognizer(gesture)
+            attachedView = targetView
+            recognizer = gesture
+        }
+
+        func detach() {
+            if let recognizer, let attachedView {
+                attachedView.removeGestureRecognizer(recognizer)
+            }
+            recognizer = nil
+            attachedView = nil
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var edge: UIRectEdge
+        var action: () -> Void
+        private var didTrigger = false
+
+        init(edge: UIRectEdge, action: @escaping () -> Void) {
+            self.edge = edge
+            self.action = action
+        }
+
+        @objc func handlePan(_ recognizer: UIScreenEdgePanGestureRecognizer) {
+            switch recognizer.state {
+            case .began:
+                didTrigger = false
+            case .changed:
+                guard !didTrigger, let view = recognizer.view else { return }
+                let dx = recognizer.translation(in: view).x
+                let crossed = edge == .left ? dx > 36 : dx < -36
+                guard crossed else { return }
+                didTrigger = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                action()
+            case .ended, .cancelled, .failed:
+                didTrigger = false
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
     }
 }
 

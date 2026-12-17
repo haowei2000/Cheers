@@ -38,23 +38,36 @@ struct LoginView: View {
     private enum FactorMethod: String { case code, password }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Theme.space5) {
-                header
-                if factorChallenge != nil {
-                    factorCard
-                } else {
-                    card
+        GeometryReader { geo in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: dynamicTypeSize.isAccessibilitySize ? 16 : 36)
+
+                    VStack(spacing: Theme.space5) {
+                        header
+                        if factorChallenge != nil {
+                            factorCard
+                        } else {
+                            card
+                        }
+                    }
+                    .frame(maxWidth: 380)
+
+                    Spacer(minLength: 28)
+
+                    if factorChallenge == nil {
+                        bottomFooter
+                    } else {
+                        legalLinks
+                    }
                 }
-                legalLinks
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: geo.size.height)
             }
-            .padding(.horizontal, 24)
-            .padding(.top, dynamicTypeSize.isAccessibilitySize ? 24 : 48)
-            .padding(.bottom, Theme.space5)
-            .frame(maxWidth: 420)
-            .frame(maxWidth: .infinity)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(Theme.bgApp)
         .sheet(isPresented: $showingRegistration) {
             RegisterView(
@@ -82,19 +95,22 @@ struct LoginView: View {
             Image("CheersBrandIcon")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 64, height: 64)
+                .frame(width: 56, height: 56)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityHidden(true)
 
-            Text(factorChallenge == nil ? "Welcome to Cheers" : "Verify your identity")
-                .font(Theme.displayFont(for: factorChallenge == nil ? "Welcome to Cheers" : "Verify your identity"))
+            Text(factorChallenge == nil ? "Cheers" : "Verify your identity")
+                .font(Theme.displayFont(for: factorChallenge == nil ? "Cheers" : "Verify your identity"))
                 .tracking(-0.4)
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
 
-            Text(factorChallenge == nil ? "Sign in to continue to your workspace." : "Complete two-factor verification to continue.")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textMuted)
-                .multilineTextAlignment(.center)
+            if factorChallenge != nil {
+                Text("Complete two-factor verification to continue.")
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textMuted)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 
@@ -153,10 +169,11 @@ struct LoginView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: Theme.hitMin)
-                .background(canSubmit ? Theme.accent : Theme.accent.opacity(0.5))
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                .background(canSubmit ? Theme.accent : Theme.accent.opacity(0.35))
+                .foregroundStyle(.white.opacity(canSubmit ? 1 : 0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+            .buttonStyle(.plain)
             .disabled(!canSubmit || isBusy)
 
             if showsAlternateSignIn {
@@ -198,24 +215,6 @@ struct LoginView: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-
-            Button {
-                focusedField = nil
-                showingRegistration = true
-            } label: {
-                Text("New to Cheers? Create an account")
-                    .font(.subheadline.weight(.medium))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Theme.accentHover)
-            .accessibilityHint(
-                registrationEnabled
-                    ? "Opens account registration"
-                    : "An invitation is required on this server"
-            )
-
-            serverSettings
         }
     }
 
@@ -297,23 +296,43 @@ struct LoginView: View {
         !capabilityLoaded || capabilityError != nil || appleEnabled || googleEnabled || githubEnabled
     }
 
-    private var serverSettings: some View {
+    private var bottomFooter: some View {
         let identity = ServerIdentity.resolve(server)
-        return VStack(spacing: Theme.space3) {
+        return VStack(spacing: 8) {
+            if showAdvancedServer {
+                VStack(alignment: .leading, spacing: Theme.space2) {
+                    field("Server URL", text: $server, placeholder: AppModel.defaultServerURL, field: .server)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                    if identity.kind == .custom {
+                        Label("Accounts and data on this server may differ from Cheers Cloud.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(Theme.warning)
+                    }
+                }
+                .frame(maxWidth: 380)
+                .padding(.bottom, 4)
+                .transition(.opacity)
+            }
+
             Button {
-                showAdvancedServer.toggle()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showAdvancedServer.toggle()
+                }
             } label: {
-                HStack(spacing: Theme.space2) {
+                HStack(spacing: 5) {
                     Image(systemName: "network")
                         .accessibilityHidden(true)
-                    Text("Server")
-                    Text("·")
-                    Text(identity.title)
+                    Text("Server · \(identity.title)")
                         .lineLimit(1)
+                    Image(systemName: showAdvancedServer ? "chevron.up" : "chevron.down")
+                        .font(.caption2)
+                        .accessibilityHidden(true)
                 }
                 .font(.caption)
-                .foregroundStyle(Theme.textMuted)
-                .frame(maxWidth: .infinity, minHeight: Theme.hitMin)
+                .foregroundStyle(identity.kind == .custom ? Theme.warning : Theme.textMuted)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -321,21 +340,27 @@ struct LoginView: View {
             .accessibilityLabel("Server, \(identity.title)")
             .accessibilityHint(showAdvancedServer ? "Hides server settings" : "Shows server settings")
 
-            if showAdvancedServer {
-                VStack(alignment: .leading, spacing: Theme.space3) {
-                field("Server URL", text: $server, placeholder: AppModel.defaultServerURL, field: .server)
-                    .keyboardType(.URL)
-                    .textContentType(.URL)
-                if identity.kind == .custom {
-                    Label("Accounts and data on this server may differ from Cheers Cloud.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.warning)
+            HStack(spacing: 8) {
+                Button("Create account") {
+                    focusedField = nil
+                    showingRegistration = true
                 }
-                }
-                .transition(.opacity)
+                .buttonStyle(.plain)
+                .accessibilityHint(
+                    registrationEnabled
+                        ? "Opens account registration"
+                        : "An invitation is required on this server"
+                )
+
+                Text("·").accessibilityHidden(true)
+                Link("Privacy", destination: AppModel.privacyPolicyURL)
+                Text("·").accessibilityHidden(true)
+                Link("Support", destination: AppModel.supportURL)
             }
+            .font(.caption)
+            .foregroundStyle(Theme.textMuted)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
     }
 
     private var factorCard: some View {
@@ -558,13 +583,13 @@ struct LoginView: View {
     }
 
     private var legalLinks: some View {
-        VStack(spacing: 6) {
-            Link("Privacy Policy", destination: AppModel.privacyPolicyURL)
+        HStack(spacing: 8) {
+            Link("Privacy", destination: AppModel.privacyPolicyURL)
+            Text("·").accessibilityHidden(true)
             Link("Support", destination: AppModel.supportURL)
         }
-        .font(.subheadline)
+        .font(.caption)
         .foregroundStyle(Theme.textMuted)
-        .multilineTextAlignment(.center)
     }
 
     private func submit() {

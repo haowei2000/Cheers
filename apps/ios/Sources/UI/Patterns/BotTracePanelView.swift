@@ -205,8 +205,8 @@ private struct TraceActivitySheet: View {
                 .navigationTitle(directGitStatus == nil ? "Message record" : "Git status")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
+                    ToolbarItem(placement: .cancellationAction) {
+                        CheersContentActionButton(action: .dismiss) { dismiss() }
                     }
                     if isRunning {
                         ToolbarItem(placement: .bottomBar) {

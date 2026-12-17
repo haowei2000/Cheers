@@ -57,22 +57,6 @@ struct TwoFactorSettingsView: View {
                 }
             }
             .task { await reload() }
-            .confirmationDialog(
-                "Forget this remembered device?",
-                isPresented: Binding(
-                    get: { deviceToForget != nil },
-                    set: { if !$0 { deviceToForget = nil } }
-                ),
-                presenting: deviceToForget
-            ) { device in
-                CheersConfirmationButton(title: "Forget \(device.deviceName ?? "device")", role: .destructive) {
-                    deviceToForget = nil
-                    Task { await forgetDevice(device) }
-                }
-                CheersConfirmationButton(title: "Cancel", role: .cancel) { deviceToForget = nil }
-            } message: { _ in
-                Text("This device will need the second verification step again.")
-            }
         }
     }
 
@@ -186,6 +170,22 @@ struct TwoFactorSettingsView: View {
                         Button("Forget", role: .destructive) {
                             deviceToForget = device
                         }
+                    }
+                    .confirmationDialog(
+                        "Forget this remembered device?",
+                        isPresented: Binding(
+                            get: { deviceToForget?.id == device.id },
+                            set: { if !$0 { deviceToForget = nil } }
+                        ),
+                        titleVisibility: .visible
+                    ) {
+                        CheersConfirmationButton(title: "Forget \(device.deviceName ?? "device")", role: .destructive) {
+                            deviceToForget = nil
+                            Task { await forgetDevice(device) }
+                        }
+                        CheersConfirmationButton(title: "Cancel", role: .cancel) { deviceToForget = nil }
+                    } message: {
+                        Text("This device will need the second verification step again.")
                     }
                 }
             }
