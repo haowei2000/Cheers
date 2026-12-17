@@ -166,10 +166,15 @@ jobs:
           test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "true"
           test -f "$APP_PATH/PrivacyInfo.xcprivacy"
           codesign -d --entitlements :- "$APP_PATH" > "$ENTITLEMENTS" 2>/dev/null
-          test "$(plutil -extract application-identifier raw "$ENTITLEMENTS")" = "$TEAM_ID.app.cheers.ios"
-          test "$(plutil -extract aps-environment raw "$ENTITLEMENTS")" = "production"
-          plutil -extract com.apple.developer.applesignin xml1 -o - "$ENTITLEMENTS" | grep -q '<string>Default</string>'
-          plutil -extract com.apple.developer.associated-domains xml1 -o - "$ENTITLEMENTS" | grep -q '<string>webcredentials:www.tocheers.com</string>'
+          python3 - "$ENTITLEMENTS" "$TEAM_ID" <<'PY'
+          import pathlib, plistlib, sys
+          ent = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
+          team_id = sys.argv[2]
+          assert ent["application-identifier"] == f"{team_id}.app.cheers.ios"
+          assert ent["aps-environment"] == "production"
+          assert "Default" in ent["com.apple.developer.applesignin"]
+          assert "webcredentials:www.tocheers.com" in ent["com.apple.developer.associated-domains"]
+          PY
 
       - name: Prepare App Store Connect API key
         env:
