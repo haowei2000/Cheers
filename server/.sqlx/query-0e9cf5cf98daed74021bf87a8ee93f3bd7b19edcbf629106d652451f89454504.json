@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE messages SET is_deleted = TRUE\n         WHERE msg_id = $1 AND is_deleted = FALSE\n         RETURNING channel_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0e9cf5cf98daed74021bf87a8ee93f3bd7b19edcbf629106d652451f89454504"
+}

@@ -8,7 +8,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::Row;
 
 use uuid::Uuid;
 
@@ -419,7 +418,7 @@ fn spawn_new_report_alerts(
     channel_id: Option<String>,
 ) {
     tokio::spawn(async move {
-        let admin_rows = sqlx::query(
+        let admin_ids = sqlx::query_scalar!(
             "SELECT user_id FROM users
              WHERE role IN ('admin', 'system_admin')
                AND is_deleted = FALSE
@@ -427,7 +426,7 @@ fn spawn_new_report_alerts(
         )
         .fetch_all(&state.db)
         .await;
-        if let Ok(rows) = admin_rows {
+        if let Ok(ids) = admin_ids {
             let payload = json!({
                 "kind": "safety_report",
                 "report_id": report_id,
@@ -435,15 +434,13 @@ fn spawn_new_report_alerts(
                 "target_type": target_type,
                 "status": "open",
             });
-            for row in rows {
-                if let Ok(admin_id) = row.try_get::<String, _>("user_id") {
-                    crate::api::notifications::broadcast_user_notification(
-                        &state,
-                        &admin_id,
-                        payload.clone(),
-                    )
-                    .await;
-                }
+            for admin_id in ids {
+                crate::api::notifications::broadcast_user_notification(
+                    &state,
+                    &admin_id,
+                    payload.clone(),
+                )
+                .await;
             }
         }
         if let Some(alert_email) = state.config.moderation_alert_email.as_deref() {
@@ -466,38 +463,36 @@ pub async fn list_reports(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&claims)?;
-    let rows = sqlx::query(
-        "SELECT r.report_id, r.reporter_id, r.target_type, r.target_id, r.channel_id,
+    let rows = sqlx::query!(
+        r#"SELECT r.report_id, r.reporter_id, r.target_type, r.target_id, r.channel_id,
                 r.reason, r.details, r.status, r.resolution, r.resolved_by,
                 r.created_at, r.resolved_at,
-                COALESCE(m.is_deleted, FALSE) AS target_deleted
+                COALESCE(m.is_deleted, FALSE) AS "target_deleted!"
          FROM content_reports r
          LEFT JOIN messages m
            ON r.target_type = 'message' AND r.target_id = m.msg_id
          ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END, r.created_at DESC
-         LIMIT 200",
+         LIMIT 200"#,
     )
     .fetch_all(&state.db)
     .await?;
     Ok(Json(Value::Array(
         rows.into_iter()
             .map(|r| {
-                let created_at: chrono::DateTime<chrono::Utc> = r.get("created_at");
-                let resolved_at: Option<chrono::DateTime<chrono::Utc>> = r.get("resolved_at");
                 json!({
-                    "report_id": r.get::<String, _>("report_id"),
-                    "reporter_id": r.get::<String, _>("reporter_id"),
-                    "target_type": r.get::<String, _>("target_type"),
-                    "target_id": r.get::<String, _>("target_id"),
-                    "channel_id": r.get::<Option<String>, _>("channel_id"),
-                    "reason": r.get::<String, _>("reason"),
-                    "details": r.get::<Option<String>, _>("details"),
-                    "status": r.get::<String, _>("status"),
-                    "resolution": r.get::<Option<String>, _>("resolution"),
-                    "resolved_by": r.get::<Option<String>, _>("resolved_by"),
-                    "target_deleted": r.get::<bool, _>("target_deleted"),
-                    "created_at": Some(created_at),
-                    "resolved_at": resolved_at,
+                    "report_id": r.report_id,
+                    "reporter_id": r.reporter_id,
+                    "target_type": r.target_type,
+                    "target_id": r.target_id,
+                    "channel_id": r.channel_id,
+                    "reason": r.reason,
+                    "details": r.details,
+                    "status": r.status,
+                    "resolution": r.resolution,
+                    "resolved_by": r.resolved_by,
+                    "target_deleted": r.target_deleted,
+                    "created_at": Some(r.created_at),
+                    "resolved_at": r.resolved_at,
                 })
             })
             .collect(),
@@ -523,20 +518,20 @@ pub async fn update_report(
     let resolved = matches!(body.status.as_str(), "resolved" | "dismissed");
     let has_resolution = body.resolution.is_some();
     let trimmed_resolution = normalize_resolution(body.resolution.as_deref());
-    let result = sqlx::query(
+    let result = sqlx::query!(
         "UPDATE content_reports
          SET status = $2,
              resolution = CASE WHEN $3 THEN $4 ELSE resolution END,
              resolved_by = CASE WHEN $5 THEN $6 ELSE NULL END,
              resolved_at = CASE WHEN $5 THEN NOW() ELSE NULL END
          WHERE report_id = $1",
+        &report_id,
+        &body.status,
+        has_resolution,
+        trimmed_resolution,
+        resolved,
+        &claims.sub,
     )
-    .bind(&report_id)
-    .bind(&body.status)
-    .bind(has_resolution)
-    .bind(trimmed_resolution)
-    .bind(resolved)
-    .bind(&claims.sub)
     .execute(&state.db)
     .await?;
     if result.rows_affected() == 0 {
@@ -557,38 +552,36 @@ pub async fn delete_reported_message(
     Path(report_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&claims)?;
-    let report = sqlx::query(
+    let report = sqlx::query!(
         "SELECT target_type, target_id FROM content_reports WHERE report_id = $1",
+        &report_id,
     )
-    .bind(&report_id)
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let target_type: String = report.get("target_type");
-    if target_type != "message" {
+    if report.target_type != "message" {
         return Err(AppError::BadRequest(
             "report target is not a message".into(),
         ));
     }
-    let target_id: String = report.get("target_id");
+    let target_id = report.target_id;
 
-    let deleted_row = sqlx::query(
+    let deleted_row = sqlx::query!(
         "UPDATE messages SET is_deleted = TRUE
          WHERE msg_id = $1 AND is_deleted = FALSE
          RETURNING channel_id",
+        &target_id,
     )
-    .bind(&target_id)
     .fetch_optional(&state.db)
     .await?;
 
     if let Some(row) = deleted_row {
-        let channel_id: String = row.get("channel_id");
-        if let Ok(channel_uuid) = Uuid::parse_str(&channel_id) {
+        if let Ok(channel_uuid) = Uuid::parse_str(&row.channel_id) {
             let frame = WireFrame::channel(
                 channel_uuid,
                 "message_deleted",
-                json!({ "msg_id": target_id, "channel_id": channel_id }),
+                json!({ "msg_id": target_id, "channel_id": row.channel_id }),
             );
             state.fanout.broadcast_channel(channel_uuid, frame).await;
         }
@@ -596,21 +589,22 @@ pub async fn delete_reported_message(
             "deleted": true,
             "already_deleted": false,
             "msg_id": target_id,
-            "channel_id": channel_id,
+            "channel_id": row.channel_id,
         })));
     }
 
-    let existing = sqlx::query("SELECT channel_id, is_deleted FROM messages WHERE msg_id = $1")
-        .bind(&target_id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or(AppError::NotFound)?;
-    let channel_id: String = existing.get("channel_id");
+    let existing = sqlx::query!(
+        "SELECT channel_id FROM messages WHERE msg_id = $1",
+        &target_id,
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(AppError::NotFound)?;
     Ok(Json(json!({
         "deleted": true,
         "already_deleted": true,
         "msg_id": target_id,
-        "channel_id": channel_id,
+        "channel_id": existing.channel_id,
     })))
 }
 
