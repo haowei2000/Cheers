@@ -63,12 +63,12 @@ SDK, or new provider is added, update both the App Privacy questionnaire and
 ### Export compliance
 
 The current submitted client uses HTTPS/WSS, Apple Keychain, and linked
-LiveKit/WebRTC transport/media cryptography. LiveKit E2EE is not enabled and no
-proprietary protocol is configured, but Apple explicitly includes linked
-third-party libraries in the determination and does not make “industry
-standard” synonymous with “automatically exempt.” Until App Store Connect has
-accepted the determination for the intended TestFlight territories,
-`Info.plist` conservatively declares `ITSAppUsesNonExemptEncryption = YES`.
+LiveKit/WebRTC standard transport/media cryptography. LiveKit E2EE is not
+enabled and no proprietary protocol is configured. App Store Connect rejects
+`ITSAppUsesNonExemptEncryption = YES` unless an `ITSEncryptionExportComplianceCode`
+from approved App Encryption Documentation is also embedded in `Info.plist`, so
+`Info.plist` declares `ITSAppUsesNonExemptEncryption = NO` for standard-encryption
+exemption until any non-exempt encryption or French/CCATS filing is added.
 
 Before submitting the build, complete the App Store Connect encryption
 questionnaire and attach the resulting app encryption declaration to the beta

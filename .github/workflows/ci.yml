@@ -607,7 +607,7 @@ jobs:
           test -n "$(plutil -extract NSCameraUsageDescription raw "$APP_INFO")"
           test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$APP_INFO")"
           test -n "$(plutil -extract NSSpeechRecognitionUsageDescription raw "$APP_INFO")"
-          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "true"
+          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "false"
           plutil -lint Sources/PrivacyInfo.xcprivacy
           plutil -convert json -o - Sources/PrivacyInfo.xcprivacy \
             | python3 -c 'import json, sys; values={item["NSPrivacyCollectedDataType"] for item in json.load(sys.stdin)["NSPrivacyCollectedDataTypes"]}; required={"NSPrivacyCollectedDataTypePhotosorVideos", "NSPrivacyCollectedDataTypeAudioData", "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeOtherDiagnosticData", "NSPrivacyCollectedDataTypeOtherDataTypes"}; missing=required-values; assert not missing, f"missing privacy declarations: {sorted(missing)}"'

@@ -163,7 +163,7 @@ jobs:
           APP_INFO="$APP_PATH/Info.plist"
           ENTITLEMENTS="$RUNNER_TEMP/Cheers.entitlements.plist"
           test "$(plutil -extract CFBundleIdentifier raw "$APP_INFO")" = "app.cheers.ios"
-          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "true"
+          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "false"
           test -f "$APP_PATH/PrivacyInfo.xcprivacy"
           codesign -d --entitlements :- "$APP_PATH" > "$ENTITLEMENTS" 2>/dev/null
           python3 - "$ENTITLEMENTS" "$TEAM_ID" <<'PY'
@@ -193,12 +193,17 @@ jobs:
         run: |
           set -euo pipefail
           IPA_PATH="$RUNNER_TEMP/export/Cheers.ipa"
+          UPLOAD_LOG="$RUNNER_TEMP/altool-upload.log"
           xcrun altool \
             --upload-app \
             --type ios \
             --file "$IPA_PATH" \
             --apiKey "$ASC_KEY_ID" \
-            --apiIssuer "$ASC_ISSUER_ID"
+            --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$UPLOAD_LOG"
+          if grep -q "ERROR:" "$UPLOAD_LOG"; then
+            echo "::error::altool reported an upload validation error"
+            exit 1
+          fi
 
       - name: Cleanup signing material
         if: ${{ always() }}
