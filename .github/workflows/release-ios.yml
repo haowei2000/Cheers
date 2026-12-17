@@ -158,7 +158,7 @@ jobs:
         env:
           TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           APP_PATH="$RUNNER_TEMP/Cheers.xcarchive/Products/Applications/Cheers.app"
           APP_INFO="$APP_PATH/Info.plist"
           ENTITLEMENTS="$RUNNER_TEMP/Cheers.entitlements.plist"
