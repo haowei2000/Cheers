@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT report_id, reporter_id, target_type, target_id, channel_id, reason, details, status, resolution, created_at, resolved_at\n         FROM content_reports ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END, created_at DESC LIMIT 200",
+  "query": "SELECT r.report_id, r.reporter_id, r.target_type, r.target_id, r.channel_id,\n                r.reason, r.details, r.status, r.resolution, r.resolved_by,\n                r.created_at, r.resolved_at,\n                COALESCE(m.is_deleted, FALSE) AS \"target_deleted!\"\n         FROM content_reports r\n         LEFT JOIN messages m\n           ON r.target_type = 'message' AND r.target_id = m.msg_id\n         ORDER BY CASE r.status WHEN 'open' THEN 0 WHEN 'reviewing' THEN 1 ELSE 2 END, r.created_at DESC\n         LIMIT 200",
   "describe": {
     "columns": [
       {
@@ -50,13 +50,23 @@
       },
       {
         "ordinal": 9,
+        "name": "resolved_by",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "resolved_at",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "target_deleted!",
+        "type_info": "Bool"
       }
     ],
     "parameters": {
@@ -72,9 +82,11 @@
       true,
       false,
       true,
+      true,
       false,
-      true
+      true,
+      null
     ]
   },
-  "hash": "425b1cbcfdeaefa9f03de7b88a3a4ac2bcca5d7bbf1cab583e415d14e5d78c58"
+  "hash": "56d24f8143fb72045e8579a5ddf37abbf0dc34db0b8c01d33dbf1e88e78c8c95"
 }

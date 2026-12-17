@@ -97,6 +97,17 @@ pub async fn create_message(
     if params.content.trim().is_empty() {
         return Err(AppError::BadRequest("content cannot be empty".into()));
     }
+    if let Some(category) = super::content_moderation::classify_text(&params.content) {
+        tracing::warn!(
+            user_id = %params.user_id,
+            channel_id = %params.channel_id,
+            category = category.as_str(),
+            "message rejected by content safety policy"
+        );
+        return Err(AppError::BadRequest(
+            super::content_moderation::user_message().into(),
+        ));
+    }
     if let Some(event) = params
         .context_bundle
         .as_ref()

@@ -364,6 +364,18 @@ pub async fn handle_create(
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    if let Some(category) = crate::domain::content_moderation::classify_text(&content) {
+        tracing::warn!(
+            bot_id = %principal.principal_id,
+            channel_id = %channel_id,
+            category = category.as_str(),
+            "bot message rejected by content safety policy"
+        );
+        return Err(super::resource_error(
+            "CONTENT_BLOCKED",
+            crate::domain::content_moderation::user_message(),
+        ));
+    }
     let content_data = match params.get("cards_json") {
         Some(Value::String(raw)) => {
             if content.trim().is_empty() {

@@ -537,24 +537,45 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
 
-      - name: Select available iPhone simulator
+      - name: Select available iPhone and iPad simulators
         id: ios-simulator
         run: |
-          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data=json.load(sys.stdin); print(next(device["udid"] for devices in data["devices"].values() for device in devices if "iPhone" in device.get("deviceTypeIdentifier", "") and device.get("isAvailable", False)))')"
-          test -n "$DEVICE_ID"
-          echo "id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
+          IPHONE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data=json.load(sys.stdin); print(next(device["udid"] for devices in data["devices"].values() for device in devices if "iPhone" in device.get("deviceTypeIdentifier", "") and device.get("isAvailable", False)))')"
+          IPAD_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data=json.load(sys.stdin); print(next(device["udid"] for devices in data["devices"].values() for device in devices if "iPad" in device.get("deviceTypeIdentifier", "") and device.get("isAvailable", False)))')"
+          test -n "$IPHONE_ID"
+          test -n "$IPAD_ID"
+          echo "iphone_id=$IPHONE_ID" >> "$GITHUB_OUTPUT"
+          echo "ipad_id=$IPAD_ID" >> "$GITHUB_OUTPUT"
 
       - name: Test (unit and accessibility UI)
         run: |
           xcodebuild \
             -project Cheers.xcodeproj \
             -scheme Cheers \
-            -destination "id=${{ steps.ios-simulator.outputs.id }}" \
+            -destination "id=${{ steps.ios-simulator.outputs.iphone_id }}" \
             -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
+            CODE_SIGNING_ALLOWED=NO \
+            test-without-building
+
+      # The target declares iPhone + iPad support. Run the accessibility UI
+      # bundle on a real iPad simulator so a phone-only layout cannot reach
+      # TestFlight merely because the generic simulator build compiled.
+      - name: Test iPad accessibility UI
+        run: |
+          xcodebuild \
+            -project Cheers.xcodeproj \
+            -scheme Cheers \
+            -destination "id=${{ steps.ios-simulator.outputs.ipad_id }}" \
+            -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -maximum-test-execution-time-allowance 120 \
+            -only-testing:CheersUITests \
             CODE_SIGNING_ALLOWED=NO \
             test-without-building
 
@@ -586,6 +607,7 @@ jobs:
           test -n "$(plutil -extract NSCameraUsageDescription raw "$APP_INFO")"
           test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$APP_INFO")"
           test -n "$(plutil -extract NSSpeechRecognitionUsageDescription raw "$APP_INFO")"
+          test "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$APP_INFO")" = "true"
           plutil -lint Sources/PrivacyInfo.xcprivacy
           plutil -convert json -o - Sources/PrivacyInfo.xcprivacy \
-            | python3 -c 'import json, sys; values={item["NSPrivacyCollectedDataType"] for item in json.load(sys.stdin)["NSPrivacyCollectedDataTypes"]}; required={"NSPrivacyCollectedDataTypePhotosorVideos", "NSPrivacyCollectedDataTypeAudioData", "NSPrivacyCollectedDataTypeOtherUserContent"}; missing=required-values; assert not missing, f"missing privacy declarations: {sorted(missing)}"'
+            | python3 -c 'import json, sys; values={item["NSPrivacyCollectedDataType"] for item in json.load(sys.stdin)["NSPrivacyCollectedDataTypes"]}; required={"NSPrivacyCollectedDataTypePhotosorVideos", "NSPrivacyCollectedDataTypeAudioData", "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeOtherDiagnosticData", "NSPrivacyCollectedDataTypeOtherDataTypes"}; missing=required-values; assert not missing, f"missing privacy declarations: {sorted(missing)}"'

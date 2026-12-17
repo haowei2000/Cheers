@@ -7,6 +7,7 @@
 ## 文档
 
 - [RustFS 问题复盘](rustfs-issues-analysis.md) / [中文](rustfs-issues-analysis.zh-CN.md)
+- [内容审核运行手册（英文）](CONTENT_MODERATION.md)
 
 ## 返回入口
 
