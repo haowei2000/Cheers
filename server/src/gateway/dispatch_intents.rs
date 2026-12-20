@@ -570,7 +570,7 @@ pub(crate) async fn authorize_locked(
                 return Ok(false);
             }
             let author = sqlx::query!(
-                "SELECT is_disabled FROM bot_accounts WHERE bot_id=$1 FOR SHARE",
+                "SELECT is_disabled FROM bots WHERE bot_id=$1 FOR SHARE",
                 author_id.to_string()
             )
             .fetch_optional(&mut **tx)

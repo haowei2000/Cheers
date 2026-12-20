@@ -11,7 +11,7 @@ pub const MIN_PASSWORD_CHARS: usize = 12;
 pub const BOT_TOKEN_PREFIX: &str = "agb_";
 
 /// 对 botToken 做 SHA-256，返回小写 hex 字符串。
-/// bot_accounts.bot_token_hash 列存的就是这个值。
+/// bots.bot_token_hash 列存的就是这个值。
 pub fn hash_bot_token(token: &str) -> String {
     sha256_hex(token)
 }

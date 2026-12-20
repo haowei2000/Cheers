@@ -136,7 +136,7 @@ impl Fixture {
         let id = Uuid::new_v4();
         let host = Uuid::new_v4();
         let credential = server::infra::crypto::generate_host_credential();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(id.to_string())
             .bind(format!("acceptance-{id}"))
             .bind(self.user.to_string())
@@ -1116,7 +1116,7 @@ async fn error_results_require_capability_authorization_and_keep_their_kind_duri
     db: PgPool,
 ) {
     let fixture = Fixture::start(&db).await;
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(&db).await.unwrap();
     let mut bridge = fixture.bridge(true).await;
     let task = fixture.dispatch(&mut bridge.control).await;
@@ -1154,7 +1154,7 @@ async fn error_results_require_capability_authorization_and_keep_their_kind_duri
 
     // Disabling the opt-in capability requirement takes effect on a newly
     // authenticated connection; the original granted execution stays the owner.
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','false') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','false') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(&db).await.unwrap();
     drop(bridge);
     let mut reconnected = fixture.bridge(true).await;
@@ -1518,7 +1518,7 @@ async fn a_valid_signed_error_with_mentions_commits_without_admitting_child_work
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use ed25519_dalek::{Keypair, PublicKey, SecretKey, Signer};
     let fixture = Fixture::start(&db).await;
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(&db).await.unwrap();
     let child = fixture.seed_bot(&db).await;
     let mut child_control = fixture.socket(&child, "control").await;
@@ -2032,7 +2032,7 @@ async fn signed_stream(
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use ed25519_dalek::{Keypair, PublicKey, SecretKey};
     let fixture = Fixture::start(db).await;
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(db).await.unwrap();
     let mut bridge = fixture.bridge(true).await;
     let task = fixture.dispatch(&mut bridge.control).await;

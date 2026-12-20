@@ -453,7 +453,7 @@ async fn handle_control_frame(
                 let caps_str = serde_json::to_string(&caps.unwrap_or(Value::Null))
                     .unwrap_or_else(|_| "null".into());
                 let result = sqlx::query!(
-                    "UPDATE bot_accounts
+                    "UPDATE bots
                      SET binding_config = COALESCE(binding_config, '{}'::jsonb)
                          || jsonb_build_object(
                              'connector_control',
@@ -536,7 +536,7 @@ async fn handle_control_frame(
                 serde_json::to_string(&Value::Object(incoming)).unwrap_or_else(|_| "{}".into());
             let v_str = v.to_string();
             let result = sqlx::query!(
-                "UPDATE bot_accounts SET binding_config = jsonb_set(
+                "UPDATE bots SET binding_config = jsonb_set(
                      jsonb_set(
                          COALESCE(binding_config, '{}'::jsonb),
                          '{connector_control}',
@@ -576,7 +576,7 @@ async fn handle_control_frame(
             }
             let payload_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
             let result = sqlx::query!(
-                "UPDATE bot_accounts
+                "UPDATE bots
                  SET binding_config = COALESCE(binding_config, '{}'::jsonb)
                      || jsonb_build_object(
                          'connector_control',
@@ -2020,7 +2020,7 @@ fn spawn_bot_mention_pushes(state: &AppState, bot_id: Uuid, msg_id: Uuid) {
             return;
         }
         let sender_name: Option<String> = sqlx::query_scalar!(
-            r#"SELECT COALESCE(display_name, username) AS "value!" FROM bot_accounts WHERE bot_id = $1"#,
+            r#"SELECT COALESCE(display_name, username) AS "value!" FROM bots WHERE bot_id = $1"#,
             bot_id.to_string(),
         )
         .fetch_optional(&state.db)
@@ -3141,7 +3141,7 @@ async fn resolve_host(
                     b.binding_config, b.created_by
              FROM hosts h
              JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+             JOIN bots b ON b.bot_id = bhb.bot_id
              WHERE h.credential_hash = $1
              ORDER BY CASE WHEN bhb.status = 'active' THEN 0 ELSE 1 END, bhb.updated_at DESC
              LIMIT 1",

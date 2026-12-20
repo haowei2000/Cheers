@@ -65,7 +65,7 @@ async fn interactive_http_rejects_forged_stale_requests_and_replays_accepted_rec
     .await;
     let channel: Uuid = ch["channel_id"].as_str().unwrap().parse().unwrap();
     let bot = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor) VALUES($1,$2,FALSE)")
+    sqlx::query("INSERT INTO bots(bot_id,username,external_processor) VALUES($1,$2,FALSE)")
         .bind(bot.to_string())
         .bind(format!("interactive-{bot}"))
         .execute(&db)
@@ -260,7 +260,7 @@ async fn interactive_http_validates_tsx_canvas_actions(db: PgPool) {
     .await;
     let channel: Uuid = ch["channel_id"].as_str().unwrap().parse().unwrap();
     let bot = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor) VALUES($1,$2,FALSE)")
+    sqlx::query("INSERT INTO bots(bot_id,username,external_processor) VALUES($1,$2,FALSE)")
         .bind(bot.to_string())
         .bind(format!("tsx-bot-{bot}"))
         .execute(&db)

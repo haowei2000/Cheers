@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bots SET\n            status_text = $2,\n            status_emoji = $3,\n            description = CASE WHEN $4 THEN $5 ELSE description END,\n            status_updated_at = NOW(),\n            status_last_auto_update_at = NOW()\n         WHERE bot_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Varchar",
+        "Varchar",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "790604672aee0a7dfe5b531cc99abfbe11aa655f0ccdd0a20d7830b47b286148"
+}

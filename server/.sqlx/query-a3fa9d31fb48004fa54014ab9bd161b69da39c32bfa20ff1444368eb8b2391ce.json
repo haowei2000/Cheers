@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.host_id, i.device_name, b.bot_id, b.display_name, b.username,\n                    c.channel_id AS \"channel_id?\", c.name AS \"channel_name?\"\n             FROM connector_hosts i JOIN bots b ON b.bot_id = i.bot_id\n             LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'\n             LEFT JOIN channels c ON c.channel_id=bm.channel_id\n             WHERE i.status = 'active' AND i.revoked_at IS NULL AND b.is_disabled = FALSE\n             ORDER BY b.username, i.device_name, c.name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "device_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "channel_id?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "channel_name?",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a3fa9d31fb48004fa54014ab9bd161b69da39c32bfa20ff1444368eb8b2391ce"
+}

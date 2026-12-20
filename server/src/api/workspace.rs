@@ -600,7 +600,7 @@ pub async fn list_workspace_bots(
         sqlx::query_as(
             "SELECT b.bot_id, b.username, b.display_name, uh.device_name, uh.host_id
              FROM channel_memberships m
-             JOIN bot_accounts b ON b.bot_id = m.member_id
+             JOIN bots b ON b.bot_id = m.member_id
              LEFT JOIN bot_host_bindings bhb
                     ON bhb.bot_id = b.bot_id
                    AND bhb.status = 'active'

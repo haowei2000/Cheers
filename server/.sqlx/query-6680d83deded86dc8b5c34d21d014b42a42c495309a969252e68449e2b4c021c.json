@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(SELECT 1 AS present FROM connector_hosts i JOIN bots b ON b.bot_id=i.bot_id\n             WHERE i.host_id=$1 AND i.status='active' AND i.revoked_at IS NULL AND b.is_disabled=FALSE) AS \"value!\" ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6680d83deded86dc8b5c34d21d014b42a42c495309a969252e68449e2b4c021c"
+}

@@ -1,7 +1,7 @@
 //! Scheduled bot self-status refresh (audit item 6).
 //!
 //! A bot's owner can opt it into periodic self-status updates
-//! (`bot_accounts.status_auto_update = true`, every
+//! (`bots.status_auto_update = true`, every
 //! `status_update_interval_minutes`). The UI exposes this toggle, but nothing on
 //! the backend ever acted on it — the loop was a dormant no-op. This module is
 //! that loop.
@@ -54,7 +54,7 @@ async fn tick(state: &AppState) -> Result<(), sqlx::Error> {
     // its interval has elapsed. GREATEST(..,1) floors a null/0 interval at 1 min
     // so a misconfigured bot can't be prompted every single tick.
     let due: Vec<(String, String)> = sqlx::query!(
-        r#"SELECT bot_id, created_by AS "created_by!" FROM bot_accounts
+        r#"SELECT bot_id, created_by AS "created_by!" FROM bots
          WHERE status_auto_update = TRUE
            AND is_disabled = FALSE
            AND created_by IS NOT NULL
@@ -127,7 +127,7 @@ async fn prompt_one(state: &AppState, bot_id: &str, owner: &str) -> anyhow::Resu
     }
 
     let configured: Option<String> = sqlx::query_scalar!(
-        "SELECT status_update_prompt FROM bot_accounts WHERE bot_id = $1",
+        "SELECT status_update_prompt FROM bots WHERE bot_id = $1",
         bot_id,
     )
     .fetch_optional(&state.db)
@@ -163,7 +163,7 @@ async fn prompt_one(state: &AppState, bot_id: &str, owner: &str) -> anyhow::Resu
     // tick — the clock resets on the post, not on the agent's reply. A bot that
     // does answer will bump this again via persist_bot_self_status.
     sqlx::query!(
-        "UPDATE bot_accounts SET status_last_auto_update_at = NOW() WHERE bot_id = $1",
+        "UPDATE bots SET status_last_auto_update_at = NOW() WHERE bot_id = $1",
         bot_id,
     )
     .execute(&state.db)

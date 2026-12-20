@@ -217,7 +217,7 @@ async fn ensure_bot_consents_with_connection(
     let rows = sqlx::query!(
         "SELECT b.bot_id, COALESCE(b.display_name,b.username) AS bot_name, b.processor_name,
                 b.processor_privacy_url, b.processor_data_use, b.processor_policy_version
-         FROM channel_memberships m JOIN bot_accounts b ON b.bot_id = m.member_id
+         FROM channel_memberships m JOIN bots b ON b.bot_id = m.member_id
          WHERE m.channel_id = $1 AND m.member_type = 'bot' AND b.external_processor = TRUE",
         channel_id.to_string(),
     )

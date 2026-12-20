@@ -193,7 +193,7 @@ pub async fn list_hosts_all(
                 uh.mcp_connected_at, uh.mcp_last_seen_at
          FROM hosts uh
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
-         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)
            AND NOT (uh.status = 'pending' AND COALESCE(bhb.revoked_at, uh.revoked_at) IS NOT NULL)
          ORDER BY uh.created_at DESC",
@@ -268,7 +268,7 @@ pub async fn list_audit_all(
     // Every filter is applied inside each source so the per-source cap stays exact.
     let rows = sqlx::query!(
         r#"WITH visible AS (
-           SELECT bot_id FROM bot_accounts
+           SELECT bot_id FROM bots
            WHERE ($1 OR created_by = $2) AND ($4::text IS NULL OR bot_id = $4)
          )
          SELECT source AS "source?", event_id AS "event_id?", event_type AS "event_type?",
@@ -279,7 +279,7 @@ pub async fn list_audit_all(
                    a.bot_id, a.host_id, a.actor_id, a.detail, a.created_at
             FROM audit_bot_management a
             WHERE ($1 OR a.actor_id = $2 OR EXISTS (
-                    SELECT 1 AS present FROM bot_accounts b
+                    SELECT 1 AS present FROM bots b
                     WHERE b.bot_id = a.bot_id AND b.created_by = $2))
               AND ($3::timestamptz IS NULL OR a.created_at < $3)
               AND ($4::text IS NULL OR a.bot_id = $4)
@@ -436,7 +436,7 @@ async fn build_fleet(
         let catalog = sqlx::query!(
             "SELECT b.bot_id, COALESCE(b.display_name, b.username) AS bot_name,
                     b.username, b.created_by, b.is_disabled, b.status_text, b.status_emoji
-             FROM bot_accounts b
+             FROM bots b
              WHERE $2 OR b.created_by = $1 OR EXISTS (
                SELECT 1 AS present FROM channel_memberships bcm
                JOIN channel_memberships me ON me.channel_id = bcm.channel_id
@@ -453,7 +453,7 @@ async fn build_fleet(
             "SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS count
              FROM bot_host_bindings bhb
              JOIN hosts uh ON uh.host_id = bhb.host_id
-             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+             JOIN bots b ON b.bot_id = bhb.bot_id
              WHERE $2 OR uh.owner_user_id = $1 OR b.created_by = $1
              GROUP BY bhb.bot_id",
         )

@@ -262,7 +262,7 @@ pub async fn load_notifications(
                 b.display_name AS bot_name
          FROM friendships f
          JOIN users u ON u.user_id = f.user_id
-         LEFT JOIN bot_accounts b ON b.bot_id = f.friend_id
+         LEFT JOIN bots b ON b.bot_id = f.friend_id
          WHERE (f.friend_id = $1 OR (b.created_by = $1 AND b.friend_policy = 'require_approval'))
            AND f.status = 'pending'",
         user_id,
@@ -310,7 +310,7 @@ pub async fn load_notifications(
                 bci.cwd, bci.additional_dirs, bci.invited_at::text AS created_at
          FROM bot_channel_invites bci
          JOIN channels c ON c.channel_id = bci.channel_id
-         JOIN bot_accounts b ON b.bot_id = bci.bot_id
+         JOIN bots b ON b.bot_id = bci.bot_id
          LEFT JOIN users iu ON iu.user_id = bci.invited_by
          WHERE bci.owner_user_id = $1",
         user_id,

@@ -547,7 +547,7 @@ async fn ensure_bot_owner_or_admin(
     claims: &Claims,
 ) -> Result<(), AppError> {
     let row = sqlx::query!(
-        "SELECT created_by FROM bot_accounts WHERE bot_id = $1",
+        "SELECT created_by FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)

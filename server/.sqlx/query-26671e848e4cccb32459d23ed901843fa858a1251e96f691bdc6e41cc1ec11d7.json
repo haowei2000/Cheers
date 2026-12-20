@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.bot_id FROM channel_memberships m JOIN bots b ON b.bot_id=m.member_id\n             WHERE m.channel_id=$1 AND m.member_type='bot' AND m.member_id=$2\n               AND m.role IN ('owner','admin','member') AND b.is_disabled=FALSE FOR SHARE OF m,b",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "26671e848e4cccb32459d23ed901843fa858a1251e96f691bdc6e41cc1ec11d7"
+}

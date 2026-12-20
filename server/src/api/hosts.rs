@@ -49,7 +49,7 @@ pub async fn list_my_hosts(
                 ba.username, ba.display_name, ba.avatar_url
          FROM bot_host_bindings b
          JOIN hosts h ON h.host_id = b.host_id
-         JOIN bot_accounts ba ON ba.bot_id = b.bot_id
+         JOIN bots ba ON ba.bot_id = b.bot_id
          WHERE h.owner_user_id = $1
            AND h.revoked_at IS NULL
            AND b.revoked_at IS NULL

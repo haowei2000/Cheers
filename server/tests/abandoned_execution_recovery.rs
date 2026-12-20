@@ -117,7 +117,7 @@ impl Fixture {
             .bind(workspace.to_string()).bind(user.to_string()).execute(db).await.unwrap();
         sqlx::query("INSERT INTO channels(channel_id,workspace_id,name,next_seq) VALUES($1,$2,'abandoned',1)")
             .bind(channel.to_string()).bind(workspace.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_type,binding_config) VALUES($1,$2,$3,FALSE,'acp',$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_type,binding_config) VALUES($1,$2,$3,FALSE,'acp',$4)")
             .bind(bot.to_string()).bind(format!("abandoned-bot-{bot}")).bind(user.to_string())
             .bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
         for (member, kind) in [(user, "user"), (bot, "bot")] {

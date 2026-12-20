@@ -343,7 +343,7 @@ pub async fn redeem_host_pairing(
     )
     .await?;
     let bot_row = sqlx::query!(
-        "SELECT username FROM bot_accounts WHERE bot_id = $1",
+        "SELECT username FROM bots WHERE bot_id = $1",
         &bot_id,
     )
     .fetch_optional(&mut *tx)
@@ -456,7 +456,7 @@ pub async fn get_connector_config(
     let row = sqlx::query!(
         "SELECT username, status_auto_update, status_update_prompt,
                 status_update_interval_minutes
-         FROM bot_accounts WHERE bot_id = $1",
+         FROM bots WHERE bot_id = $1",
         &bot_id,
     )
     .fetch_optional(&state.db)

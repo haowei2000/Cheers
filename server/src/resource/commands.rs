@@ -28,7 +28,7 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
                     ba.binding_config #> '{connector_control,options,options,availableCommands}'
                 ) AS commands
          FROM channel_memberships cm
-         JOIN bot_accounts ba ON ba.bot_id = cm.member_id
+         JOIN bots ba ON ba.bot_id = cm.member_id
          LEFT JOIN bot_available_commands bac
                 ON bac.channel_id = cm.channel_id AND bac.bot_id = cm.member_id
          WHERE cm.channel_id = $1 AND cm.member_type = 'bot'

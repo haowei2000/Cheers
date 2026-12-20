@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bots SET is_disabled = TRUE WHERE created_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "92f19ce0ab52c6e6e05d854594083399902a5cae244a64d78fb6c7d0c7ca5ff0"
+}

@@ -44,7 +44,7 @@ async fn load_posture(
                     NULLIF(TRIM(b.bridge_provider), ''),
                     'generic'
                 ) AS agent_type
-         FROM bot_accounts b
+         FROM bots b
          WHERE b.bot_id = $1",
     )
     .bind(bot_id)
@@ -129,7 +129,7 @@ pub async fn list_permissions(
 /// connector under `options`) + desired overrides (`configOptions`) live here.
 async fn load_connector_control(state: &AppState, bot_id: &str) -> Result<Value, AppError> {
     let row = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id,
     )
     .fetch_optional(&state.db)
@@ -176,7 +176,7 @@ pub async fn set_posture(
     // The inner jsonb_set guarantees connector_control exists as an object before
     // the outer set writes the leaf (jsonb_set can't create intermediate objects).
     sqlx::query!(
-        "UPDATE bot_accounts SET binding_config = jsonb_set(
+        "UPDATE bots SET binding_config = jsonb_set(
             jsonb_set(
                 COALESCE(binding_config, '{}'::jsonb),
                 '{connector_control}',
@@ -283,7 +283,7 @@ pub async fn set_config_option(
     // L1 persist under binding_config.connector_control.configOptions (the inner
     // jsonb_set guarantees connector_control exists before the leaf is written).
     sqlx::query!(
-        "UPDATE bot_accounts SET binding_config = jsonb_set(
+        "UPDATE bots SET binding_config = jsonb_set(
             jsonb_set(
                 COALESCE(binding_config, '{}'::jsonb),
                 '{connector_control}',
@@ -560,7 +560,7 @@ async fn bot_subject_catalog(state: &AppState, bot_id: &str) -> Vec<Value> {
         "SELECT DISTINCT b.bot_id, b.username, b.display_name
          FROM channel_memberships mine
          JOIN channel_memberships theirs ON theirs.channel_id = mine.channel_id
-         JOIN bot_accounts b ON b.bot_id = theirs.member_id
+         JOIN bots b ON b.bot_id = theirs.member_id
          WHERE mine.member_id = $1 AND mine.member_type = 'bot'
            AND theirs.member_type = 'bot' AND theirs.member_id <> $1",
         bot_id,

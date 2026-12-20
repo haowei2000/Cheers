@@ -94,7 +94,7 @@ pub async fn request_suggestions(
                 EXISTS(SELECT 1 AS present FROM channel_memberships cm
                        WHERE cm.channel_id=m.channel_id AND cm.member_id=m.sender_id AND cm.member_type='bot') AS bot_is_member,
                 COALESCE((b.binding_config->'connector_control'->'capabilities'->>'suggested_questions')::boolean, FALSE) AS suggestions_supported
-         FROM messages m LEFT JOIN bot_accounts b ON b.bot_id=m.sender_id
+         FROM messages m LEFT JOIN bots b ON b.bot_id=m.sender_id
          WHERE m.msg_id=$1 AND m.channel_id=$2 AND m.sender_type='bot' AND m.is_partial=FALSE AND m.is_deleted=FALSE AND m.is_secret=FALSE",
         msg_id.to_string(),
         channel_id.to_string(),

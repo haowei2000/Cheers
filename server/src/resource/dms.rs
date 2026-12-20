@@ -27,7 +27,7 @@ pub async fn handle_open(db: &PgPool, principal: &Principal, params: &Value) -> 
     let eligible: bool = sqlx::query_scalar!(
         r#"SELECT EXISTS(
             SELECT 1 AS present FROM users u
-            JOIN bot_accounts b ON b.bot_id = $1
+            JOIN bots b ON b.bot_id = $1
             WHERE u.user_id = $2 AND u.is_deleted = FALSE AND b.is_disabled = FALSE
               AND (
                   b.created_by = u.user_id

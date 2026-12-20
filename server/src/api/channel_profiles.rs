@@ -97,7 +97,7 @@ async fn enrich_execution_target_state(
                     COALESCE(b.display_name, b.username) AS bot_name
                FROM hosts uh
                JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
-               JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+               JOIN bots b ON b.bot_id = bhb.bot_id
               WHERE uh.host_id = $1 AND bhb.bot_id = $2",
         )
         .bind(host_id)

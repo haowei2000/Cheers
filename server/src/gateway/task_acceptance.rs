@@ -45,7 +45,7 @@ pub(crate) async fn may_execute(
     // Hold the same state that authorizes the grant until commit: a concurrent
     // disable, role change, removal or chain cancellation must serialize with it.
     let bot = sqlx::query!(
-        "SELECT is_disabled FROM bot_accounts WHERE bot_id = $1 FOR SHARE",
+        "SELECT is_disabled FROM bots WHERE bot_id = $1 FOR SHARE",
         bot_id.to_string(),
     )
     .fetch_optional(&mut **tx)

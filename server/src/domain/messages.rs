@@ -554,7 +554,7 @@ pub async fn resolve_provider_account_id_for_bot(
     bot_id: Uuid,
 ) -> Result<String, AppError> {
     let binding_config = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)
@@ -572,7 +572,7 @@ pub(crate) async fn resolve_provider_account_id_for_bot_tx(
     bot_id: Uuid,
 ) -> Result<String, AppError> {
     let row = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(&mut **tx)
@@ -1544,7 +1544,7 @@ async fn load_message_mentions(
          LEFT JOIN users u
                 ON mm.member_type = 'user'
                AND u.user_id = mm.member_id
-         LEFT JOIN bot_accounts ba
+         LEFT JOIN bots ba
                 ON mm.member_type = 'bot'
                AND ba.bot_id = mm.member_id
          WHERE mm.msg_id = ANY($1)",

@@ -192,7 +192,7 @@ async fn load_attachments(
     // budget on bytes the connector would degrade to a summary line anyway.
     let bot_accepts_audio = sqlx::query_scalar!(
         "SELECT (binding_config->'connector_control'->'capabilities'->>'audio')::boolean
-         FROM bot_accounts WHERE bot_id = $1",
+         FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)

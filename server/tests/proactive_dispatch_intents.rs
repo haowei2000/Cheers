@@ -97,7 +97,7 @@ impl Fixture {
             .await
             .unwrap();
         for bot in [author, target] {
-            sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
+            sqlx::query("INSERT INTO bots(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
                 .bind(bot.to_string()).bind(format!("proactive-{bot}")).bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
             sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
                 .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();

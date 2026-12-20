@@ -275,7 +275,7 @@ async fn consent_follows_resolved_names_replies_and_default_bot_targets(db: PgPo
     let (_gateway, base, client, token, _, channel) = setup(&db).await;
     let bot = Uuid::new_v4();
     let name = format!("external-{bot}");
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor) VALUES($1,$2,TRUE)")
+    sqlx::query("INSERT INTO bots(bot_id,username,external_processor) VALUES($1,$2,TRUE)")
         .bind(bot.to_string())
         .bind(&name)
         .execute(&db)

@@ -124,7 +124,7 @@ pub async fn upload_bot_avatar(
     let ct = content_type_header(&headers).to_string();
     let url = store_avatar(&state, "bot", &bot_id, &ct, body).await?;
     sqlx::query!(
-        "UPDATE bot_accounts SET avatar_url = $1 WHERE bot_id = $2",
+        "UPDATE bots SET avatar_url = $1 WHERE bot_id = $2",
         &url,
         &bot_id,
     )

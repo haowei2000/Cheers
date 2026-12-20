@@ -834,7 +834,7 @@ use server::resource::{dispatch, dispatch_user, Principal};
 
 async fn seed_bot(db: &PgPool) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts (bot_id, username) VALUES ($1, $2)")
+    sqlx::query("INSERT INTO bots (bot_id, username) VALUES ($1, $2)")
         .bind(id.to_string())
         .bind(format!("b-{id}")) // username 唯一
         .execute(db)
@@ -2748,7 +2748,7 @@ async fn seed_named_user(db: &PgPool, username: &str, display: &str) -> Uuid {
 async fn seed_named_bot(db: &PgPool, username: &str, display: &str, owner: Option<Uuid>) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO bot_accounts (bot_id, username, display_name, created_by)
+        "INSERT INTO bots (bot_id, username, display_name, created_by)
          VALUES ($1, $2, $3, $4)",
     )
     .bind(id.to_string())
@@ -2818,7 +2818,7 @@ async fn invitable_search_scopes_users_and_bots(db: PgPool) {
     .await
     .unwrap();
     let delta = seed_named_bot(&db, "delta", "Findable Delta", Some(caller)).await;
-    sqlx::query("UPDATE bot_accounts SET is_disabled = TRUE WHERE bot_id = $1")
+    sqlx::query("UPDATE bots SET is_disabled = TRUE WHERE bot_id = $1")
         .bind(delta.to_string())
         .execute(&db)
         .await

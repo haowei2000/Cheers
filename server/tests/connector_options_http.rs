@@ -86,7 +86,7 @@ impl Fixture {
             channel: channel["channel_id"].as_str().unwrap().parse().unwrap(),
             ..fixture
         };
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(fixture.bot.to_string()).bind(format!("catalogue-{}", fixture.bot))
             .bind(auth["user_id"].as_str().unwrap())
             .bind(json!({"acp_security":{"require_capability":false},"connector_control":{"configOptions":{"reasoning_effort":"low"}}}))
@@ -171,7 +171,7 @@ impl Fixture {
     }
 
     async fn raw(&self, db: &PgPool) -> Value {
-        sqlx::query_scalar("SELECT binding_config #> '{connector_control,options,options}' FROM bot_accounts WHERE bot_id=$1")
+        sqlx::query_scalar("SELECT binding_config #> '{connector_control,options,options}' FROM bots WHERE bot_id=$1")
             .bind(self.bot.to_string()).fetch_one(db).await.unwrap()
     }
 }

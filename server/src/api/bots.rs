@@ -60,7 +60,7 @@ pub struct BotCreateRequest {
 /// Per-user cap on bot creation for non-admins (resource-abuse bound, audit H1).
 const MAX_BOTS_PER_USER: i64 = 50;
 
-/// `bot_accounts.username` is VARCHAR(64).
+/// `bots.username` is VARCHAR(64).
 const MAX_BOT_USERNAME_LEN: usize = 64;
 
 /// A bot username is an address, not a label: it renders as `@name` in message
@@ -97,7 +97,7 @@ pub(crate) fn is_admin(claims: &Claims) -> bool {
 /// Fetch a bot's `created_by` owner; NotFound if the bot doesn't exist.
 async fn bot_owner(state: &AppState, bot_id: &str) -> Result<Option<String>, AppError> {
     let row = sqlx::query!(
-        "SELECT created_by FROM bot_accounts WHERE bot_id = $1",
+        "SELECT created_by FROM bots WHERE bot_id = $1",
         bot_id,
     )
     .fetch_optional(&state.db)
@@ -150,7 +150,7 @@ async fn ensure_bot_visible(
     }
     let visible: bool = sqlx::query!(
         "SELECT EXISTS(
-            SELECT 1 AS present FROM bot_accounts b
+            SELECT 1 AS present FROM bots b
             WHERE b.bot_id = $1 AND (
                 b.created_by = $2
                 OR EXISTS (
@@ -194,7 +194,7 @@ pub async fn list_bots(
                 COALESCE(visibility, 'public') AS visibility,
                 COALESCE(friend_policy, 'open') AS friend_policy,
                 COALESCE(invite_policy, 'require_approval') AS invite_policy
-         FROM bot_accounts b
+         FROM bots b
          WHERE $1
             OR b.created_by = $2
             OR EXISTS (
@@ -314,7 +314,7 @@ pub async fn create_bot(
     // Resource-abuse bound (audit H1): cap how many bots a non-admin can own.
     if !is_admin(&claims) {
         let count: i64 = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "value!" FROM bot_accounts WHERE created_by = $1"#,
+            r#"SELECT COUNT(*) AS "value!" FROM bots WHERE created_by = $1"#,
             &claims.sub,
         )
         .fetch_one(&state.db)
@@ -333,7 +333,7 @@ pub async fn create_bot(
     let binding_type = body.binding_type.unwrap_or_else(|| "agent_bridge".into());
     let bridge_provider = body.bridge_provider.unwrap_or_else(|| "generic".into());
     let row = sqlx::query!(
-        "INSERT INTO bot_accounts
+        "INSERT INTO bots
          (bot_id, username, display_name, description, avatar_url, model_id, template_id,
              custom_system_prompt, scope, intro, binding_type, bridge_provider,
              binding_config, created_by, external_processor, processor_name,
@@ -456,7 +456,7 @@ pub async fn get_bot_status(
         "SELECT bot_id, is_disabled, binding_type, created_by,
                 status_text, status_emoji, status_updated_at,
                 binding_config->'connector_control'->>'connector_version' AS connector_version
-         FROM bot_accounts WHERE bot_id = $1",
+         FROM bots WHERE bot_id = $1",
         &bot_id,
     )
     .fetch_optional(&state.db)
@@ -609,7 +609,7 @@ async fn set_bot_disabled(
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(state, claims, bot_id).await?;
     let res = sqlx::query!(
-        "UPDATE bot_accounts SET is_disabled = $2 WHERE bot_id = $1",
+        "UPDATE bots SET is_disabled = $2 WHERE bot_id = $1",
         bot_id,
         disabled,
     )
@@ -663,7 +663,7 @@ pub async fn delete_bot(
     )
     .execute(&mut *tx)
     .await?;
-    let res = sqlx::query!("DELETE FROM bot_accounts WHERE bot_id = $1", &bot_id,)
+    let res = sqlx::query!("DELETE FROM bots WHERE bot_id = $1", &bot_id,)
         .execute(&mut *tx)
         .await?;
     if res.rows_affected() == 0 {
@@ -703,7 +703,7 @@ pub async fn mint_bot_token(state: &AppState, bot_id: &str) -> Result<(String, S
     let token_prefix = token[..token.len().min(12)].to_string();
 
     let updated = sqlx::query!(
-        "UPDATE bot_accounts
+        "UPDATE bots
          SET bot_token_hash = $1, bot_token_prefix = $2, bot_token_rotated_at = NOW()
          WHERE bot_id = $3",
         &token_hash,
@@ -854,7 +854,7 @@ pub async fn update_bot_profile(
         let has_prompt = status_prompt.value.is_some()
             || (!status_prompt.provided
                 && sqlx::query_scalar!(
-                    "SELECT status_update_prompt FROM bot_accounts WHERE bot_id = $1",
+                    "SELECT status_update_prompt FROM bots WHERE bot_id = $1",
                     &bot_id,
                 )
                 .fetch_optional(&state.db)
@@ -871,7 +871,7 @@ pub async fn update_bot_profile(
     let touched_status = status_text.provided || status_emoji.provided;
 
     let res = sqlx::query!(
-        "UPDATE bot_accounts SET
+        "UPDATE bots SET
             display_name = CASE WHEN $2 THEN $3 ELSE display_name END,
             description  = CASE WHEN $4 THEN $5 ELSE description END,
             intro        = CASE WHEN $6 THEN $7 ELSE intro END,
@@ -1090,7 +1090,7 @@ pub(crate) async fn persist_bot_self_status(
         ));
     }
     sqlx::query!(
-        "UPDATE bot_accounts SET
+        "UPDATE bots SET
             status_text = $2,
             status_emoji = $3,
             description = CASE WHEN $4 THEN $5 ELSE description END,
@@ -1116,7 +1116,7 @@ pub(crate) async fn persist_bot_self_status(
 pub async fn broadcast_bot_member_update(state: &AppState, bot_id: &str) {
     let row = match sqlx::query!(
         "SELECT display_name, avatar_url, description, status_text, status_emoji, status_updated_at
-         FROM bot_accounts WHERE bot_id = $1",
+         FROM bots WHERE bot_id = $1",
         bot_id,
     )
     .fetch_optional(&state.db)
@@ -1196,7 +1196,7 @@ pub async fn refresh_bot_status(
     // The prompt that makes the agent produce its status; default so the button works
     // before a custom `status_update_prompt` is configured.
     let configured: Option<String> = sqlx::query_scalar!(
-        "SELECT status_update_prompt FROM bot_accounts WHERE bot_id = $1",
+        "SELECT status_update_prompt FROM bots WHERE bot_id = $1",
         &bot_id,
     )
     .fetch_optional(&state.db)
@@ -1297,7 +1297,7 @@ pub async fn get_bot_social_policy(
         "SELECT bot_id, COALESCE(visibility, 'public') AS visibility,
                 COALESCE(friend_policy, 'open') AS friend_policy,
                 COALESCE(invite_policy, 'require_approval') AS invite_policy
-         FROM bot_accounts WHERE bot_id = $1",
+         FROM bots WHERE bot_id = $1",
         &bot_id,
     )
     .fetch_optional(&state.db)
@@ -1334,7 +1334,7 @@ pub async fn update_bot_social_policy(
     }
 
     sqlx::query!(
-        "UPDATE bot_accounts
+        "UPDATE bots
          SET visibility = $1, friend_policy = $2, invite_policy = $3
          WHERE bot_id = $4",
         visibility,
@@ -1367,7 +1367,7 @@ pub async fn get_bot_mcp_policy(
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
     let narrow = sqlx::query_scalar!(
-        "SELECT mcp_narrow_to_sender FROM bot_accounts WHERE bot_id = $1",
+        "SELECT mcp_narrow_to_sender FROM bots WHERE bot_id = $1",
         &bot_id,
     )
     .fetch_optional(&state.db)
@@ -1388,7 +1388,7 @@ pub async fn update_bot_mcp_policy(
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
     let updated = sqlx::query!(
-        "UPDATE bot_accounts SET mcp_narrow_to_sender = $1 WHERE bot_id = $2",
+        "UPDATE bots SET mcp_narrow_to_sender = $1 WHERE bot_id = $2",
         body.narrow_to_sender,
         &bot_id,
     )

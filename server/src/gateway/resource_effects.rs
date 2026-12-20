@@ -396,7 +396,7 @@ fn spawn_created_message_effects(state: &AppState, author_bot_id: Uuid, created:
         // One sender-name lookup serves both the DM and the mention nudges.
         let sender_name: Option<String> = if is_dm || !human_mentions.is_empty() {
             sqlx::query_scalar!(
-                r#"SELECT COALESCE(display_name, username) AS "value!" FROM bot_accounts WHERE bot_id = $1"#,
+                r#"SELECT COALESCE(display_name, username) AS "value!" FROM bots WHERE bot_id = $1"#,
                 author_bot_id.to_string(),
             )
             .fetch_optional(&db)

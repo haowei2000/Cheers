@@ -119,7 +119,7 @@ pub async fn list_fleet_bots(
          JOIN channel_memberships me
            ON me.channel_id = cm.channel_id
           AND me.member_id = $2 AND me.member_type = 'user'
-         JOIN bot_accounts ba ON ba.bot_id = cm.member_id
+         JOIN bots ba ON ba.bot_id = cm.member_id
          WHERE c.workspace_id = $1 AND cm.member_type = 'bot'
          ORDER BY c.name, bot_name"###,
         workspace_id.to_string(),
@@ -147,7 +147,7 @@ pub async fn list_fleet_bots_all(
          JOIN channel_memberships me
            ON me.channel_id = cm.channel_id
           AND me.member_id = $1 AND me.member_type = 'user'
-         JOIN bot_accounts ba ON ba.bot_id = cm.member_id
+         JOIN bots ba ON ba.bot_id = cm.member_id
          WHERE cm.member_type = 'bot'
          ORDER BY c.name, bot_name"###,
         user_id.to_string(),

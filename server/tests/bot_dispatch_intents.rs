@@ -119,7 +119,7 @@ impl Turn {
         let mut bots = Vec::new();
         for _ in 0..=targets {
             let bot = Uuid::new_v4();
-            sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
+            sqlx::query("INSERT INTO bots(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
                 .bind(bot.to_string()).bind(format!("handoff-{bot}"))
                 .bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
             sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")

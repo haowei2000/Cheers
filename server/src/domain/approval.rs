@@ -1,7 +1,7 @@
 //! ACP per-operation approval: approver resolution + delegation + audit.
 //!
 //! See docs/arch/ACP_APPROVAL_FLOW.md. The default approver is the bot owner
-//! (`bot_accounts.created_by`); the owner may delegate the right to resolve
+//! (`bots.created_by`); the owner may delegate the right to resolve
 //! approvals to other channel members (`approval_delegations`) and revoke it at
 //! any time. Every approval-related event is appended to `approval_audit` —
 //! that audit trail is the core of this feature.
@@ -15,7 +15,7 @@ use uuid::Uuid;
 /// Resolve the bot's owner (the implicit, always-valid approver).
 pub async fn bot_owner(db: &PgPool, bot_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
     let row = sqlx::query!(
-        "SELECT created_by FROM bot_accounts WHERE bot_id = $1",
+        "SELECT created_by FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)

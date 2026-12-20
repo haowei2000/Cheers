@@ -290,7 +290,7 @@ pub async fn list_discussions(
                 m.content, m.created_at
          FROM messages m
          LEFT JOIN users u ON m.sender_type = 'user' AND u.user_id = m.sender_id
-         LEFT JOIN bot_accounts b ON m.sender_type = 'bot' AND b.bot_id = m.sender_id
+         LEFT JOIN bots b ON m.sender_type = 'bot' AND b.bot_id = m.sender_id
          WHERE m.channel_id = $1
            AND m.thread_root_msg_id = ANY($2)
            AND m.is_partial = FALSE
@@ -331,7 +331,7 @@ pub async fn list_discussions(
                    MAX(m.created_at) AS last_seen
             FROM messages m
             LEFT JOIN users u ON m.sender_type = 'user' AND u.user_id = m.sender_id
-            LEFT JOIN bot_accounts b ON m.sender_type = 'bot' AND b.bot_id = m.sender_id
+            LEFT JOIN bots b ON m.sender_type = 'bot' AND b.bot_id = m.sender_id
             WHERE m.channel_id = $1
               AND COALESCE(m.thread_root_msg_id, m.msg_id) = ANY($2)
               AND m.is_partial = FALSE

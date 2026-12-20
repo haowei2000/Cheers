@@ -26,7 +26,7 @@ async fn seed(db: &PgPool) -> (Uuid, Uuid, SessionHandle) {
         .execute(db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username) VALUES($1,$2)")
+    sqlx::query("INSERT INTO bots(bot_id,username) VALUES($1,$2)")
         .bind(bot.to_string())
         .bind(format!("lock-bot-{bot}"))
         .execute(db)

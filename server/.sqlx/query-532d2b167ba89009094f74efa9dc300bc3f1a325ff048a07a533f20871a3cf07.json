@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.bot_id, COUNT(*) FILTER (WHERE i.revoked_at IS NULL) AS count\n             FROM connector_hosts i JOIN bots b ON b.bot_id = i.bot_id\n             WHERE $2 OR b.created_by = $1 GROUP BY i.bot_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "count",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "532d2b167ba89009094f74efa9dc300bc3f1a325ff048a07a533f20871a3cf07"
+}

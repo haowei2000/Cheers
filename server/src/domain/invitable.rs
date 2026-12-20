@@ -157,7 +157,7 @@ async fn search_bots(
                     SELECT 1 AS present FROM bot_channel_invites bci
                     WHERE bci.channel_id = $1 AND bci.bot_id = b.bot_id
                 )) AS already_member
-         FROM bot_accounts b
+         FROM bots b
          WHERE b.is_disabled = FALSE
            AND (b.username ILIKE $2 OR b.display_name ILIKE $2)
          ORDER BY b.username

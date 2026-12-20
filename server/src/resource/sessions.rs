@@ -31,7 +31,7 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
                 s.metadata, COALESCE(ba.display_name, ba.username) AS bot_name
          FROM agent_session_bindings b
          JOIN agent_sessions s ON s.session_id = b.session_id
-         LEFT JOIN bot_accounts ba ON ba.bot_id = b.bot_id
+         LEFT JOIN bots ba ON ba.bot_id = b.bot_id
          WHERE b.scope_type = 'channel' AND b.scope_id = $1
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
          ORDER BY b.bot_id, (b.role = 'primary') DESC, s.last_used_at DESC",

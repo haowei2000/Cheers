@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (binding_config->'connector_control'->'capabilities'->>'audio')::boolean\n         FROM bots WHERE bot_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bool",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a8fac34fc94b6a1f8ecb68b684c6d4a47afa9f5c5f5d93cd0001d7eb5c8f29e7"
+}

@@ -129,7 +129,7 @@ impl Fixture {
         .await
         .unwrap();
         let bot = Uuid::new_v4();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(bot.to_string()).bind(format!("visibility-{bot}")).bind(owner.to_string())
             .bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
@@ -1029,7 +1029,7 @@ async fn fleet_audit_merges_visible_sources_newest_first(db: PgPool) {
     let f = Fixture::start(&db).await;
     // The viewer owns `mine`; `f.bot` belongs to another user.
     let mine = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by) VALUES($1,$2,$3)")
+    sqlx::query("INSERT INTO bots(bot_id,username,created_by) VALUES($1,$2,$3)")
         .bind(mine.to_string())
         .bind(format!("audit-{mine}"))
         .bind(f.user.to_string())

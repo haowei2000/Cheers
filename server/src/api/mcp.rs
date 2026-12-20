@@ -209,7 +209,7 @@ pub async fn authorize_inspect(
                     c.channel_id, c.name AS channel_name
              FROM hosts h
              JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+             JOIN bots b ON b.bot_id = bhb.bot_id
              LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
              LEFT JOIN channels c ON c.channel_id=bm.channel_id
              WHERE h.status = 'active' AND h.revoked_at IS NULL
@@ -225,7 +225,7 @@ pub async fn authorize_inspect(
                     c.channel_id, c.name AS channel_name
              FROM hosts h
              JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+             JOIN bots b ON b.bot_id = bhb.bot_id
              LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
              LEFT JOIN channels c ON c.channel_id=bm.channel_id
              WHERE h.status = 'active' AND h.revoked_at IS NULL
@@ -301,7 +301,7 @@ pub async fn authorize_approve(
             "SELECT EXISTS(
                 SELECT 1 FROM hosts h
                 JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-                JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+                JOIN bots b ON b.bot_id = bhb.bot_id
                 WHERE h.host_id = $1 AND h.status = 'active' AND h.revoked_at IS NULL
                   AND bhb.status = 'active' AND bhb.revoked_at IS NULL
                   AND b.is_disabled = FALSE
@@ -315,7 +315,7 @@ pub async fn authorize_approve(
             "SELECT EXISTS(
                 SELECT 1 FROM hosts h
                 JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-                JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+                JOIN bots b ON b.bot_id = bhb.bot_id
                 WHERE h.host_id = $1 AND h.status = 'active' AND h.revoked_at IS NULL
                   AND bhb.status = 'active' AND bhb.revoked_at IS NULL
                   AND b.is_disabled = FALSE
@@ -779,7 +779,7 @@ pub async fn issue_mcp_access_token(
         "SELECT h.host_id, bhb.bot_id, b.is_disabled
          FROM hosts h
          JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE h.host_id = $1 AND h.credential_hash = $2
            AND h.status = 'active' AND h.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL
@@ -913,7 +913,7 @@ async fn running_execution(
                   CASE WHEN m.sender_type = 'user' THEN m.sender_id
                        WHEN root.sender_type = 'user' THEN root.sender_id END AS "human?"
          FROM bot_runs r
-         JOIN bot_accounts b ON b.bot_id = r.bot_id
+         JOIN bots b ON b.bot_id = r.bot_id
          LEFT JOIN messages m ON m.msg_id = r.trigger_msg_id
          LEFT JOIN task_chains c ON c.chain_id = r.chain_id
          LEFT JOIN messages root ON root.msg_id = c.root_msg_id
@@ -1359,7 +1359,7 @@ async fn active_host(
         "SELECT bhb.bot_id, h.credential_hash
          FROM hosts h
          JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE h.host_id = $1
            AND h.status = 'active' AND h.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL
@@ -2937,7 +2937,7 @@ async fn authenticate_mcp(
         "SELECT b.is_disabled
          FROM hosts h
          JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE h.host_id = $1 AND bhb.bot_id = $2
            AND h.credential_hash = $3
            AND h.status = 'active' AND h.revoked_at IS NULL

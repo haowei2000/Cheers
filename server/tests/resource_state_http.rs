@@ -218,7 +218,7 @@ async fn execution_validates_source_and_keeps_one_private_receipt(db: PgPool) {
     let channel = channel["channel_id"].as_str().unwrap();
     let bot = Uuid::new_v4();
     let host = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor) VALUES($1,$2,TRUE)")
+    sqlx::query("INSERT INTO bots(bot_id,username,external_processor) VALUES($1,$2,TRUE)")
         .bind(bot.to_string())
         .bind(format!("execute-{bot}"))
         .execute(&db)

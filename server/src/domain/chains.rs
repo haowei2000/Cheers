@@ -175,7 +175,7 @@ async fn enqueue_children(
         _ => {}
     }
     let author_name = sqlx::query_scalar!(
-        "SELECT COALESCE(NULLIF(display_name,''),username) AS \"name!\" FROM bot_accounts WHERE bot_id=$1",
+        "SELECT COALESCE(NULLIF(display_name,''),username) AS \"name!\" FROM bots WHERE bot_id=$1",
         author_bot_id.to_string(),
     ).fetch_optional(&mut **tx).await?.ok_or(AppError::NotFound)?;
     let file_ids: Vec<String> = source
@@ -224,7 +224,7 @@ async fn enqueue_children(
     let mut admitted = 0;
     for bot_id in targets {
         let eligible = sqlx::query!(
-            "SELECT b.bot_id FROM channel_memberships m JOIN bot_accounts b ON b.bot_id=m.member_id
+            "SELECT b.bot_id FROM channel_memberships m JOIN bots b ON b.bot_id=m.member_id
              WHERE m.channel_id=$1 AND m.member_type='bot' AND m.member_id=$2
                AND m.role IN ('owner','admin','member') AND b.is_disabled=FALSE FOR SHARE OF m,b",
             channel_id.to_string(),

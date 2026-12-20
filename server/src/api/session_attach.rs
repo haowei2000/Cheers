@@ -52,7 +52,7 @@ fn advertised_sources(binding_config: Option<&Value>) -> Vec<SessionSource> {
 
 async fn bot_sources(state: &AppState, bot_id: &str) -> Result<Vec<SessionSource>, AppError> {
     let binding_config = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id,
     )
     .fetch_optional(&state.db)
@@ -119,7 +119,7 @@ pub async fn resolve_session(
         sqlx::query_as(
             "SELECT b.bot_id, b.username, b.display_name, uh.device_name, uh.host_id
              FROM channel_memberships m
-             JOIN bot_accounts b ON b.bot_id = m.member_id
+             JOIN bots b ON b.bot_id = m.member_id
              LEFT JOIN bot_host_bindings bhb
                     ON bhb.bot_id = b.bot_id
                    AND bhb.status = 'active'

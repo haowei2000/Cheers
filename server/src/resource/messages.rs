@@ -343,7 +343,7 @@ pub async fn handle_create(
 
     authorize_channel_write(db, principal, channel_id).await?;
     let author = sqlx::query!(
-        "SELECT is_disabled FROM bot_accounts WHERE bot_id=$1",
+        "SELECT is_disabled FROM bots WHERE bot_id=$1",
         principal.principal_id.to_string(),
     )
     .fetch_optional(db)

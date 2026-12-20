@@ -204,7 +204,7 @@ pub(crate) async fn delete_user_data(state: &AppState, user_id: &str) -> Result<
     }
 
     sqlx::query!(
-        "UPDATE bot_accounts SET is_disabled = TRUE WHERE created_by = $1",
+        "UPDATE bots SET is_disabled = TRUE WHERE created_by = $1",
         user_id,
     )
     .execute(&mut *tx)
@@ -631,7 +631,7 @@ pub async fn disclosures(
                 b.processor_privacy_url, b.processor_data_use, b.processor_policy_version,
                 EXISTS(SELECT 1 AS present FROM ai_data_consents c WHERE c.user_id = $2 AND c.channel_id = $1
                        AND c.bot_id = b.bot_id AND c.policy_version = b.processor_policy_version AND c.revoked_at IS NULL) AS consented
-         FROM channel_memberships m JOIN bot_accounts b ON b.bot_id = m.member_id
+         FROM channel_memberships m JOIN bots b ON b.bot_id = m.member_id
          WHERE m.channel_id = $1 AND m.member_type = 'bot' AND b.external_processor = TRUE",
         &channel_id,
         &claims.sub,
@@ -663,7 +663,7 @@ pub async fn my_consents(
                 b.processor_privacy_url, b.processor_data_use, c.policy_version
          FROM ai_data_consents c
          JOIN channels ch ON ch.channel_id = c.channel_id
-         JOIN bot_accounts b ON b.bot_id = c.bot_id
+         JOIN bots b ON b.bot_id = c.bot_id
          WHERE c.user_id = $1 AND c.revoked_at IS NULL ORDER BY ch.name, bot_name",
         &claims.sub,
     )
@@ -700,7 +700,7 @@ pub async fn grant_consent(
 ) -> Result<Json<Value>, AppError> {
     ensure_channel_member(&state, &channel_id, &claims.sub).await?;
     let current: String = sqlx::query!(
-        "SELECT b.processor_policy_version FROM channel_memberships m JOIN bot_accounts b ON b.bot_id = m.member_id
+        "SELECT b.processor_policy_version FROM channel_memberships m JOIN bots b ON b.bot_id = m.member_id
          WHERE m.channel_id = $1 AND m.member_id = $2 AND m.member_type = 'bot' AND b.external_processor = TRUE",
         &channel_id,
         &bot_id,

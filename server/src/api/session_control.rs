@@ -348,7 +348,7 @@ async fn resolve_bot_session(
 /// `connector_config::dedup_mode_config_options`).
 async fn advertised_config_options(state: &AppState, bot_id: Uuid) -> Vec<Value> {
     let snapshot = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(&state.db)
@@ -606,7 +606,7 @@ async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
                     NULLIF(TRIM(b.bridge_provider), ''),
                     'generic'
                 ) AS agent_type
-         FROM bot_accounts b
+         FROM bots b
          WHERE b.bot_id = $1",
     )
     .bind(bot_id.to_string())
