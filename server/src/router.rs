@@ -730,6 +730,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::pairing::get_connector_config),
         )
         .route(
+            "/api/v1/me/hosts",
+            get(api::connector_hosts::list_my_hosts),
+        )
+        .route(
             "/api/v1/bots/:bot_id/hosts",
             get(api::connector_hosts::list_hosts).post(api::pairing::create_host),
         )

@@ -22,6 +22,106 @@ use crate::{
     infra::crypto::{generate_host_credential, hash_host_credential},
 };
 
+/// GET /api/v1/me/hosts — List the authenticated user's own hosts (`user_hosts`)
+/// together with the Cheers bots currently bound to each host (`bot_host_bindings`).
+pub async fn list_my_hosts(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    use sqlx::Row;
+
+    let host_rows = sqlx::query(
+        "SELECT host_id, device_name, credential_prefix, status, connector_version,
+                capabilities, allowed_roots, last_seen_at, connected_at,
+                created_at, updated_at, revoked_at
+         FROM user_hosts
+         WHERE owner_user_id = $1
+           AND revoked_at IS NULL
+         ORDER BY created_at DESC",
+    )
+    .bind(&claims.sub)
+    .fetch_all(&state.db)
+    .await?;
+
+    let binding_rows = sqlx::query(
+        "SELECT b.binding_id, b.bot_id, b.host_id, b.agent_type, b.status,
+                b.root_scope, b.created_at, b.updated_at,
+                ba.username, ba.display_name, ba.avatar_url
+         FROM bot_host_bindings b
+         JOIN user_hosts h ON h.host_id = b.host_id
+         JOIN bot_accounts ba ON ba.bot_id = b.bot_id
+         WHERE h.owner_user_id = $1
+           AND h.revoked_at IS NULL
+           AND b.revoked_at IS NULL
+         ORDER BY b.created_at DESC",
+    )
+    .bind(&claims.sub)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut bindings_by_host: std::collections::HashMap<String, Vec<Value>> =
+        std::collections::HashMap::new();
+    for row in binding_rows {
+        let host_id: String = row.try_get("host_id")?;
+        let bot_id: String = row.try_get("bot_id")?;
+        let binding_id: String = row.try_get("binding_id")?;
+        let agent_type: String = row.try_get("agent_type")?;
+        let status: String = row.try_get("status")?;
+        let root_scope: Option<Value> = row.try_get("root_scope")?;
+        let username: String = row.try_get("username")?;
+        let display_name: Option<String> = row.try_get("display_name")?;
+        let avatar_url: Option<String> = row.try_get("avatar_url")?;
+        bindings_by_host.entry(host_id).or_default().push(json!({
+            "binding_id": binding_id,
+            "bot_id": bot_id,
+            "bot_uri": format!("cheers:bot/{bot_id}"),
+            "username": username,
+            "display_name": display_name,
+            "avatar_url": avatar_url,
+            "agent_type": agent_type,
+            "status": status,
+            "root_scope": root_scope,
+        }));
+    }
+
+    let hosts: Vec<Value> = host_rows
+        .into_iter()
+        .map(|row| -> Result<Value, sqlx::Error> {
+            let host_id: String = row.try_get("host_id")?;
+            let device_name: String = row.try_get("device_name")?;
+            let credential_prefix: Option<String> = row.try_get("credential_prefix")?;
+            let status: String = row.try_get("status")?;
+            let connector_version: Option<String> = row.try_get("connector_version")?;
+            let capabilities: Option<Value> = row.try_get("capabilities")?;
+            let allowed_roots: Value = row.try_get("allowed_roots")?;
+            let last_seen_at: Option<chrono::DateTime<chrono::Utc>> =
+                row.try_get("last_seen_at")?;
+            let connected_at: Option<chrono::DateTime<chrono::Utc>> =
+                row.try_get("connected_at")?;
+            let created_at: chrono::DateTime<chrono::Utc> = row.try_get("created_at")?;
+            let updated_at: chrono::DateTime<chrono::Utc> = row.try_get("updated_at")?;
+            let bindings = bindings_by_host.remove(&host_id).unwrap_or_default();
+            Ok(json!({
+                "host_id": host_id,
+                "uri": format!("cheers:host/{host_id}"),
+                "device_name": device_name,
+                "credential_prefix": credential_prefix,
+                "status": status,
+                "connector_version": connector_version,
+                "capabilities": capabilities,
+                "allowed_roots": allowed_roots,
+                "last_seen_at": last_seen_at,
+                "connected_at": connected_at,
+                "created_at": created_at,
+                "updated_at": updated_at,
+                "bindings": bindings,
+            }))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+
+    Ok(Json(json!({ "hosts": hosts })))
+}
+
 pub async fn list_hosts(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
