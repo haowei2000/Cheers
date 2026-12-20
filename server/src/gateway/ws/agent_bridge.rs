@@ -316,6 +316,13 @@ async fn touch_host(state: &AppState, bot: &BotInfo) {
     )
     .execute(&state.db)
     .await;
+    let _ = sqlx::query(
+        "UPDATE user_hosts SET last_seen_at = NOW(), updated_at = NOW()
+         WHERE host_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(bot.host_id.to_string())
+    .execute(&state.db)
+    .await;
 }
 
 async fn handle_control_frame(
@@ -494,6 +501,19 @@ async fn handle_control_frame(
                 if let Err(e) = host_result {
                     tracing::warn!(host_id = %bot.host_id, err = %e, "host capabilities persist failed");
                 }
+                let _ = sqlx::query(
+                    "UPDATE user_hosts
+                     SET connector_version = COALESCE($2, connector_version),
+                         capabilities = CASE WHEN $3::text::jsonb = 'null'::jsonb
+                                             THEN capabilities ELSE $3::text::jsonb END,
+                         last_seen_at = NOW(), updated_at = NOW()
+                     WHERE host_id = $1 AND revoked_at IS NULL",
+                )
+                .bind(bot.host_id.to_string())
+                .bind(connector_version.as_deref())
+                .bind(&caps_str)
+                .execute(&state.db)
+                .await;
             }
         }
         proto::ControlOutbound::RuntimeSessionControlAck { .. } => {
@@ -3171,6 +3191,16 @@ async fn resolve_host(
     if touched.rows_affected() == 0 {
         return Err(AuthFailure::BotUnavailable);
     }
+    let _ = sqlx::query(
+        "UPDATE user_hosts
+         SET connector_version = COALESCE($2, connector_version),
+             last_seen_at = NOW(), connected_at = NOW(), updated_at = NOW()
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(host_id.to_string())
+    .bind(connector_version)
+    .execute(db)
+    .await;
     let binding_config = row.binding_config.clone();
     let provider_account_id = resolve_bot_provider_account_id(binding_config.as_ref())
         .unwrap_or_else(|| bot_id.to_string());

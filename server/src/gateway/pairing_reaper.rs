@@ -37,6 +37,16 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
         tracing::warn!(error = %e, "pending host reaper failed");
         return;
     }
+    if let Err(e) = sqlx::query(
+        "DELETE FROM user_hosts h
+         WHERE h.status = 'pending'
+           AND NOT EXISTS (SELECT 1 FROM connector_hosts ch WHERE ch.host_id = h.host_id)",
+    )
+    .execute(db)
+    .await
+    {
+        tracing::warn!(error = %e, "pending user_hosts reaper failed");
+    }
     let res = sqlx::query!(
         "DELETE FROM enrollment_codes
          WHERE (redeemed_at IS NOT NULL OR revoked OR expires_at < NOW())
