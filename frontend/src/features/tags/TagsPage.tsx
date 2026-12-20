@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { PageLayout } from "@/components/ui/page-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { SectionHead } from "@/components/ui/field";
 import { Plus, Tag as TagIcon } from "@/components/icons/actions/action-icons";
+import { tagTone } from "./TagList";
 import {
   createTag,
   deleteTag,
@@ -18,21 +20,27 @@ import {
   type TagLink,
 } from "@/api/tags";
 
-function tagTone(color: string): BadgeTone {
-  switch (color) {
-    case "accent":
-    case "success":
-    case "warning":
-    case "danger":
-    case "info":
-    case "mention":
-      return color;
+function routeForTargetUri(uri: string): string | null {
+  const withoutScheme = uri.startsWith("cheers:") ? uri.slice("cheers:".length) : "";
+  const [kind, rawId] = withoutScheme.split("/");
+  const id = rawId?.split("?")[0]?.split("#")[0];
+  if (!id) return null;
+  switch (kind) {
+    case "channel":
+      return `/chat?channel=${encodeURIComponent(id)}`;
+    case "bot":
+      return "/fleet/bots";
+    case "host":
+      return "/fleet/hosts";
+    case "workspace":
+      return "/chat";
     default:
-      return "neutral";
+      return null;
   }
 }
 
 export default function TagsPage() {
+  const navigate = useNavigate();
   const [tags, setTags] = useState<Tag[]>([]);
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
   const [links, setLinks] = useState<TagLink[]>([]);
@@ -219,22 +227,29 @@ export default function TagsPage() {
                 />
               ) : (
                 <ItemList presentationLevel="medium" controlSize="regular">
-                  {links.map((link) => (
-                    <OperationsItem
-                      key={link.link_id}
-                      title={link.target_uri}
-                      subtitle={new Date(link.created_at).toLocaleString()}
-                      metadata={
-                        <Button
-                          action="remove"
-                          variant="ghost"
-                          controlSize="compact"
-                          label="Remove"
-                          onClick={() => void handleDetach(link)}
-                        />
-                      }
-                    />
-                  ))}
+                  {links.map((link) => {
+                    const targetRoute = routeForTargetUri(link.target_uri);
+                    return (
+                      <OperationsItem
+                        key={link.link_id}
+                        title={link.target_uri}
+                        subtitle={new Date(link.created_at).toLocaleString()}
+                        onClick={targetRoute ? () => navigate(targetRoute) : undefined}
+                        metadata={
+                          <Button
+                            action="remove"
+                            variant="ghost"
+                            controlSize="compact"
+                            label="Remove"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleDetach(link);
+                            }}
+                          />
+                        }
+                      />
+                    );
+                  })}
                 </ItemList>
               )}
             </div>

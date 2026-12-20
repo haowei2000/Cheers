@@ -12,6 +12,8 @@ import { listMyHosts, rebindHostBot, type Host, type HostStatus } from "@/api/ho
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { Tag as TagIcon } from "@/components/icons/actions/action-icons";
 
 function hostTone(status: HostStatus): BadgeTone {
   if (status === "active") return "success";
@@ -30,6 +32,7 @@ export function FleetHosts({
 }) {
   const [myHosts, setMyHosts] = useState<Host[]>([]);
   const [rebindingKey, setRebindingKey] = useState<string | null>(null);
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -76,9 +79,21 @@ export function FleetHosts({
                   title={host.device_name}
                   subtitle={`${host.uri} · ${rootsCount} root${rootsCount === 1 ? "" : "s"} · ${host.bindings.length} bound (${activeBindings} active)`}
                   metadata={
-                    <Badge tone={hostTone(host.status)} indicator>
-                      {host.status}
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={hostTone(host.status)} indicator>
+                        {host.status}
+                      </Badge>
+                      <Button
+                        action="add"
+                        content="icon"
+                        variant="ghost"
+                        controlSize="compact"
+                        label="Manage tags"
+                        onClick={() => setTagTargetUri(host.uri)}
+                      >
+                        <TagIcon aria-hidden="true" />
+                      </Button>
+                    </div>
                   }
                   preview={
                     host.bindings.length > 0 ? (
@@ -135,6 +150,13 @@ export function FleetHosts({
           <SectionHead><HelpLabel help={<>Local connector processes, logs, workspaces, and runtime health.</>}>This Mac</HelpLabel></SectionHead>
           <ConnectorManager />
         </div>
+      )}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag host"
+          onClose={() => setTagTargetUri(null)}
+        />
       )}
     </div>
   );

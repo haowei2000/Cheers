@@ -3,10 +3,11 @@ import toast from "react-hot-toast";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Plus, Tag as TagIcon } from "@/components/icons/actions/action-icons";
+import { tagTone } from "./TagList";
 import {
   attachTag,
   createTag,
@@ -15,20 +16,6 @@ import {
   listTagsByTarget,
   type Tag,
 } from "@/api/tags";
-
-function tagTone(color: string): BadgeTone {
-  switch (color) {
-    case "accent":
-    case "success":
-    case "warning":
-    case "danger":
-    case "info":
-    case "mention":
-      return color;
-    default:
-      return "neutral";
-  }
-}
 
 export interface TagPickerDialogProps {
   /** Canonical CheersUri of the target entity (e.g. `cheers:message/<id>`). */
