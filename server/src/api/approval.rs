@@ -992,6 +992,16 @@ pub async fn resolve_elicitation(
             )
             .execute(&state.db)
             .await?;
+            sqlx::query(
+                "UPDATE user_hosts
+                 SET mcp_connection_state = $1, mcp_state_updated_at = NOW(), updated_at = NOW()
+                 WHERE host_id = $2 AND revoked_at IS NULL
+                   AND mcp_connection_state <> 'connected'",
+            )
+            .bind(next_state)
+            .bind(host_id)
+            .execute(&state.db)
+            .await?;
         }
     }
     let frame = crate::gateway::bridge_frames::elicitation_resolution_frame(

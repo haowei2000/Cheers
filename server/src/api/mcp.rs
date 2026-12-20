@@ -1819,6 +1819,7 @@ fn observe_mcp_delivery(state: &AppState, identity: &McpIdentity) {
     tokio::spawn(async move {
         let refreshes = seen.refresh == crate::gateway::mcp_delivery::HeaderRefresh::Refreshes;
         tracing::info!(%host_id, agent = %seen.agent, refreshes, "MCP direct delivery judged");
+        let agent = truncated(&seen.agent, 160);
         if let Err(error) = sqlx::query!(
             "UPDATE connector_hosts
              SET mcp_header_refresh = $2, mcp_header_refresh_agent = $3,
@@ -1826,12 +1827,26 @@ fn observe_mcp_delivery(state: &AppState, identity: &McpIdentity) {
              WHERE host_id = $1",
             host_id.to_string(),
             refreshes,
-            truncated(&seen.agent, 160),
+            agent.clone(),
         )
         .execute(&state.db)
         .await
         {
             tracing::warn!(%error, %host_id, "MCP header-refresh fact persist failed");
+        }
+        if let Err(error) = sqlx::query(
+            "UPDATE user_hosts
+             SET mcp_header_refresh = $2, mcp_header_refresh_agent = $3,
+                 mcp_header_refresh_at = NOW(), updated_at = NOW()
+             WHERE host_id = $1",
+        )
+        .bind(host_id.to_string())
+        .bind(refreshes)
+        .bind(agent)
+        .execute(&state.db)
+        .await
+        {
+            tracing::warn!(%error, %host_id, "MCP header-refresh fact mirror to user_hosts failed");
         }
         let frame = crate::gateway::bridge_frames::mcp_delivery_observed_frame(
             seen.channel_id.to_string(),
@@ -1899,6 +1914,11 @@ async fn mark_mcp_connected(
     host_id: Uuid,
     seen: &McpClientSeen<'_>,
 ) -> Result<(), sqlx::Error> {
+    let state_value = mcp_state_for_evidence(McpConnectionEvidence::AuthenticatedRequest);
+    let protocol_version = truncated(seen.protocol_version, 16);
+    let client_name = seen.client_name.map(|name| truncated(name, 128));
+    let client_version = seen.client_version.map(|version| truncated(version, 64));
+    let host_id_s = host_id.to_string();
     sqlx::query!(
         "UPDATE connector_hosts
          SET mcp_connection_state = $2,
@@ -1917,12 +1937,39 @@ async fn mark_mcp_connected(
                 OR mcp_protocol_version IS DISTINCT FROM $3
                 OR ($4::TEXT IS NOT NULL AND mcp_client_name IS DISTINCT FROM $4)
                 OR ($5::TEXT IS NOT NULL AND mcp_client_version IS DISTINCT FROM $5))",
-        host_id.to_string(),
-        mcp_state_for_evidence(McpConnectionEvidence::AuthenticatedRequest,),
-        truncated(seen.protocol_version, 16),
-        seen.client_name.map(|name| truncated(name, 128)),
-        seen.client_version.map(|version| truncated(version, 64)),
+        host_id_s,
+        state_value,
+        protocol_version,
+        client_name,
+        client_version,
     )
+    .execute(&state.db)
+    .await?;
+    sqlx::query(
+        "UPDATE user_hosts
+         SET mcp_connection_state = $2,
+             mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
+                                         THEN mcp_state_updated_at ELSE NOW() END,
+             mcp_connected_at = COALESCE(mcp_connected_at, NOW()),
+             mcp_last_seen_at = NOW(),
+             mcp_protocol_version = $3,
+             mcp_client_name = COALESCE($4, mcp_client_name),
+             mcp_client_version = COALESCE($5, mcp_client_version),
+             updated_at = NOW()
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
+           AND (mcp_last_seen_at IS NULL
+                OR mcp_last_seen_at < NOW() - INTERVAL '30 seconds'
+                OR mcp_rejected_at >= mcp_last_seen_at
+                OR mcp_connection_state IS DISTINCT FROM $2
+                OR mcp_protocol_version IS DISTINCT FROM $3
+                OR ($4::TEXT IS NOT NULL AND mcp_client_name IS DISTINCT FROM $4)
+                OR ($5::TEXT IS NOT NULL AND mcp_client_version IS DISTINCT FROM $5))",
+    )
+    .bind(&host_id_s)
+    .bind(state_value)
+    .bind(&protocol_version)
+    .bind(&client_name)
+    .bind(&client_version)
     .execute(&state.db)
     .await?;
     Ok(())
@@ -1931,6 +1978,7 @@ async fn mark_mcp_connected(
 /// Records successful OAuth token issuance without claiming MCP connectivity, and
 /// stamps when the host last received a token for the MCP check to report.
 async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sqlx::Error> {
+    let state_value = mcp_state_for_evidence(McpConnectionEvidence::TokenIssued);
     sqlx::query!(
         "UPDATE connector_hosts
          SET mcp_token_issued_at = NOW(),
@@ -1940,8 +1988,22 @@ async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sql
                                          THEN mcp_state_updated_at ELSE NOW() END
          WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
         host_id,
-        mcp_state_for_evidence(McpConnectionEvidence::TokenIssued),
+        state_value,
     )
+    .execute(&state.db)
+    .await?;
+    sqlx::query(
+        "UPDATE user_hosts
+         SET mcp_token_issued_at = NOW(),
+             mcp_connection_state = CASE WHEN mcp_connection_state = 'connected'
+                                         THEN mcp_connection_state ELSE $2 END,
+             mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
+                                         THEN mcp_state_updated_at ELSE NOW() END,
+             updated_at = NOW()
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(host_id)
+    .bind(state_value)
     .execute(&state.db)
     .await?;
     Ok(())
@@ -1965,6 +2027,8 @@ async fn record_mcp_rejection(
         Some(requested) => format!("{message} {requested} ({code})"),
         None => format!("{message} ({code})"),
     };
+    let reason_trunc = truncated(&reason, 255);
+    let host_id_s = host_id.to_string();
     let recorded = sqlx::query!(
         "UPDATE connector_hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2
          WHERE host_id = $1 AND revoked_at IS NULL
@@ -1972,13 +2036,28 @@ async fn record_mcp_rejection(
                 OR mcp_rejected_at < NOW() - INTERVAL '30 seconds'
                 OR mcp_rejection IS DISTINCT FROM $2
                 OR mcp_rejected_at < mcp_last_seen_at)",
-        host_id.to_string(),
-        truncated(&reason, 255),
+        host_id_s,
+        reason_trunc,
     )
     .execute(&state.db)
     .await;
     if let Err(error) = recorded {
         tracing::warn!(%error, %host_id, "MCP rejection could not be recorded");
+    }
+    if let Err(error) = sqlx::query(
+        "UPDATE user_hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2, updated_at = NOW()
+         WHERE host_id = $1 AND revoked_at IS NULL
+           AND (mcp_rejected_at IS NULL
+                OR mcp_rejected_at < NOW() - INTERVAL '30 seconds'
+                OR mcp_rejection IS DISTINCT FROM $2
+                OR mcp_rejected_at < mcp_last_seen_at)",
+    )
+    .bind(&host_id_s)
+    .bind(&reason_trunc)
+    .execute(&state.db)
+    .await
+    {
+        tracing::warn!(%error, %host_id, "MCP rejection mirror to user_hosts failed");
     }
 }
 
@@ -1998,13 +2077,23 @@ async fn reject_request(
 
 /// Records a known host's rejected refresh token.
 async fn mark_mcp_refresh_failed(state: &AppState, host_id: &str) -> Result<(), sqlx::Error> {
+    let state_value = mcp_state_for_evidence(McpConnectionEvidence::RefreshFailed);
     sqlx::query!(
         "UPDATE connector_hosts
          SET mcp_connection_state = $2, mcp_state_updated_at = NOW()
          WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
         host_id,
-        mcp_state_for_evidence(McpConnectionEvidence::RefreshFailed),
+        state_value,
     )
+    .execute(&state.db)
+    .await?;
+    sqlx::query(
+        "UPDATE user_hosts
+         SET mcp_connection_state = $2, mcp_state_updated_at = NOW(), updated_at = NOW()
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(host_id)
+    .bind(state_value)
     .execute(&state.db)
     .await?;
     Ok(())

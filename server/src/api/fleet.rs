@@ -16,6 +16,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::Row;
 
 use uuid::Uuid;
 
@@ -179,54 +180,75 @@ pub async fn list_hosts_all(
     // clears it with its code (up to a day). Listing it as a device is noise, and
     // replacing a code in the setup wizard leaves one behind every time. The
     // management audit log keeps the trail.
-    let rows = sqlx::query!(
-        "SELECT i.host_id, i.bot_id,
+    let rows = sqlx::query(
+        "SELECT uh.host_id, bhb.bot_id,
                 COALESCE(b.display_name, b.username) AS bot_name,
-                b.username AS bot_username, i.device_name, i.agent_type,
-                i.credential_prefix, i.status, i.connector_version,
-                i.last_seen_at, i.connected_at, i.created_at, i.revoked_at,
-                i.mcp_connection_state, i.mcp_state_updated_at,
-                i.mcp_connected_at, i.mcp_last_seen_at
-         FROM connector_hosts i
-         JOIN bot_accounts b ON b.bot_id = i.bot_id
-         WHERE ($1 OR b.created_by = $2)
-           AND NOT (i.status = 'pending' AND i.revoked_at IS NOT NULL)
-         ORDER BY i.created_at DESC",
-        admin,
-        &claims.sub,
+                b.username AS bot_username, uh.device_name, bhb.agent_type,
+                uh.credential_prefix,
+                CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
+                uh.connector_version,
+                uh.last_seen_at, uh.connected_at, uh.created_at,
+                COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
+                uh.mcp_connection_state, uh.mcp_state_updated_at,
+                uh.mcp_connected_at, uh.mcp_last_seen_at
+         FROM user_hosts uh
+         JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
+         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)
+           AND NOT (uh.status = 'pending' AND COALESCE(bhb.revoked_at, uh.revoked_at) IS NOT NULL)
+         ORDER BY uh.created_at DESC",
     )
+    .bind(admin)
+    .bind(&claims.sub)
     .fetch_all(&state.db)
     .await?;
 
     let mut hosts = Vec::with_capacity(rows.len());
     for row in rows {
-        let bot_id: String = row.bot_id.clone();
-        let status: String = row.status.clone();
-        let revoked_at = row.revoked_at.clone();
+        let host_id: String = row.try_get("host_id")?;
+        let bot_id: String = row.try_get("bot_id")?;
+        let bot_name: Option<String> = row.try_get("bot_name")?;
+        let bot_username: String = row.try_get("bot_username")?;
+        let device_name: String = row.try_get("device_name")?;
+        let agent_type: String = row.try_get("agent_type")?;
+        let credential_prefix: Option<String> = row.try_get("credential_prefix")?;
+        let status: String = row.try_get("status")?;
+        let connector_version: Option<String> = row.try_get("connector_version")?;
+        let last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("last_seen_at")?;
+        let connected_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("connected_at")?;
+        let created_at: chrono::DateTime<chrono::Utc> = row.try_get("created_at")?;
+        let revoked_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("revoked_at")?;
+        let mcp_connection_state: String = row.try_get("mcp_connection_state")?;
+        let mcp_state_updated_at: chrono::DateTime<chrono::Utc> =
+            row.try_get("mcp_state_updated_at")?;
+        let mcp_connected_at: Option<chrono::DateTime<chrono::Utc>> =
+            row.try_get("mcp_connected_at")?;
+        let mcp_last_seen_at: Option<chrono::DateTime<chrono::Utc>> =
+            row.try_get("mcp_last_seen_at")?;
         let online = match Uuid::parse_str(&bot_id) {
             Ok(id) => state.bot_locator.is_online(id).await,
             Err(_) => false,
         } && status == "active"
             && revoked_at.is_none();
         hosts.push(json!({
-            "host_id": row.host_id.clone(),
+            "host_id": host_id,
             "bot_id": bot_id,
-            "bot_name": row.bot_name.clone().unwrap_or_default(),
-            "bot_username": row.bot_username.clone(),
-            "device_name": row.device_name.clone(),
-            "agent_type": row.agent_type.clone(),
-            "credential_prefix": row.credential_prefix.clone().unwrap_or_default(),
+            "bot_name": bot_name.unwrap_or_default(),
+            "bot_username": bot_username,
+            "device_name": device_name,
+            "agent_type": agent_type,
+            "credential_prefix": credential_prefix.unwrap_or_default(),
             "status": status,
             "online": online,
-            "connector_version": row.connector_version.clone(),
-            "last_seen_at": row.last_seen_at.clone(),
-            "connected_at": row.connected_at.clone(),
-            "created_at": Some(row.created_at.clone()),
+            "connector_version": connector_version,
+            "last_seen_at": last_seen_at,
+            "connected_at": connected_at,
+            "created_at": Some(created_at),
             "revoked_at": revoked_at,
-            "mcp_connection_state": row.mcp_connection_state.clone(),
-            "mcp_state_updated_at": Some(row.mcp_state_updated_at.clone()),
-            "mcp_connected_at": row.mcp_connected_at.clone(),
-            "mcp_last_seen_at": row.mcp_last_seen_at.clone(),
+            "mcp_connection_state": mcp_connection_state,
+            "mcp_state_updated_at": Some(mcp_state_updated_at),
+            "mcp_connected_at": mcp_connected_at,
+            "mcp_last_seen_at": mcp_last_seen_at,
         }));
     }
     Ok(Json(json!({ "hosts": hosts })))
@@ -427,17 +449,24 @@ async fn build_fleet(
         )
         .fetch_all(&state.db)
         .await?;
-        let host_counts: HashMap<String, i64> = sqlx::query!(
-            "SELECT i.bot_id, COUNT(*) FILTER (WHERE i.revoked_at IS NULL) AS count
-             FROM connector_hosts i JOIN bot_accounts b ON b.bot_id = i.bot_id
-             WHERE $2 OR b.created_by = $1 GROUP BY i.bot_id",
-            uid.to_string(),
-            admin,
+        let host_counts: HashMap<String, i64> = sqlx::query(
+            "SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS count
+             FROM bot_host_bindings bhb
+             JOIN user_hosts uh ON uh.host_id = bhb.host_id
+             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+             WHERE $2 OR uh.owner_user_id = $1 OR b.created_by = $1
+             GROUP BY bhb.bot_id",
         )
+        .bind(uid.to_string())
+        .bind(admin)
         .fetch_all(&state.db)
         .await?
         .into_iter()
-        .filter_map(|row| Some((Some(row.bot_id.clone())?, row.count.clone().unwrap_or(0))))
+        .filter_map(|row| {
+            let bot_id: String = row.try_get("bot_id").ok()?;
+            let count: i64 = row.try_get("count").ok()?;
+            Some((bot_id, count))
+        })
         .collect();
 
         let mut bot_rows: HashMap<Uuid, Vec<&crate::domain::fleet::FleetBotRow>> = HashMap::new();
