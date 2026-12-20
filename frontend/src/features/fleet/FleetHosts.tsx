@@ -1,14 +1,23 @@
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { SectionHead } from "@/components/ui/field";
 import { HelpLabel } from "@/components/ui/help-text";
 import { Laptop, Plus } from "@/components/icons/actions/action-icons";
 
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ItemList } from "@/components/ui/item";
+import { ItemList, OperationsItem } from "@/components/ui/item";
+import { listMyHosts, type Host, type HostStatus } from "@/api/hosts";
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
+
+function hostTone(status: HostStatus): BadgeTone {
+  if (status === "active") return "success";
+  if (status === "pending") return "warning";
+  return "neutral";
+}
 
 export function FleetHosts({
   items,
@@ -19,8 +28,52 @@ export function FleetHosts({
   refresh: () => Promise<void>;
   onAddHost: () => void;
 }) {
+  const [myHosts, setMyHosts] = useState<Host[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    listMyHosts()
+      .then((rows) => {
+        if (active) setMyHosts(rows);
+      })
+      .catch(() => {
+        // Keep the existing bot-scoped host list usable if /me/hosts fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [items]);
+
   return (
     <div className="space-y-7">
+      {myHosts.length > 0 && (
+        <div className="space-y-3">
+          <SectionHead>
+            <HelpLabel help={<>Devices you own (<code>cheers:host/&lt;id&gt;</code>) and the bots currently bound to each machine.</>}>
+              My hosts
+            </HelpLabel>
+          </SectionHead>
+          <ItemList presentationLevel="medium" controlSize="regular">
+            {myHosts.map((host) => {
+              const activeBindings = host.bindings.filter((b) => b.status === "active").length;
+              const rootsCount = Array.isArray(host.allowed_roots) ? host.allowed_roots.length : 0;
+              return (
+                <OperationsItem
+                  key={host.host_id}
+                  leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
+                  title={host.device_name}
+                  subtitle={`${host.uri} · ${rootsCount} root${rootsCount === 1 ? "" : "s"} · ${host.bindings.length} bound (${activeBindings} active)`}
+                  metadata={
+                    <Badge tone={hostTone(host.status)} indicator>
+                      {host.status}
+                    </Badge>
+                  }
+                />
+              );
+            })}
+          </ItemList>
+        </div>
+      )}
       {items.length === 0 ? (
         <EmptyState
           icon={Laptop}
