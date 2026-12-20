@@ -64,6 +64,7 @@ pub const SCHEME: &str = "cheers:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Locator {
+    Canonical(cheers_interactive_core::cheers_uri::FullUri),
     Artifact {
         artifact_id: String,
         inspectable_id: Option<String>,
@@ -139,7 +140,27 @@ fn valid_inspectable_id(id: &str) -> bool {
 /// Strict on shape, tolerant on intent, mirroring the client parser exactly.
 pub fn parse(uri: &str) -> Option<Locator> {
     if uri.starts_with("cheers:resource/") {
-        return cheers_interactive_core::global_uri::parse(uri).map(Locator::Global);
+        if let Some(global) = cheers_interactive_core::global_uri::parse(uri) {
+            return Some(Locator::Global(global));
+        }
+        return cheers_interactive_core::cheers_uri::parse(uri)
+            .ok()
+            .map(Locator::Canonical);
+    }
+    if let Ok(canonical) = cheers_interactive_core::cheers_uri::parse(uri) {
+        // Preserve the existing locator safety invariant: an unversioned artifact line
+        // anchor must not silently imply current content.
+        if matches!(
+            &canonical.target,
+            cheers_interactive_core::cheers_uri::CheersUri::Artifact {
+                version: None,
+                anchor: Some(cheers_interactive_core::cheers_uri::ArtifactAnchor::Lines(_)),
+                ..
+            }
+        ) {
+            return None;
+        }
+        return Some(Locator::Canonical(canonical));
     }
     if uri.len() > MAX_LOCATOR_LENGTH {
         return None;
@@ -274,6 +295,7 @@ fn anchor_suffix(line: Option<u32>, line_end: Option<u32>) -> String {
 /// impossible.
 pub fn format(locator: &Locator) -> String {
     match locator {
+        Locator::Canonical(uri) => uri.to_string(),
         Locator::Artifact {
             artifact_id,
             inspectable_id,
@@ -374,6 +396,71 @@ pub fn resolve(locator: &Locator, channel_id: &str) -> Result<(&'static str, Val
     };
 
     Ok(match locator {
+        Locator::Canonical(full) => {
+            use cheers_interactive_core::cheers_uri::{
+                ArtifactAnchor, ChannelProjection, CheersUri,
+            };
+            match &full.target {
+                CheersUri::Artifact {
+                    id,
+                    version,
+                    anchor,
+                } => {
+                    let mut params = json!({ "channel_id": channel_id, "artifact_id": id });
+                    if let Some(v) = version {
+                        params["version"] = json!(v);
+                    }
+                    match anchor {
+                        Some(ArtifactAnchor::Lines(range)) => {
+                            params = merge(params, lines(&Some(range.start), &range.end));
+                        }
+                        Some(ArtifactAnchor::Inspectable(inspectable_id)) => {
+                            params["inspectable_id"] = json!(inspectable_id);
+                        }
+                        None => {}
+                    }
+                    ("channel.artifacts.read", params)
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: None,
+                } => ("channel.info", json!({ "channel_id": id })),
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Members),
+                } => ("channel.members", json!({ "channel_id": id })),
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Plan),
+                } => ("channel.plan.read", json!({ "channel_id": id })),
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Sessions),
+                } => ("channel.sessions.read", json!({ "channel_id": id })),
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Cost),
+                } => ("channel.usage.read", json!({ "channel_id": id })),
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Activity),
+                } => ("channel.activity.read", json!({ "channel_id": id })),
+                CheersUri::Stack { id, .. } => (
+                    "channel.stacks.get",
+                    json!({ "channel_id": channel_id, "stack_id": id }),
+                ),
+                CheersUri::Message { .. } => {
+                    return Err(Unresolvable::MessageIdHasNoReadResource)
+                }
+                CheersUri::HostFs { .. } => {
+                    return Err(Unresolvable::WorkspacePathNeedsMoreThanALocator)
+                }
+                _ => (
+                    "resource.resolve",
+                    json!({ "channel_id": channel_id, "uri": full.to_string() }),
+                ),
+            }
+        }
         Locator::Artifact {
             artifact_id,
             inspectable_id,
@@ -699,6 +786,20 @@ mod tests {
             assert!(
                 crate::registry::by_resource(resource).is_some(),
                 "{resource} is not declared in the registry catalog"
+            );
+        }
+        for raw in [
+            "cheers:artifact/00000000-0000-0000-0000-000000000004?v=2#L1-L5",
+            "cheers:channel/00000000-0000-0000-0000-000000000002#members",
+            "cheers:channel/00000000-0000-0000-0000-000000000002#plan",
+            "cheers:stack/00000000-0000-0000-0000-000000000005",
+            "cheers:annotation/00000000-0000-0000-0000-000000000007",
+        ] {
+            let parsed = parse(raw).unwrap_or_else(|| panic!("expected valid canonical {raw}"));
+            let (resource, _) = resolve(&parsed, CH).expect("canonical resolves");
+            assert!(
+                crate::registry::by_resource(resource).is_some(),
+                "{resource} is not declared in the registry catalog for {raw}"
             );
         }
     }

@@ -1,6 +1,7 @@
 //! Core data model, static metadata extraction, and validation engine for Cheers interactive resources.
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+pub mod cheers_uri;
 pub mod global_uri;
 
 pub const VERSION_V1: &str = "v0.9.1";
