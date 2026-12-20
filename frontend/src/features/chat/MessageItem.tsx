@@ -4,6 +4,8 @@ import { Button as UiButton } from "@/components/ui/button";
 import { AddContextIcon } from "@/components/icons";
 import { memo, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { messageContextItem, useContextPickStore } from "./context/contextPick";
+import { createTagContextAction } from "@/features/tags/tagContextAction";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
 import {
   Square,
   MessageCircleMore,
@@ -451,6 +453,7 @@ function RegularMessageItem({
   }, [annotationSurface?.activeTarget, message.msg_id]);
   const focusAnnotationEvent = annotationSource?.kind === "event" && annotationSource.msg_id === message.msg_id ? annotationSource.event_id : null;
   const [inspectorOpen, setInspectorOpen] = useState(Boolean(focusRequestId));
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   useEffect(() => { if (focusAnnotationEvent) setInspectorOpen(true); }, [focusAnnotationEvent, annotationSurface?.revealed]);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -862,6 +865,9 @@ function RegularMessageItem({
         if (anchor) openInspector(anchor);
       } });
     }
+    if (message.msg_id) {
+      next.push(createTagContextAction(`cheers:msg/${message.msg_id}`, setTagTargetUri));
+    }
     return next;
   };
   const contextSurface = useContextSurface({
@@ -1006,6 +1012,13 @@ function RegularMessageItem({
         </div>
         {actionBar}
         {inspector}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag message"
+          onClose={() => setTagTargetUri(null)}
+        />
+      )}
       </div>
     );
   }
@@ -1054,6 +1067,13 @@ function RegularMessageItem({
       </div>
       {actionBar}
       {inspector}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag message"
+          onClose={() => setTagTargetUri(null)}
+        />
+      )}
     </div>
   );
 }

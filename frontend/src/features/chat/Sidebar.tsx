@@ -15,6 +15,8 @@ import { WorkspaceSettingsDialog } from "./WorkspaceSettingsDialog";
 import { useShallow } from "zustand/react/shallow";
 import { CHANNEL_FEATURE_VOICE, hasChannelFeature } from "./channelFeatures";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
+import { createTagContextAction } from "@/features/tags/tagContextAction";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { leaveChannel } from "@/api/channels";
 
@@ -46,10 +48,12 @@ function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, on
       {channel.unread_count}
     </UnreadBadge>
   ) : null;
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   const contextSurface = useContextSurface({
     surfaceRef,
     actions: () => [
       { id: "open", label: "Open", icon: <FolderOpen className="h-4 w-4" />, run: onClick },
+      createTagContextAction(`cheers:channel/${channel.channel_id}`, setTagTargetUri),
       ...(onSettings ? [{ id: "settings", label: "Channel settings", icon: <Settings className="h-4 w-4" />, group: "secondary", run: onSettings } satisfies ContextAction] : []),
       ...(onLeave ? [{ id: "leave", label: "Leave channel", icon: <LogOut className="h-4 w-4" />, group: "danger", run: onLeave } satisfies ContextAction] : []),
     ],
@@ -127,6 +131,14 @@ function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, on
         </div>
       )}
       </ItemGroup>
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag channel"
+          workspaceId={channel.workspace_id}
+          onClose={() => setTagTargetUri(null)}
+        />
+      )}
     </div>
   );
 }
