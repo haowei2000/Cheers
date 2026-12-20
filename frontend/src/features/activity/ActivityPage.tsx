@@ -41,7 +41,7 @@ export default function ActivityPage() {
 
   return (
     <PageLayout
-      title="Activity"
+      title="Notifications"
       icon={Bell}
       sectionLabel={activeSection.label}
       onRootClick={() => setSection("all")}
@@ -49,14 +49,14 @@ export default function ActivityPage() {
         <ActionButton
           action="refresh"
           context="windowChrome"
-          accessibleLabel="Refresh activity"
+          accessibleLabel="Refresh notifications"
           loading={state.refreshing}
           onClick={() => void state.refresh()}
         />
       }
       navigation={
         <SectionNav
-          ariaLabel="Activity sections"
+          ariaLabel="Notification sections"
           items={navItems}
           selected={section}
           onSelect={setSection}

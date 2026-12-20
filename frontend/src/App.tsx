@@ -209,7 +209,8 @@ export default function App() {
         <Route path="/settings/*" element={<ProtectedPage><SettingsPage /></ProtectedPage>} />
         <Route path="/friends/*" element={<ProtectedPage><FriendsPage /></ProtectedPage>} />
         <Route path="/fleet/*" element={<ProtectedPage><FleetPage /></ProtectedPage>} />
-        <Route path="/activity" element={<ProtectedPage><ActivityPage /></ProtectedPage>} />
+        <Route path="/notifications" element={<ProtectedPage><ActivityPage /></ProtectedPage>} />
+        <Route path="/activity" element={<Navigate to="/notifications" replace />} />
         <Route path="/permissions" element={<ProtectedPage><PermissionsPage /></ProtectedPage>} />
         <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>

@@ -17,7 +17,8 @@ describe("DesktopTitlebar", () => {
 
   it("uses a personal page title outside chat", () => {
     expect(resolveDesktopTitlebarContext("/fleet/hosts", {})).toEqual({ title: "Fleet" });
-    expect(resolveDesktopTitlebarContext("/activity", {})).toEqual({ title: "Activity" });
+    expect(resolveDesktopTitlebarContext("/notifications", {})).toEqual({ title: "Notifications" });
+    expect(resolveDesktopTitlebarContext("/activity", {})).toEqual({ title: "Notifications" });
   });
 
   it("navigates through the information hierarchy instead of browser history", () => {
@@ -28,6 +29,7 @@ describe("DesktopTitlebar", () => {
     expect(resolveDesktopParentPath("/fleet/hosts")).toBe("/fleet");
     expect(resolveDesktopParentPath("/settings/account")).toBe("/settings");
     expect(resolveDesktopParentPath("/fleet")).toBe("/chat");
+    expect(resolveDesktopParentPath("/notifications")).toBe("/chat");
     expect(resolveDesktopParentPath("/activity")).toBe("/chat");
     expect(resolveDesktopParentPath("/register")).toBe("/login");
     expect(resolveDesktopParentPath("/login")).toBeNull();
