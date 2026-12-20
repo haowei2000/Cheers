@@ -1,18 +1,23 @@
 import { useState, type ReactNode } from "react";
 import {
+  ArrowRight,
   Bell,
   Check,
+  FileText,
   Inbox,
   KeyRound,
   Layers,
   LayoutGrid,
   Plus,
+  Reply,
   Settings,
   ShieldCheck,
   Sparkles,
+  TextQuote,
   Users,
 } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
+import { ActionTargetChip } from "./action-target-chip";
 import { Avatar } from "./avatar";
 import { Badge } from "./badge";
 import { Banner } from "./banner";
@@ -385,6 +390,47 @@ export function UiPyramidGallery() {
                         onClick={() => setComponentTab("members")}
                       />
                     </ItemList>
+                  </div>
+                </div>
+                <div className="rounded-sm bg-panel p-4 space-y-2">
+                  <p className="text-compact font-medium text-content-secondary">
+                    ActionTargetChip (Action Icon + Target Text / Icon / Avatar)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ActionTargetChip
+                      icon={Reply}
+                      actionLabel="Replying to System Administrator"
+                      targetLeading={<Avatar name="System Administrator" id="u-admin" size="small" />}
+                      tone="neutral"
+                      onRemove={() => {}}
+                      removeLabel="Cancel reply"
+                    >
+                      System Administrator
+                    </ActionTargetChip>
+                    <ActionTargetChip
+                      icon={ArrowRight}
+                      actionLabel="Delegate to Ada"
+                      targetLeading={<Avatar name="Ada" id="bot-ada" size="small" />}
+                      tone="mention"
+                      onClick={() => {}}
+                    >
+                      Ada
+                    </ActionTargetChip>
+                    <ActionTargetChip
+                      icon={FileText}
+                      actionLabel="Attach plan.md"
+                      tone="info"
+                      onClick={() => {}}
+                    >
+                      plan.md
+                    </ActionTargetChip>
+                    <ActionTargetChip
+                      icon={TextQuote}
+                      actionLabel="Quoted text"
+                      tone="success"
+                    >
+                      Quoted excerpt
+                    </ActionTargetChip>
                   </div>
                 </div>
                 <div className="grid gap-6 md:grid-cols-2">
