@@ -50,10 +50,10 @@ function inviteIcon(kind: NotificationItem["kind"]) {
   return <Hash className="h-4 w-4 text-content-muted" aria-hidden="true" />;
 }
 
-export type ActivitySection = "all" | "approvals" | "invites" | "recent";
+export type NotificationsSection = "all" | "approvals" | "invites" | "recent";
 
-/** Shared data lifecycle for both ActivityPage and the Activity dialog. */
-export function useActivityInbox(onResolved?: () => void) {
+/** Shared data lifecycle for both NotificationsPage and the Activity dialog. */
+export function useNotificationsInbox(onResolved?: () => void) {
   const userId = useAuthStore(state => state.user?.user_id);
   const invites = useNotificationStore(state => state.items);
   const [approvals, setApprovals] = useState<FleetApproval[]>([]);
@@ -122,14 +122,14 @@ export function useActivityInbox(onResolved?: () => void) {
   };
 }
 
-export function ActivityInboxBody({
+export function NotificationsInboxBody({
   state,
   section = "all",
   showInlineRefresh = false,
   onResolved,
 }: {
-  state: ReturnType<typeof useActivityInbox>;
-  section?: ActivitySection;
+  state: ReturnType<typeof useNotificationsInbox>;
+  section?: NotificationsSection;
   showInlineRefresh?: boolean;
   onResolved?: () => void;
 }) {
@@ -235,7 +235,7 @@ export function ActivityInboxBody({
 }
 
 /** Dialog wrapper keeps the shared data lifecycle and inline refresh action. */
-export function ActivityInbox({ onResolved }: { onResolved?: () => void }) {
-  const state = useActivityInbox(onResolved);
-  return <ActivityInboxBody state={state} showInlineRefresh onResolved={onResolved} />;
+export function NotificationsInbox({ onResolved }: { onResolved?: () => void }) {
+  const state = useNotificationsInbox(onResolved);
+  return <NotificationsInboxBody state={state} showInlineRefresh onResolved={onResolved} />;
 }

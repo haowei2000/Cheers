@@ -8,7 +8,7 @@ import { UnreadBadge } from "@/components/ui/unread-badge";
 import { useNotificationStore } from "@/stores/notificationStore";
 import { useActivityUiStore } from "@/stores/activityUiStore";
 import { getFleetBadge } from "@/api/fleet";
-import { ActivityInbox } from "@/features/activity/ActivityInbox";
+import { NotificationsInbox } from "@/features/notifications/NotificationsInbox";
 
 /** The rail owns its badge; inbox content and actions are shared with /activity. */
 export function ActivityCenter() {
@@ -55,7 +55,7 @@ export function ActivityCenter() {
         </UnreadBadge>
       )}
     </IconButton>
-    {open && <Dialog title="Notifications" onClose={() => setOpen(false)}><ActivityInbox onResolved={() => void refreshBadge()} /></Dialog>}
+    {open && <Dialog title="Notifications" onClose={() => setOpen(false)}><NotificationsInbox onResolved={() => void refreshBadge()} /></Dialog>}
   </>;
 }
 /** @deprecated Use ActivityCenter. */

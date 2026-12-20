@@ -726,7 +726,7 @@ export function UiPyramidGallery() {
                 <EntityItem title="LoginPage / RegisterPage" subtitle="/login, /register · PublicPageShell" />
                 <EntityItem title="SettingsPage" subtitle="/settings/* · PageLayout + SectionNav + SettingsSection" />
                 <EntityItem title="FriendsPage / FleetPage" subtitle="/friends/*, /fleet/* · PageLayout + CollectionManager" />
-                <EntityItem title="ActivityPage / PermissionsPage" subtitle="/activity, /permissions · PageLayout + DataTable" />
+                <EntityItem title="NotificationsPage / PermissionsPage" subtitle="/activity, /permissions · PageLayout + DataTable" />
               </ItemList>
             </LayerBlock>
           )}

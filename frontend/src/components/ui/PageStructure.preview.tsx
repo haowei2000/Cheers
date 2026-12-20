@@ -7,7 +7,7 @@ import { ActionButton } from "@/components/icons";
 import { useAuthStore } from "@/stores/authStore";
 import { useActivityUiStore } from "@/stores/activityUiStore";
 import PermissionsPage from "@/features/permissions/PermissionsPage";
-import ActivityPage from "@/features/activity/ActivityPage";
+import NotificationsPage from "@/features/notifications/NotificationsPage";
 import FriendsPage from "@/features/friends/FriendsPage";
 import FleetPage from "@/features/fleet/FleetPage";
 import SettingsPage from "@/features/settings/SettingsPage";
@@ -33,7 +33,7 @@ function Preview() {
       <Route path="/friends/*" element={<FriendsPage />} />
       <Route path="/fleet/*" element={<FleetPage />} />
       <Route path="/settings/*" element={<SettingsPage />} />
-      <Route path="/activity" element={<ActivityPage />} />
+      <Route path="/activity" element={<NotificationsPage />} />
       <Route path="/audit" element={panelsFor("lane").find(panel => panel.id === "audit")?.render({ channelId: "channel-1", visible: true })} />
     </Routes></div>
     {workspace && <NewWorkspaceDialog onClose={() => setWorkspace(false)} />}

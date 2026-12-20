@@ -4,14 +4,14 @@ import { ActionButton } from "@/components/icons/actions/action-button";
 import { PageLayout } from "@/components/ui/page-layout";
 import { SectionNav, type SectionNavItem } from "@/components/ui/section-nav";
 import { UnreadBadge } from "@/components/ui/unread-badge";
-import { ActivityInboxBody, useActivityInbox, type ActivitySection } from "./ActivityInbox";
+import { NotificationsInboxBody, useNotificationsInbox, type NotificationsSection } from "./NotificationsInbox";
 
-export default function ActivityPage() {
-  const [section, setSection] = useState<ActivitySection>("all");
-  const state = useActivityInbox();
+export default function NotificationsPage() {
+  const [section, setSection] = useState<NotificationsSection>("all");
+  const state = useNotificationsInbox();
 
   const pendingTotal = state.approvals.length + state.invites.length;
-  const navItems: SectionNavItem<ActivitySection>[] = useMemo(() => [
+  const navItems: SectionNavItem<NotificationsSection>[] = useMemo(() => [
     {
       id: "all",
       label: "All",
@@ -63,7 +63,7 @@ export default function ActivityPage() {
         />
       }
     >
-      <ActivityInboxBody state={state} section={section} />
+      <NotificationsInboxBody state={state} section={section} />
     </PageLayout>
   );
 }
