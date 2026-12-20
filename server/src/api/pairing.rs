@@ -170,20 +170,8 @@ pub async fn create_host(
         )));
     }
 
-    sqlx::query!(
-        "INSERT INTO connector_hosts
-           (host_id, bot_id, device_name, agent_type, status)
-         VALUES ($1, $2, $3, $4, 'pending')",
-        &host_id,
-        &bot_id,
-        &device_name,
-        &agent_type,
-    )
-    .execute(&mut *tx)
-    .await?;
-
     sqlx::query(
-        "INSERT INTO user_hosts
+        "INSERT INTO hosts
            (host_id, owner_user_id, device_name, status)
          VALUES ($1, $2, $3, 'pending')
          ON CONFLICT (host_id) DO NOTHING",
@@ -378,30 +366,6 @@ pub async fn redeem_host_pairing(
 
     // Active/passive v1: pairing is an owner-authorized takeover. Preserve
     // old hosts for audit/reactivation, but only the new one may connect.
-    sqlx::query!(
-        "UPDATE connector_hosts SET status = 'standby', updated_at = NOW()
-         WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        &bot_id,
-    )
-    .execute(&mut *tx)
-    .await?;
-    let activated = sqlx::query!(
-        "UPDATE connector_hosts
-         SET device_name = $1, credential_hash = $2, credential_prefix = $3,
-             status = 'active', credential_rotated_at = NOW(), updated_at = NOW()
-         WHERE host_id = $4 AND bot_id = $5
-           AND status = 'pending' AND revoked_at IS NULL",
-        &device_name,
-        &credential_hash,
-        &credential_prefix,
-        &host_id,
-        &bot_id,
-    )
-    .execute(&mut *tx)
-    .await?;
-    if activated.rows_affected() != 1 {
-        return Err(opaque());
-    }
     sqlx::query(
         "UPDATE bot_host_bindings SET status = 'standby', updated_at = NOW()
          WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
@@ -409,11 +373,11 @@ pub async fn redeem_host_pairing(
     .bind(&bot_id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "UPDATE user_hosts
+    let activated = sqlx::query(
+        "UPDATE hosts
          SET device_name = $1, credential_hash = $2, credential_prefix = $3,
              status = 'active', credential_rotated_at = NOW(), updated_at = NOW()
-         WHERE host_id = $4 AND revoked_at IS NULL",
+         WHERE host_id = $4 AND status = 'pending' AND revoked_at IS NULL",
     )
     .bind(&device_name)
     .bind(&credential_hash)
@@ -421,6 +385,9 @@ pub async fn redeem_host_pairing(
     .bind(&host_id)
     .execute(&mut *tx)
     .await?;
+    if activated.rows_affected() != 1 {
+        return Err(opaque());
+    }
     sqlx::query(
         "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()
          WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",

@@ -1,4 +1,4 @@
-#[derive(Debug)]
+#[derive(Debug, sqlx::FromRow)]
 struct ConsentHostRow {
     host_id: String,
     device_name: String,
@@ -203,36 +203,42 @@ pub async fn authorize_inspect(
         .await
         .map_err(AppError::BadRequest)?;
     validate_client_redirect(&client, &request).map_err(AppError::BadRequest)?;
-    let rows = if crate::api::bots::is_admin(&claims) {
-        sqlx::query_as!(
-            ConsentHostRow,
-            "SELECT i.host_id, i.device_name, b.bot_id, b.display_name, b.username,
-                    c.channel_id AS \"channel_id?\", c.name AS \"channel_name?\"
-             FROM connector_hosts i JOIN bot_accounts b ON b.bot_id = i.bot_id
+    let rows: Vec<ConsentHostRow> = if crate::api::bots::is_admin(&claims) {
+        sqlx::query_as(
+            "SELECT h.host_id, h.device_name, b.bot_id, b.display_name, b.username,
+                    c.channel_id, c.name AS channel_name
+             FROM hosts h
+             JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
              LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
              LEFT JOIN channels c ON c.channel_id=bm.channel_id
-             WHERE i.status = 'active' AND i.revoked_at IS NULL AND b.is_disabled = FALSE
-             ORDER BY b.username, i.device_name, c.name",
+             WHERE h.status = 'active' AND h.revoked_at IS NULL
+               AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+               AND b.is_disabled = FALSE
+             ORDER BY b.username, h.device_name, c.name",
         )
         .fetch_all(&state.db)
         .await?
     } else {
-        sqlx::query_as!(
-            ConsentHostRow,
-            "SELECT i.host_id, i.device_name, b.bot_id, b.display_name, b.username,
-                    c.channel_id AS \"channel_id?\", c.name AS \"channel_name?\"
-             FROM connector_hosts i JOIN bot_accounts b ON b.bot_id = i.bot_id
+        sqlx::query_as(
+            "SELECT h.host_id, h.device_name, b.bot_id, b.display_name, b.username,
+                    c.channel_id, c.name AS channel_name
+             FROM hosts h
+             JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
              LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
              LEFT JOIN channels c ON c.channel_id=bm.channel_id
-             WHERE i.status = 'active' AND i.revoked_at IS NULL AND b.is_disabled = FALSE
-               AND b.created_by = $1
+             WHERE h.status = 'active' AND h.revoked_at IS NULL
+               AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+               AND b.is_disabled = FALSE
+               AND (h.owner_user_id = $1 OR b.created_by = $1)
                AND (c.channel_id IS NULL OR EXISTS (
                    SELECT 1 AS present FROM channel_memberships um
                    WHERE um.member_id=$1 AND um.member_type='user' AND um.channel_id=c.channel_id
                ))
-             ORDER BY b.username, i.device_name, c.name",
-            &claims.sub,
+             ORDER BY b.username, h.device_name, c.name",
         )
+        .bind(&claims.sub)
         .fetch_all(&state.db)
         .await?
     };
@@ -291,19 +297,33 @@ pub async fn authorize_approve(
     let host = Uuid::parse_str(&approval.host_id)
         .map_err(|_| AppError::BadRequest("invalid host_id".into()))?;
     let allowed: bool = if crate::api::bots::is_admin(&claims) {
-        sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT 1 AS present FROM connector_hosts i JOIN bot_accounts b ON b.bot_id=i.bot_id
-             WHERE i.host_id=$1 AND i.status='active' AND i.revoked_at IS NULL AND b.is_disabled=FALSE) AS "value!" "#,
-            host.to_string(),
-        ).fetch_one(&state.db).await?
-    } else {
-        sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT 1 AS present FROM connector_hosts i JOIN bot_accounts b ON b.bot_id=i.bot_id
-             WHERE i.host_id=$1 AND i.status='active' AND i.revoked_at IS NULL
-               AND b.is_disabled=FALSE AND b.created_by=$2) AS "value!" "#,
-            host.to_string(),
-            &claims.sub,
+        sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM hosts h
+                JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+                JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+                WHERE h.host_id = $1 AND h.status = 'active' AND h.revoked_at IS NULL
+                  AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                  AND b.is_disabled = FALSE
+            )",
         )
+        .bind(host.to_string())
+        .fetch_one(&state.db)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM hosts h
+                JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+                JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+                WHERE h.host_id = $1 AND h.status = 'active' AND h.revoked_at IS NULL
+                  AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                  AND b.is_disabled = FALSE
+                  AND (h.owner_user_id = $2 OR b.created_by = $2)
+            )",
+        )
+        .bind(host.to_string())
+        .bind(&claims.sub)
         .fetch_one(&state.db)
         .await?
     };
@@ -316,28 +336,36 @@ pub async fn authorize_approve(
             let channel_id = Uuid::parse_str(raw)
                 .map_err(|_| AppError::BadRequest("invalid cheers_channel".into()))?;
             let channel_allowed: bool = if crate::api::bots::is_admin(&claims) {
-                sqlx::query_scalar!(
-                    r#"SELECT EXISTS(SELECT 1 AS present FROM connector_hosts i
-                     JOIN channel_memberships bm ON bm.member_id=i.bot_id AND bm.member_type='bot'
-                     WHERE i.host_id=$1 AND bm.channel_id=$2 AND i.status='active'
-                       AND i.revoked_at IS NULL) AS "value!" "#,
-                    host.to_string(),
-                    channel_id.to_string(),
+                sqlx::query_scalar(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM hosts h
+                        JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+                        JOIN channel_memberships bm ON bm.member_id = bhb.bot_id AND bm.member_type = 'bot'
+                        WHERE h.host_id = $1 AND bm.channel_id = $2
+                          AND h.status = 'active' AND h.revoked_at IS NULL
+                          AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                    )",
                 )
+                .bind(host.to_string())
+                .bind(channel_id.to_string())
                 .fetch_one(&state.db)
                 .await?
             } else {
-                sqlx::query_scalar!(
-                    r#"SELECT EXISTS(SELECT 1 AS present FROM connector_hosts i
-                     JOIN channel_memberships bm ON bm.member_id=i.bot_id AND bm.member_type='bot'
-                     JOIN channel_memberships um ON um.channel_id=bm.channel_id
-                       AND um.member_id=$3 AND um.member_type='user'
-                     WHERE i.host_id=$1 AND bm.channel_id=$2 AND i.status='active'
-                       AND i.revoked_at IS NULL) AS "value!" "#,
-                    host.to_string(),
-                    channel_id.to_string(),
-                    &claims.sub,
+                sqlx::query_scalar(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM hosts h
+                        JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+                        JOIN channel_memberships bm ON bm.member_id = bhb.bot_id AND bm.member_type = 'bot'
+                        JOIN channel_memberships um ON um.channel_id = bm.channel_id
+                          AND um.member_id = $3 AND um.member_type = 'user'
+                        WHERE h.host_id = $1 AND bm.channel_id = $2
+                          AND h.status = 'active' AND h.revoked_at IS NULL
+                          AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                    )",
                 )
+                .bind(host.to_string())
+                .bind(channel_id.to_string())
+                .bind(&claims.sub)
                 .fetch_one(&state.db)
                 .await?
             };
@@ -747,15 +775,19 @@ pub async fn issue_mcp_access_token(
         );
     };
     let credential_hash = hash_host_credential(host_credential);
-    let row = match sqlx::query!(
-        "SELECT i.host_id, i.bot_id, b.is_disabled
-         FROM connector_hosts i
-         JOIN bot_accounts b ON b.bot_id = i.bot_id
-         WHERE i.host_id = $1 AND i.credential_hash = $2 AND i.status = 'active'
-           AND i.revoked_at IS NULL",
-        client_id,
-        &credential_hash,
+    let row: (String, String, bool) = match sqlx::query_as(
+        "SELECT h.host_id, bhb.bot_id, b.is_disabled
+         FROM hosts h
+         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         WHERE h.host_id = $1 AND h.credential_hash = $2
+           AND h.status = 'active' AND h.revoked_at IS NULL
+           AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+         ORDER BY bhb.updated_at DESC
+         LIMIT 1",
     )
+    .bind(client_id)
+    .bind(&credential_hash)
     .fetch_optional(&state.db)
     .await
     {
@@ -766,11 +798,10 @@ pub async fn issue_mcp_access_token(
             return mcp_http_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
         }
     };
-    if row.is_disabled {
+    let (host_id, bot_id, is_disabled) = row;
+    if is_disabled {
         return unauthorized_response();
     }
-    let bot_id = row.bot_id.clone();
-    let host_id = row.host_id.clone();
     debug_assert_eq!(client_id, host_id);
     if Uuid::parse_str(&bot_id).is_err() {
         tracing::error!("MCP token exchange found invalid bot UUID");
@@ -1324,16 +1355,22 @@ async fn active_host(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     host_id: &str,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
-    let row = sqlx::query!(
-        "SELECT i.bot_id, i.credential_hash
-         FROM connector_hosts i JOIN bot_accounts b ON b.bot_id=i.bot_id
-         WHERE i.host_id=$1 AND i.status='active' AND i.revoked_at IS NULL
-           AND i.credential_hash IS NOT NULL AND b.is_disabled=FALSE",
-        host_id,
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT bhb.bot_id, h.credential_hash
+         FROM hosts h
+         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         WHERE h.host_id = $1
+           AND h.status = 'active' AND h.revoked_at IS NULL
+           AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+           AND h.credential_hash IS NOT NULL AND b.is_disabled = FALSE
+         ORDER BY bhb.updated_at DESC
+         LIMIT 1",
     )
+    .bind(host_id)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(row.and_then(|row| Some((Some(row.bot_id.clone())?, row.credential_hash.clone()?))))
+    Ok(row.and_then(|(bot_id, hash)| Some((bot_id, hash?))))
 }
 
 fn narrowed_scope(original: &str, requested: &str) -> Result<String, String> {
@@ -1820,22 +1857,8 @@ fn observe_mcp_delivery(state: &AppState, identity: &McpIdentity) {
         let refreshes = seen.refresh == crate::gateway::mcp_delivery::HeaderRefresh::Refreshes;
         tracing::info!(%host_id, agent = %seen.agent, refreshes, "MCP direct delivery judged");
         let agent = truncated(&seen.agent, 160);
-        if let Err(error) = sqlx::query!(
-            "UPDATE connector_hosts
-             SET mcp_header_refresh = $2, mcp_header_refresh_agent = $3,
-                 mcp_header_refresh_at = NOW()
-             WHERE host_id = $1",
-            host_id.to_string(),
-            refreshes,
-            agent.clone(),
-        )
-        .execute(&state.db)
-        .await
-        {
-            tracing::warn!(%error, %host_id, "MCP header-refresh fact persist failed");
-        }
         if let Err(error) = sqlx::query(
-            "UPDATE user_hosts
+            "UPDATE hosts
              SET mcp_header_refresh = $2, mcp_header_refresh_agent = $3,
                  mcp_header_refresh_at = NOW(), updated_at = NOW()
              WHERE host_id = $1",
@@ -1846,7 +1869,7 @@ fn observe_mcp_delivery(state: &AppState, identity: &McpIdentity) {
         .execute(&state.db)
         .await
         {
-            tracing::warn!(%error, %host_id, "MCP header-refresh fact mirror to user_hosts failed");
+            tracing::warn!(%error, %host_id, "MCP header-refresh fact persist failed");
         }
         let frame = crate::gateway::bridge_frames::mcp_delivery_observed_frame(
             seen.channel_id.to_string(),
@@ -1919,34 +1942,8 @@ async fn mark_mcp_connected(
     let client_name = seen.client_name.map(|name| truncated(name, 128));
     let client_version = seen.client_version.map(|version| truncated(version, 64));
     let host_id_s = host_id.to_string();
-    sqlx::query!(
-        "UPDATE connector_hosts
-         SET mcp_connection_state = $2,
-             mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
-                                         THEN mcp_state_updated_at ELSE NOW() END,
-             mcp_connected_at = COALESCE(mcp_connected_at, NOW()),
-             mcp_last_seen_at = NOW(),
-             mcp_protocol_version = $3,
-             mcp_client_name = COALESCE($4, mcp_client_name),
-             mcp_client_version = COALESCE($5, mcp_client_version)
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
-           AND (mcp_last_seen_at IS NULL
-                OR mcp_last_seen_at < NOW() - INTERVAL '30 seconds'
-                OR mcp_rejected_at >= mcp_last_seen_at
-                OR mcp_connection_state IS DISTINCT FROM $2
-                OR mcp_protocol_version IS DISTINCT FROM $3
-                OR ($4::TEXT IS NOT NULL AND mcp_client_name IS DISTINCT FROM $4)
-                OR ($5::TEXT IS NOT NULL AND mcp_client_version IS DISTINCT FROM $5))",
-        host_id_s,
-        state_value,
-        protocol_version,
-        client_name,
-        client_version,
-    )
-    .execute(&state.db)
-    .await?;
     sqlx::query(
-        "UPDATE user_hosts
+        "UPDATE hosts
          SET mcp_connection_state = $2,
              mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
                                          THEN mcp_state_updated_at ELSE NOW() END,
@@ -1979,21 +1976,8 @@ async fn mark_mcp_connected(
 /// stamps when the host last received a token for the MCP check to report.
 async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sqlx::Error> {
     let state_value = mcp_state_for_evidence(McpConnectionEvidence::TokenIssued);
-    sqlx::query!(
-        "UPDATE connector_hosts
-         SET mcp_token_issued_at = NOW(),
-             mcp_connection_state = CASE WHEN mcp_connection_state = 'connected'
-                                         THEN mcp_connection_state ELSE $2 END,
-             mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
-                                         THEN mcp_state_updated_at ELSE NOW() END
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        host_id,
-        state_value,
-    )
-    .execute(&state.db)
-    .await?;
     sqlx::query(
-        "UPDATE user_hosts
+        "UPDATE hosts
          SET mcp_token_issued_at = NOW(),
              mcp_connection_state = CASE WHEN mcp_connection_state = 'connected'
                                          THEN mcp_connection_state ELSE $2 END,
@@ -2029,23 +2013,8 @@ async fn record_mcp_rejection(
     };
     let reason_trunc = truncated(&reason, 255);
     let host_id_s = host_id.to_string();
-    let recorded = sqlx::query!(
-        "UPDATE connector_hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2
-         WHERE host_id = $1 AND revoked_at IS NULL
-           AND (mcp_rejected_at IS NULL
-                OR mcp_rejected_at < NOW() - INTERVAL '30 seconds'
-                OR mcp_rejection IS DISTINCT FROM $2
-                OR mcp_rejected_at < mcp_last_seen_at)",
-        host_id_s,
-        reason_trunc,
-    )
-    .execute(&state.db)
-    .await;
-    if let Err(error) = recorded {
-        tracing::warn!(%error, %host_id, "MCP rejection could not be recorded");
-    }
-    if let Err(error) = sqlx::query(
-        "UPDATE user_hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2, updated_at = NOW()
+    let recorded = sqlx::query(
+        "UPDATE hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2, updated_at = NOW()
          WHERE host_id = $1 AND revoked_at IS NULL
            AND (mcp_rejected_at IS NULL
                 OR mcp_rejected_at < NOW() - INTERVAL '30 seconds'
@@ -2055,9 +2024,9 @@ async fn record_mcp_rejection(
     .bind(&host_id_s)
     .bind(&reason_trunc)
     .execute(&state.db)
-    .await
-    {
-        tracing::warn!(%error, %host_id, "MCP rejection mirror to user_hosts failed");
+    .await;
+    if let Err(error) = recorded {
+        tracing::warn!(%error, %host_id, "MCP rejection could not be recorded");
     }
 }
 
@@ -2078,17 +2047,8 @@ async fn reject_request(
 /// Records a known host's rejected refresh token.
 async fn mark_mcp_refresh_failed(state: &AppState, host_id: &str) -> Result<(), sqlx::Error> {
     let state_value = mcp_state_for_evidence(McpConnectionEvidence::RefreshFailed);
-    sqlx::query!(
-        "UPDATE connector_hosts
-         SET mcp_connection_state = $2, mcp_state_updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        host_id,
-        state_value,
-    )
-    .execute(&state.db)
-    .await?;
     sqlx::query(
-        "UPDATE user_hosts
+        "UPDATE hosts
          SET mcp_connection_state = $2, mcp_state_updated_at = NOW(), updated_at = NOW()
          WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
     )
@@ -2973,17 +2933,19 @@ async fn authenticate_mcp(
         None => None,
         Some(value) => Some(Uuid::parse_str(value).map_err(|_| AuthMcpError::Unauthorized)?),
     };
-    let row = sqlx::query!(
+    let row: Option<bool> = sqlx::query_scalar(
         "SELECT b.is_disabled
-         FROM connector_hosts i
-         JOIN bot_accounts b ON b.bot_id = i.bot_id
-         WHERE i.host_id = $1 AND i.bot_id = $2
-           AND i.credential_hash = $3 AND i.status = 'active'
-           AND i.revoked_at IS NULL",
-        host_id.to_string(),
-        bot_id.to_string(),
-        &claims.credential_hash,
+         FROM hosts h
+         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+         JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+         WHERE h.host_id = $1 AND bhb.bot_id = $2
+           AND h.credential_hash = $3
+           AND h.status = 'active' AND h.revoked_at IS NULL
+           AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
     )
+    .bind(host_id.to_string())
+    .bind(bot_id.to_string())
+    .bind(&claims.credential_hash)
     .fetch_optional(&state.db)
     .await
     .map_err(|error| {
@@ -2991,7 +2953,7 @@ async fn authenticate_mcp(
         AuthMcpError::Internal
     })?;
     match row {
-        Some(row) if !row.is_disabled => Ok(McpIdentity {
+        Some(false) => Ok(McpIdentity {
             bot_id,
             host_id,
             scopes: scopes.into_iter().map(str::to_string).collect(),

@@ -55,7 +55,7 @@ async fn authorize(
     let active_host_id: String = sqlx::query_scalar(
         "SELECT bhb.host_id
          FROM bot_host_bindings bhb
-         JOIN user_hosts uh ON uh.host_id = bhb.host_id
+         JOIN hosts uh ON uh.host_id = bhb.host_id
          WHERE bhb.bot_id = $1
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL
            AND uh.status = 'active' AND uh.revoked_at IS NULL",

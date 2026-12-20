@@ -124,7 +124,7 @@ pub async fn resolve_session(
                     ON bhb.bot_id = b.bot_id
                    AND bhb.status = 'active'
                    AND bhb.revoked_at IS NULL
-             LEFT JOIN user_hosts uh
+             LEFT JOIN hosts uh
                     ON uh.host_id = bhb.host_id
                    AND uh.status = 'active'
                    AND uh.revoked_at IS NULL

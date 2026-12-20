@@ -597,7 +597,7 @@ async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
         "SELECT COALESCE(
                     (SELECT NULLIF(TRIM(bhb.agent_type), '')
                      FROM bot_host_bindings bhb
-                     JOIN user_hosts uh ON uh.host_id = bhb.host_id
+                     JOIN hosts uh ON uh.host_id = bhb.host_id
                      WHERE bhb.bot_id = b.bot_id
                        AND bhb.status = 'active' AND bhb.revoked_at IS NULL
                        AND uh.status = 'active' AND uh.revoked_at IS NULL

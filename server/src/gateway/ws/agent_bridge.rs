@@ -309,15 +309,8 @@ async fn handle_control(
 const LAST_SEEN_WRITE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 async fn touch_host(state: &AppState, bot: &BotInfo) {
-    let _ = sqlx::query!(
-        "UPDATE connector_hosts SET last_seen_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND revoked_at IS NULL",
-        bot.host_id.to_string(),
-    )
-    .execute(&state.db)
-    .await;
     let _ = sqlx::query(
-        "UPDATE user_hosts SET last_seen_at = NOW(), updated_at = NOW()
+        "UPDATE hosts SET last_seen_at = NOW(), updated_at = NOW()
          WHERE host_id = $1 AND revoked_at IS NULL",
     )
     .bind(bot.host_id.to_string())
@@ -485,24 +478,8 @@ async fn handle_control_frame(
                 if let Err(e) = result {
                     tracing::warn!(bot_id = %bot_id, err = %e, "capabilities persist failed");
                 }
-                let host_result = sqlx::query!(
-                    "UPDATE connector_hosts
-                     SET connector_version = COALESCE($2, connector_version),
-                         capabilities = CASE WHEN $3::text::jsonb = 'null'::jsonb
-                                             THEN capabilities ELSE $3::text::jsonb END,
-                         last_seen_at = NOW(), updated_at = NOW()
-                     WHERE host_id = $1 AND revoked_at IS NULL",
-                    bot.host_id.to_string(),
-                    connector_version.as_deref(),
-                    &caps_str,
-                )
-                .execute(&state.db)
-                .await;
-                if let Err(e) = host_result {
-                    tracing::warn!(host_id = %bot.host_id, err = %e, "host capabilities persist failed");
-                }
-                let _ = sqlx::query(
-                    "UPDATE user_hosts
+                let host_result = sqlx::query(
+                    "UPDATE hosts
                      SET connector_version = COALESCE($2, connector_version),
                          capabilities = CASE WHEN $3::text::jsonb = 'null'::jsonb
                                              THEN capabilities ELSE $3::text::jsonb END,
@@ -514,6 +491,9 @@ async fn handle_control_frame(
                 .bind(&caps_str)
                 .execute(&state.db)
                 .await;
+                if let Err(e) = host_result {
+                    tracing::warn!(host_id = %bot.host_id, err = %e, "host capabilities persist failed");
+                }
             }
         }
         proto::ControlOutbound::RuntimeSessionControlAck { .. } => {
@@ -2528,13 +2508,14 @@ async fn handle_elicitation_request_frame(
         .map_err(crate::gateway::log_db_err("elicitation: commit"))?;
 
     if interaction_kind == "mcp_oauth" {
-        sqlx::query!(
-            "UPDATE connector_hosts
-             SET mcp_connection_state = 'action_required', mcp_state_updated_at = NOW()
+        sqlx::query(
+            "UPDATE hosts
+             SET mcp_connection_state = 'action_required', mcp_state_updated_at = NOW(),
+                 updated_at = NOW()
              WHERE host_id = $1 AND revoked_at IS NULL
                AND mcp_connection_state <> 'connected'",
-            bot.host_id.to_string(),
         )
+        .bind(bot.host_id.to_string())
         .execute(&state.db)
         .await
         .map_err(crate::gateway::log_db_err(
@@ -2632,10 +2613,13 @@ async fn handle_auth_required_frame(
         .and_then(|raw| raw.parse().ok())
         .ok_or("missing channel_id")?;
     ensure_bot_channel_member(&state.db, bot.bot_id, channel_id).await?;
-    let agent_type = sqlx::query_scalar!(
-        "SELECT agent_type FROM connector_hosts WHERE host_id = $1",
-        bot.host_id.to_string(),
+    let agent_type: String = sqlx::query_scalar(
+        "SELECT bhb.agent_type
+         FROM bot_host_bindings bhb
+         WHERE bhb.host_id = $1 AND bhb.bot_id = $2",
     )
+    .bind(bot.host_id.to_string())
+    .bind(bot.bot_id.to_string())
     .fetch_optional(&state.db)
     .await
     .map_err(crate::gateway::log_db_err(
@@ -3148,51 +3132,44 @@ async fn resolve_host(
 ) -> Result<BotInfo, AuthFailure> {
     let credential_hash = hash_host_credential(credential);
 
-    let row = sqlx::query!(
-        "SELECT i.host_id, i.status, i.revoked_at,
-                b.bot_id, b.username, b.display_name, b.is_disabled,
-                b.binding_config, b.created_by
-         FROM connector_hosts i
-         JOIN bot_accounts b ON b.bot_id = i.bot_id
-         WHERE i.credential_hash = $1",
-        &credential_hash,
-    )
-    .fetch_optional(db)
-    .await
-    .ok()
-    .flatten()
-    .ok_or(AuthFailure::InvalidToken)?;
+    let row: Option<(String, String, Option<chrono::DateTime<chrono::Utc>>, String, String, Option<String>, bool, Option<Value>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT h.host_id,
+                    CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
+                    COALESCE(bhb.revoked_at, h.revoked_at) AS revoked_at,
+                    b.bot_id, b.username, b.display_name, b.is_disabled,
+                    b.binding_config, b.created_by
+             FROM hosts h
+             JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+             JOIN bot_accounts b ON b.bot_id = bhb.bot_id
+             WHERE h.credential_hash = $1
+             ORDER BY CASE WHEN bhb.status = 'active' THEN 0 ELSE 1 END, bhb.updated_at DESC
+             LIMIT 1",
+        )
+        .bind(&credential_hash)
+        .fetch_optional(db)
+        .await
+        .ok()
+        .flatten();
+    let (host_id_s, host_status, revoked_at, bot_id_s, username, display_name, is_disabled, binding_config, created_by) =
+        row.ok_or(AuthFailure::InvalidToken)?;
 
     // Admin kill-switch: a disabled bot may not establish the bridge, so a kicked
     // connector can't immediately reconnect.
-    if row.is_disabled {
+    if is_disabled {
         return Err(AuthFailure::BotUnavailable);
     }
-    if row.revoked_at.is_some() || row.status != "active" {
+    if revoked_at.is_some() || host_status != "active" {
         return Err(AuthFailure::BotUnavailable);
     }
 
-    let bot_id: Uuid = row.bot_id.parse().map_err(|_| AuthFailure::InvalidToken)?;
-    let host_id: Uuid = row.host_id.parse().map_err(|_| AuthFailure::InvalidToken)?;
+    let bot_id: Uuid = bot_id_s.parse().map_err(|_| AuthFailure::InvalidToken)?;
+    let host_id: Uuid = host_id_s.parse().map_err(|_| AuthFailure::InvalidToken)?;
     let connector_version = connector
         .and_then(|value| value.get("version"))
         .and_then(Value::as_str);
-    let touched = sqlx::query!(
-        "UPDATE connector_hosts
-         SET connector_version = COALESCE($2, connector_version),
-             last_seen_at = NOW(), connected_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        host_id.to_string(),
-        connector_version,
-    )
-    .execute(db)
-    .await
-    .map_err(|_| AuthFailure::InvalidToken)?;
-    if touched.rows_affected() == 0 {
-        return Err(AuthFailure::BotUnavailable);
-    }
-    let _ = sqlx::query(
-        "UPDATE user_hosts
+    let touched = sqlx::query(
+        "UPDATE hosts
          SET connector_version = COALESCE($2, connector_version),
              last_seen_at = NOW(), connected_at = NOW(), updated_at = NOW()
          WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
@@ -3200,8 +3177,11 @@ async fn resolve_host(
     .bind(host_id.to_string())
     .bind(connector_version)
     .execute(db)
-    .await;
-    let binding_config = row.binding_config.clone();
+    .await
+    .map_err(|_| AuthFailure::InvalidToken)?;
+    if touched.rows_affected() == 0 {
+        return Err(AuthFailure::BotUnavailable);
+    }
     let provider_account_id = resolve_bot_provider_account_id(binding_config.as_ref())
         .unwrap_or_else(|| bot_id.to_string());
     // H6 (non-breaking): honor an explicit require_capability, else enforce only
@@ -3215,12 +3195,12 @@ async fn resolve_host(
         bot_id,
         host_id,
         provider_account_id,
-        username: row.username.clone(),
-        display_name: row.display_name.clone(),
+        username,
+        display_name,
         require_capability,
         acp_security: resolve_bot_acp_security(binding_config.as_ref()),
         connector_config: resolve_bot_connector_config(binding_config.as_ref()),
-        owner_id: row.created_by.clone(),
+        owner_id: created_by,
     })
 }
 

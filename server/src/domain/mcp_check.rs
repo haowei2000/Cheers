@@ -4,7 +4,7 @@
 //! what the agent's own MCP client actually did: signed in, reached the endpoint or was
 //! rejected, and with which protocol version.
 //!
-//! Evaluation is pure over recorded evidence (`connector_hosts` columns maintained by
+//! Evaluation is pure over recorded evidence (`hosts` columns maintained by
 //! `api/mcp.rs`), so the handler stays a loader and every verdict is unit-testable.
 //! Copy is operator-facing and never names a raw state value.
 

@@ -12,7 +12,7 @@ pub mod channel_features;
 pub mod channel_profiles;
 pub mod channels;
 pub mod compliance;
-pub mod connector_hosts;
+pub mod hosts;
 pub mod devices;
 pub mod discussions;
 pub mod external_identities;

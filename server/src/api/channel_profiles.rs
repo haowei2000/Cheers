@@ -95,7 +95,7 @@ async fn enrich_execution_target_state(
                     CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
                     COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
                     COALESCE(b.display_name, b.username) AS bot_name
-               FROM user_hosts uh
+               FROM hosts uh
                JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
                JOIN bot_accounts b ON b.bot_id = bhb.bot_id
               WHERE uh.host_id = $1 AND bhb.bot_id = $2",
@@ -188,7 +188,7 @@ pub async fn put_code_profile(
             "SELECT EXISTS(
                 SELECT 1
                   FROM bot_host_bindings bhb
-                  JOIN user_hosts uh ON uh.host_id = bhb.host_id
+                  JOIN hosts uh ON uh.host_id = bhb.host_id
                  WHERE bhb.host_id = $1 AND bhb.bot_id = $2
                    AND bhb.status = 'active' AND bhb.revoked_at IS NULL
                    AND uh.status = 'active' AND uh.revoked_at IS NULL

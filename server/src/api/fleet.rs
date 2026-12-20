@@ -191,7 +191,7 @@ pub async fn list_hosts_all(
                 COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
                 uh.mcp_connection_state, uh.mcp_state_updated_at,
                 uh.mcp_connected_at, uh.mcp_last_seen_at
-         FROM user_hosts uh
+         FROM hosts uh
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
          JOIN bot_accounts b ON b.bot_id = bhb.bot_id
          WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)
@@ -452,7 +452,7 @@ async fn build_fleet(
         let host_counts: HashMap<String, i64> = sqlx::query(
             "SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS count
              FROM bot_host_bindings bhb
-             JOIN user_hosts uh ON uh.host_id = bhb.host_id
+             JOIN hosts uh ON uh.host_id = bhb.host_id
              JOIN bot_accounts b ON b.bot_id = bhb.bot_id
              WHERE $2 OR uh.owner_user_id = $1 OR b.created_by = $1
              GROUP BY bhb.bot_id",

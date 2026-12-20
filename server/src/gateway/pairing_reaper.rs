@@ -22,30 +22,20 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
     // Pending hosts contain no credential and are useful only while
     // their bound pairing code is live. Delete them first; the FK cascades the matching
     // code and prevents abandoned device rows from accumulating.
-    let pending = sqlx::query!(
-        "DELETE FROM connector_hosts i
+    let pending = sqlx::query(
+        "DELETE FROM hosts h
          USING enrollment_codes e
-         WHERE e.host_id = i.host_id
-           AND i.status = 'pending'
+         WHERE e.host_id = h.host_id
+           AND h.status = 'pending'
            AND (e.redeemed_at IS NOT NULL OR e.revoked OR e.expires_at < NOW())
            AND e.created_at < NOW() - make_interval(secs => $1)",
-        retention_secs as f64,
     )
+    .bind(retention_secs as f64)
     .execute(db)
     .await;
     if let Err(e) = pending {
         tracing::warn!(error = %e, "pending host reaper failed");
         return;
-    }
-    if let Err(e) = sqlx::query(
-        "DELETE FROM user_hosts h
-         WHERE h.status = 'pending'
-           AND NOT EXISTS (SELECT 1 FROM connector_hosts ch WHERE ch.host_id = h.host_id)",
-    )
-    .execute(db)
-    .await
-    {
-        tracing::warn!(error = %e, "pending user_hosts reaper failed");
     }
     let res = sqlx::query!(
         "DELETE FROM enrollment_codes

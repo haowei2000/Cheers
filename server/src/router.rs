@@ -731,39 +731,39 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         )
         .route(
             "/api/v1/me/hosts",
-            get(api::connector_hosts::list_my_hosts),
+            get(api::hosts::list_my_hosts),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts",
-            get(api::connector_hosts::list_hosts).post(api::pairing::create_host),
+            get(api::hosts::list_hosts).post(api::pairing::create_host),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/activate",
-            post(api::connector_hosts::activate_host),
+            post(api::hosts::activate_host),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/credential",
-            post(api::connector_hosts::rotate_host_credential),
+            post(api::hosts::rotate_host_credential),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/reconnect",
-            post(api::connector_hosts::reconnect_host),
+            post(api::hosts::reconnect_host),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/repositories",
-            get(api::connector_hosts::list_host_repositories),
+            get(api::hosts::list_host_repositories),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/mcp-check",
-            get(api::connector_hosts::check_host_mcp),
+            get(api::hosts::check_host_mcp),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/record",
-            delete(api::connector_hosts::delete_host_record),
+            delete(api::hosts::delete_host_record),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id",
-            delete(api::connector_hosts::revoke_host),
+            delete(api::hosts::revoke_host),
         )
         .route(
             "/api/v1/ops/connector-discovery",

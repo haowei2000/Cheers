@@ -969,7 +969,7 @@ pub async fn bot_self_status(
     // bot_id prevents a credential from editing another bot's profile.
     let matched: Option<String> = sqlx::query_scalar(
         "SELECT uh.host_id
-         FROM user_hosts uh
+         FROM hosts uh
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
          WHERE uh.credential_hash = $1 AND bhb.bot_id = $2
            AND uh.status = 'active' AND uh.revoked_at IS NULL
