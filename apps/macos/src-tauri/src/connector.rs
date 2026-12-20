@@ -768,6 +768,7 @@ fn is_safe_https_archive_url(url: &str) -> bool {
         || host == "objects.githubusercontent.com"
         || host.ends_with(".githubusercontent.com")
         || host.ends_with(".github.com")
+        || host == "storage.googleapis.com"
 }
 
 /// Download + extract a registry binary agent into `~/.cheers/agents/<id>/`.
@@ -2498,5 +2499,19 @@ mod tests {
             .strip_prefix("cheers-daemon.")
             .and_then(|n| n.strip_suffix(".toml"))
             .is_none());
+    }
+
+    #[test]
+    fn safe_archive_url_allows_registry_hosts_and_rejects_untrusted() {
+        assert!(is_safe_https_archive_url(
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/darwin-arm/cli_mac_arm64.tar.gz"
+        ));
+        assert!(is_safe_https_archive_url(
+            "https://github.com/org/repo/releases/download/v1/tool.tar.gz"
+        ));
+        assert!(!is_safe_https_archive_url(
+            "http://storage.googleapis.com/antigravity-public/cli.tar.gz"
+        ));
+        assert!(!is_safe_https_archive_url("https://evil.example.com/cli.tar.gz"));
     }
 }
