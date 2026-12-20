@@ -322,6 +322,14 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             "/api/v1/notifications",
             get(api::notifications::list_notifications),
         )
+        .route(
+            "/api/v1/notifications/read-all",
+            post(api::notifications::mark_all_notifications_read),
+        )
+        .route(
+            "/api/v1/notifications/:notification_id/read",
+            post(api::notifications::mark_notification_read),
+        )
         // Web Push (PWA): VAPID key + the caller's push-subscription registry.
         .route(
             "/api/v1/push/vapid-public-key",

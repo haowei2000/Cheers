@@ -1,13 +1,18 @@
-//! Durable actionable Activity inbox and user-scoped notification delivery.
+//! Durable actionable Notifications inbox and user-scoped delivery.
 //!
-//! Invitation rows remain the source of truth.  There is deliberately no
-//! second notifications table to synchronize: polling and live delivery both
-//! serialize the same [`NotificationDto`].
+//! Invitation rows remain the source of truth for actionable state; the
+//! `notifications` table indexes delivery routing (`target_uri`, `actor_uri`)
+//! and per-user `read_at` state so polling and live delivery both serialize the
+//! same [`NotificationDto`].
 
-use axum::{extract::State, Extension, Json};
+use axum::{
+    extract::{Path, State},
+    Extension, Json,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::{
@@ -44,6 +49,56 @@ pub struct NotificationDto {
     pub requested_additional_dirs: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    pub read_at: Option<String>,
+}
+
+fn target_uri_for(item: &NotificationDto) -> String {
+    match item.kind.as_str() {
+        "friend_request" => item
+            .requester_user_id
+            .as_deref()
+            .map(|id| format!("cheers:user/{id}"))
+            .unwrap_or_else(|| format!("cheers:notification/{}", item.id)),
+        "workspace_invite" => item
+            .workspace_id
+            .as_deref()
+            .map(|id| format!("cheers:workspace/{id}"))
+            .unwrap_or_else(|| format!("cheers:notification/{}", item.id)),
+        "channel_invite" => item
+            .channel_id
+            .as_deref()
+            .map(|id| format!("cheers:channel/{id}"))
+            .unwrap_or_else(|| format!("cheers:notification/{}", item.id)),
+        "bot_channel_invite" => match (item.channel_id.as_deref(), item.bot_id.as_deref()) {
+            (Some(ch), Some(bot)) => format!("cheers:channel/{ch}?bot={bot}"),
+            (Some(ch), None) => format!("cheers:channel/{ch}"),
+            _ => format!("cheers:notification/{}", item.id),
+        },
+        _ => format!("cheers:notification/{}", item.id),
+    }
+}
+
+async fn upsert_notification_index(db: &sqlx::PgPool, user_id: &str, item: &NotificationDto) {
+    let target_uri = target_uri_for(item);
+    let actor_uri = item
+        .actor_id
+        .as_deref()
+        .map(|id| format!("cheers:user/{id}"));
+    if let Err(err) = sqlx::query(
+        "INSERT INTO notifications (notification_id, user_id, kind, target_uri, actor_uri)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (notification_id) DO NOTHING",
+    )
+    .bind(&item.id)
+    .bind(user_id)
+    .bind(&item.kind)
+    .bind(&target_uri)
+    .bind(actor_uri)
+    .execute(db)
+    .await
+    {
+        tracing::warn!(error = %err, notification_id = %item.id, "failed to index notification");
+    }
 }
 
 /// User-scoped WS only.  Mentions and permission nudges call this helper and
@@ -98,8 +153,9 @@ fn activity_push_copy(item: &NotificationDto) -> (&'static str, String) {
     }
 }
 
-/// Deliver one already-durable Activity item over all configured transports.
+/// Deliver one already-durable notification item over all configured transports.
 pub async fn deliver_activity(state: &AppState, user_id: &str, item: &NotificationDto) {
+    upsert_notification_index(&state.db, user_id, item).await;
     let Ok(uid) = Uuid::parse_str(user_id) else {
         return;
     };
@@ -136,6 +192,18 @@ pub async fn deliver_activity(state: &AppState, user_id: &str, item: &Notificati
 }
 
 pub async fn resolve_notification(state: &AppState, user_id: &str, notification_id: &str) {
+    if let Err(err) = sqlx::query(
+        "UPDATE notifications
+         SET read_at = COALESCE(read_at, NOW())
+         WHERE notification_id = $1 AND user_id = $2",
+    )
+    .bind(notification_id)
+    .bind(user_id)
+    .execute(&state.db)
+    .await
+    {
+        tracing::warn!(error = %err, notification_id, "failed to mark resolved notification read");
+    }
     if let Ok(uid) = Uuid::parse_str(user_id) {
         state
             .fanout
@@ -285,6 +353,7 @@ pub async fn load_notifications(
             requested_cwd: None,
             requested_additional_dirs: Vec::new(),
             message: row.message.clone(),
+            read_at: None,
         });
     }
     for row in workspace_rows {
@@ -306,6 +375,7 @@ pub async fn load_notifications(
             requested_cwd: None,
             requested_additional_dirs: Vec::new(),
             message: None,
+            read_at: None,
         });
     }
     for row in channel_rows {
@@ -327,6 +397,7 @@ pub async fn load_notifications(
             requested_cwd: None,
             requested_additional_dirs: Vec::new(),
             message: None,
+            read_at: None,
         });
     }
     for row in bot_rows {
@@ -359,7 +430,26 @@ pub async fn load_notifications(
                 })
                 .unwrap_or_default(),
             message: None,
+            read_at: None,
         });
+    }
+    if !items.is_empty() {
+        let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+        let read_rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT notification_id, read_at::text
+             FROM notifications
+             WHERE user_id = $1 AND notification_id = ANY($2)",
+        )
+        .bind(user_id)
+        .bind(&ids)
+        .fetch_all(db)
+        .await?;
+        let read_map: HashMap<String, Option<String>> = read_rows.into_iter().collect();
+        for item in &mut items {
+            if let Some(read_at) = read_map.get(&item.id) {
+                item.read_at = read_at.clone();
+            }
+        }
     }
     items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     Ok(items)
@@ -370,4 +460,38 @@ pub async fn list_notifications(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Vec<NotificationDto>>, AppError> {
     Ok(Json(load_notifications(&state.db, &claims.sub).await?))
+}
+
+/// POST /api/v1/notifications/:notification_id/read
+pub async fn mark_notification_read(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(notification_id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    sqlx::query(
+        "UPDATE notifications
+         SET read_at = COALESCE(read_at, NOW())
+         WHERE notification_id = $1 AND user_id = $2",
+    )
+    .bind(&notification_id)
+    .bind(&claims.sub)
+    .execute(&state.db)
+    .await?;
+    Ok(Json(json!({ "id": notification_id, "read": true })))
+}
+
+/// POST /api/v1/notifications/read-all
+pub async fn mark_all_notifications_read(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Value>, AppError> {
+    let result = sqlx::query(
+        "UPDATE notifications
+         SET read_at = NOW()
+         WHERE user_id = $1 AND read_at IS NULL",
+    )
+    .bind(&claims.sub)
+    .execute(&state.db)
+    .await?;
+    Ok(Json(json!({ "updated": result.rows_affected() })))
 }
