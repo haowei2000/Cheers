@@ -1492,7 +1492,7 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
 
         // ── generic ACP event passthrough (docs/arch/ACP_EVENT_TAXONOMY.md) ──
         // The connector forwards every ACP session/update verbatim; classify via
-        // the acp_events registry and record to acp_event_log (skip streaming chunks).
+        // the acp_events registry and record to acp_event_logs (skip streaming chunks).
         "acp_event" => {
             handle_acp_event_frame(frame, state, bot).await;
         }
@@ -1566,7 +1566,7 @@ async fn handle_acp_event_frame(frame: &Value, state: &AppState, bot: &BotInfo) 
     // actually a member of (mirrors handle_trace_frame / handle_permission_request_frame).
     // Otherwise a self-registered bot could spoof artifact updates and board signals
     // into arbitrary channels. A present channel_id must pass the membership check
-    // before any store write / acp_event_log insert / broadcast below.
+    // before any store write / acp_event_logs insert / broadcast below.
     if let Some(channel_id) = frame
         .get("channel_id")
         .and_then(Value::as_str)
@@ -1598,7 +1598,7 @@ async fn handle_acp_event_frame(frame: &Value, state: &AppState, bot: &BotInfo) 
         .unwrap_or("");
     let payload = frame.get("payload").cloned().unwrap_or(Value::Null);
     if let Err(err) = sqlx::query!(
-        "INSERT INTO acp_event_log (id, bot_id, channel_id, session_id, name, home, payload)
+        "INSERT INTO acp_event_logs (id, bot_id, channel_id, session_id, name, home, payload)
          VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb)",
         Uuid::new_v4().to_string(),
         bot.bot_id.to_string(),

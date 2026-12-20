@@ -98,7 +98,7 @@ async fn primary_and_targeted_resolution_wait_on_session_before_binding(db: PgPo
     let (bot, channel, primary) = seed(&db).await;
     for target in [None, Some(primary.session_id)] {
         let mut finalizer = db.begin().await.unwrap();
-        sqlx::query("SELECT session_id FROM cheers_sessions WHERE session_id=$1 FOR UPDATE")
+        sqlx::query("SELECT session_id FROM agent_sessions WHERE session_id=$1 FOR UPDATE")
             .bind(primary.session_id.to_string())
             .execute(&mut *finalizer)
             .await
@@ -111,7 +111,7 @@ async fn primary_and_targeted_resolution_wait_on_session_before_binding(db: PgPo
             .unwrap();
         // This is the binding write done by session finalization. It must not
         // wait on the resolver that is itself waiting on our session lock.
-        sqlx::query("UPDATE cheers_session_bindings SET detached_at=NOW() WHERE session_id=$1")
+        sqlx::query("UPDATE agent_session_bindings SET detached_at=NOW() WHERE session_id=$1")
             .bind(primary.session_id.to_string())
             .execute(&mut *finalizer)
             .await
@@ -141,7 +141,7 @@ async fn primary_promotion_during_a_session_wait_cannot_freeze_the_old_binding(d
     .await
     .unwrap();
     let mut promotion = db.begin().await.unwrap();
-    sqlx::query("SELECT session_id FROM cheers_sessions WHERE session_id=$1 FOR UPDATE")
+    sqlx::query("SELECT session_id FROM agent_sessions WHERE session_id=$1 FOR UPDATE")
         .bind(primary.session_id.to_string())
         .execute(&mut *promotion)
         .await
@@ -152,12 +152,12 @@ async fn primary_promotion_during_a_session_wait_cannot_freeze_the_old_binding(d
         .execute(&mut *promotion)
         .await
         .unwrap();
-    sqlx::query("UPDATE cheers_session_bindings SET role='other' WHERE session_id=$1")
+    sqlx::query("UPDATE agent_session_bindings SET role='other' WHERE session_id=$1")
         .bind(primary.session_id.to_string())
         .execute(&mut *promotion)
         .await
         .unwrap();
-    sqlx::query("UPDATE cheers_session_bindings SET role='primary' WHERE session_id=$1")
+    sqlx::query("UPDATE agent_session_bindings SET role='primary' WHERE session_id=$1")
         .bind(other.session_id.to_string())
         .execute(&mut *promotion)
         .await

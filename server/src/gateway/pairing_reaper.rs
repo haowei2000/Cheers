@@ -24,7 +24,7 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
     // code and prevents abandoned device rows from accumulating.
     let pending = sqlx::query(
         "DELETE FROM hosts h
-         USING enrollment_codes e
+         USING host_pairing_codes e
          WHERE e.host_id = h.host_id
            AND h.status = 'pending'
            AND (e.redeemed_at IS NOT NULL OR e.revoked OR e.expires_at < NOW())
@@ -38,7 +38,7 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
         return;
     }
     let res = sqlx::query!(
-        "DELETE FROM enrollment_codes
+        "DELETE FROM host_pairing_codes
          WHERE (redeemed_at IS NOT NULL OR revoked OR expires_at < NOW())
            AND created_at < NOW() - make_interval(secs => $1)",
         retention_secs as f64,

@@ -402,7 +402,7 @@ async fn load_session_settings(
     provider_session_key: &str,
 ) -> Result<SessionSettings, crate::errors::AppError> {
     let metadata = sqlx::query_scalar!(
-        "SELECT metadata FROM cheers_sessions WHERE provider_session_key = $1 LIMIT 1",
+        "SELECT metadata FROM agent_sessions WHERE provider_session_key = $1 LIMIT 1",
         provider_session_key,
     )
     .fetch_optional(db)

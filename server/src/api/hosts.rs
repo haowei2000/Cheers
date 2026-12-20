@@ -495,7 +495,7 @@ pub async fn revoke_host(
     };
     if previous_status == "pending" {
         sqlx::query!(
-            "UPDATE enrollment_codes SET revoked = TRUE
+            "UPDATE host_pairing_codes SET revoked = TRUE
              WHERE host_id = $1 AND bot_id = $2
                AND redeemed_at IS NULL AND NOT revoked",
             &host_id,

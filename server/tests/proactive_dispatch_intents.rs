@@ -188,7 +188,7 @@ impl Fixture {
 
     async fn audit_count(&self, db: &PgPool) -> i64 {
         sqlx::query_scalar(
-            "SELECT COUNT(*) FROM acp_event_log WHERE channel_id=$1 AND name='dispatch'",
+            "SELECT COUNT(*) FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch'",
         )
         .bind(self.channel.to_string())
         .fetch_one(db)
@@ -217,9 +217,9 @@ async fn fault(db: &PgPool, producer: Producer, deferred: bool) {
             "message_mentions",
             "task_chains",
             "bot_runs",
-            "cheers_sessions",
+            "agent_sessions",
             "resource_idempotency_keys",
-            "acp_event_log",
+            "acp_event_logs",
         ] {
             let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
                 .fetch_one(db)

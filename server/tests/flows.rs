@@ -2445,7 +2445,7 @@ async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: Pg
     // only cares about role, so a stale 'primary' row here would block any future
     // promotion for this bot+scope forever.
     let closed_role: String =
-        sqlx::query_scalar("SELECT role FROM cheers_session_bindings WHERE session_id = $1")
+        sqlx::query_scalar("SELECT role FROM agent_session_bindings WHERE session_id = $1")
             .bind(other.session_id.to_string())
             .fetch_one(&db)
             .await

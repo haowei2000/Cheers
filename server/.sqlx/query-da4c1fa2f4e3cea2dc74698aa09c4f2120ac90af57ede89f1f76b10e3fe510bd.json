@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_session_bindings\n         SET detached_at = COALESCE(detached_at, $1),\n             role = CASE WHEN role = 'primary' THEN 'other' ELSE role END\n         WHERE session_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "da4c1fa2f4e3cea2dc74698aa09c4f2120ac90af57ede89f1f76b10e3fe510bd"
+}

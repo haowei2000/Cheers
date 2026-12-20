@@ -426,7 +426,7 @@ async fn resolve_active_session(
         SessionLocator::SessionId(session_id) => sqlx::query_as!(
             SessionRow,
             "SELECT session_id, status, current_scope_type, current_scope_id
-             FROM cheers_sessions
+             FROM agent_sessions
              WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND session_id = $4
              LIMIT 1",
             bot_id.to_string(),
@@ -437,7 +437,7 @@ async fn resolve_active_session(
         SessionLocator::ProviderSessionKey(provider_session_key) => sqlx::query_as!(
             SessionRow,
             "SELECT session_id, status, current_scope_type, current_scope_id
-             FROM cheers_sessions
+             FROM agent_sessions
              WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND provider_session_key = $4
              LIMIT 1",
             bot_id.to_string(),
@@ -448,7 +448,7 @@ async fn resolve_active_session(
         SessionLocator::ProviderSessionId(provider_session_id) => sqlx::query_as!(
             SessionRow,
             "SELECT session_id, status, current_scope_type, current_scope_id
-             FROM cheers_sessions
+             FROM agent_sessions
              WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND provider_session_id = $4
              ORDER BY updated_at DESC
              LIMIT 1",
@@ -777,7 +777,7 @@ async fn consume_nonce_and_bump(
     // rows, so an exhausted delegation still burns the nonce — same as the old order.
     let row = sqlx::query!(
         "WITH ins AS (
-            INSERT INTO acp_capability_nonce_log
+            INSERT INTO acp_capability_nonce_logs
                 (delegation_id, nonce, request_id, frame_type, frame_resource, used_at, created_at)
             VALUES ($1, $2, $3, $4, $5, NOW(), NOW())
             ON CONFLICT DO NOTHING

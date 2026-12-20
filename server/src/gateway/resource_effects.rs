@@ -489,7 +489,7 @@ fn spawn_created_message_effects(state: &AppState, author_bot_id: Uuid, created:
     });
 }
 
-/// Record a self-status write to `acp_event_log` so status changes are auditable
+/// Record a self-status write to `acp_event_logs` so status changes are auditable
 /// alongside every other ACP event. Summary ONLY — which fields were set and their char
 /// lengths, NEVER the text itself. `channel_id` is NULL (a self-card write isn't
 /// channel-scoped); `session_id` rides the frame if present. Best-effort: a log-write
@@ -510,7 +510,7 @@ async fn audit_status_write(state: &AppState, bot_id: &str, frame: &Value) {
         "info_len": field_len("info"),
     });
     if let Err(err) = sqlx::query!(
-        "INSERT INTO acp_event_log (id, bot_id, channel_id, session_id, name, home, payload)
+        "INSERT INTO acp_event_logs (id, bot_id, channel_id, session_id, name, home, payload)
          VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb)",
         Uuid::new_v4().to_string(),
         bot_id,

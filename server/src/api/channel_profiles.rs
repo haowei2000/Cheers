@@ -205,7 +205,7 @@ pub async fn put_code_profile(
         }
         let checkout_id: Option<String> = sqlx::query_scalar!(
             "SELECT b.session_id
-               FROM cheers_session_bindings b
+               FROM agent_session_bindings b
               WHERE b.bot_id = $1 AND b.scope_type = 'channel' AND b.scope_id = $2
                 AND b.role = 'primary' AND b.detached_at IS NULL",
             &target.bot_id,

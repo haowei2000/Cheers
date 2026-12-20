@@ -264,7 +264,7 @@ pub async fn list_audit_all(
     // Each source contributes at most its newest `limit + 1` matching rows, read
     // in order from a (bot_id, created_at) index, and only then are the sources
     // merged. Sorting the whole union instead scanned every logged event of every
-    // bot (acp_event_log grows with all agent activity) on each Fleet load.
+    // bot (acp_event_logs grows with all agent activity) on each Fleet load.
     // Every filter is applied inside each source so the per-source cap stays exact.
     let rows = sqlx::query!(
         r#"WITH visible AS (
@@ -308,7 +308,7 @@ pub async fn list_audit_all(
                      jsonb_build_object('home', l.home, 'channel_id', l.channel_id,
                      'session_id', l.session_id, 'payload', l.payload) AS detail,
                      l.created_at
-              FROM acp_event_log l
+              FROM acp_event_logs l
               WHERE l.bot_id = v.bot_id AND $5::text IS NULL
                 AND ($3::timestamptz IS NULL OR l.created_at < $3)
                 AND ($6::text IS NULL OR l.name = $6)

@@ -233,7 +233,7 @@ impl Turn {
     }
 
     async fn audit(&self, db: &PgPool) -> Vec<Value> {
-        sqlx::query_scalar("SELECT payload FROM acp_event_log WHERE channel_id=$1 AND name='dispatch' ORDER BY bot_id")
+        sqlx::query_scalar("SELECT payload FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch' ORDER BY bot_id")
             .bind(self.channel.to_string()).fetch_all(db).await.unwrap()
     }
 
@@ -310,7 +310,7 @@ async fn fault_child_admission(db: &PgPool, deferred: bool) {
         );
         assert!(turn.recorded.0.lock().unwrap().is_empty());
         let target_sessions: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM cheers_sessions WHERE bot_id=ANY($1)")
+            sqlx::query_scalar("SELECT COUNT(*) FROM agent_sessions WHERE bot_id=ANY($1)")
                 .bind(
                     turn.targets
                         .iter()
@@ -571,7 +571,7 @@ async fn self_mentions_depth_limit_and_unready_targets_never_admit_children(db: 
                 )
                 .await
                 .unwrap();
-                sqlx::query("UPDATE cheers_sessions SET status='terminated' WHERE session_id=$1")
+                sqlx::query("UPDATE agent_sessions SET status='terminated' WHERE session_id=$1")
                     .bind(session.session_id.to_string())
                     .execute(&db)
                     .await
@@ -595,7 +595,7 @@ async fn self_mentions_depth_limit_and_unready_targets_never_admit_children(db: 
             assert!(turn.audit(&db).await.is_empty());
         }
         let sessions: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM cheers_sessions WHERE bot_id=ANY($1)")
+            sqlx::query_scalar("SELECT COUNT(*) FROM agent_sessions WHERE bot_id=ANY($1)")
                 .bind(
                     turn.targets
                         .iter()

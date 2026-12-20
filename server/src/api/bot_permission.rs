@@ -752,7 +752,7 @@ fn parse_future_rfc3339(
 }
 
 // ── GET /bots/:bot_id/acp-events — the complete ACP event timeline ──────────
-// docs/arch/ACP_EVENT_TAXONOMY.md Phase 5: read the acp_event_log the passthrough
+// docs/arch/ACP_EVENT_TAXONOMY.md Phase 5: read the acp_event_logs the passthrough
 // populates, so the owner can see *everything the bot did* (classified by home).
 
 #[derive(Deserialize)]
@@ -775,7 +775,7 @@ pub async fn list_acp_events(
     let limit = q.limit.clamp(1, 500);
     let rows = sqlx::query!(
         "SELECT name, home, channel_id, session_id, payload, created_at
-         FROM acp_event_log WHERE bot_id = $1
+         FROM acp_event_logs WHERE bot_id = $1
          ORDER BY created_at DESC LIMIT $2",
         &bot_id,
         limit,

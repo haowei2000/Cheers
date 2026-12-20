@@ -591,7 +591,7 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     };
     let session = sqlx::query!(
-        "SELECT provider_session_key,status FROM cheers_sessions WHERE session_id=$1 AND bot_id=$2 FOR UPDATE",
+        "SELECT provider_session_key,status FROM agent_sessions WHERE session_id=$1 AND bot_id=$2 FOR UPDATE",
         session_id.to_string(), params.bot_id.to_string(),
     ).fetch_optional(&mut **tx).await?;
     if !session.is_some_and(|session| {
@@ -604,7 +604,7 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     }
     let bound = sqlx::query!(
-        "SELECT binding_id FROM cheers_session_bindings
+        "SELECT binding_id FROM agent_session_bindings
          WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3 FOR SHARE",
         session_id.to_string(),
         params.bot_id.to_string(),

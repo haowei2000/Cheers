@@ -668,7 +668,7 @@ async fn browse_roots(state: &AppState, bot_id: Uuid, session_id: Option<Uuid>) 
         return Vec::new();
     };
     let key: Option<String> = sqlx::query_scalar!(
-        "SELECT provider_session_key FROM cheers_sessions WHERE session_id = $1 AND bot_id = $2",
+        "SELECT provider_session_key FROM agent_sessions WHERE session_id = $1 AND bot_id = $2",
         sid.to_string(),
         bot_id.to_string(),
     )

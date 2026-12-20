@@ -407,7 +407,7 @@ async fn explicit_bot_preflight_rejects_unnegotiated_connectors_before_commit(db
         .unwrap();
     assert!(control.try_recv().is_err());
     let sessions: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM cheers_sessions WHERE bot_id=$1 AND current_scope_id=$2",
+        "SELECT COUNT(*) FROM agent_sessions WHERE bot_id=$1 AND current_scope_id=$2",
     )
     .bind(task.bot.to_string())
     .bind(task.channel.to_string())

@@ -375,7 +375,7 @@ async fn persist_session_override(
     patch: Value,
 ) -> Result<cheers_bridge_protocol::SessionConfigOverrides, AppError> {
     let value = sqlx::query_scalar!(
-        "UPDATE cheers_sessions
+        "UPDATE agent_sessions
          SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{session_config}',
              COALESCE(metadata->'session_config', '{}'::jsonb) || $2::jsonb ||
              jsonb_build_object(

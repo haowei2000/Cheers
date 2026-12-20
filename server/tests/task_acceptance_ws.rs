@@ -336,7 +336,7 @@ async fn real_startup_preserves_old_unaccepted_work_and_reoffers_the_exact_froze
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE cheers_sessions SET metadata=metadata || $2 WHERE session_id=$1")
+    sqlx::query("UPDATE agent_sessions SET metadata=metadata || $2 WHERE session_id=$1")
         .bind(session.session_id.to_string())
         .bind(json!({"session_config":{"config_options":{"model":"original-model"}}}))
         .execute(&db)
@@ -378,7 +378,7 @@ async fn real_startup_preserves_old_unaccepted_work_and_reoffers_the_exact_froze
     age_unaccepted_intent(&db, &original).await;
     sqlx::query("UPDATE messages SET content='A later edit must not replace admitted work',context_bundle=NULL WHERE msg_id=$1")
         .bind(original["trigger_msg_id"].as_str().unwrap()).execute(&db).await.unwrap();
-    sqlx::query("UPDATE cheers_sessions SET metadata=$2 WHERE session_id=$1")
+    sqlx::query("UPDATE agent_sessions SET metadata=$2 WHERE session_id=$1")
         .bind(session.session_id.to_string())
         .bind(json!({"workspace":{"cwd":"/later-workspace"},"session_config":{"config_options":{"model":"later-model"}}}))
         .execute(&db).await.unwrap();
@@ -1056,7 +1056,7 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .as_str()
         .expect("HTTP dispatch binds a primary session");
     // A newer task could now own this session. An old receipt must be ACK-only.
-    sqlx::query("UPDATE cheers_sessions SET status='busy' WHERE session_id=$1")
+    sqlx::query("UPDATE agent_sessions SET status='busy' WHERE session_id=$1")
         .bind(session)
         .execute(&db)
         .await
@@ -1069,7 +1069,7 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .unwrap();
     assert_eq!(terminal_ack(&mut bridge.data, &result).await["ok"], true);
     let status: String =
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(&db)
             .await
@@ -1315,7 +1315,7 @@ async fn committed_parent_and_pending_child_recover_together_after_a_real_gatewa
         .unwrap();
     assert_eq!(children, 1);
     let audits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM acp_event_log WHERE channel_id=$1 AND name='dispatch'",
+        "SELECT COUNT(*) FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch'",
     )
     .bind(fixture.channel.to_string())
     .fetch_one(&db)
@@ -1393,7 +1393,7 @@ async fn mcp_and_bridge_sends_share_one_idempotent_command_and_child(db: PgPool)
         .unwrap();
     assert_eq!(children, 1);
     let audits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM acp_event_log WHERE channel_id=$1 AND name='dispatch'",
+        "SELECT COUNT(*) FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch'",
     )
     .bind(fixture.channel.to_string())
     .fetch_one(&db)

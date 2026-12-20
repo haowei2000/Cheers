@@ -214,7 +214,7 @@ impl Fixture {
         .bind(self.claim.to_string()).fetch_one(db).await.unwrap()
     }
     async fn session_status(&self, db: &PgPool) -> String {
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(self.session.session_id.to_string())
             .fetch_one(db)
             .await
@@ -226,7 +226,7 @@ async fn approval_rollback(db: &PgPool, deferred: bool) {
     let fixture = Fixture::seed(db).await;
     let before = fixture.claim_state(db).await;
     let session_before: Value =
-        sqlx::query_scalar("SELECT to_jsonb(s) FROM cheers_sessions s WHERE session_id=$1")
+        sqlx::query_scalar("SELECT to_jsonb(s) FROM agent_sessions s WHERE session_id=$1")
             .bind(fixture.session.session_id.to_string())
             .fetch_one(db)
             .await
@@ -263,7 +263,7 @@ async fn approval_rollback(db: &PgPool, deferred: bool) {
         "no private trigger, partial, run or channel sequence may escape rollback"
     );
     let session_after: Value =
-        sqlx::query_scalar("SELECT to_jsonb(s) FROM cheers_sessions s WHERE session_id=$1")
+        sqlx::query_scalar("SELECT to_jsonb(s) FROM agent_sessions s WHERE session_id=$1")
             .bind(fixture.session.session_id.to_string())
             .fetch_one(db)
             .await
@@ -501,7 +501,7 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
     );
     assert_eq!(fixture.claim_state(&db).await["status"], "completed");
     let foreign_status: String =
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(foreign.session_id.to_string())
             .fetch_one(&db)
             .await

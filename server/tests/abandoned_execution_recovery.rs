@@ -378,8 +378,8 @@ impl Fixture {
                 'run',(SELECT to_jsonb(r) FROM bot_runs r WHERE r.placeholder_msg_id=$1),
                 'claim',(SELECT to_jsonb(c) FROM task_claim_requests c WHERE c.claim_id=$3),
                 'confirmation',(SELECT to_jsonb(m) FROM messages m WHERE m.msg_id=$4),
-                'session',(SELECT to_jsonb(s) FROM cheers_sessions s WHERE s.session_id=$2),
-                'bindings',(SELECT jsonb_agg(to_jsonb(b) ORDER BY b.binding_id) FROM cheers_session_bindings b WHERE b.session_id=$2),
+                'session',(SELECT to_jsonb(s) FROM agent_sessions s WHERE s.session_id=$2),
+                'bindings',(SELECT jsonb_agg(to_jsonb(b) ORDER BY b.binding_id) FROM agent_session_bindings b WHERE b.session_id=$2),
                 'next_seq',(SELECT next_seq FROM channels WHERE channel_id=$5))",
         )
         .bind(turn.message.to_string())
@@ -713,7 +713,7 @@ async fn reconnect_while_reclamation_waits_for_the_session_rolls_back_tentative_
     fixture.events.clear();
     fixture.offline();
     let mut blocker = db.begin().await.unwrap();
-    sqlx::query("SELECT session_id FROM cheers_sessions WHERE session_id=$1 FOR UPDATE")
+    sqlx::query("SELECT session_id FROM agent_sessions WHERE session_id=$1 FOR UPDATE")
         .bind(fixture.session.to_string())
         .execute(&mut *blocker)
         .await
@@ -733,7 +733,7 @@ async fn reconnect_while_reclamation_waits_for_the_session_rolls_back_tentative_
         loop {
             let waiting: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                 AND wait_event_type='Lock' AND query LIKE '%SELECT s.session_id FROM cheers_sessions s%')",
+                 AND wait_event_type='Lock' AND query LIKE '%SELECT s.session_id FROM agent_sessions s%')",
             ).fetch_one(&db).await.unwrap();
             if waiting { break; }
             tokio::task::yield_now().await;

@@ -434,7 +434,7 @@ where
         "reason": decision.reason,
     });
     sqlx::query!(
-        "INSERT INTO acp_event_log (id, bot_id, channel_id, session_id, name, home, payload)
+        "INSERT INTO acp_event_logs (id, bot_id, channel_id, session_id, name, home, payload)
          VALUES ($1, $2, $3, NULL, 'dispatch', 'cheers', $4::text::jsonb)",
         Uuid::new_v4().to_string(),
         target_bot_id.to_string(),

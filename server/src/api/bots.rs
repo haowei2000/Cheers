@@ -479,7 +479,7 @@ pub async fn get_bot_status(
     let live_codes: Option<i64> = if is_owner_or_admin {
         Some(
             sqlx::query_scalar!(
-                r#"SELECT COUNT(*) AS "value!" FROM enrollment_codes
+                r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
                  WHERE bot_id = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
                 &bot_id,
             )

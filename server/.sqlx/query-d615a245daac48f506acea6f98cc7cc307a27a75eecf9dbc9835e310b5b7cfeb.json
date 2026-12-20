@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_session_bindings SET role = 'other'\n         WHERE bot_id = $1 AND scope_type = $2 AND scope_id = $3\n           AND role = 'primary' AND session_id <> $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d615a245daac48f506acea6f98cc7cc307a27a75eecf9dbc9835e310b5b7cfeb"
+}

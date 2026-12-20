@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions\n         SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(\n                 'workspace',\n                 COALESCE(metadata->'workspace', '{}'::jsonb)\n                     || jsonb_build_object('additional_dirs', $1::jsonb)),\n             updated_at = now()\n         WHERE session_id = $2 AND bot_id = $3\n         RETURNING session_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Jsonb",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6948ec2cdc13084f86128855df82938be7b1ea3caf10e2b5afab31f7dcec593c"
+}

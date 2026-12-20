@@ -180,7 +180,7 @@ async fn interrupt_after_commit(db: &PgPool, fixture: &Fixture, params: CreateMe
         .map(ToString::to_string)
         .collect::<Vec<_>>();
     let busy_before: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM cheers_sessions WHERE bot_id = ANY($1) AND status='busy'",
+        "SELECT COUNT(*) FROM agent_sessions WHERE bot_id = ANY($1) AND status='busy'",
     )
     .bind(&bot_ids)
     .fetch_one(db)
@@ -209,7 +209,7 @@ async fn interrupt_after_commit(db: &PgPool, fixture: &Fixture, params: CreateMe
     // Admission may reuse a legitimately BUSY session, but must not make an
     // idle chosen session BUSY before any offer is actually prepared.
     let busy: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM cheers_sessions WHERE bot_id = ANY($1) AND status='busy'",
+        "SELECT COUNT(*) FROM agent_sessions WHERE bot_id = ANY($1) AND status='busy'",
     )
     .bind(&bot_ids)
     .fetch_one(db)
@@ -262,8 +262,8 @@ async fn transaction_failure(db: &PgPool, deferred: bool) {
         "message_mentions",
         "bot_runs",
         "task_chains",
-        "cheers_sessions",
-        "cheers_session_bindings",
+        "agent_sessions",
+        "agent_session_bindings",
     ] {
         let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
             .fetch_one(db)
@@ -312,7 +312,7 @@ async fn failed_session_creation_rolls_back_the_human_message_and_intent(db: PgP
     let fixture = Fixture::seed(&db, 1).await;
     sqlx::query("CREATE FUNCTION reject_session() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected session failure'; END $$")
         .execute(&db).await.unwrap();
-    sqlx::query("CREATE TRIGGER reject_session BEFORE INSERT ON cheers_sessions FOR EACH ROW EXECUTE FUNCTION reject_session()")
+    sqlx::query("CREATE TRIGGER reject_session BEFORE INSERT ON agent_sessions FOR EACH ROW EXECUTE FUNCTION reject_session()")
         .execute(&db).await.unwrap();
     let locator: Arc<dyn BotLocator> = Locator::ready();
     let result = messages::create_message(
@@ -888,7 +888,7 @@ async fn cancel_prepared_session(db: &PgPool, other_active: bool) {
         ));
     }
     let before: String =
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(db)
             .await
@@ -902,7 +902,7 @@ async fn cancel_prepared_session(db: &PgPool, other_active: bool) {
         .await
         .unwrap();
     let after: String =
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(db)
             .await

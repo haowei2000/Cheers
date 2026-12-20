@@ -144,7 +144,7 @@ pub async fn create_host(
     .await?;
 
     let live_for_bot: i64 = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "value!" FROM enrollment_codes
+        r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
          WHERE bot_id = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
         &bot_id,
     )
@@ -158,7 +158,7 @@ pub async fn create_host(
 
     // Per-owner global cap (uses the partial index ix_enrollment_codes_live).
     let live_for_owner: i64 = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "value!" FROM enrollment_codes
+        r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
          WHERE created_by = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
         &claims.sub,
     )
@@ -196,7 +196,7 @@ pub async fn create_host(
     .await?;
 
     let row = sqlx::query!(
-        "INSERT INTO enrollment_codes
+        "INSERT INTO host_pairing_codes
             (code_id, bot_id, code_hash, created_by, agent_type, host_id, expires_at)
          VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7))
          RETURNING expires_at",
@@ -314,7 +314,7 @@ pub async fn redeem_host_pairing(
     // can flip redeemed_at; a replay sees zero rows. Same predicate as the table
     // comment in migration 0024.
     let claimed = sqlx::query!(
-        "UPDATE enrollment_codes SET redeemed_at = NOW()
+        "UPDATE host_pairing_codes SET redeemed_at = NOW()
          WHERE code_hash = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()
          RETURNING bot_id, agent_type, host_id, created_by",
         &code_hash,

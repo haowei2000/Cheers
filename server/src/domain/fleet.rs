@@ -180,8 +180,8 @@ pub async fn session_counts(
                 COUNT(*) FILTER (WHERE s.status = 'busy') AS busy,
                 COUNT(*) FILTER (WHERE s.status NOT IN
                     ('busy','terminated','revoked','expired','error')) AS idle
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.scope_type = 'channel' AND b.scope_id = ANY($1)
          GROUP BY b.bot_id, b.scope_id",
         channel_ids,

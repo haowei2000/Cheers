@@ -29,8 +29,8 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
     let rows = sqlx::query!(
         "SELECT s.session_id, b.bot_id, b.role, s.status, s.last_used_at, s.created_at,
                 s.metadata, COALESCE(ba.display_name, ba.username) AS bot_name
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          LEFT JOIN bot_accounts ba ON ba.bot_id = b.bot_id
          WHERE b.scope_type = 'channel' AND b.scope_id = $1
            AND s.status NOT IN ('terminated', 'revoked', 'expired')

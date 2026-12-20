@@ -1041,10 +1041,10 @@ async fn fleet_audit_merges_visible_sources_newest_first(db: PgPool) {
     // Many ACP events on `mine` (more than one page) interleaved with the other
     // sources, plus events on the foreign bot that the viewer must not see.
     for minute in 0..12 {
-        sqlx::query("INSERT INTO acp_event_log(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
+        sqlx::query("INSERT INTO acp_event_logs(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
             .bind(Uuid::new_v4().to_string()).bind(mine.to_string()).bind(f.channel.to_string()).bind(at(minute * 2))
             .execute(&db).await.unwrap();
-        sqlx::query("INSERT INTO acp_event_log(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
+        sqlx::query("INSERT INTO acp_event_logs(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
             .bind(Uuid::new_v4().to_string()).bind(f.bot.to_string()).bind(f.channel.to_string()).bind(at(minute * 2 + 1))
             .execute(&db).await.unwrap();
     }
