@@ -120,6 +120,20 @@ pub async fn run() -> anyhow::Result<()> {
                 status.name,
                 if status.running { "running" } else { "stopped" }
             );
+            if let Some(health) = status.health {
+                if let Some(state) = health.state {
+                    println!("connection_state: {state}");
+                }
+                if let Some(last_hb) = health.last_heartbeat_at {
+                    println!("last_heartbeat_at: {last_hb}");
+                }
+                if health.reconnect_attempts > 0 {
+                    println!("reconnect_attempts: {}", health.reconnect_attempts);
+                }
+                if let Some(reason) = health.last_disconnect_reason {
+                    println!("last_disconnect_reason: {reason}");
+                }
+            }
             if let Some(metadata) = status.metadata {
                 println!("pid: {}", metadata.pid);
                 println!("started_at: {}", metadata.started_at);

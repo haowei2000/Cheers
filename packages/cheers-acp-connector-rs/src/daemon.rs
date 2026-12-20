@@ -60,11 +60,30 @@ pub struct DaemonMetadata {
     pub stderr_log_path: PathBuf,
 }
 
+/// Lightweight connection health snapshot persisted beside `daemon.json` so
+/// `status` and desktop supervisors can surface disconnect causes without
+/// scraping logs or introducing a second writable database.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DaemonHealthSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_heartbeat_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_disconnect_reason: Option<String>,
+    #[serde(default)]
+    pub reconnect_attempts: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DaemonStatus {
     pub name: String,
     pub running: bool,
     pub metadata: Option<DaemonMetadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<DaemonHealthSnapshot>,
     #[serde(skip)]
     pub paths: DaemonPaths,
 }
@@ -116,12 +135,43 @@ pub async fn daemon_status(name: &str, home_dir: Option<&Path>) -> anyhow::Resul
         .as_ref()
         .map(daemon_process_is_running)
         .unwrap_or(false);
+    let health = read_health_snapshot(&paths).await;
     Ok(DaemonStatus {
         name,
         running,
         metadata,
+        health,
         paths,
     })
+}
+
+pub fn health_snapshot_path(paths: &DaemonPaths) -> PathBuf {
+    paths.service_dir.join("health.json")
+}
+
+async fn read_health_snapshot(paths: &DaemonPaths) -> Option<DaemonHealthSnapshot> {
+    let text = tokio::fs::read_to_string(health_snapshot_path(paths))
+        .await
+        .ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Atomically write the connector's connection-health snapshot. Best-effort by
+/// design: status reporting must never crash or block the bridge loop.
+#[allow(dead_code)]
+pub async fn write_health_snapshot(
+    paths: &DaemonPaths,
+    snapshot: &DaemonHealthSnapshot,
+) -> anyhow::Result<()> {
+    let path = health_snapshot_path(paths);
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_vec_pretty(snapshot)?;
+    tokio::fs::write(&tmp, body).await?;
+    tokio::fs::rename(&tmp, &path).await?;
+    Ok(())
 }
 
 /// Discover daemon service directories and validate their process identities with
