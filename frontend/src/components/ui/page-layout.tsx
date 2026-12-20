@@ -109,7 +109,7 @@ export function PageLayout({
         : undefined;
   return (
     <div className="flex h-full flex-col overflow-hidden bg-canvas text-content-primary">
-      <div className="sticky top-0 z-10 shrink-0 border-b border-control/80 bg-panel">
+      <div className="sticky top-0 z-10 shrink-0 bg-canvas">
         <RouteChromeHeader actions={actions}>
           <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-6 py-5 max-md:px-4">
             <ActionButton action="back" context="windowChrome" accessibleLabel="Back to chat" onClick={onBack ?? (() => navigate("/chat"))} />
