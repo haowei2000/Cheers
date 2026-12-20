@@ -17,6 +17,7 @@ pub mod members;
 pub mod messages;
 pub mod plan;
 pub mod sessions;
+pub mod tags;
 pub mod task_claims;
 pub mod uploads;
 pub mod usage;
@@ -279,6 +280,12 @@ pub async fn dispatch(
         "channel.messages.search" => messages::handle_search(db, &principal, &params).await,
         "fs.ls" => fs::handle_ls(db, &principal, &params).await,
         "fs.read" => fs::handle_read(db, &principal, &params).await,
+        "tags.list" => tags::handle_list(db, &principal, &params).await,
+        "tags.items" => tags::handle_items(db, &principal, &params).await,
+        "tags.by_target" => tags::handle_by_target(db, &principal, &params).await,
+        "tags.create" => tags::handle_create(db, &principal, &params).await,
+        "tags.attach" => tags::handle_attach(db, &principal, &params).await,
+        "tags.detach" => tags::handle_detach(db, &principal, &params).await,
 
         // ── Phase A：promoted session/update artifacts（计划/成本/命令读侧）──
         "channel.plan.read" => plan::handle_read(db, &principal, &params).await,

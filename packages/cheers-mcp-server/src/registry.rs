@@ -844,6 +844,74 @@ pub fn catalog() -> &'static [ResourceSpec] {
             )),
         ),
         db(
+            "tags.list",
+            read_tool(
+                "tag_list",
+                "List tags",
+                "List personal and workspace tags/labels available for grouping Cheers entities.",
+                &[Param::opt("workspace_id", ParamKind::String)],
+            ),
+        ),
+        db(
+            "tags.items",
+            read_tool(
+                "tag_items",
+                "List items under a tag",
+                "List all CheersUri links attached to a tag.",
+                &[Param::req("tag_id", ParamKind::String)],
+            ),
+        ),
+        db(
+            "tags.by_target",
+            read_tool(
+                "tag_by_target",
+                "List tags for an entity",
+                "List all tags attached to a specific CheersUri (channel, message, artifact, bot, host, workspace).",
+                &[Param::req("target_uri", ParamKind::String)],
+            ),
+        ),
+        db(
+            "tags.create",
+            write_tool(
+                "tag_create",
+                "Create a tag",
+                "Create a new personal or workspace tag/label.",
+                SCOPE_WORKSPACE_WRITE,
+                &[
+                    Param::req("name", ParamKind::String),
+                    Param::opt("color", ParamKind::String),
+                    Param::opt("description", ParamKind::String),
+                    Param::opt("workspace_id", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "tags.attach",
+            write_tool(
+                "tag_attach",
+                "Attach a tag to an entity",
+                "Attach a tag to any Cheers entity by its CheersUri (`cheers:...`).",
+                SCOPE_WORKSPACE_WRITE,
+                &[
+                    Param::req("tag_id", ParamKind::String),
+                    Param::req("target_uri", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "tags.detach",
+            write_tool(
+                "tag_detach",
+                "Detach a tag from an entity",
+                "Remove a tag from a Cheers entity by its CheersUri (`cheers:...`).",
+                SCOPE_WORKSPACE_WRITE,
+                &[
+                    Param::req("tag_id", ParamKind::String),
+                    Param::req("target_uri", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
             "channel.task_claims.evaluate",
             write_tool(
                 "respond_to_task_claim_evaluation",

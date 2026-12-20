@@ -1268,6 +1268,177 @@
   {
     "_meta": {
       "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List personal and workspace tags/labels available for grouping Cheers entities.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "name": "tag_list",
+    "title": "List tags"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List all CheersUri links attached to a tag.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "tag_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag_id"
+      ],
+      "type": "object"
+    },
+    "name": "tag_items",
+    "title": "List items under a tag"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List all tags attached to a specific CheersUri (channel, message, artifact, bot, host, workspace).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "target_uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_uri"
+      ],
+      "type": "object"
+    },
+    "name": "tag_by_target",
+    "title": "List tags for an entity"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:workspace:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a new personal or workspace tag/label.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "workspace_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "tag_create",
+    "title": "Create a tag"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:workspace:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Attach a tag to any Cheers entity by its CheersUri (`cheers:...`).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "tag_id": {
+          "type": "string"
+        },
+        "target_uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag_id",
+        "target_uri"
+      ],
+      "type": "object"
+    },
+    "name": "tag_attach",
+    "title": "Attach a tag to an entity"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:workspace:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Remove a tag from a Cheers entity by its CheersUri (`cheers:...`).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "tag_id": {
+          "type": "string"
+        },
+        "target_uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag_id",
+        "target_uri"
+      ],
+      "type": "object"
+    },
+    "name": "tag_detach",
+    "title": "Detach a tag from an entity"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
         "cheers:task-claims:write"
       ]
     },
