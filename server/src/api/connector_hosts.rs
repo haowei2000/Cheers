@@ -312,6 +312,21 @@ pub async fn activate_host(
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "UPDATE bot_host_bindings SET status = 'standby', updated_at = NOW()
+         WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(&bot_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()
+         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",
+    )
+    .bind(&host_id)
+    .bind(&bot_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     kick_bot(&state, &bot_id);
     crate::domain::bot_management_audit::record(
@@ -360,6 +375,17 @@ pub async fn rotate_host_credential(
     let Some(row) = row else {
         return Err(AppError::NotFound);
     };
+    sqlx::query(
+        "UPDATE user_hosts
+         SET credential_hash = $1, credential_prefix = $2,
+             credential_rotated_at = NOW(), updated_at = NOW()
+         WHERE host_id = $3 AND revoked_at IS NULL",
+    )
+    .bind(&hash)
+    .bind(&prefix)
+    .bind(&host_id)
+    .execute(&state.db)
+    .await?;
     if row.status == "active" {
         kick_bot(&state, &bot_id);
     }
@@ -461,6 +487,23 @@ pub async fn revoke_host(
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "UPDATE bot_host_bindings
+         SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()
+         WHERE host_id = $1 AND bot_id = $2",
+    )
+    .bind(&host_id)
+    .bind(&bot_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE user_hosts
+         SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()
+         WHERE host_id = $1",
+    )
+    .bind(&host_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     if previous_status == "active" {
         kick_bot(&state, &bot_id);
@@ -516,6 +559,18 @@ pub async fn delete_host_record(
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "DELETE FROM bot_host_bindings
+         WHERE host_id = $1 AND bot_id = $2",
+    )
+    .bind(&host_id)
+    .bind(&bot_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM user_hosts WHERE host_id = $1")
+        .bind(&host_id)
+        .execute(&mut *tx)
+        .await?;
 
     tx.commit().await?;
     crate::domain::bot_management_audit::record(

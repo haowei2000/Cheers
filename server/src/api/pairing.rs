@@ -182,6 +182,31 @@ pub async fn create_host(
     .execute(&mut *tx)
     .await?;
 
+    sqlx::query(
+        "INSERT INTO user_hosts
+           (host_id, owner_user_id, device_name, status)
+         VALUES ($1, $2, $3, 'pending')
+         ON CONFLICT (host_id) DO NOTHING",
+    )
+    .bind(&host_id)
+    .bind(&claims.sub)
+    .bind(&device_name)
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO bot_host_bindings
+           (binding_id, bot_id, host_id, agent_type, status)
+         VALUES ($1, $2, $3, $4, 'standby')
+         ON CONFLICT (bot_id, host_id) DO NOTHING",
+    )
+    .bind(&host_id)
+    .bind(&bot_id)
+    .bind(&host_id)
+    .bind(&agent_type)
+    .execute(&mut *tx)
+    .await?;
+
     let row = sqlx::query!(
         "INSERT INTO enrollment_codes
             (code_id, bot_id, code_hash, created_by, agent_type, host_id, expires_at)
@@ -377,6 +402,33 @@ pub async fn redeem_host_pairing(
     if activated.rows_affected() != 1 {
         return Err(opaque());
     }
+    sqlx::query(
+        "UPDATE bot_host_bindings SET status = 'standby', updated_at = NOW()
+         WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(&bot_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE user_hosts
+         SET device_name = $1, credential_hash = $2, credential_prefix = $3,
+             status = 'active', credential_rotated_at = NOW(), updated_at = NOW()
+         WHERE host_id = $4 AND revoked_at IS NULL",
+    )
+    .bind(&device_name)
+    .bind(&credential_hash)
+    .bind(&credential_prefix)
+    .bind(&host_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()
+         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",
+    )
+    .bind(&host_id)
+    .bind(&bot_id)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     crate::domain::bot_management_audit::record(
