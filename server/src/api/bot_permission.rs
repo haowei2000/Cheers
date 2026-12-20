@@ -30,32 +30,29 @@ async fn load_posture(
     state: &AppState,
     bot_id: &str,
 ) -> Result<(String, Option<String>), AppError> {
-    let row = sqlx::query!(
+    let row: Option<(Option<Value>, Option<String>)> = sqlx::query_as(
         "SELECT b.binding_config,
                 COALESCE(
-                    (SELECT NULLIF(TRIM(i.agent_type), '')
-                     FROM connector_hosts i
-                     WHERE i.bot_id = b.bot_id AND i.status = 'active'
-                       AND i.revoked_at IS NULL
-                     ORDER BY i.updated_at DESC
+                    (SELECT NULLIF(TRIM(bhb.agent_type), '')
+                     FROM bot_host_bindings bhb
+                     JOIN user_hosts uh ON uh.host_id = bhb.host_id
+                     WHERE bhb.bot_id = b.bot_id
+                       AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                       AND uh.status = 'active' AND uh.revoked_at IS NULL
+                     ORDER BY bhb.updated_at DESC
                      LIMIT 1),
                     NULLIF(TRIM(b.bridge_provider), ''),
                     'generic'
                 ) AS agent_type
          FROM bot_accounts b
          WHERE b.bot_id = $1",
-        bot_id,
     )
+    .bind(bot_id)
     .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let agent_type = row
-        .agent_type
-        .clone()
-        .unwrap_or_else(|| "generic".to_string());
-    let current = row
-        .binding_config
-        .clone()
+    .await?;
+    let (binding_config, agent_type_opt) = row.ok_or(AppError::NotFound)?;
+    let agent_type = agent_type_opt.unwrap_or_else(|| "generic".to_string());
+    let current = binding_config
         .as_ref()
         .and_then(|b| b.get("connector_control"))
         .and_then(|c| c.get("agentNativePermissionMode"))

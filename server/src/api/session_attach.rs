@@ -115,22 +115,26 @@ pub async fn resolve_session(
     };
     let reference = live_reference(&req.reference, hint)?;
 
-    let rows = sqlx::query!(
-        r#"SELECT b.bot_id, b.username, b.display_name, h.device_name AS "device_name?", h.host_id AS "host_id?"
-         FROM channel_memberships m
-         JOIN bot_accounts b ON b.bot_id = m.member_id
-         LEFT JOIN connector_hosts h
-                ON h.bot_id = b.bot_id
-               AND h.status = 'active'
-               AND h.revoked_at IS NULL
-         WHERE m.channel_id = $1 AND m.member_type = 'bot'
-         ORDER BY b.username"#,
-        channel_id.to_string(),
-    )
-    .map(|row| (row.bot_id, row.username, row.display_name, row.device_name, row.host_id))
-    .fetch_all(&state.db)
-    .await
-    .map_err(AppError::Db)?;
+    let rows: Vec<(String, String, Option<String>, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT b.bot_id, b.username, b.display_name, uh.device_name, uh.host_id
+             FROM channel_memberships m
+             JOIN bot_accounts b ON b.bot_id = m.member_id
+             LEFT JOIN bot_host_bindings bhb
+                    ON bhb.bot_id = b.bot_id
+                   AND bhb.status = 'active'
+                   AND bhb.revoked_at IS NULL
+             LEFT JOIN user_hosts uh
+                    ON uh.host_id = bhb.host_id
+                   AND uh.status = 'active'
+                   AND uh.revoked_at IS NULL
+             WHERE m.channel_id = $1 AND m.member_type = 'bot'
+             ORDER BY b.username",
+        )
+        .bind(channel_id.to_string())
+        .fetch_all(&state.db)
+        .await
+        .map_err(AppError::Db)?;
 
     let mut checked = 0usize;
     let mut matches = Vec::new();
