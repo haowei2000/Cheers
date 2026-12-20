@@ -742,6 +742,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::hosts::list_my_hosts),
         )
         .route(
+            "/api/v1/me/hosts/:host_id/bindings",
+            post(api::hosts::rebind_host_bot),
+        )
+        .route(
             "/api/v1/bots/:bot_id/hosts",
             get(api::hosts::list_hosts).post(api::pairing::create_host),
         )

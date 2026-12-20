@@ -122,6 +122,125 @@ pub async fn list_my_hosts(
     Ok(Json(json!({ "hosts": hosts })))
 }
 
+#[derive(serde::Deserialize)]
+pub struct RebindHostBotRequest {
+    pub bot_id: String,
+    #[serde(default)]
+    pub agent_type: Option<String>,
+    #[serde(default)]
+    pub root_scope: Option<Value>,
+}
+
+/// POST /api/v1/me/hosts/:host_id/bindings — Bind or promote a bot onto one of
+/// the caller's own hosts. Demotes any other active binding for that bot to
+/// `standby` atomically (one active binding per bot).
+pub async fn rebind_host_bot(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(host_id): Path<String>,
+    Json(body): Json<RebindHostBotRequest>,
+) -> Result<Json<Value>, AppError> {
+    use sqlx::Row;
+
+    let bot_id = body.bot_id.trim();
+    if bot_id.is_empty() {
+        return Err(AppError::BadRequest("bot_id is required".into()));
+    }
+    ensure_bot_owner_or_admin(&state, &claims, bot_id).await?;
+    let admin = crate::api::bots::is_admin(&claims);
+
+    let mut tx = state.db.begin().await?;
+    sqlx::Executor::execute(
+        &mut *tx,
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)").bind(bot_id),
+    )
+    .await?;
+
+    let host_row = sqlx::query(
+        "SELECT owner_user_id, status, revoked_at, credential_hash
+         FROM hosts
+         WHERE host_id = $1
+         FOR UPDATE",
+    )
+    .bind(&host_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+
+    let owner_user_id: String = host_row.try_get("owner_user_id")?;
+    let host_status: String = host_row.try_get("status")?;
+    let revoked_at: Option<chrono::DateTime<chrono::Utc>> = host_row.try_get("revoked_at")?;
+    let credential_hash: Option<String> = host_row.try_get("credential_hash")?;
+    if !admin && owner_user_id != claims.sub {
+        return Err(AppError::Forbidden("host belongs to another user".into()));
+    }
+    if revoked_at.is_some() || host_status != "active" || credential_hash.is_none() {
+        return Err(AppError::BadRequest(
+            "host must be active and paired before binding a bot".into(),
+        ));
+    }
+
+    sqlx::query(
+        "UPDATE bot_host_bindings
+         SET status = 'standby', updated_at = NOW()
+         WHERE bot_id = $1 AND host_id <> $2 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(bot_id)
+    .bind(&host_id)
+    .execute(&mut *tx)
+    .await?;
+
+    let agent_type = body
+        .agent_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let binding_id = Uuid::new_v4().to_string();
+    let row = sqlx::query(
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, agent_type, status, root_scope)
+         VALUES ($1, $2, $3, COALESCE($4, 'generic'), 'active', $5)
+         ON CONFLICT (bot_id, host_id) DO UPDATE SET
+             status = 'active',
+             revoked_at = NULL,
+             agent_type = COALESCE($4, bot_host_bindings.agent_type),
+             root_scope = COALESCE($5, bot_host_bindings.root_scope),
+             updated_at = NOW()
+         RETURNING binding_id, agent_type, status, root_scope",
+    )
+    .bind(&binding_id)
+    .bind(bot_id)
+    .bind(&host_id)
+    .bind(agent_type)
+    .bind(body.root_scope.clone())
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    kick_bot(&state, bot_id);
+    crate::domain::bot_management_audit::record(
+        &state.db,
+        "host.rebound",
+        Some(bot_id),
+        Some(&host_id),
+        Some(&claims.sub),
+        json!({ "root_scope": body.root_scope }),
+    )
+    .await;
+
+    let returned_binding_id: String = row.try_get("binding_id")?;
+    let returned_agent_type: String = row.try_get("agent_type")?;
+    let returned_status: String = row.try_get("status")?;
+    let returned_root_scope: Option<Value> = row.try_get("root_scope")?;
+    Ok(Json(json!({
+        "binding_id": returned_binding_id,
+        "bot_id": bot_id,
+        "host_id": host_id,
+        "agent_type": returned_agent_type,
+        "status": returned_status,
+        "root_scope": returned_root_scope,
+    })))
+}
+
 pub async fn list_hosts(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

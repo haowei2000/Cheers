@@ -51,3 +51,27 @@ export async function reconnectHost(
     method: "POST",
   });
 }
+
+export interface RebindHostBotPayload {
+  bot_id: string;
+  agent_type?: string;
+  root_scope?: unknown | null;
+}
+
+/** POST /api/v1/me/hosts/:host_id/bindings — bind or activate a bot on a host. */
+export async function rebindHostBot(
+  hostId: string,
+  payload: RebindHostBotPayload,
+): Promise<{
+  binding_id: string;
+  bot_id: string;
+  host_id: string;
+  agent_type: string;
+  status: BotHostBindingStatus;
+  root_scope: unknown | null;
+}> {
+  return apiJson(`/me/hosts/${hostId}/bindings`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

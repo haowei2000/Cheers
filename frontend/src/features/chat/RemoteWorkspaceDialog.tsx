@@ -23,12 +23,12 @@ import {
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { addRecentWorkspace } from "@/lib/recentWorkspaces";
 import { GlanceRow, DetailLine } from "@/components/ui/glance-row";
+import { useWorkspacePrimaryView } from "./useWorkspacePrimaryView";
 import {
   ArrowLeft,
   ArrowUp,
   Bot,
   Monitor,
-  Terminal as TerminalIcon,
   File,
   FolderTree,
   Download,
@@ -375,7 +375,6 @@ export function RemoteWorkspaceDialog({
   } | null;
 }) {
   const [bots, setBots] = useState<WorkspaceBot[] | null>(null);
-  const [terminalOpen,setTerminalOpen]=useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const [botId, setBotId] = useState<string | null>(initialBotId ?? null);
   const [cwd, setCwd] = useState("");
@@ -431,7 +430,17 @@ export function RemoteWorkspaceDialog({
   const [git, setGit] = useState<GitStatus | null>(null);
   // Left pane: the file tree ("files"), the dirty-file list ("changes"), or the
   // commit log ("history").
-  const [leftView, setLeftView] = useState<"files" | "changes" | "history">("files");
+  const {
+    leftView,
+    setLeftView,
+    terminalOpen,
+    primaryNavigation,
+  } = useWorkspacePrimaryView({
+    botId,
+    hasGit: Boolean(git),
+    changeCount: git?.entries.length ?? 0,
+    onLeaveDiff: () => setDiff(null),
+  });
   // A diff shown in the RIGHT pane, overlaying the editor non-destructively.
   //   kind "file"   → a working-tree diff; `path` is repo-relative ("" = whole tree),
   //                   `staged` selects the index (true) vs worktree (false) diff.
@@ -1331,10 +1340,6 @@ export function RemoteWorkspaceDialog({
       ];
     },
   });
-  const selectPrimaryView = (view: "files" | "changes" | "history") => {
-    setLeftView(view);
-    if (view === "files") setDiff(null);
-  };
   // What the bot TRIGGER says: the name alone. Availability stays in the menu — a
   // trigger has to fit a corner, an option only has to fit a menu.
   const botLabel = bots === null
@@ -1490,16 +1495,9 @@ export function RemoteWorkspaceDialog({
       // The panes stack (mobile) or sit side-by-side (desktop) and stretch — the
       // body must be a non-scrolling flex column in both cases.
       bodyClassName="relative flex flex-col overflow-hidden p-0 space-y-0"
-      primaryNavigation={git ? {
-        ariaLabel: "Workspace views",
-        items: [
-          { id: "files", label: "Files", icon: File, selected: leftView === "files", onSelect: () => selectPrimaryView("files") },
-          { id: "changes", label: "Changes", icon: GitCompare, badge: git.entries.length || undefined, selected: leftView === "changes", onSelect: () => selectPrimaryView("changes") },
-          { id: "history", label: "History", icon: History, selected: leftView === "history", onSelect: () => selectPrimaryView("history") },
-        ],
-      } : undefined}
+      primaryNavigation={primaryNavigation}
       panelContext={workspaceIdentityBar}
-      panelActions={[...(botId?[{id:"toggle-tree",label:treeOpen?"Collapse files":"Expand files",icon:FolderTree,priority:"secondary" as const,onSelect:()=>setTreeOpen(v=>!v),control:<IconButton label={treeOpen?"Collapse files":"Expand files"} controlSize="compact" selected={treeOpen} onClick={()=>setTreeOpen(v=>!v)}><FolderTree className="h-3.5 w-3.5"/></IconButton>},{id:"terminal",label:terminalOpen?"Return to files":"Open remote terminal",icon:TerminalIcon,priority:"secondary" as const,onSelect:()=>setTerminalOpen(open=>!open),control:<IconButton label={terminalOpen?"Return to files":"Open remote terminal"} controlSize="compact" selected={terminalOpen} onClick={()=>setTerminalOpen(open=>!open)}><TerminalIcon className="h-3.5 w-3.5"/></IconButton>}]:[]),{
+      panelActions={[...(botId&&!terminalOpen?[{id:"toggle-tree",label:treeOpen?"Collapse files":"Expand files",icon:FolderTree,priority:"secondary" as const,onSelect:()=>setTreeOpen(v=>!v),control:<IconButton label={treeOpen?"Collapse files":"Expand files"} controlSize="compact" selected={treeOpen} onClick={()=>setTreeOpen(v=>!v)}><FolderTree className="h-3.5 w-3.5"/></IconButton>}]:[]),{
         id: "refresh",
         label: "Refresh workspace",
         priority: "secondary",

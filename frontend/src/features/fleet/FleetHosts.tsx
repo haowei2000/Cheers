@@ -8,7 +8,7 @@ import { Laptop, Plus } from "@/components/icons/actions/action-icons";
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, OperationsItem } from "@/components/ui/item";
-import { listMyHosts, type Host, type HostStatus } from "@/api/hosts";
+import { listMyHosts, rebindHostBot, type Host, type HostStatus } from "@/api/hosts";
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
@@ -29,6 +29,7 @@ export function FleetHosts({
   onAddHost: () => void;
 }) {
   const [myHosts, setMyHosts] = useState<Host[]>([]);
+  const [rebindingKey, setRebindingKey] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -43,6 +44,17 @@ export function FleetHosts({
       active = false;
     };
   }, [items]);
+
+  async function handleActivateBinding(hostId: string, botId: string) {
+    const key = `${hostId}:${botId}`;
+    setRebindingKey(key);
+    try {
+      await rebindHostBot(hostId, { bot_id: botId });
+      await refresh();
+    } finally {
+      setRebindingKey(null);
+    }
+  }
 
   return (
     <div className="space-y-7">
@@ -67,6 +79,38 @@ export function FleetHosts({
                     <Badge tone={hostTone(host.status)} indicator>
                       {host.status}
                     </Badge>
+                  }
+                  preview={
+                    host.bindings.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {host.bindings.map((binding) => {
+                          const label = binding.display_name || binding.username;
+                          const isBusy = rebindingKey === `${host.host_id}:${binding.bot_id}`;
+                          if (binding.status === "standby" && host.status === "active") {
+                            return (
+                              <Button
+                                key={binding.binding_id}
+                                action="activate"
+                                variant="secondary"
+                                controlSize="compact"
+                                disabled={isBusy}
+                                label={isBusy ? `Activating ${label}...` : `Use ${label}`}
+                                onClick={() => void handleActivateBinding(host.host_id, binding.bot_id)}
+                              />
+                            );
+                          }
+                          return (
+                            <Badge
+                              key={binding.binding_id}
+                              tone={binding.status === "active" ? "success" : "neutral"}
+                              indicator
+                            >
+                              {label} · {binding.status}
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    ) : undefined
                   }
                 />
               );
