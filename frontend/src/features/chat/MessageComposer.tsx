@@ -39,7 +39,7 @@ import { isAudioFile } from "./fileUtils";
 import { CommandPalette, type CommandCandidate } from "./CommandPalette";
 import { ExistingFilePicker } from "./ExistingFilePicker";
 import { usePopoverDismiss, PopoverPanel } from "@/components/ui/popover";
-import { appendMentionToken, createMentionContinuation, hasComposerBody, pickedMentionsInText } from "./mentionInsertion";
+import { appendMentionToken, createMentionContinuation, findMentionHighlightRanges, hasComposerBody, normalizeMentions, pickedMentionsInText } from "./mentionInsertion";
 import { IconButton } from "@/components/ui/icon-button";
 import { Button as UiButton } from "@/components/ui/button";
 import { MenuOption } from "@/components/ui/menu-option";
@@ -92,14 +92,10 @@ export interface ComposerPrefill {
   slots?: SuggestedQuestion["slots"];
 }
 
-// Group @-mention tokens the server expands to real members (findings 3a). Their
-// `id` IS the token sent in `mention_names`; the label drives the "@label" text.
-// `@here` currently aliases `@all` (no write-time presence signal yet).
+// Group @-mention token the server expands to real members. Its `id` IS the
+// token sent in `mention_names`; the label drives the "@label" text.
 const GROUP_MENTIONS: MentionCandidate[] = [
   { id: "all", type: "group", label: "all", sublabel: "Everyone in the channel" },
-  { id: "bots", type: "group", label: "bots", sublabel: "All bots — triggers each" },
-  { id: "humans", type: "group", label: "humans", sublabel: "All people" },
-  { id: "here", type: "group", label: "here", sublabel: "Everyone (currently same as @all)" },
 ];
 
 // Picker ordering: bots (primary @target) → group tokens → people.
@@ -394,6 +390,12 @@ function MessageComposerImpl({
   // Bots whose "@label" token still survives in the draft — the live mention set
   // (mirrors submit()'s routing filter). Emitted up so the parent can show the
   // mentioned bot's session controls. Keyed by id so we only notify on change.
+  const mentionBackdropRef = useRef<HTMLDivElement>(null);
+  const mentionHighlights = useMemo(
+    () => findMentionHighlightRanges(text, picked),
+    [picked, text]
+  );
+  const hasMentionHighlights = mentionHighlights.length > 0;
   const mentionedBots = useMemo(
     () => pickedMentionsInText(text, picked).filter(p => p.type === "bot"),
     [picked, text]
@@ -745,10 +747,9 @@ function MessageComposerImpl({
       }
     }
     setVoiceWarning(null);
-    // Only keep mentions whose "@label" token still survives in the text, then
-    // split them: real members → mention_ids, group tokens → mention_names (the
-    // server expands @all/@bots/… into concrete members).
-    const survivors = pickedMentionsInText(typed, picked);
+    // Normalize both dropdown-picked and uniquely matched manually typed mentions
+    // into one canonical list before deriving legacy mention_ids/mention_names.
+    const { candidates: survivors } = normalizeMentions(typed, picked, [...GROUP_MENTIONS, ...mentionables], channelId);
     const ids = Array.from(
       new Set(survivors.filter((p) => p.type !== "group").map((p) => p.id))
     );
@@ -1030,31 +1031,74 @@ function MessageComposerImpl({
             {contextBar}
           </div>
         )}
-        {/* design-system-native: composer-editor */}
-        <textarea title="Press Enter to send, Shift plus Enter for a new line, at to mention, or slash for commands."
-          ref={textareaRef}
-          aria-label={sessionTargetName ? `Message selected session for @${sessionTargetName}; mentions ignored` : "Message"}
-          rows={1}
-          value={text}
-          onInput={handleInput}
-          onKeyDown={handleKeyDown}
-          onClick={(e) =>
-            refreshPicker(
-              e.currentTarget.value,
-              e.currentTarget.selectionStart ?? 0
-            )
-          }
-          disabled={disabled || sending}
-          placeholder={
-            disabled
-              ? "Select a channel to start chatting"
-              : sessionTargetName
-                ? "Message this session…"
-                : channelName ? `Message #${channelName}` : "Message…"
-          }
-          // text-comfortable (16px) below md stops iOS Safari's auto-zoom on focus.
-          className="block min-h-9 max-h-[200px] w-full resize-none bg-transparent px-3 pb-2 pt-2 font-reading text-comfortable leading-reading text-content-primary outline-none placeholder:font-ui placeholder-zinc-400 md:text-regular"
-        />
+        <div className="relative min-h-9 w-full">
+          {hasMentionHighlights && (
+            <div
+              ref={mentionBackdropRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words px-3 pb-2 pt-2 font-reading text-comfortable leading-reading text-content-primary md:text-regular"
+            >
+              {(() => {
+                const nodes: ReactNode[] = [];
+                let cursor = 0;
+                for (const range of mentionHighlights) {
+                  if (range.start > cursor) {
+                    nodes.push(text.slice(cursor, range.start));
+                  }
+                  nodes.push(
+                    <mark
+                      key={`${range.start}-${range.end}`}
+                      className="rounded-sm bg-accent-400/20 text-accent-300"
+                    >
+                      {text.slice(range.start, range.end)}
+                    </mark>
+                  );
+                  cursor = range.end;
+                }
+                if (cursor < text.length) {
+                  nodes.push(text.slice(cursor));
+                }
+                if (text.endsWith("\n")) nodes.push("\u200b");
+                return nodes;
+              })()}
+            </div>
+          )}
+          {/* design-system-native: composer-editor */}
+          <textarea title="Press Enter to send, Shift plus Enter for a new line, at to mention, or slash for commands."
+            ref={textareaRef}
+            aria-label={sessionTargetName ? `Message selected session for @${sessionTargetName}; mentions ignored` : "Message"}
+            rows={1}
+            value={text}
+            onInput={handleInput}
+            onScroll={(e) => {
+              if (mentionBackdropRef.current) {
+                mentionBackdropRef.current.scrollTop = e.currentTarget.scrollTop;
+              }
+            }}
+            onKeyDown={handleKeyDown}
+            onClick={(e) =>
+              refreshPicker(
+                e.currentTarget.value,
+                e.currentTarget.selectionStart ?? 0
+              )
+            }
+            disabled={disabled || sending}
+            placeholder={
+              disabled
+                ? "Select a channel to start chatting"
+                : sessionTargetName
+                  ? "Message this session…"
+                  : channelName ? `Message #${channelName}` : "Message…"
+            }
+            // text-comfortable (16px) below md stops iOS Safari's auto-zoom on focus.
+            className={cn(
+              "relative block min-h-9 max-h-[200px] w-full resize-none bg-transparent px-3 pb-2 pt-2 font-reading text-comfortable leading-reading outline-none placeholder:font-ui placeholder-zinc-400 md:text-regular",
+              hasMentionHighlights
+                ? "text-transparent caret-content-primary selection:bg-accent-400/25"
+                : "text-content-primary",
+            )}
+          />
+        </div>
 
         <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 pb-2">
           <IconButton

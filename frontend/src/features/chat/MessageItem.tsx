@@ -1108,6 +1108,7 @@ function MessageBody({
   progressInOverview?: boolean;
 }) {
   const resolveRefClick = useContext(ResolveRefContext);
+  const profileCard = useProfileCard();
   // Bind a clicked reference to THIS message's bot + its own attachments, so the
   // resolver can prefer "a file this turn actually produced" and pick the right
   // store (multi-bot ambiguity resolved for free).
@@ -1159,6 +1160,17 @@ function MessageBody({
           <PathOpenContext.Provider value={pathOpen}>
             <MarkdownRenderer
               content={content}
+              mentions={message.mentions}
+              resolveMentionAvatar={(id) => profileCard?.memberOf(id)?.avatar_url ?? undefined}
+              onMentionClick={
+                profileCard
+                  ? (anchor, member) =>
+                      profileCard.openById(anchor, member.id, {
+                        display_name: member.name,
+                        member_type: member.memberType === "bot" ? "bot" : "user",
+                      })
+                  : undefined
+              }
               className="text-message"
             />
           </PathOpenContext.Provider>

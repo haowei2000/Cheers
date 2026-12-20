@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { AudioLines, FileText, Loader2, SendHorizontal, Users, X } from "@/components/icons/actions/action-icons";
 import type { FileInfo } from "@/types";
 import { Avatar } from "@/components/ui/avatar";
@@ -19,22 +20,39 @@ export function ComposerMentionPicker({
   activeIndex: number;
   onSelect: (candidate: MentionCandidate) => void;
 }) {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>('[data-mention-active="true"]');
+    active?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, candidates.length]);
+
   return (
-    <div className="absolute bottom-full left-4 right-4 z-10 mb-2 max-h-60 overflow-y-auto rounded-sm bg-zinc-900 shadow-xl shadow-black/40">
+    <div
+      ref={listRef}
+      className="absolute bottom-full left-4 right-4 z-10 mb-2 max-h-60 overflow-y-auto rounded-sm bg-panel elevation-overlay"
+    >
       {candidates.map((candidate, index) => (
         <NavigationItem
           key={candidate.id}
+          data-mention-active={index === activeIndex ? "true" : undefined}
           onClick={(event) => event.detail === 0 && onSelect(candidate)}
           onMouseDown={(event) => {
             event.preventDefault();
             onSelect(candidate);
           }}
           title={candidate.label}
-          status={candidate.sublabel ? <span className="truncate text-compact text-content-muted">@{candidate.sublabel}</span> : undefined}
+          status={
+            candidate.sublabel ? (
+              <span className="truncate text-compact text-content-muted">
+                {candidate.type === "group" ? candidate.sublabel : `@${candidate.sublabel}`}
+              </span>
+            ) : undefined
+          }
           leading={candidate.type === "group" ? (
             <span
               data-design-system-exempt="identity"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-zinc-700 text-content-muted"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-control text-content-muted"
             >
               <Users className="h-3.5 w-3.5" />
             </span>
@@ -54,8 +72,8 @@ export function ComposerMentionPicker({
           criticalStatus={candidate.type === "bot" ? <span className="text-minimal text-accent-300">{candidate.isOnline === false ? "OFFLINE" : "BOT"}</span> : undefined}
           className={index === activeIndex ? highlightedClasses : cn(
             candidate.type === "bot" && candidate.isOnline === false
-                ? "text-content-muted hover:bg-zinc-800"
-                : "text-content-secondary hover:bg-zinc-800",
+                ? "text-content-muted hover:bg-control/60"
+                : "text-content-secondary hover:bg-control/60",
           )}
         />
       ))}
