@@ -26,6 +26,7 @@ pub mod mcp;
 pub mod messages;
 pub mod middleware;
 pub mod notifications;
+pub mod tags;
 pub mod oauth;
 pub mod pairing;
 pub mod passkey;

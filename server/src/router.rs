@@ -330,6 +330,25 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             "/api/v1/notifications/:notification_id/read",
             post(api::notifications::mark_notification_read),
         )
+        // Universal cross-entity tags/labels (backed by CheersUri `target_uri`).
+        .route(
+            "/api/v1/tags",
+            get(api::tags::list_tags).post(api::tags::create_tag),
+        )
+        .route(
+            "/api/v1/tags/by-target",
+            get(api::tags::list_tags_by_target),
+        )
+        .route(
+            "/api/v1/tags/:tag_id",
+            patch(api::tags::update_tag).delete(api::tags::delete_tag),
+        )
+        .route(
+            "/api/v1/tags/:tag_id/links",
+            get(api::tags::list_tag_links)
+                .post(api::tags::attach_tag)
+                .delete(api::tags::detach_tag),
+        )
         // Web Push (PWA): VAPID key + the caller's push-subscription registry.
         .route(
             "/api/v1/push/vapid-public-key",
