@@ -29,13 +29,22 @@ describe("ChannelToolbar", () => {
     expect(markup).toContain('aria-label="Channel roster: 5 members, 2 online"');
   });
 
-  it("renders direct window toggles and boards picker button", () => {
+  it("orders toolbar controls as icon+text, then icon-only, then settings", () => {
     const markup = renderToStaticMarkup(<ChannelToolbar {...defaultProps} />);
 
-    expect(markup).toContain('aria-label="Remote workspace"');
-    expect(markup).toContain('aria-label="ViewBoard"');
-    expect(markup).toContain('aria-label="Artifacts"');
-    expect(markup).toContain('aria-label="Boards"');
+    const viewBoardPos = markup.indexOf('aria-label="ViewBoard"');
+    const rosterPos = markup.indexOf('aria-label="Channel roster:');
+    const artifactsPos = markup.indexOf('aria-label="Artifacts"');
+    const hostPos = markup.indexOf('aria-label="Remote workspace"');
+    const boardsPos = markup.indexOf('aria-label="Boards"');
+    const settingsPos = markup.indexOf('aria-label="Channel settings"');
+
+    expect(viewBoardPos).toBeGreaterThan(-1);
+    expect(rosterPos).toBeGreaterThan(viewBoardPos);
+    expect(artifactsPos).toBeGreaterThan(rosterPos);
+    expect(hostPos).toBeGreaterThan(artifactsPos);
+    expect(boardsPos).toBeGreaterThan(hostPos);
+    expect(settingsPos).toBeGreaterThan(boardsPos);
     expect(markup).toContain('data-selected="true"');
   });
 

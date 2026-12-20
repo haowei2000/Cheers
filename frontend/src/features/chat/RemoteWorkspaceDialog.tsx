@@ -27,6 +27,7 @@ import {
   ArrowLeft,
   ArrowUp,
   Bot,
+  Monitor,
   Terminal as TerminalIcon,
   File,
   FolderTree,
@@ -1400,12 +1401,12 @@ export function RemoteWorkspaceDialog({
   );
 
   const hasSecondaryLocationBar =
-    (!!botId && rootOptions.length > 1) ||
+    (!!botId && rootOptions.length > 0) ||
     (!!botId && !!sessionId) ||
     !!git ||
     (degraded && !err);
 
-  // Secondary scope/root/git bar when multiple roots, session scope, git, or degraded status apply.
+  // Secondary scope/root/git bar always shows the active root so single-root hosts aren't opaque.
   const workspaceLocationBar = hasSecondaryLocationBar ? (
     <div className="flex h-9 min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-control/80 px-2 font-utility text-compact font-medium">
       {botId && rootOptions.length > 1 && (
@@ -1421,6 +1422,16 @@ export function RemoteWorkspaceDialog({
           className="min-w-0 max-w-48 font-utility text-compact font-medium"
           menuClassName="max-w-96"
         />
+      )}
+      {botId && rootOptions.length === 1 && (
+        <HelpLabel
+          help="To add more directories, edit allowed_roots on this host (Cheers desktop app or local .toml)."
+        >
+          <span className="inline-flex min-w-0 items-center gap-1 text-compact text-content-secondary">
+            <FolderTree className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+            <span className="truncate font-code">{basename(rootOptions[0].path)}</span>
+          </span>
+        </HelpLabel>
       )}
       {botId && sessionId && (
         <DropdownSelect
@@ -1463,8 +1474,9 @@ export function RemoteWorkspaceDialog({
   return (
     <>
     <FloatingPanel
-      title="Remote workspace"
-      icon={FolderTree}
+      title="Host"
+      chromeTitle="Host"
+      icon={Monitor}
       // Guard against silently discarding edits to a file on the bot's machine:
       // a dirty buffer must confirm before the panel closes (X, backdrop, Esc).
       onClose={() => {
@@ -1472,12 +1484,9 @@ export function RemoteWorkspaceDialog({
         onClose();
       }}
       storageKey="cheers.float.workspace"
-      // Widest card (it hosts a side-by-side tree + editor); default height fills
-      // most of the lane. Clamped to the lane's width/height by FloatingPanel.
-      // First open auto-fills / picks a free zone via spawnKind.
-      className="w-[1024px] h-[85%]"
+      className="w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
       spawnKind="workspace"
-      defaultPosClassName="top-6 left-6"
+      defaultPosClassName="top-2 right-2"
       // The panes stack (mobile) or sit side-by-side (desktop) and stretch — the
       // body must be a non-scrolling flex column in both cases.
       bodyClassName="relative flex flex-col overflow-hidden p-0 space-y-0"

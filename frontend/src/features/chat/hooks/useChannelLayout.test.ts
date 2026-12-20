@@ -53,7 +53,7 @@ describe("channel-scoped shared layout", () => {
 
   it("preserves closed panel geometry and only docks a known-open panel", () => {
     const update = buildLayoutUpdate(
-      { files: false, workspace: true, viewboard: false, workbench: false },
+      { files: false, workspace: true, viewboard: false, workbench: false, activity: false, annotations: false },
       undefined,
       {},
       { width: 1000, height: 800 },

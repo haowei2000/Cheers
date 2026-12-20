@@ -638,26 +638,26 @@ export function FloatingPanel({
                 lit, and a word set in uppercase tracking was the widest thing in the
                 corner while being the one thing you never click. It stays where it is the
                 only identity there is — the collapsed pill and the mobile header. */}
-            <div
-              {...dragHandleProps}
-              ref={setTitleElement}
-              data-floating-panel-handle=""
-              data-floating-panel-title=""
-              className="pointer-events-auto flex h-7 shrink-0 cursor-grab select-none items-center rounded-sm px-1 text-content-muted active:cursor-grabbing"
-              aria-label={`${title} — drag to move`}
-            >
-              {/* The grip alone. The panel's mark went the way its name did: a panel whose
-                  content is a file tree or a plan already says what it is, and in a corner
-                  that is capped, an icon you never click is width taken from the tabs. The
-                  mark stays where it earns its place — the collapsed pill and the mobile
-                  header, where there is no content to say it for you. */}
-              <GripHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {chromeTitle && (
-                <span className="ml-2 max-w-32 truncate font-utility text-compact font-semibold text-content-primary">
-                  {chromeTitle}
-                </span>
-              )}
-            </div>
+            {(!docked || chromeTitle) && (
+              <div
+                {...(!docked ? dragHandleProps : {})}
+                ref={setTitleElement}
+                data-floating-panel-handle=""
+                data-floating-panel-title=""
+                className={cn(
+                  "pointer-events-auto flex h-7 shrink-0 select-none items-center rounded-sm px-1 text-content-muted",
+                  !docked && "cursor-grab active:cursor-grabbing",
+                )}
+                aria-label={docked ? (typeof title === "string" ? title : undefined) : `${title} — drag to move`}
+              >
+                {!docked && <GripHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                {chromeTitle && (
+                  <span className={cn("max-w-32 truncate font-utility text-compact font-semibold text-content-primary", !docked && "ml-2")}>
+                    {chromeTitle}
+                  </span>
+                )}
+              </div>
+            )}
             <div
               ref={setNavigationTarget}
               data-floating-panel-navigation=""

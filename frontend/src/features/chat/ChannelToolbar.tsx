@@ -1,6 +1,6 @@
 import { AnnotationsLauncher } from "@/features/annotations/AnnotationProvider";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Check, LayoutGrid, Settings, Users } from "@/components/icons/actions/action-icons";
+import { Activity, Check, LayoutGrid, Monitor, Settings, Users } from "@/components/icons/actions/action-icons";
 import { Button } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { controlIconClasses } from "@/components/ui/control-size";
@@ -24,6 +24,7 @@ type Props = {
   workspaceOpen: boolean;
   viewBoardOpen: boolean;
   workbenchOpen: boolean;
+  activityOpen?: boolean;
   onManage: () => void;
   currentUserId?: string;
   onMentionMember?: (member: MemberItem) => void;
@@ -32,6 +33,7 @@ type Props = {
   onToggleWorkspace: () => void;
   onToggleViewBoard: () => void;
   onToggleWorkbench: () => void;
+  onToggleActivity?: () => void;
   /** Lane boards for this channel's profile — built-in and package-contributed alike. */
   boards: PanelContribution[];
   /** Open the ViewBoard focused on a board. */
@@ -99,12 +101,16 @@ export function ChannelToolbar(props: Props) {
     workspace: props.workspaceOpen,
     viewboard: props.viewBoardOpen,
     workbench: props.workbenchOpen,
+    activity: props.activityOpen ?? false,
+    annotations: false,
   };
   const toggleWindow: Record<SpawnKind, () => void> = {
     files: props.onToggleFiles,
     workspace: props.onToggleWorkspace,
     viewboard: props.onToggleViewBoard,
     workbench: props.onToggleWorkbench,
+    activity: props.onToggleActivity ?? (() => {}),
+    annotations: () => {},
   };
   const panelContextSurface = useContextSurface({
     surfaceRef: panelsButtonRef,
@@ -146,22 +152,51 @@ export function ChannelToolbar(props: Props) {
     },
   });
 
+  const viewBoardWindow = LANE_WINDOWS.find(({ id }) => id === "viewboard");
+  const artifactsWindow = LANE_WINDOWS.find(({ id }) => id === "workbench");
+  const hostWindow = LANE_WINDOWS.find(({ id }) => id === "workspace");
+  const activityBoard = props.boards.find((b) => b.id === "activity");
+
+  // Toolbar ordering: icon+text → icon → Settings.
   return (
     <>
-      <AnnotationsLauncher />
-      {LANE_WINDOWS.map(({ id, title, icon: Icon }) => (
-        <IconButton
-          key={id}
-          label={title}
-          title={title}
-          selected={windowOpen[id]}
-          aria-pressed={windowOpen[id]}
-          onClick={toggleWindow[id]}
+      {viewBoardWindow && (
+        <ControlTrigger
+          controlSize="compact"
+          controlWidth="content"
+          type="button"
+          title={viewBoardWindow.title}
+          aria-label={viewBoardWindow.title}
+          selected={windowOpen[viewBoardWindow.id]}
+          aria-pressed={windowOpen[viewBoardWindow.id]}
+          onClick={toggleWindow[viewBoardWindow.id]}
           className="hidden md:inline-flex"
         >
-          <Icon className={iconClass} aria-hidden="true" />
-        </IconButton>
-      ))}
+          <viewBoardWindow.icon className={iconClass} aria-hidden="true" />
+          <span className="hidden text-compact font-utility lg:inline">{viewBoardWindow.title}</span>
+        </ControlTrigger>
+      )}
+      {(props.onToggleActivity || activityBoard) && (
+        <ControlTrigger
+          controlSize="compact"
+          controlWidth="content"
+          type="button"
+          title="Activity Stacks"
+          aria-label="Activity Stacks"
+          selected={props.activityOpen}
+          aria-pressed={props.activityOpen}
+          onClick={() =>
+            props.onToggleActivity
+              ? props.onToggleActivity()
+              : activityBoard && props.onOpenBoard(activityBoard.id)
+          }
+          className="hidden md:inline-flex"
+        >
+          <Activity className={iconClass} aria-hidden="true" />
+          <span className="hidden text-compact font-utility lg:inline">Activity</span>
+        </ControlTrigger>
+      )}
+      <AnnotationsLauncher showLabel />
       <div className="relative hidden md:block" ref={membersRootRef}>
         <ControlTrigger
           controlSize="compact"
@@ -200,7 +235,32 @@ export function ChannelToolbar(props: Props) {
         )}
       </div>
 
-      {/* Boards picker (desktop promotes Windows directly to the toolbar; mobile keeps Windows here). */}
+      {artifactsWindow && (
+        <IconButton
+          label={artifactsWindow.title}
+          title={artifactsWindow.title}
+          selected={windowOpen[artifactsWindow.id]}
+          aria-pressed={windowOpen[artifactsWindow.id]}
+          onClick={toggleWindow[artifactsWindow.id]}
+          className="hidden md:inline-flex"
+        >
+          <artifactsWindow.icon className={iconClass} aria-hidden="true" />
+        </IconButton>
+      )}
+      {hostWindow && (
+        <IconButton
+          label={hostWindow.title}
+          title={hostWindow.title}
+          selected={windowOpen[hostWindow.id]}
+          aria-pressed={windowOpen[hostWindow.id]}
+          onClick={toggleWindow[hostWindow.id]}
+          className="hidden md:inline-flex"
+        >
+          <Monitor className={iconClass} aria-hidden="true" />
+        </IconButton>
+      )}
+
+      {/* Boards picker (desktop promotes key windows directly to the toolbar; mobile keeps all here). */}
       <div className="relative" ref={panelsRootRef}>
         <Button
           ref={panelsButtonRef}

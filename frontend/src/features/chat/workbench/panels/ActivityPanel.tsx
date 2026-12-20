@@ -21,10 +21,10 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Avatar } from "@/components/ui/avatar";
 import { Button as UiButton } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { FloatingPanelActionPortal, type FloatingPanelAction } from "@/components/ui/floating-panel";
+import { FloatingPanel, FloatingPanelActionPortal, type FloatingPanelAction } from "@/components/ui/floating-panel";
 import { SearchInput } from "@/components/ui/search-input";
 import { PanelShell, usePanelTickRefetch } from "@/features/chat/panels/definePanel";
-import { registerPanel, type PanelContext } from "@/features/chat/panels/registry";
+import type { PanelContext } from "@/features/chat/panels/registry";
 import { useMembersIndex } from "../useMembersIndex";
 import { ActivityStackTopology, stackTypeIcon } from "./ActivityStackTopology";
 
@@ -461,10 +461,45 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-registerPanel({
-  id: "activity",
-  title: "Activity Stacks",
-  icon: Activity,
-  surface: "lane",
-  render: (ctx) => <ActivityBody ctx={ctx} />,
-});
+/** Standalone FloatingPanel window for Activity Stacks (outside ViewBoard). */
+export function ActivityStacksWindow({
+  open,
+  onClose,
+  channelId,
+  sendResourceReq,
+  boardTick,
+}: {
+  open: boolean;
+  onClose: () => void;
+  channelId: string;
+  sendResourceReq: PanelContext["sendResourceReq"];
+  boardTick?: PanelContext["tick"];
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  if (!open) return null;
+  return (
+    <FloatingPanel
+      title="Activity Stacks"
+      chromeTitle="Activity Stacks"
+      icon={Activity}
+      onClose={onClose}
+      storageKey="cheers.float.activity"
+      open={open}
+      collapsed={collapsed}
+      onToggleCollapsed={() => setCollapsed((v) => !v)}
+      spawnKind="activity"
+      defaultPosClassName="top-2 right-2"
+      bodyClassName="flex flex-col overflow-hidden p-0 space-y-0"
+      className="w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
+    >
+      <ActivityBody
+        ctx={{
+          channelId,
+          visible: open && !collapsed,
+          sendResourceReq,
+          tick: boardTick,
+        }}
+      />
+    </FloatingPanel>
+  );
+}

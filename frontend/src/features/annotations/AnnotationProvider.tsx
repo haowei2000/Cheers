@@ -8,6 +8,7 @@ import { CollectionManager } from "@/components/ui/collection-manager";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { EditorialIcon } from "@/components/icons";
+import { ControlTrigger } from "@/components/ui/control-trigger";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -27,7 +28,11 @@ interface AnnotationContext {
   notes: SavedAnnotation[];
   activeTarget?: AnnotationTarget;
   revealed: SavedAnnotation | null;
+  isOpen: boolean;
   open: (selection?: Selection) => void;
+  close: () => void;
+  toggle: () => void;
+  panel: ReactNode;
 }
 const Context = createContext<AnnotationContext | null>(null);
 export const useAnnotationSurface = () => useContext(Context);
@@ -39,6 +44,8 @@ export function AnnotationProvider({
   canWrite = true,
   onReveal,
   onCompose,
+  onOpenChange,
+  externalHost = false,
   children,
 }: {
   channelId: string;
@@ -47,10 +54,17 @@ export function AnnotationProvider({
   canWrite?: boolean;
   onReveal: (item: SavedAnnotation) => void | Promise<void>;
   onCompose: (text: string, item: SavedAnnotation) => void;
+  onOpenChange?: (open: boolean) => void;
+  /** When true, the caller mounts `<AnnotationsWindow />` inside PanelWorkspace. */
+  externalHost?: boolean;
   children: ReactNode;
 }) {
   const store = useChannelAnnotations(channelId);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    onOpenChange?.(Boolean(selection));
+  }, [onOpenChange, selection]);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -186,25 +200,23 @@ export function AnnotationProvider({
         }),
       );
   };
-  return (
-    <Context.Provider
-      value={{
-        notes: store.notes,
-        activeTarget: selection?.target,
-        revealed,
-        open,
-      }}
-    >
-      {children}
-      {selection &&
-        createPortal(
-          <FloatingPanel
-            title="Annotations"
-            onClose={close}
-            storageKey={`cheers.annotations.${channelId}`}
-            viewport
-            className="h-[min(40rem,calc(100dvh-10rem))] w-96 max-w-[calc(100vw-2rem)]"
-            chromeTitle={<>Annotations <span className="font-normal tabular-nums text-content-muted">{visible.length}</span></>}
+  const panel = selection ? (
+    <FloatingPanel
+      title="Annotations"
+      onClose={close}
+      storageKey="cheers.float.annotations"
+      open={Boolean(selection)}
+      collapsed={collapsed}
+      onToggleCollapsed={() => setCollapsed((v) => !v)}
+      spawnKind={externalHost ? "annotations" : undefined}
+      viewport={!externalHost}
+      defaultPosClassName="top-2 right-2"
+      className={
+        externalHost
+          ? "w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
+          : "h-[min(40rem,calc(100dvh-10rem))] w-96 max-w-[calc(100vw-2rem)]"
+      }
+      chromeTitle={<>Annotations <span className="font-normal tabular-nums text-content-muted">{visible.length}</span></>}
             panelContext={searchOpen ? (
               <SearchInput
                 ref={searchRef}
@@ -264,7 +276,6 @@ export function AnnotationProvider({
               },
             ]}
             bodyClassName="p-3"
-            defaultPosClassName="top-20 right-4"
           >
             <div
               aria-busy={store.pending || store.isLoading}
@@ -455,23 +466,66 @@ export function AnnotationProvider({
                 </span>
               )}
             </div>
-          </FloatingPanel>,
-          document.body,
-        )}
+    </FloatingPanel>
+  ) : null;
+
+  return (
+    <Context.Provider
+      value={{
+        notes: store.notes,
+        activeTarget: selection?.target,
+        revealed,
+        isOpen: Boolean(selection),
+        open,
+        close,
+        toggle: () => (selection ? close() : open()),
+        panel,
+      }}
+    >
+      {children}
+      {!externalHost && panel && createPortal(panel, document.body)}
     </Context.Provider>
   );
 }
 
-export function AnnotationsLauncher() {
+/** Lane-hosted FloatingPanel for Annotations when rendered inside PanelWorkspace. */
+export function AnnotationsWindow() {
   const surface = useAnnotationSurface();
-  return surface ? (
+  return <>{surface?.panel}</>;
+}
+
+export function AnnotationsLauncher({ showLabel = false }: { showLabel?: boolean } = {}) {
+  const surface = useAnnotationSurface();
+  if (!surface) return null;
+  const accessible = `Annotations (${surface.notes.length})`;
+  if (showLabel) {
+    return (
+      <ControlTrigger
+        controlSize="compact"
+        controlWidth="content"
+        type="button"
+        title={accessible}
+        aria-label={accessible}
+        selected={surface.isOpen}
+        aria-pressed={surface.isOpen}
+        onClick={surface.toggle}
+        className="hidden md:inline-flex"
+      >
+        <EditorialIcon name="annotation" contentSize="small" />
+        <span className="hidden text-compact font-utility lg:inline">Annotate</span>
+      </ControlTrigger>
+    );
+  }
+  return (
     <IconButton
-      label={`Annotations (${surface.notes.length})`}
-      onClick={() => surface.open()}
+      label={accessible}
+      selected={surface.isOpen}
+      aria-pressed={surface.isOpen}
+      onClick={surface.toggle}
     >
       <EditorialIcon name="annotation" contentSize="small" />
     </IconButton>
-  ) : null;
+  );
 }
 export function EventAnnotationButton({ event }: { event: TraceEvent }) {
   const surface = useAnnotationSurface();

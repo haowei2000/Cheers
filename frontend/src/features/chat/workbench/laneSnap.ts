@@ -29,7 +29,7 @@ export const SNAP_GAP = 8;
 /** Instrument identity used to bias first-open placement. Declared as a list because
  *  the shared layout has to validate a key an agent hand-wrote into `.workbench.json`,
  *  and a second copy of these four names is how the two drift apart. */
-export const SPAWN_KINDS = ["workbench", "viewboard", "files", "workspace"] as const;
+export const SPAWN_KINDS = ["workbench", "viewboard", "files", "workspace", "activity", "annotations"] as const;
 export type SpawnKind = (typeof SPAWN_KINDS)[number];
 
 // Partition the lane into a clean cols×rows grid (no overlap → every drop
@@ -160,6 +160,8 @@ export const LANE_TARGET: Record<SpawnKind, number> = {
   workspace: 720,
   files: 520,
   viewboard: 420,
+  activity: 640,
+  annotations: 480,
 };
 
 // The zone a lane-local pointer resolves to: the cell it sits inside, or (when it

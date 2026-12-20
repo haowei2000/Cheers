@@ -1,7 +1,7 @@
 import { ResourceCardProvider } from "./ResourceCardContext";
 import { channelFileClient } from "./workbench/channelFileClient";
 import { clientSessionGeneration } from "@/lib/clientSession";
-import { AnnotationProvider } from "@/features/annotations/AnnotationProvider";
+import { AnnotationProvider, AnnotationsWindow } from "@/features/annotations/AnnotationProvider";
 import { PanelWorkspace } from "./workbench/PanelWorkspace";
 import { Button as UiButton } from "@/components/ui/button";
 import {
@@ -111,6 +111,7 @@ import { mergeMessages, sortMessages, upsertMessage } from "./messageCollection"
 import { ChannelSelectionState } from "./ChannelSelectionState";
 import { ChannelPreview } from "./ChannelPreview";
 import { ChannelToolbar } from "./ChannelToolbar";
+import { ActivityStacksWindow } from "./workbench/panels/ActivityPanel";
 import { useChannelRoster } from "./hooks/useChannelRoster";
 import { useChannelInstruments } from "./hooks/useChannelInstruments";
 import { useChannelLayout } from "./hooks/useChannelLayout";
@@ -574,14 +575,18 @@ export function ChannelView({
     enabled: !isMobile && !!layoutChannelId && !isPreview,
     filesTick: boardTick.files,
   });
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [annotationsOpen, setAnnotationsOpen] = useState(false);
   const setWindowOpen: Record<SpawnKind, (open: boolean) => void> = useMemo(
     () => ({
       files: setFilesOpen,
       workspace: setWsOpen,
       viewboard: setVbOpen,
       workbench: setWbOpen,
+      activity: setActivityOpen,
+      annotations: setAnnotationsOpen,
     }),
-    [setFilesOpen, setWsOpen, setVbOpen, setWbOpen]
+    [setFilesOpen, setWsOpen, setVbOpen, setWbOpen, setActivityOpen, setAnnotationsOpen]
   );
   // Track which channel's layout preferences have been restored into React state.
   const restoredLayoutChannelRef = useRef<string | null>(null);
@@ -644,6 +649,8 @@ export function ChannelView({
         workspace: wsOpen,
         viewboard: vbOpen,
         workbench: wbOpen,
+        activity: activityOpen,
+        annotations: annotationsOpen,
       };
       localStorage.setItem(
         key,
@@ -655,7 +662,7 @@ export function ChannelView({
     } catch {
       /* optional local preference */
     }
-  }, [layoutChannelId, isMobile, filesOpen, wsOpen, vbOpen, wbOpen]);
+  }, [layoutChannelId, isMobile, filesOpen, wsOpen, vbOpen, wbOpen, activityOpen, annotationsOpen]);
   useEffect(() => {
     if (!channel || channelSettingsRequestId !== channel.channel_id) return;
     setSettingsOpen(true);
@@ -1611,8 +1618,10 @@ export function ChannelView({
       ...(vbOpen ? [{ id: "viewboard" as const, label: "Viewboard" }] : []),
       ...(wbOpen ? [{ id: "workbench" as const, label: "Artifacts" }] : []),
       ...(wsOpen ? [{ id: "workspace" as const, label: "Workspace" }] : []),
+      ...(activityOpen ? [{ id: "activity" as const, label: "Activity" }] : []),
+      ...(annotationsOpen ? [{ id: "annotations" as const, label: "Annotations" }] : []),
     ],
-    [vbOpen, wbOpen, wsOpen],
+    [vbOpen, wbOpen, wsOpen, activityOpen, annotationsOpen],
   );
   if (!channel) {
     return (
@@ -1631,7 +1640,7 @@ export function ChannelView({
     );
   }
 
-  const anyWorkOpen = vbOpen || wbOpen || wsOpen || filesOpen;
+  const anyWorkOpen = vbOpen || wbOpen || wsOpen || filesOpen || activityOpen || annotationsOpen;
   // DM channels are nameless on the wire (`channels.name` is '') — label them by
   // the other participant, same fallback chain as Sidebar/ForwardDialog/QuickPanel.
   const isDm = channel.type === "dm";
@@ -1712,6 +1721,8 @@ export function ChannelView({
       workspaceOpen={wsOpen}
       viewBoardOpen={vbOpen}
       workbenchOpen={wbOpen}
+      activityOpen={activityOpen}
+      onToggleActivity={() => setActivityOpen((open) => !open)}
       boards={laneBoards}
       onOpenBoard={openBoard}
       onManage={() => setSettingsOpen(true)}
@@ -1737,6 +1748,8 @@ export function ChannelView({
   );
   return (
     <AnnotationProvider key={channel.channel_id} channelId={channel.channel_id} userId={user?.user_id} canWrite={channel.my_role !== "readonly"} canManage={channel.my_role === "owner" || channel.my_role === "admin"}
+      externalHost
+      onOpenChange={setAnnotationsOpen}
       onCompose={(text, item) => {
         const target = item.target;
         const source = target.kind === "file" ? workbenchFileContextItem(target.path) : messageContextItem({ msg_id: target.msg_id, channel_seq: target.snapshot.channel_seq ?? messagesRef.current.find(m => m.msg_id === target.msg_id)?.channel_seq });
@@ -1765,7 +1778,7 @@ export function ChannelView({
       <VoiceToolbarHostProvider>
       <div className="flex flex-col h-full">
         <PanelWorkspace
-          header={(navigation) => (
+          header={() => (
             <ChannelChrome
               channelId={channel.channel_id}
               title={channelTitle}
@@ -1774,7 +1787,6 @@ export function ChannelView({
               sidebarToggle={sidebarToggle}
               onBack={onBack}
               actions={channelToolbar}
-              panelNavigation={navigation}
               isVoiceChannel={isVoiceChannel}
             />
           )}
@@ -1819,6 +1831,16 @@ export function ChannelView({
                   />
                 </Suspense>
               )}
+
+              <AnnotationsWindow />
+
+              <ActivityStacksWindow
+                open={activityOpen}
+                onClose={() => setActivityOpen(false)}
+                channelId={channel.channel_id}
+                sendResourceReq={sendResourceReq}
+                boardTick={boardTick}
+              />
 
               <ViewBoardDrawer
                 open={vbOpen}
