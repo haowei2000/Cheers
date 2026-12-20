@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT file_id, original_filename, content_type, size_bytes, status, expires_at,\n                summary_3lines\n         FROM file_records\n         WHERE file_id = ANY($1) AND channel_id = $2",
+  "query": "SELECT file_id, original_filename, content_type, size_bytes, status,\n                expires_at, summary_3lines\n         FROM files\n         WHERE file_id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -41,8 +41,7 @@
     ],
     "parameters": {
       "Left": [
-        "TextArray",
-        "Text"
+        "TextArray"
       ]
     },
     "nullable": [
@@ -55,5 +54,5 @@
       true
     ]
   },
-  "hash": "4262be9aa5f27abfacc173e23bf29278119414731f6323e4d16e678d823e7faa"
+  "hash": "ba0f5ff6bd5a53abd9ce7d6cd821aff8f15c6fb2e4ee1c364706d2a4787b77ad"
 }

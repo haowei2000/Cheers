@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT original_filename, content_type, size_bytes, object_key, storage_bucket,\n                status, summary_3lines\n         FROM file_records\n         WHERE file_id = $1 AND channel_id = $2\n           AND status IN ('uploaded', 'converted')\n           AND (expires_at IS NULL OR expires_at > NOW())",
+  "query": "SELECT original_filename, content_type, size_bytes, object_key, storage_bucket,\n                status, summary_3lines\n         FROM files\n         WHERE file_id = $1 AND channel_id = $2\n           AND status IN ('uploaded', 'converted')\n           AND (expires_at IS NULL OR expires_at > NOW())",
   "describe": {
     "columns": [
       {
@@ -55,5 +55,5 @@
       true
     ]
   },
-  "hash": "45ae5730af3947b9281913bda5fa7f6b500188a646810cf84b6e5e6983d7126c"
+  "hash": "0106ba6a58827726934ddbf87eded8fa7f84215224796aaf22d556c4f6421be5"
 }

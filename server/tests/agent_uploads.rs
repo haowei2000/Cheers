@@ -214,7 +214,7 @@ async fn an_uploaded_file_downloads_byte_for_byte(db: PgPool) {
     assert_eq!(published["isError"], false, "{published}");
     let file_id = published["structuredContent"]["file_id"].as_str().unwrap();
     let expires_at: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT expires_at FROM file_records WHERE file_id=$1")
+        sqlx::query_scalar("SELECT expires_at FROM files WHERE file_id=$1")
             .bind(file_id)
             .fetch_one(&db)
             .await
@@ -247,7 +247,7 @@ async fn an_uploaded_file_downloads_byte_for_byte(db: PgPool) {
         .await
         .unwrap();
     let human_expiry: chrono::DateTime<chrono::Utc> =
-        sqlx::query_scalar("SELECT expires_at FROM file_records WHERE file_id=$1")
+        sqlx::query_scalar("SELECT expires_at FROM files WHERE file_id=$1")
             .bind(human["file_id"].as_str().unwrap())
             .fetch_one(&db)
             .await
@@ -382,7 +382,7 @@ async fn publishing_twice_returns_the_same_artifact(db: PgPool) {
     let second = fixture.finish(&upload).await;
     assert_eq!(first["structuredContent"], second["structuredContent"]);
     let records: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM file_records WHERE channel_id = $1")
+        sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE channel_id = $1")
             .bind(&fixture.channel)
             .fetch_one(&db)
             .await

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT file_id, object_key, original_filename, channel_id\n           FROM file_records\n           WHERE status = 'uploaded'\n             AND transcribe_requested_at IS NOT NULL\n             AND md_path IS NULL\n             AND conversion_attempts < $1\n             AND (expires_at IS NULL OR expires_at > NOW())\n             AND content_type ILIKE 'audio/%'\n           ORDER BY conversion_attempts ASC, transcribe_requested_at ASC\n           LIMIT $2",
+  "query": "SELECT file_id, object_key, original_filename, channel_id\n           FROM files\n           WHERE status = 'uploaded'\n             AND transcribe_requested_at IS NOT NULL\n             AND md_path IS NULL\n             AND conversion_attempts < $1\n             AND (expires_at IS NULL OR expires_at > NOW())\n             AND content_type ILIKE 'audio/%'\n           ORDER BY conversion_attempts ASC, transcribe_requested_at ASC\n           LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -37,5 +37,5 @@
       true
     ]
   },
-  "hash": "0541ecfee19f33a1e3d98315d475ad04c55a2d1ac6c6adc8e8902001f1c6054c"
+  "hash": "b0ba900082fb09e8939154932b37f83e7c97fe18330072862f39b2f39109b7f0"
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT file_id, channel_id, workspace_id, uploader_id, object_key, original_filename,\n                content_type, status, size_bytes, summary_3lines, last_error, expires_at,\n                preview_object_key, md_path, transcribe_requested_at\n         FROM file_records\n         WHERE file_id = $1",
+  "query": "SELECT file_id, channel_id, workspace_id, uploader_id, object_key, original_filename,\n                content_type, status, size_bytes, summary_3lines, last_error, expires_at,\n                preview_object_key, md_path, transcribe_requested_at\n         FROM files\n         WHERE file_id = $1",
   "describe": {
     "columns": [
       {
@@ -102,5 +102,5 @@
       true
     ]
   },
-  "hash": "1b8db5d223e1da8964e19d947e98a4adc85ef79bf2730e1c343ea17b558ddc28"
+  "hash": "2599977fc1b4d769c8d3fa3c0356b1ed0e671c760e3d2579ca37bb1e5c893fe2"
 }

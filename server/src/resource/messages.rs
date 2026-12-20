@@ -643,7 +643,7 @@ async fn load_message_file_refs(
     let rows = sqlx::query!(
         "SELECT file_id, original_filename, content_type, size_bytes, status, expires_at,
                 summary_3lines
-         FROM file_records
+         FROM files
          WHERE file_id = ANY($1) AND channel_id = $2",
         file_ids,
         channel_id.to_string(),

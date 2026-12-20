@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT file_id, original_filename, content_type, size_bytes, status, created_at\n         FROM file_records\n         WHERE channel_id = $1 AND status IN ('uploaded', 'converted')\n         ORDER BY created_at DESC\n         LIMIT $2",
+  "query": "SELECT file_id, original_filename, content_type, status\n         FROM files\n         WHERE channel_id = $1 AND original_filename = $2 AND status IN ('uploaded','converted')\n         ORDER BY created_at DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -20,34 +20,22 @@
       },
       {
         "ordinal": 3,
-        "name": "size_bytes",
-        "type_info": "Int4"
-      },
-      {
-        "ordinal": 4,
         "name": "status",
         "type_info": "Varchar"
-      },
-      {
-        "ordinal": 5,
-        "name": "created_at",
-        "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
         "Text",
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
       false,
       true,
       true,
-      true,
-      false,
       false
     ]
   },
-  "hash": "300815136fae852cb163f6c371ff6ae12f6e6e960a79494b6ba6506459b0ffb7"
+  "hash": "6ecc3997f836e0a82af54722581d541d5421675388d1b90c2ae82bacf8c798ab"
 }

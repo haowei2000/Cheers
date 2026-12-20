@@ -204,7 +204,7 @@ async fn load_attachments(
         r#"SELECT file_id, original_filename, content_type, size_bytes, object_key,
                 storage_bucket, status, md_path,
                 COALESCE(expires_at < NOW(), FALSE) AS "expired!"
-         FROM file_records
+         FROM files
          WHERE file_id = ANY($1)"#,
         file_ids,
     )

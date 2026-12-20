@@ -1839,7 +1839,7 @@ async fn m3_channel_files_read_scoped_and_binary(db: PgPool) {
 
     let fid = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, uploader_id, original_path, original_filename, content_type, object_key, status)
          VALUES ($1, $2, $3, 'pic.png', 'pic.png', 'image/png', 'k/pic.png', 'uploaded')",
     )
@@ -1879,7 +1879,7 @@ async fn m3_channel_files_read_scoped_and_binary(db: PgPool) {
     // status 非终态(pending)→ not_found:和 REST 下载、inbox_list 口径一致,不能读未确认的字节
     let pending = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, uploader_id, original_path, original_filename, content_type, object_key, status)
          VALUES ($1, $2, $3, 'p.txt', 'p.txt', 'text/plain', 'k/p.txt', 'pending')",
     )
@@ -1896,7 +1896,7 @@ async fn m3_channel_files_read_scoped_and_binary(db: PgPool) {
     // 已过期(expires_at 过去)→ not_found:agent 这道门不能绕过保留策略读到过期文件
     let expired = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, uploader_id, original_path, original_filename, content_type, object_key, status, expires_at)
          VALUES ($1, $2, $3, 'e.txt', 'e.txt', 'text/plain', 'k/e.txt', 'uploaded', NOW() - INTERVAL '1 day')",
     )

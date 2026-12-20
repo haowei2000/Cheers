@@ -275,7 +275,7 @@ pub async fn resolve_ref(
     // 1. Channel inbox, by filename (newest uploaded). The bot delivered this file.
     let inbox = sqlx::query!(
         "SELECT file_id, original_filename, content_type, status
-         FROM file_records
+         FROM files
          WHERE channel_id = $1 AND original_filename = $2 AND status IN ('uploaded','converted')
          ORDER BY created_at DESC LIMIT 1",
         channel_id.to_string(),

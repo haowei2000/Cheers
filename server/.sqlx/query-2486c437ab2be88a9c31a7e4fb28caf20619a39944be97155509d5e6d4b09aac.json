@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE files\n         SET status = 'expired', last_error = 'expired'\n         WHERE file_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2486c437ab2be88a9c31a7e4fb28caf20619a39944be97155509d5e6d4b09aac"
+}

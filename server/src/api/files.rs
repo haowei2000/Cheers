@@ -148,7 +148,7 @@ async fn load_file_record(state: &AppState, file_id: &str) -> Result<FileRecord,
         "SELECT file_id, channel_id, workspace_id, uploader_id, object_key, original_filename,
                 content_type, status, size_bytes, summary_3lines, last_error, expires_at,
                 preview_object_key, md_path, transcribe_requested_at
-         FROM file_records
+         FROM files
          WHERE file_id = $1",
         file_id,
     )
@@ -177,7 +177,7 @@ async fn load_file_record(state: &AppState, file_id: &str) -> Result<FileRecord,
 
 async fn mark_file_expired(state: &AppState, file_id: &str) -> Result<(), AppError> {
     sqlx::query!(
-        "UPDATE file_records
+        "UPDATE files
          SET status = 'expired', last_error = 'expired'
          WHERE file_id = $1",
         file_id,
@@ -297,7 +297,7 @@ pub struct UploadQuery {
     pub content_type: Option<String>,
 }
 
-/// GET /api/v1/channels/:channel_id/files — the channel's CHAT files (file_records /
+/// GET /api/v1/channels/:channel_id/files — the channel's CHAT files (files /
 /// S3 attachments). Distinct from workbench context_files: this is the channel's file
 /// library, browsed via its own UI. Membership-gated.
 pub async fn list_channel_files(
@@ -320,7 +320,7 @@ pub async fn list_channel_files(
     }
     let rows = sqlx::query!(
         "SELECT file_id, original_filename, content_type, size_bytes
-         FROM file_records
+         FROM files
          WHERE channel_id = $1 AND status IN ('uploaded', 'converted')
          ORDER BY created_at DESC
          LIMIT 200",
@@ -393,7 +393,7 @@ pub async fn upload_file(
 
     let expires_at = Utc::now() + Duration::seconds(7 * 24 * 60 * 60);
     sqlx::query!(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, workspace_id, uploader_id, original_path, object_key,
              storage_bucket, original_filename, content_type, size_bytes, status,
              uploaded_at, expires_at)
@@ -455,7 +455,7 @@ pub async fn request_presign(
     let expires_at = Utc::now() + Duration::seconds(expires_in_seconds);
 
     sqlx::query!(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, workspace_id, uploader_id, original_path, object_key,
              storage_bucket, original_filename, content_type, size_bytes, status, expires_at)
          VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, 'pending_upload', $10)",
@@ -509,7 +509,7 @@ pub async fn confirm_upload(
     }
 
     let row = sqlx::query!(
-        "UPDATE file_records
+        "UPDATE files
          SET status = 'uploaded', uploaded_at = NOW()
          WHERE file_id = $1 AND uploader_id = $2
          RETURNING file_id, original_filename, content_type, size_bytes, status, expires_at",
@@ -615,7 +615,7 @@ pub async fn transcribe_file(
     // failure resets the attempt counter so the worker picks the file up again
     // (otherwise the retry button would be a no-op at MAX_ATTEMPTS).
     sqlx::query!(
-        "UPDATE file_records
+        "UPDATE files
          SET transcribe_requested_at = COALESCE(transcribe_requested_at, NOW()),
              conversion_attempts = 0,
              last_error = NULL

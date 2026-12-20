@@ -639,7 +639,7 @@ pub(crate) async fn validate_file_ids(
     for file_id in file_ids {
         let status = sqlx::query!(
             "SELECT status
-             FROM file_records
+             FROM files
              WHERE file_id = $1 AND channel_id = $2 AND uploader_id = $3",
             file_id,
             channel_id.to_string(),
@@ -1486,7 +1486,7 @@ async fn load_message_files_map(
         FileRow,
         "SELECT file_id, original_filename, content_type, size_bytes, status,
                 expires_at, summary_3lines
-         FROM file_records
+         FROM files
          WHERE file_id = ANY($1)",
         file_ids,
     )

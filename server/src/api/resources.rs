@@ -287,7 +287,7 @@ pub async fn resolve_descriptor(
     })?;
     let id = global.resource_id;
     let target_channel=match global.kind.as_str() {
-        "inbox"=>sqlx::query!("SELECT channel_id FROM file_records WHERE file_id=$1 AND status IN ('uploaded','converted') AND (expires_at IS NULL OR expires_at>NOW())",id).fetch_optional(db).await?.and_then(|r|r.channel_id).ok_or(AppError::NotFound)?,
+        "inbox"=>sqlx::query!("SELECT channel_id FROM files WHERE file_id=$1 AND status IN ('uploaded','converted') AND (expires_at IS NULL OR expires_at>NOW())",id).fetch_optional(db).await?.and_then(|r|r.channel_id).ok_or(AppError::NotFound)?,
         "msg"=>sqlx::query!("SELECT channel_id FROM messages WHERE msg_id=$1 AND is_deleted=FALSE",id).fetch_optional(db).await?.ok_or(AppError::NotFound)?.channel_id,
         _=>id.clone(),
     };

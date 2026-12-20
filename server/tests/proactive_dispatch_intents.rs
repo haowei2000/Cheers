@@ -504,7 +504,7 @@ async fn both_producers_hide_foreign_attachment_metadata_but_keep_same_channel_u
                 "Private foreign synopsis",
             ),
         ] {
-            sqlx::query("INSERT INTO file_records(file_id,channel_id,uploader_id,original_path,original_filename,content_type,object_key,status,summary_3lines) VALUES($1,$2,$3,$4,$4,'text/plain',$4,'uploaded',$5)")
+            sqlx::query("INSERT INTO files(file_id,channel_id,uploader_id,original_path,original_filename,content_type,object_key,status,summary_3lines) VALUES($1,$2,$3,$4,$4,'text/plain',$4,'uploaded',$5)")
                 .bind(id.to_string()).bind(channel.to_string()).bind(user.to_string()).bind(name).bind(summary)
                 .execute(&db).await.unwrap();
         }

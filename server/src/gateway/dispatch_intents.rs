@@ -616,7 +616,7 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     }
     let files = sqlx::query!(
-        "SELECT file_id,status,expires_at FROM file_records
+        "SELECT file_id,status,expires_at FROM files
          WHERE file_id=ANY($1) AND channel_id=$2 AND ($4::boolean OR uploader_id=$3) FOR SHARE",
         &intent.file_ids,
         params.channel_id.to_string(),

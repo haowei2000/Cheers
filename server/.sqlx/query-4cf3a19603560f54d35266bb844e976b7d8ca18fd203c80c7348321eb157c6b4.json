@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE file_records\n         SET status = 'uploaded', uploaded_at = NOW()\n         WHERE file_id = $1 AND uploader_id = $2\n         RETURNING file_id, original_filename, content_type, size_bytes, status, expires_at",
+  "query": "SELECT file_id, original_filename, content_type, size_bytes, status, created_at\n         FROM files\n         WHERE channel_id = $1 AND status IN ('uploaded', 'converted')\n         ORDER BY created_at DESC\n         LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -30,14 +30,14 @@
       },
       {
         "ordinal": 5,
-        "name": "expires_at",
+        "name": "created_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
         "Text",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -46,8 +46,8 @@
       true,
       true,
       false,
-      true
+      false
     ]
   },
-  "hash": "3cdd234742d59212e8ef86bae1ebfc48a20384ab659b9c164b042b75e020b23b"
+  "hash": "4cf3a19603560f54d35266bb844e976b7d8ca18fd203c80c7348321eb157c6b4"
 }
