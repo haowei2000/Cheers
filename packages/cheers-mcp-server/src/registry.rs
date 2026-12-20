@@ -739,7 +739,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
         ),
         db(
             "fs.ls",
-            read_tool(
+            compatibility_only(read_tool(
                 "desk_list",
                 "List Desk files",
                 "List Cheers Desk files under a path.",
@@ -747,11 +747,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::opt("path", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.read",
-            read_tool(
+            compatibility_only(read_tool(
                 "desk_read",
                 "Read a Desk file",
                 "Read a Cheers Desk file.",
@@ -759,11 +759,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::req("path", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.write",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_write",
                 "Write a Desk file",
                 "Legacy path/directory operation. For generated documents and pages use artifact_create or artifact_update and return artifact.uri.",
@@ -775,11 +775,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::opt("if_version", ParamKind::Integer),
                     Param::opt("is_dir", ParamKind::Boolean),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.edit",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_edit",
                 "Edit a Desk file",
                 "Legacy path-based exact replacement. Prefer artifact_read then artifact_update using the artifact ID and version.",
@@ -791,11 +791,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("new_string", ParamKind::String),
                     Param::opt("if_version", ParamKind::Integer),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.append",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_append",
                 "Append to a Desk file",
                 "Legacy path-based append. Prefer artifact_read then artifact_update for generated content. Reuse one idempotency_key when retrying this legacy operation.",
@@ -806,11 +806,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("content", ParamKind::String),
                     Param::opt("idempotency_key", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         destructive(
             "fs.rm",
-            Some(ToolBinding {
+            compatibility_only(Some(ToolBinding {
                 discoverable: true,
                 name: "desk_rm",
                 title: "Remove a Desk path",
@@ -826,11 +826,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                 ],
                 constants: &[],
                 shaping: Shaping::None,
-            }),
+            })),
         ),
         destructive(
             "fs.mv",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_mv",
                 "Move a Desk path",
                 "Move or rename a Desk file or subtree. On a person's task this needs their approval first: call request_approval with this tool and the same arguments, then pass the returned approval_id.",
@@ -841,7 +841,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("to", ParamKind::String),
                     Param::opt("approval_id", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         db(
             "channel.task_claims.evaluate",
