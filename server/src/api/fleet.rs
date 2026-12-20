@@ -255,7 +255,7 @@ pub async fn list_audit_all(
          FROM (
            (SELECT 'management'::text AS source, a.id AS event_id, a.event_type,
                    a.bot_id, a.host_id, a.actor_id, a.detail, a.created_at
-            FROM bot_management_audit a
+            FROM audit_bot_management a
             WHERE ($1 OR a.actor_id = $2 OR EXISTS (
                     SELECT 1 AS present FROM bot_accounts b
                     WHERE b.bot_id = a.bot_id AND b.created_by = $2))
@@ -300,7 +300,7 @@ pub async fn list_audit_all(
                      a.bot_id, a.actor_id, jsonb_build_object('channel_id', a.channel_id,
                      'request_id', a.request_id, 'decision', a.decision,
                      'detail', a.detail) AS detail, a.created_at
-              FROM approval_audit a
+              FROM audit_approvals a
               WHERE a.bot_id = v.bot_id AND $5::text IS NULL
                 AND ($3::timestamptz IS NULL OR a.created_at < $3)
                 AND ($6::text IS NULL OR 'approval.' || a.event_type = $6)

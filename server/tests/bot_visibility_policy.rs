@@ -1050,10 +1050,10 @@ async fn fleet_audit_merges_visible_sources_newest_first(db: PgPool) {
     }
     sqlx::query("INSERT INTO bot_connection_events(bot_id,stream,event,created_at) VALUES($1,'data','connected',$2)")
         .bind(mine.to_string()).bind(at(25)).execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO approval_audit(id,event_type,bot_id,channel_id,created_at) VALUES($1,'requested',$2,$3,$4)")
+    sqlx::query("INSERT INTO audit_approvals(id,event_type,bot_id,channel_id,created_at) VALUES($1,'requested',$2,$3,$4)")
         .bind(Uuid::new_v4().to_string()).bind(mine.to_string()).bind(f.channel.to_string()).bind(at(26))
         .execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO bot_management_audit(id,event_type,bot_id,actor_id,created_at) VALUES($1,'bot.updated',$2,$3,$4)")
+    sqlx::query("INSERT INTO audit_bot_management(id,event_type,bot_id,actor_id,created_at) VALUES($1,'bot.updated',$2,$3,$4)")
         .bind(Uuid::new_v4().to_string()).bind(mine.to_string()).bind(f.user.to_string()).bind(at(27))
         .execute(&db).await.unwrap();
     sqlx::query("INSERT INTO bot_connection_events(bot_id,stream,event,created_at) VALUES($1,'data','connected',$2)")

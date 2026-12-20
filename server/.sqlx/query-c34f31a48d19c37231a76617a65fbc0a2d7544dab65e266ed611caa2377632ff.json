@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT event_type, bot_id, request_id, msg_id, actor_id, target_user_id,\n                decision, option_id, detail, created_at\n         FROM approval_audit\n         WHERE channel_id = $1\n         ORDER BY created_at DESC\n         LIMIT $2",
+  "query": "SELECT event_type, bot_id, request_id, msg_id, actor_id, target_user_id,\n                decision, option_id, detail, created_at\n         FROM audit_approvals\n         WHERE channel_id = $1\n         ORDER BY created_at DESC\n         LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -73,5 +73,5 @@
       false
     ]
   },
-  "hash": "8da3b5d8484cbd61009a37d594a7834ee229e86dbc34c6903851a6b336209d9c"
+  "hash": "c34f31a48d19c37231a76617a65fbc0a2d7544dab65e266ed611caa2377632ff"
 }

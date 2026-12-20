@@ -13,7 +13,7 @@ pub async fn record(
     detail: Value,
 ) {
     if let Err(error) = sqlx::query!(
-        "INSERT INTO bot_management_audit
+        "INSERT INTO audit_bot_management
          (id, event_type, bot_id, host_id, actor_id, detail)
          VALUES ($1, $2, $3, $4, $5, $6)",
         Uuid::new_v4().to_string(),

@@ -159,7 +159,7 @@ pub struct AuditEvent {
 /// an audit-write failure block the user-visible action.
 pub async fn record_audit(db: &PgPool, ev: AuditEvent) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "INSERT INTO approval_audit
+        "INSERT INTO audit_approvals
             (id, event_type, bot_id, channel_id, request_id, msg_id,
              actor_id, target_user_id, decision, option_id, detail)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
@@ -200,7 +200,7 @@ pub async fn list_audit(
     let rows = sqlx::query!(
         "SELECT event_type, bot_id, request_id, msg_id, actor_id, target_user_id,
                 decision, option_id, detail, created_at
-         FROM approval_audit
+         FROM audit_approvals
          WHERE channel_id = $1
          ORDER BY created_at DESC
          LIMIT $2",
