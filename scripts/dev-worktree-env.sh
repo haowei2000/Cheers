@@ -11,7 +11,7 @@ case "$bucket_name" in
 esac
 port=${DEV_GATEWAY_PORT:-$(printf '%s' "$worktree_name" | cksum | awk '{ print 18080 + ($1 % 1000) }')}
 vite_port=${DEV_VITE_PORT:-$(printf '%s' "$worktree_name" | cksum | awk '{ print 5173 + ($1 % 1000) }')}
-cors_origins="http://localhost:${vite_port},http://127.0.0.1:${vite_port}"
+cors_origins="http://localhost:${vite_port},http://127.0.0.1:${vite_port},tauri://localhost,http://tauri.localhost"
 vite_api_proxy_target="http://127.0.0.1:${port}"
 vite_ws_proxy_target="ws://127.0.0.1:${port}"
 
