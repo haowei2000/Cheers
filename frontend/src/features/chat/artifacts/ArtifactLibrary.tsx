@@ -9,6 +9,7 @@ import type { FloatingPanelAction } from "@/components/ui/floating-panel";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { isComposing } from "@/lib/ime";
+import { cn } from "@/lib/cn";
 import { Banner } from "@/components/ui/banner";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";
 import { SurfaceSpinner } from "@/components/ui/spinner";
@@ -21,7 +22,7 @@ import { locatorToContextItem, useContextPickStore } from "../context/contextPic
 import { parseLocator } from "../locator";
 import { artifactEditorClient, makeArtifactClient, type Artifact, type ArtifactContent } from "./client";
 import { ArtifactViewChanges } from "./ArtifactViewChanges";
-import { EMPTY_CANVAS, canvasPathFor } from "./newCanvas";
+import { artifactPathFor, isTextUploadFile } from "./newCanvas";
 import { artifactType, availabilityLabel } from "./presentation";
 
 export interface ArtifactLibraryChrome {
@@ -49,6 +50,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   const [canvasName, setCanvasName] = useState<string | null>(null);
   const createKey = useRef("");
   const [creating, setCreating] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const naming = canvasName !== null;
   const nameField = useRef<HTMLInputElement>(null);
   // The field opens because the person pressed "New canvas"; typing is the next step.
@@ -104,12 +106,12 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   }, [client]);
 
   const createCanvas = async () => {
-    const path = canvasPathFor(canvasName ?? "");
-    if (!path) { setCanvasName(null); return; }
+    const spec = artifactPathFor(canvasName ?? "", currentFolder);
+    if (!spec) { setCanvasName(null); return; }
     setCreating(true);
     setError(null);
     try {
-      const { artifact } = await client.create(path, EMPTY_CANVAS, `${createKey.current}:${path}`);
+      const { artifact } = await client.create(spec.path, spec.initialContent, `${createKey.current}:${spec.path}`);
       setCanvasName(null);
       // Supersede an open started while this create was in flight; that open no longer
       // clears its own spinner, so this does.
@@ -118,9 +120,38 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       setSelected(artifact);
       void refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the canvas");
+      setError(reason instanceof Error ? reason.message : "Could not create the artifact");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleDroppedFiles = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setError(null);
+    const rejected: string[] = [];
+    const folder = currentFolder.trim().replace(/^\/+|\/+$/g, "");
+    let createdCount = 0;
+
+    for (const file of files) {
+      if (!isTextUploadFile(file)) {
+        rejected.push(file.name);
+        continue;
+      }
+      const path = folder ? `${folder}/${file.name}` : file.name;
+      try {
+        const text = await file.text();
+        await client.create(path, text, crypto.randomUUID());
+        createdCount += 1;
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : `Could not upload ${file.name}`);
+      }
+    }
+
+    if (createdCount > 0) void refresh();
+    if (rejected.length > 0) {
+      setError(`Only text files can be dropped into Artifacts for now (skipped: ${rejected.join(", ")}).`);
     }
   };
 
@@ -267,7 +298,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           disabled: naming,
           control: (
             <IconButton
-              label="New canvas"
+              label="New artifact"
               controlSize="compact"
               disabled={naming}
               onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }}
@@ -311,7 +342,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
             <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh artifacts"
               disabled={hasEdits}
               onClick={() => { void refresh(); }} />
-            <ActionButton action="add" context="toolbar" accessibleLabel="New canvas"
+            <ActionButton action="add" context="toolbar" accessibleLabel="New artifact"
               disabled={naming}
               onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }} />
           </ButtonGroup>
@@ -331,11 +362,33 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           openInspectableId: targetLocator?.kind === "desk" || targetLocator?.kind === "artifact" ? targetLocator.inspectableId : undefined,
         }} />
       ) : <AttachmentContent key={selected.artifact_id} artifact={selected} ctx={ctx} />
-    ) : <div className="min-h-0 flex-1 overflow-y-auto p-3" aria-busy={loading}>
+    ) : <div
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto p-3 transition-colors",
+        dragActive && "rounded-sm bg-selected/20 ring-1 ring-inset ring-accent-400/60",
+      )}
+      aria-busy={loading}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        if (!dragActive) setDragActive(true);
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setDragActive(false);
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files?.length) return;
+        event.preventDefault();
+        setDragActive(false);
+        void handleDroppedFiles(event.dataTransfer.files);
+      }}
+    >
       {naming && <div className="mb-3 flex items-center gap-2 px-1">
         <Workflow className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
-        <Input ref={nameField} value={canvasName} disabled={creating} aria-label="New canvas name"
-          placeholder="Canvas name, e.g. roadmap" controlSize="compact" className="flex-1"
+        <Input ref={nameField} value={canvasName} disabled={creating} aria-label="New artifact name"
+          placeholder="File or canvas name, e.g. notes.md or roadmap" controlSize="compact" className="flex-1"
           onChange={(event) => setCanvasName(event.target.value)}
           onKeyDown={(event) => {
             if (isComposing(event)) return;
