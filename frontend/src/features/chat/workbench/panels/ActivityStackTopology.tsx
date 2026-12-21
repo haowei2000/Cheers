@@ -708,6 +708,8 @@ export function ActivityStackTopology({
               {Array.from(
                 new Set([
                   "status",
+                  "content",
+                  "datetime",
                   ...(typeMap.get(activeStack.type_key)?.recommended_meta_keys ?? [
                     "owner",
                     "priority",

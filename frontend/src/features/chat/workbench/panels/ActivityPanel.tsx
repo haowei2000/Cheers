@@ -53,7 +53,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("active");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [ownerFilter, setOwnerFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string>("all");
@@ -144,7 +144,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
 
   const hasActiveFilters =
     typeFilter !== "all" ||
-    statusFilter !== "active" ||
+    statusFilter !== "all" ||
     priorityFilter !== "all" ||
     ownerFilter !== "all" ||
     tagFilter !== "all" ||
@@ -328,7 +328,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                     controlSize="compact"
                     onClick={() => {
                       setTypeFilter("all");
-                      setStatusFilter("active");
+                      setStatusFilter("all");
                       setPriorityFilter("all");
                       setOwnerFilter("all");
                       setTagFilter("all");
