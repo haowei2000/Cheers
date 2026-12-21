@@ -96,7 +96,7 @@ export function CorrespondenceQuote({
           title={`Forwarded from ${sourceLabel}`}
           onClose={() => setDetailOpen(false)}
         >
-          <ItemList presentationLevel="medium" controlSize="regular">
+          <ItemList presentationLevel="max" controlSize="regular">
             {items.map((item) => (
               <OperationsItem
                 key={item.id}
