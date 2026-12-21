@@ -121,7 +121,7 @@ describe("FloatingPanel managed full screen", () => {
     resizeProps: { onPointerDown: () => {}, style: {} },
   });
 
-  it("offers full-screen expansion and a reversible exit action", () => {
+  it("keeps header free of full-screen expand/collapse buttons", () => {
     const collapsed = render(
       <ManagedPanelProvider resolve={() => managed(false)}>
         <FloatingPanel title="Workbench" spawnKind="workbench" onClose={() => {}} storageKey="t.fullscreen">
@@ -137,8 +137,8 @@ describe("FloatingPanel managed full screen", () => {
       </ManagedPanelProvider>,
     );
 
-    expect(collapsed).toContain('aria-label="Expand panel to full screen"');
-    expect(expanded).toContain('aria-label="Exit full screen"');
+    expect(collapsed).not.toContain('aria-label="Expand panel to full screen"');
+    expect(expanded).not.toContain('aria-label="Exit full screen"');
   });
 });
 
@@ -384,7 +384,7 @@ describe("FloatingPanel window chrome", () => {
     // The chrome is now ONE row spanning both edges instead of two separately anchored
     // islands, and its groups are pushed apart — which is what keeps the navigation out
     // from under the actions now that no percentage cap does it.
-    expect(markup.slice(0, contentIndex)).toContain("left-2 right-2 top-2");
+    expect(markup.slice(0, contentIndex)).toContain("inset-x-0 top-0");
     expect(chrome).toContain("ml-auto");
     // The body starts below the chrome band rather than underneath it.
     expect(content).toContain("md:top-(--floating-panel-chrome-top)");

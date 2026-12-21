@@ -440,7 +440,7 @@ export function FloatingPanel({
   const hasContext = panelContext != null || portalContextPresent;
   const docked = Boolean(managed && !managed.floating);
   const dragHandleProps = managed?.dragProps ?? drag.handleProps;
-  const chromeTop = `${chromeHeight + (docked ? 0 : 16)}px`;
+  const chromeTop = `${chromeHeight}px`;
   const panelStyle = {
     ...style,
     ...(managed ? { ...managed.style, maxWidth: "none", maxHeight: "none", transform: "none", translate: "none", display: open && managed.visible ? "flex" : "none", ...(managed.floating ? {} : { borderRadius: 0, boxShadow: "none" }) } : {}),
@@ -476,10 +476,10 @@ export function FloatingPanel({
     [panelActions, portalActions]
   );
   const desktopPanelActions = useMemo(
-    () => docked || (panelWidth > 0 && panelWidth < 300)
+    () => (panelWidth > 0 && panelWidth < 300)
       ? allPanelActions.map((action) => ({ ...action, priority: "secondary" as const }))
       : allPanelActions,
-    [allPanelActions, docked, panelWidth]
+    [allPanelActions, panelWidth]
   );
   // Chrome adapts to the rendered controls rather than a fixed panel-width breakpoint.
   // This matters when a localized title, a longer tab set, or extension actions change
@@ -604,7 +604,7 @@ export function FloatingPanel({
           />
           {/* Navigation and actions are two single-line islands. The measured action
               island determines the exact width available to navigation. */}
-          <div ref={setChromeElement} data-panel-toolbar="" className={cn("pointer-events-none absolute z-30 flex-nowrap items-center justify-between gap-2 overflow-hidden", docked ? "inset-x-0 top-0 flex border-b border-control/80 bg-panel px-2" : "left-2 right-2 top-2 hidden md:flex")}>
+          <div ref={setChromeElement} data-panel-toolbar="" className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-control/80 bg-panel px-2 py-2 max-md:hidden">
             <ButtonGroup
               label="Panel navigation and options"
               // The chrome band owns its density. Both islands sit on one row, so a
@@ -680,29 +680,19 @@ export function FloatingPanel({
               data-floating-panel-actions=""
               className="pointer-events-auto ml-auto flex flex-nowrap items-center gap-2"
             >
-              {(desktopPanelActions.length > 0 || managed?.canExpand) && (
+              {desktopPanelActions.length > 0 && (
                 <ButtonGroup
                   label="Panel actions"
                   controlSize={FLOATING_CHROME_CONTROL_SIZE}
                   className="flex-nowrap"
                 >
-                  {desktopPanelActions.length > 0 && (
-                    <AdaptiveControlGroup
-                      kind="actions"
-                      ariaLabel="Panel actions"
-                      items={desktopPanelActions}
-                      availableWidth={Math.max(36, panelWidth - 96)}
-                      presentationOrder={["collapsed"]}
-                    />
-                  )}
-                  {managed?.canExpand && (
-                    <ActionButton
-                      action={managed.expanded ? "collapse" : "expand"}
-                      context="toolbar"
-                      onClick={managed.toggleExpanded}
-                      accessibleLabel={managed.expanded ? "Exit full screen" : "Expand panel to full screen"}
-                    />
-                  )}
+                  <AdaptiveControlGroup
+                    kind="actions"
+                    ariaLabel="Panel actions"
+                    items={desktopPanelActions}
+                    availableWidth={Math.max(36, panelWidth - 96)}
+                    presentationOrder={["collapsed"]}
+                  />
                 </ButtonGroup>
               )}
               <div
