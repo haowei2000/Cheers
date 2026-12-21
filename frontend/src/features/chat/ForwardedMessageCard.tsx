@@ -1,13 +1,6 @@
-import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowUpRight, Forward } from "@/components/icons/actions/action-icons";
-import { ActionTargetChip } from "@/components/ui/action-target-chip";
-import { Avatar } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { IconButton } from "@/components/ui/icon-button";
-import { ItemList, OperationsItem } from "@/components/ui/item";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
+import { CorrespondenceQuote, type CorrespondenceQuoteItem } from "@/components/ui/correspondence-quote";
 
 export interface ForwardedMessageItem {
   msg_id: string;
@@ -132,7 +125,6 @@ function fmtShortTime(iso?: string): string {
 
 export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload }) {
   const navigate = useNavigate();
-  const [detailOpen, setDetailOpen] = useState(false);
 
   const sourceLabel =
     payload.source_channel_type === "dm"
@@ -140,116 +132,31 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
       : `#${payload.source_channel_name}`;
   const canJump = Boolean(payload.source_channel_id);
   const firstMsgId = payload.items[0]?.msg_id;
-  const previewItems = payload.items.slice(0, 3);
-  const overflow = payload.items.length - previewItems.length;
 
   function jumpToSource(msgId?: string) {
-    if (!payload.source_channel_id) {
-      setDetailOpen(true);
-      return;
-    }
+    if (!payload.source_channel_id) return;
     const params = new URLSearchParams({ channel: payload.source_channel_id });
     if (msgId && !msgId.startsWith("legacy-")) params.set("msg", msgId);
-    setDetailOpen(false);
     navigate(`/chat?${params.toString()}`);
   }
 
+  const quoteItems: CorrespondenceQuoteItem[] = payload.items.map((item) => ({
+    id: item.msg_id,
+    senderId: item.sender_id,
+    senderName: item.sender_name,
+    avatarUrl: item.avatar_url,
+    excerpt: summarizeLine(item.content),
+    body: item.content,
+    timestamp: fmtShortTime(item.created_at),
+  }));
+
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <ActionTargetChip
-          icon={Forward}
-          actionLabel={`Forwarded from ${sourceLabel}`}
-          onClick={() => jumpToSource(firstMsgId)}
-        >
-          {sourceLabel}
-        </ActionTargetChip>
-        <span className="text-minimal text-content-muted">
-          {payload.items.length} message{payload.items.length === 1 ? "" : "s"}
-        </span>
-      </div>
-
-      <div className="rounded-sm border-l-2 border-control bg-panel/60 px-3 py-2 space-y-2">
-        <ItemList presentationLevel="minimal" controlSize="compact">
-          {previewItems.map((item) => (
-            <OperationsItem
-              key={item.msg_id}
-              title={`${item.sender_name}: ${summarizeLine(item.content)}`}
-              onClick={() => setDetailOpen(true)}
-            />
-          ))}
-        </ItemList>
-        {overflow > 0 && (
-          <div className="text-minimal text-content-muted">
-            +{overflow} more message{overflow === 1 ? "" : "s"}
-          </div>
-        )}
-        <div className="pt-1 flex items-center gap-2">
-          <Button
-            action="expand"
-            content="text"
-            controlWidth="content"
-            controlSize="compact"
-            variant="ghost"
-            onClick={() => setDetailOpen(true)}
-          >
-            View details
-          </Button>
-          {canJump && (
-            <Button
-              action="open"
-              content="text"
-              controlWidth="content"
-              controlSize="compact"
-              variant="ghost"
-              onClick={() => jumpToSource(firstMsgId)}
-            >
-              Jump to source
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {detailOpen && (
-        <Dialog
-          title={`Forwarded from ${sourceLabel}`}
-          onClose={() => setDetailOpen(false)}
-        >
-          <ItemList presentationLevel="medium" controlSize="regular">
-            {payload.items.map((item) => (
-              <OperationsItem
-                key={item.msg_id}
-                leading={
-                  <Avatar
-                    name={item.sender_name}
-                    src={item.avatar_url ?? null}
-                    id={item.sender_id}
-                    size="small"
-                  />
-                }
-                title={item.sender_name}
-                subtitle={fmtShortTime(item.created_at) || undefined}
-                preview={
-                  <div className="text-compact text-content-primary">
-                    <MarkdownRenderer content={item.content || "(empty message)"} />
-                  </div>
-                }
-                metadata={
-                  canJump ? (
-                    <IconButton
-                      label="Jump to original message"
-                      controlSize="compact"
-                      onClick={() => jumpToSource(item.msg_id)}
-                    >
-                      <ArrowUpRight className="size-3.5" />
-                    </IconButton>
-                  ) : undefined
-                }
-              />
-            ))}
-          </ItemList>
-        </Dialog>
-      )}
-    </div>
+    <CorrespondenceQuote
+      sourceLabel={sourceLabel}
+      items={quoteItems}
+      onJumpSource={canJump ? () => jumpToSource(firstMsgId) : undefined}
+      onJumpItem={canJump ? (item) => jumpToSource(item.id) : undefined}
+      renderBody={(item) => <MarkdownRenderer content={item.body || "(empty message)"} />}
+    />
   );
 }

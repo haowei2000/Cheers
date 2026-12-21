@@ -47,6 +47,7 @@ import { InlineReference } from "./inline-reference";
 import { Input } from "./input";
 import { EntityItem, ItemList, NavigationItem } from "./item";
 import { MetricCard } from "./metric-card";
+import { CorrespondenceQuote } from "./correspondence-quote";
 import { PageLayout, PageSubTabs } from "./page-layout";
 import { PresenceDot } from "./presence-dot";
 import { ProgressBar } from "./progress-bar";
@@ -558,6 +559,25 @@ export function UiPyramidGallery() {
                   <MetricCard label="Visual Debt" value="0" tone="success" />
                   <MetricCard label="Alerts" value="1" tone="warning" />
                 </div>
+                <CorrespondenceQuote
+                  sourceLabel="#editorial"
+                  onJumpSource={() => {}}
+                  onJumpItem={() => {}}
+                  items={[
+                    {
+                      id: "q1",
+                      senderName: "Alice Lin",
+                      excerpt: "Keep resting surfaces borderless and reserve reading serif for correspondence.",
+                      timestamp: "10:42 AM",
+                    },
+                    {
+                      id: "q2",
+                      senderName: "Design Bot",
+                      excerpt: "Click the quote block to inspect the full thread without bottom button clutter.",
+                      timestamp: "10:44 AM",
+                    },
+                  ]}
+                />
                 <div className="flex flex-col gap-6 rounded-sm bg-panel p-4 sm:flex-row">
                   <SectionNav
                     ariaLabel="Pattern nav"
