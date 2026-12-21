@@ -317,44 +317,55 @@ export function ActivityStackTopology({
     return out;
   }, [links, itemToStack]);
 
-  const nodes: TopologyNode[] = useMemo(
-    () =>
-      stacks.map((stack) => {
-        const st = typeMap.get(stack.type_key);
-        const stepCount = (itemsByStack.get(stack.id) ?? []).length;
-        const rawIcon =
-          typeof stack.meta?.icon === "string" && stack.meta.icon.trim()
-            ? stack.meta.icon.trim()
-            : st?.icon;
-        const lucideIcon = stackTypeIcon(rawIcon);
-        const customIcon = !lucideIcon && rawIcon ? rawIcon : undefined;
-        const rawShape = stack.meta?.shape;
-        const shape: TopologyNodeShape =
-          rawShape === "card" || rawShape === "outline" ? rawShape : "badge";
-        const effectiveStatus = stack.status;
-        return {
-          id: stack.id,
-          label: stack.title,
-          tone: statusToTone(effectiveStatus),
-          icon: lucideIcon ?? Layers,
-          customIcon,
-          shape,
-          x: typeof stack.meta?.x === "number" ? stack.meta.x : undefined,
-          y: typeof stack.meta?.y === "number" ? stack.meta.y : undefined,
-          w: typeof stack.meta?.w === "number" ? stack.meta.w : undefined,
-          h: typeof stack.meta?.h === "number" ? stack.meta.h : undefined,
-          hoverDetail: (
-            <>
-              <div className="truncate font-medium text-content-primary">{stack.title}</div>
-              <div className="mt-1 font-code text-content-muted">
-                {st?.label ?? stack.type_key} · {effectiveStatus} · {stepCount} steps
-              </div>
-            </>
-          ),
-        };
-      }),
-    [stacks, typeMap, itemsByStack],
-  );
+  const nodes: TopologyNode[] = useMemo(() => {
+    const parentIds = new Set<string>();
+    for (const stack of stacks) {
+      if (typeof stack.meta?.parent_id === "string" && stack.meta.parent_id.trim()) {
+        parentIds.add(stack.meta.parent_id.trim());
+      }
+    }
+    return stacks.map((stack) => {
+      const st = typeMap.get(stack.type_key);
+      const stepCount = (itemsByStack.get(stack.id) ?? []).length;
+      const rawIcon =
+        typeof stack.meta?.icon === "string" && stack.meta.icon.trim()
+          ? stack.meta.icon.trim()
+          : st?.icon;
+      const lucideIcon = stackTypeIcon(rawIcon);
+      const customIcon = !lucideIcon && rawIcon ? rawIcon : undefined;
+      const rawShape = stack.meta?.shape;
+      const shape: TopologyNodeShape =
+        rawShape === "card" || rawShape === "outline" ? rawShape : "badge";
+      const parentId =
+        typeof stack.meta?.parent_id === "string" && stack.meta.parent_id.trim()
+          ? stack.meta.parent_id.trim()
+          : undefined;
+      const isGroup = stack.meta?.is_group === true || parentIds.has(stack.id);
+      const effectiveStatus = stack.status;
+      return {
+        id: stack.id,
+        label: stack.title,
+        tone: statusToTone(effectiveStatus),
+        icon: lucideIcon ?? Layers,
+        customIcon,
+        shape,
+        parentId,
+        isGroup,
+        x: typeof stack.meta?.x === "number" ? stack.meta.x : undefined,
+        y: typeof stack.meta?.y === "number" ? stack.meta.y : undefined,
+        w: typeof stack.meta?.w === "number" ? stack.meta.w : undefined,
+        h: typeof stack.meta?.h === "number" ? stack.meta.h : undefined,
+        hoverDetail: (
+          <>
+            <div className="truncate font-medium text-content-primary">{stack.title}</div>
+            <div className="mt-1 font-code text-content-muted">
+              {st?.label ?? stack.type_key} · {effectiveStatus} · {stepCount} steps
+            </div>
+          </>
+        ),
+      };
+    });
+  }, [stacks, typeMap, itemsByStack]);
 
   const stackPool = allStacks ?? stacks;
   const activeStack = useMemo(
@@ -721,6 +732,57 @@ export function ActivityStackTopology({
                     }}
                     options={SHAPE_OPTIONS}
                   />
+                </PropertyRow>
+                <PropertyRow label="Parent">
+                  {(() => {
+                    const currentParentId =
+                      typeof activeStack.meta?.parent_id === "string"
+                        ? activeStack.meta.parent_id
+                        : "";
+                    const parentOptions: { value: string; label: string; leading?: ReactNode }[] = [
+                      {
+                        value: "",
+                        label: "None (top-level)",
+                      },
+                      ...stackPool
+                        .filter(
+                          (s) =>
+                            s.id !== activeStack.id &&
+                            s.meta?.parent_id !== activeStack.id,
+                        )
+                        .map((s) => ({
+                          value: s.id,
+                          label: s.title,
+                          leading: <Layers className="h-3.5 w-3.5 text-content-muted" />,
+                        })),
+                    ];
+                    const selectedParent = parentOptions.find(
+                      (o) => o.value === currentParentId,
+                    );
+                    return (
+                      <DropdownSelect
+                        controlSize="compact"
+                        controlWidth="content"
+                        ariaLabel="Parent stack"
+                        leading={selectedParent?.leading}
+                        label={selectedParent?.label ?? "None (top-level)"}
+                        value={currentParentId}
+                        onSelect={async (nextParentId) => {
+                          await runBusy(() =>
+                            onUpdateStack(activeStack.id, {
+                              meta_patch: {
+                                parent_id: nextParentId || null,
+                                x: null,
+                                y: null,
+                              },
+                              expected_revision: activeStack.revision,
+                            }),
+                          );
+                        }}
+                        options={parentOptions}
+                      />
+                    );
+                  })()}
                 </PropertyRow>
                 <PropertyRow label="Icon">
                   {(() => {

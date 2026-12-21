@@ -41,6 +41,10 @@ export interface TopologyNode {
   /** Optional custom emoji or short text glyph when not using a Lucide icon. */
   customIcon?: string;
   shape?: TopologyNodeShape;
+  /** Optional parent node ID for nested / sub-flow grouping. */
+  parentId?: string;
+  /** Renders the node as a container surface for child nodes. */
+  isGroup?: boolean;
   x?: number;
   y?: number;
   w?: number;
@@ -117,8 +121,10 @@ function CheersTopologyNode({ data, selected }: NodeProps<CheersFlowNode>) {
   const tone = node.tone ?? "neutral";
   const shape = node.shape ?? "badge";
 
-  const surfaceClass =
-    shape === "outline"
+  const isGroup = Boolean(node.isGroup);
+  const surfaceClass = isGroup
+    ? "bg-panel/35 text-content-secondary ring-1 ring-inset ring-control/80"
+    : shape === "outline"
       ? "bg-canvas text-content-secondary ring-1 ring-inset ring-control"
       : shape === "card"
         ? cn(NODE_TONE_CLASSES[tone], "bg-panel/95 elevation-raised")
@@ -177,7 +183,8 @@ function CheersTopologyNode({ data, selected }: NodeProps<CheersFlowNode>) {
 
       <div
         className={cn(
-          "flex h-full w-full items-center gap-2 rounded-sm px-3 font-utility text-compact transition-colors",
+          "flex h-full w-full gap-2 rounded-sm font-utility text-compact transition-colors",
+          isGroup ? "items-start px-3 pt-2" : "items-center px-3",
           surfaceClass,
           selected && "ring-2 ring-inset ring-accent-400",
         )}
@@ -245,26 +252,81 @@ function TopologyToolbar({
   );
 }
 
+function sortParentsFirst(nodes: TopologyNode[]): TopologyNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  const ordered: TopologyNode[] = [];
+
+  const visit = (node: TopologyNode) => {
+    if (visited.has(node.id) || visiting.has(node.id)) return;
+    visiting.add(node.id);
+    if (node.parentId && node.parentId !== node.id) {
+      if (byId.has(node.parentId)) {
+        visit(byId.get(node.parentId)!);
+      }
+    }
+    visiting.delete(node.id);
+    visited.add(node.id);
+    ordered.push(node);
+  };
+
+  for (const node of nodes) {
+    visit(node);
+  }
+  return ordered;
+}
+
 function buildInitialNodes(
   nodes: TopologyNode[],
   connectable: boolean,
   resizable: boolean,
   onResizeCommit?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>,
 ): CheersFlowNode[] {
-  return nodes.map((node, index) => {
+  const ordered = sortParentsFirst(nodes);
+  const validIds = new Set(ordered.map((n) => n.id));
+  const parentIds = new Set(
+    ordered
+      .map((n) => n.parentId)
+      .filter((id): id is string => Boolean(id && validIds.has(id))),
+  );
+  const childIndexByParent = new Map<string, number>();
+
+  return ordered.map((node, index) => {
+    const validParentId =
+      node.parentId && node.parentId !== node.id && validIds.has(node.parentId)
+        ? node.parentId
+        : undefined;
+    const isGroup = Boolean(node.isGroup || parentIds.has(node.id));
     const col = index % COLS;
     const row = Math.floor(index / COLS);
+    const defaultChildIdx = validParentId
+      ? (childIndexByParent.get(validParentId) ?? 0)
+      : 0;
+    if (validParentId) {
+      childIndexByParent.set(validParentId, defaultChildIdx + 1);
+    }
+    const defaultX = validParentId
+      ? 20
+      : PAD_X + col * (NODE_W + GAP_X);
+    const defaultY = validParentId
+      ? 40 + defaultChildIdx * (NODE_H + 16)
+      : PAD_Y + row * (NODE_H + GAP_Y);
+    const defaultW = isGroup ? Math.max(NODE_W + 40, 260) : NODE_W;
+    const defaultH = isGroup ? 160 : NODE_H;
+
     return {
       id: node.id,
       type: "cheersNode",
+      ...(validParentId ? { parentId: validParentId } : {}),
       position: {
-        x: typeof node.x === "number" ? node.x : PAD_X + col * (NODE_W + GAP_X),
-        y: typeof node.y === "number" ? node.y : PAD_Y + row * (NODE_H + GAP_Y),
+        x: typeof node.x === "number" ? node.x : defaultX,
+        y: typeof node.y === "number" ? node.y : defaultY,
       },
-      width: typeof node.w === "number" ? node.w : NODE_W,
-      height: typeof node.h === "number" ? node.h : NODE_H,
+      width: typeof node.w === "number" ? node.w : defaultW,
+      height: typeof node.h === "number" ? node.h : defaultH,
       data: {
-        node,
+        node: { ...node, parentId: validParentId, isGroup },
         connectable,
         resizable,
         onResizeCommit,
