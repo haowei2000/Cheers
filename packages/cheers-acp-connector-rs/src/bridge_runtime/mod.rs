@@ -2879,7 +2879,8 @@ impl RuntimeContext {
         }
         let effective_cwd = session_cwd
             .map(str::to_string)
-            .or_else(|| self.config.agent.cwd.as_ref().map(|p| p.display().to_string()));
+            .or_else(|| self.config.agent.cwd.as_ref().map(|p| p.display().to_string()))
+            .or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()));
         let git_branch = effective_cwd
             .as_deref()
             .and_then(|raw| Self::detect_git_branch(std::path::Path::new(raw)));
