@@ -398,6 +398,29 @@ pub fn catalog() -> &'static [ResourceSpec] {
             ),
         ),
         db(
+            "channel.stacks.export",
+            read_tool(
+                "export_activity_graph",
+                "Export activity graph DSL",
+                "Export a channel's activity stacks, parent-child groups, content, related items, and edges as a canonical JSON DSL (version 1).",
+                CHANNEL_ONLY,
+            ),
+        ),
+        db(
+            "channel.stacks.apply",
+            write_tool(
+                "apply_activity_graph",
+                "Apply activity graph DSL",
+                "Idempotently apply a declarative JSON activity graph DSL (version 1) to create/update stacks, groups, content, related URIs, and edges. Pass dry_run=true to preview changes first.",
+                SCOPE_TASK_CLAIMS_WRITE,
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("graph_json", ParamKind::String),
+                    Param::opt("dry_run", ParamKind::Boolean),
+                ],
+            ),
+        ),
+        db(
             "channel.context",
             read_tool(
                 "get_context",

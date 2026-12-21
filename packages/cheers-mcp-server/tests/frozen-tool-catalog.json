@@ -451,6 +451,65 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
+    "description": "Export a channel's activity stacks, parent-child groups, content, related items, and edges as a canonical JSON DSL (version 1).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id"
+      ],
+      "type": "object"
+    },
+    "name": "export_activity_graph",
+    "title": "Export activity graph DSL"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:task-claims:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Idempotently apply a declarative JSON activity graph DSL (version 1) to create/update stacks, groups, content, related URIs, and edges. Pass dry_run=true to preview changes first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "graph_json": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "graph_json"
+      ],
+      "type": "object"
+    },
+    "name": "apply_activity_graph",
+    "title": "Apply activity graph DSL"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
     "description": "Read the condensed channel context.",
     "inputSchema": {
       "additionalProperties": false,

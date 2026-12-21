@@ -280,6 +280,8 @@ pub async fn dispatch(
         "channel.stacks.link_nodes" => {
             activity_stacks::handle_link_nodes(db, &principal, &params).await
         }
+        "channel.stacks.export" => activity_stacks::handle_export(db, &principal, &params).await,
+        "channel.stacks.apply" => activity_stacks::handle_apply(db, &principal, &params).await,
         "channel.task_claims.list" => task_claims::handle_list(db, &principal, &params).await,
         "channel.voice.transcript" | "channel.voice.transcript.by-seq" => {
             voice::handle_transcript(db, &principal, &params).await
