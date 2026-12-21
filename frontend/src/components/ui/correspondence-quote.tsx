@@ -70,6 +70,14 @@ export function CorrespondenceQuote({
           {previewItems.map((item) => (
             <OperationsItem
               key={item.id}
+              leading={
+                <Avatar
+                  name={item.senderName}
+                  src={item.avatarUrl ?? null}
+                  id={item.senderId || item.id}
+                  size="small"
+                />
+              }
               title={
                 <span>
                   <span className="font-utility font-medium text-content-secondary">
