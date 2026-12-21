@@ -2891,9 +2891,15 @@ impl RuntimeContext {
                     .ok()
                     .map(|p| p.display().to_string())
             });
-        let git_branch = effective_cwd
-            .as_deref()
-            .and_then(|raw| Self::detect_git_branch(std::path::Path::new(raw)));
+        let git_branch = if self.config.policy.session_update.include_metadata
+            && self.config.policy.workspace.git_ops != GitOpsMode::Off
+        {
+            effective_cwd
+                .as_deref()
+                .and_then(|raw| Self::detect_git_branch(std::path::Path::new(raw)))
+        } else {
+            None
+        };
         self.io
             .send_data(DataOutbound::SessionUpdate {
                 v: BRIDGE_PROTOCOL_VERSION,

@@ -186,6 +186,7 @@ impl Fixture {
                 session_id: Some(self.session),
                 context_bundle: None,
                 msg_id: None,
+                content_data: None,
             },
         )
         .await

@@ -361,6 +361,7 @@ async fn explicit_bot_preflight_rejects_unnegotiated_connectors_before_commit(db
         session_id: None,
         context_bundle: None,
         msg_id: None,
+        content_data: None,
     };
     let before: i64 = sqlx::query_scalar("SELECT next_seq FROM channels WHERE channel_id=$1")
         .bind(task.channel.to_string())

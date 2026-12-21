@@ -170,8 +170,6 @@ export function normalizeMentions(
         candidate.label.trim().toLowerCase() === needle ||
         candidate.sublabel?.trim().toLowerCase() === needle,
     );
-    if (matches.length !== 1) continue;
-
     const regex = new RegExp(`(^|\\s)@${escapeRegExp(label)}(?=$|\\s|[.,!?;:])`, "gi");
     let match: RegExpExecArray | null;
     while ((match = regex.exec(scanText)) !== null) {
@@ -179,9 +177,13 @@ export function normalizeMentions(
       const end = start + 1 + label.length;
       if (covered.some((r) => start < r.end && end > r.start)) continue;
 
+      // Reserve the longest matching span even when ambiguous so "@Ada Bot"
+      // never falls through to a shorter "@Ada" recipient.
+      covered.push({ start, end });
+      if (matches.length !== 1) continue;
+
       const resolved = matches[0];
       const target = mentionTargetUri(resolved, channelId);
-      covered.push({ start, end });
       if (seenTargets.has(target)) continue;
       seenTargets.add(target);
       entries.push({

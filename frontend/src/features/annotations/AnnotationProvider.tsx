@@ -642,7 +642,6 @@ export function AnnotationsLauncher({ showLabel = false }: { showLabel?: boolean
         selected={surface.isOpen}
         aria-pressed={surface.isOpen}
         onClick={surface.toggle}
-        className="hidden md:inline-flex"
       >
         <EditorialIcon name="annotation" contentSize="small" />
         <span className="hidden text-compact font-utility lg:inline">Annotate</span>

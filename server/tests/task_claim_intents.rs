@@ -454,6 +454,7 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
             session_id: Some(fixture.session.session_id),
             context_bundle: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await

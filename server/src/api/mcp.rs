@@ -4135,9 +4135,13 @@ mod tests {
             find("post_message")["_meta"]["io.cheers/requiredScopes"],
             json!(["cheers:messages:write"])
         );
+        assert!(
+            tools.iter().all(|tool| tool["name"] != "desk_rm"),
+            "compatibility-only desk_rm must not appear in discovery catalog"
+        );
         assert_eq!(
-            find("desk_rm")["_meta"]["io.cheers/requiredScopes"],
-            json!(["cheers:workspace:write"])
+            cheers_mcp_server::required_scope_for_tool("desk_rm"),
+            Some("cheers:workspace:write")
         );
         assert_eq!(
             find("artifact_create")["_meta"]["io.cheers/requiredScopes"],

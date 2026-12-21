@@ -333,6 +333,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                   label: lineTag ? `${basename(selected)}:${lineTag}` : basename(selected),
                   locator: lineTag ? `${rangeBase}#${lineTag}` : base,
                   sourceLine: fromLine,
+                  sourceText: selectedText,
                 },
                 anchor,
               );

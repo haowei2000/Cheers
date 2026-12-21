@@ -307,32 +307,66 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
         ));
     }
     let mut content = if artifact.kind() == SourceKind::Text {
-        // Read the captured revision, not the mutable path: rename/delete/recreate
-        // cannot swap a different file into this stable identity between queries.
+        // Honor pinned `version` requests against `artifact_revisions`, and slice
+        // optional `start_line` / `end_line` anchors so canonical URIs resolve accurately.
+        let requested_version = params
+            .get("version")
+            .and_then(Value::as_i64)
+            .unwrap_or(artifact.version);
+        if requested_version < 1 {
+            return Err(super::resource_error(
+                "INVALID_PARAMS",
+                "version must be >= 1",
+            ));
+        }
         let row = sqlx::query!(
             "SELECT snapshot FROM artifact_revisions WHERE artifact_id = $1 AND version = $2",
             artifact.artifact_id,
-            artifact.version
+            requested_version
         )
-        .fetch_one(db)
+        .fetch_optional(db)
         .await
-        .map_err(super::db_err("artifacts.read revision"))?;
+        .map_err(super::db_err("artifacts.read revision"))?
+        .ok_or_else(|| {
+            super::resource_error(
+                "NOT_FOUND",
+                format!("artifact revision v{requested_version} not found"),
+            )
+        })?;
         let snapshot = row.snapshot.ok_or_else(|| {
             super::resource_error(
                 "E_STORAGE_UNAVAILABLE",
                 "revision provider snapshot is unavailable",
             )
         })?;
-        let text = snapshot
+        let full_text = snapshot
             .get("content")
             .and_then(Value::as_str)
             .unwrap_or("");
+        let start_line = params
+            .get("start_line")
+            .and_then(Value::as_u64)
+            .map(|n| n as usize);
+        let end_line = params
+            .get("end_line")
+            .and_then(Value::as_u64)
+            .map(|n| n as usize);
+        let sliced_owned;
+        let text = if let Some(start) = start_line {
+            let lines: Vec<&str> = full_text.split('\n').collect();
+            let lo = start.saturating_sub(1).min(lines.len());
+            let hi = end_line.unwrap_or(start).min(lines.len()).max(lo);
+            sliced_owned = lines[lo..hi].join("\n");
+            sliced_owned.as_str()
+        } else {
+            full_text
+        };
         let service = crate::api::resources::service_id(db)
             .await
             .map_err(|e| super::resource_error("INTERNAL", e.to_string()))?;
         // `uri` is the provider's resource URI, the same one fs.read returns for this file:
         // editor sessions and interaction events match on it. `artifact.uri` is the link.
-        json!({"content":text, "data":fs::parse_structured(artifact.path.as_deref().unwrap_or(""), text),
+        json!({"content":text, "version":requested_version, "data":fs::parse_structured(artifact.path.as_deref().unwrap_or(""), full_text),
                "uri":cheers_interactive_core::global_uri::format(&service,"desk",&artifact.source_id,None),
                "kind":"text", "truncated":false})
     } else {

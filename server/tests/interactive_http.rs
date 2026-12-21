@@ -187,6 +187,7 @@ async fn interactive_http_rejects_forged_stale_requests_and_replays_accepted_rec
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
             context_bundle: server::domain::context_bundle::sanitize_human_bundle(
                 &body["context_bundle"],
             ),
