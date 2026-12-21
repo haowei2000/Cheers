@@ -2767,8 +2767,12 @@ impl RuntimeContext {
                     // CheersSession row. Only real channel/session work may
                     // update gateway session state.
                     if task.session_id.is_some() {
-                        self.report_provider_session(&task.provider_session_key, &session_id)
-                            .await?;
+                        self.report_provider_session(
+                            &task.provider_session_key,
+                            &session_id,
+                            options.cwd.as_deref(),
+                        )
+                        .await?;
                     }
                     return Ok(session_id);
                 }
@@ -2796,6 +2800,7 @@ impl RuntimeContext {
                 "local daemon policy does not allow ACP session creation"
             ));
         }
+        let resolved_cwd = options.cwd.clone();
         let new_session = {
             let first = {
                 let mut adapter = self.adapter.lock().await;
@@ -2827,8 +2832,12 @@ impl RuntimeContext {
         // non-existent server session and obscured otherwise successful
         // recovery with `session_update failed`.
         if task.session_id.is_some() {
-            self.report_provider_session(&task.provider_session_key, &new_session.session_id)
-                .await?;
+            self.report_provider_session(
+                &task.provider_session_key,
+                &new_session.session_id,
+                resolved_cwd.as_deref(),
+            )
+            .await?;
         }
         Ok(new_session.session_id)
     }
@@ -2863,10 +2872,17 @@ impl RuntimeContext {
         &self,
         provider_session_key: &str,
         provider_session_id: &str,
+        session_cwd: Option<&str>,
     ) -> anyhow::Result<()> {
         if !self.config.policy.session_update.allow {
             return Ok(());
         }
+        let effective_cwd = session_cwd
+            .map(str::to_string)
+            .or_else(|| self.config.agent.cwd.as_ref().map(|p| p.display().to_string()));
+        let git_branch = effective_cwd
+            .as_deref()
+            .and_then(|raw| Self::detect_git_branch(std::path::Path::new(raw)));
         self.io
             .send_data(DataOutbound::SessionUpdate {
                 v: BRIDGE_PROTOCOL_VERSION,
@@ -2881,13 +2897,57 @@ impl RuntimeContext {
                         json!({
                             "account_id": self.account_id.clone(),
                             "command": self.config.agent.command.clone(),
-                            "cwd": self.config.agent.cwd.as_ref().map(|path| path.display().to_string()),
+                            "cwd": effective_cwd,
+                            "branch": git_branch,
+                            "workspace": {
+                                "cwd": effective_cwd,
+                                "branch": git_branch,
+                            },
                         })
                     }),
                 acp_capability: None,
             })
             .await
     }
+
+/// Best-effort read of the current Git branch for `dir` without spawning git.
+/// Walks up ancestors for `.git/HEAD` (or a worktree `.git` `gitdir:` pointer).
+fn detect_git_branch(dir: &std::path::Path) -> Option<String> {
+    let mut current = Some(dir);
+    while let Some(candidate) = current {
+        let dot_git = candidate.join(".git");
+        let head_path = if dot_git.is_dir() {
+            Some(dot_git.join("HEAD"))
+        } else if dot_git.is_file() {
+            let content = std::fs::read_to_string(&dot_git).ok()?;
+            let gitdir = content.strip_prefix("gitdir:")?.trim();
+            let resolved = std::path::Path::new(gitdir);
+            Some(
+                if resolved.is_absolute() {
+                    resolved.to_path_buf()
+                } else {
+                    candidate.join(resolved)
+                }
+                .join("HEAD"),
+            )
+        } else {
+            None
+        };
+        if let Some(head) = head_path {
+            let text = std::fs::read_to_string(head).ok()?;
+            let trimmed = text.trim();
+            if let Some(branch) = trimmed.strip_prefix("ref: refs/heads/") {
+                let branch = branch.trim();
+                if !branch.is_empty() {
+                    return Some(branch.to_string());
+                }
+            }
+            return None;
+        }
+        current = candidate.parent();
+    }
+    None
+}
 
     async fn handle_cancel(&self, msg_id: &str, reason: Option<&str>) -> anyhow::Result<()> {
         if !self.config.policy.sessions.cancel {
