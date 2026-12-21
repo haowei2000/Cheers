@@ -64,6 +64,7 @@ import {
 } from "./composerDrafts";
 import { firstUnresolvedSlot, SLOT_PATTERN, type SuggestedQuestion } from "./suggestedQuestions";
 import { useContextPickStore, type ContextItem } from "./context/contextPick";
+import { hasCheersDragData, readCheersDragItem } from "./context/dragUri";
 
 export type { CommandCandidate } from "./CommandPalette";
 
@@ -201,6 +202,7 @@ function MessageComposerImpl({
   const [mentionSlotKey, setMentionSlotKey] = useState<string | null>(null);
   const addContext = useContextPickStore((s) => s.add);
   const removeContext = useContextPickStore((s) => s.remove);
+  const [contextDropActive, setContextDropActive] = useState(false);
   const [uploading, setUploading] = useState(false);
   // Mentions the user has picked, keyed by id. Routing source of truth.
   const [picked, setPicked] = useState<MentionCandidate[]>(
@@ -987,11 +989,31 @@ function MessageComposerImpl({
           top, a controls row (attach · session/model chips · commands · send)
           along the bottom. The ring is the focus state — no resting border. */}
       <div
+        onDragOver={(e) => {
+          if (disabled || !channelId || !hasCheersDragData(e.dataTransfer)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          if (!contextDropActive) setContextDropActive(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          setContextDropActive(false);
+        }}
+        onDrop={(e) => {
+          if (disabled || !channelId) return;
+          const item = readCheersDragItem(e.dataTransfer);
+          if (!item) return;
+          e.preventDefault();
+          setContextDropActive(false);
+          addContext(channelId, item);
+        }}
         className={cn(
           "rounded-sm bg-panel transition-colors shadow-2xs",
           disabled
             ? "opacity-60"
-            : "focus-within:ring-1 focus-within:ring-content-strong/40"
+            : contextDropActive
+              ? "bg-selected/15 ring-1 ring-inset ring-accent-400/60"
+              : "focus-within:ring-1 focus-within:ring-content-strong/40"
         )}
       >
         {reply && (

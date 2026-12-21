@@ -20,6 +20,7 @@ import { ArtifactLens } from "../workbench/lens/ArtifactLens";
 import { formatOf } from "../workbench/renderers/formats";
 import { FileContentPreview } from "../FilePreviewModal";
 import { locatorToContextItem, useContextPickStore } from "../context/contextPick";
+import { cheersDragProps } from "../context/dragUri";
 import { parseLocator } from "../locator";
 import { artifactEditorClient, makeArtifactClient, type Artifact, type ArtifactContent } from "./client";
 import { ArtifactViewChanges } from "./ArtifactViewChanges";
@@ -457,7 +458,15 @@ function ArtifactListRow({
   });
 
   return (
-    <div ref={rowRef} {...surface}>
+    <div
+      ref={rowRef}
+      {...surface}
+      {...cheersDragProps({
+        uri: item.uri,
+        label: item.title,
+        item: locatorToContextItem(item.uri, item.title) ?? undefined,
+      })}
+    >
       <WorkbenchItem
         title={item.title}
         leading={

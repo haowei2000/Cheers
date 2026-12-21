@@ -22,6 +22,7 @@ import { ItemGroup, WorkbenchItem } from "@/components/ui/item";
 import { Textarea } from "@/components/ui/textarea";
 import { Banner } from "@/components/ui/banner";
 import { sameTarget, annotationFeedback, eventTarget } from "./model";
+import { cheersDragProps } from "@/features/chat/context/dragUri";
 import { useChannelAnnotations } from "./useAnnotations";
 import type { TraceEvent } from "@/types";
 
@@ -506,7 +507,26 @@ function AnnotationRow({
   });
 
   return (
-    <div ref={rowRef} {...surface}>
+    <div
+      ref={rowRef}
+      {...surface}
+      {...cheersDragProps({
+        uri: `cheers:annotation/${item.id}`,
+        label: item.label,
+        item: {
+          id: `annotation:${item.id}`,
+          verb: "channel.annotations.read",
+          params: {
+            annotation_id: item.id,
+            label: item.label,
+            note: item.note,
+            target: item.target,
+          },
+          label: item.label,
+          kind: "annotation",
+        },
+      })}
+    >
       <ItemGroup className={isOpen ? "rounded-sm bg-control/30" : undefined}>
         <WorkbenchItem
           leading={
