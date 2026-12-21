@@ -998,6 +998,12 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             "/api/v1/admin/reports/:report_id/message",
             delete(api::compliance::delete_reported_message),
         )
+        .route("/api/v1/admin/jobs/stats", get(api::jobs::job_stats))
+        .route("/api/v1/admin/jobs", get(api::jobs::list_jobs))
+        .route(
+            "/api/v1/admin/jobs/:job_id/requeue",
+            post(api::jobs::requeue_job),
+        )
         .route(
             "/api/v1/channels/:channel_id/ai-disclosures",
             get(api::compliance::disclosures),

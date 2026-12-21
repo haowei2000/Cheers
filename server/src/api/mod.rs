@@ -22,6 +22,7 @@ pub mod friends;
 pub mod integration_channels;
 pub mod integrations;
 pub mod invite_links;
+pub mod jobs;
 pub mod mcp;
 pub mod messages;
 pub mod middleware;

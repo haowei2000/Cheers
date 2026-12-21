@@ -297,6 +297,42 @@ pub async fn stats(pool: &PgPool) -> Result<JobQueueStats, sqlx::Error> {
     Ok(out)
 }
 
+/// List recent background jobs filtered by optional status (`pending` / `running` / `succeeded` / `dead`).
+pub async fn list_by_status(
+    pool: &PgPool,
+    status: Option<&str>,
+    limit: i64,
+) -> Result<Vec<BackgroundJob>, sqlx::Error> {
+    let clamped = limit.clamp(1, 200);
+    if let Some(st) = status {
+        sqlx::query_as::<_, BackgroundJob>(
+            "SELECT id, job_type, payload, idempotency_key, status,
+                    attempts, max_attempts, run_at, locked_until,
+                    locked_by, last_error, created_at, updated_at
+             FROM background_jobs
+             WHERE status = $1
+             ORDER BY created_at DESC
+             LIMIT $2",
+        )
+        .bind(st)
+        .bind(clamped)
+        .fetch_all(pool)
+        .await
+    } else {
+        sqlx::query_as::<_, BackgroundJob>(
+            "SELECT id, job_type, payload, idempotency_key, status,
+                    attempts, max_attempts, run_at, locked_until,
+                    locked_by, last_error, created_at, updated_at
+             FROM background_jobs
+             ORDER BY created_at DESC
+             LIMIT $1",
+        )
+        .bind(clamped)
+        .fetch_all(pool)
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
