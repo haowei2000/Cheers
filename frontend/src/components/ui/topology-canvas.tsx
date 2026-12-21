@@ -120,12 +120,79 @@ const PAD_X = 28;
 const PAD_Y = 28;
 const COLS = 3;
 
+type PortSide = "top" | "right" | "bottom" | "left";
+
+interface BoxRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function portPoint(box: BoxRect, side: PortSide): { x: number; y: number } {
+  switch (side) {
+    case "top":
+      return { x: box.x + box.w / 2, y: box.y };
+    case "right":
+      return { x: box.x + box.w, y: box.y + box.h / 2 };
+    case "bottom":
+      return { x: box.x + box.w / 2, y: box.y + box.h };
+    case "left":
+      return { x: box.x, y: box.y + box.h / 2 };
+  }
+}
+
+function nearestPort(box: BoxRect, pt: { x: number; y: number }): { side: PortSide; x: number; y: number } {
+  const sides: PortSide[] = ["top", "right", "bottom", "left"];
+  let bestSide: PortSide = "left";
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestPt = portPoint(box, "left");
+  for (const side of sides) {
+    const candidate = portPoint(box, side);
+    const dist = Math.hypot(pt.x - candidate.x, pt.y - candidate.y);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestSide = side;
+      bestPt = candidate;
+    }
+  }
+  return { side: bestSide, x: bestPt.x, y: bestPt.y };
+}
+
+function buildPreviewCurve(
+  startX: number,
+  startY: number,
+  endX: number,
+  endY: number,
+  fromSide: PortSide,
+  toSide?: PortSide,
+): string {
+  const dist = Math.max(36, Math.hypot(endX - startX, endY - startY) * 0.45);
+  const offset = (side: PortSide) => {
+    switch (side) {
+      case "top":
+        return { dx: 0, dy: -dist };
+      case "bottom":
+        return { dx: 0, dy: dist };
+      case "left":
+        return { dx: -dist, dy: 0 };
+      case "right":
+        return { dx: dist, dy: 0 };
+    }
+  };
+  const c1 = offset(fromSide);
+  const c2 = toSide ? offset(toSide) : { dx: (startX - endX) * 0.25, dy: (startY - endY) * 0.25 };
+  return `M ${startX} ${startY} C ${startX + c1.dx} ${startY + c1.dy}, ${endX + c2.dx} ${endY + c2.dy}, ${endX} ${endY}`;
+}
+
 interface DragConnectState {
   fromId: string;
+  fromSide: PortSide;
   startX: number;
   startY: number;
   curX: number;
   curY: number;
+  snapSide?: PortSide;
 }
 
 interface DragNodeState {
@@ -254,7 +321,7 @@ export function TopologyCanvas({
   }
 
   function findNodeAtPoint(x: number, y: number, excludeId?: string): string | null {
-    const pad = 12;
+    const pad = 24;
     for (const [id, box] of layout.positions.entries()) {
       if (id === excludeId) continue;
       if (
@@ -272,21 +339,21 @@ export function TopologyCanvas({
   function startPortDrag(
     event: ReactPointerEvent<HTMLSpanElement>,
     node: TopologyNode,
-    side: "left" | "right",
+    side: PortSide,
   ) {
     if (!onConnect) return;
     event.stopPropagation();
     event.preventDefault();
     const pos = layout.positions.get(node.id);
     if (!pos) return;
-    const startX = side === "right" ? pos.x + pos.w : pos.x;
-    const startY = pos.y + pos.h / 2;
+    const anchor = portPoint(pos, side);
     const pt = toCanvasCoords(event.clientX, event.clientY);
     canvasRef.current?.setPointerCapture?.(event.pointerId);
     setDragConnect({
       fromId: node.id,
-      startX,
-      startY,
+      fromSide: side,
+      startX: anchor.x,
+      startY: anchor.y,
       curX: pt.x,
       curY: pt.y,
     });
@@ -364,8 +431,20 @@ export function TopologyCanvas({
     }
     if (!dragConnect) return;
     const pt = toCanvasCoords(event.clientX, event.clientY);
-    setDragConnect((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
-    setHoverTargetId(findNodeAtPoint(pt.x, pt.y, dragConnect.fromId));
+    const targetId = findNodeAtPoint(pt.x, pt.y, dragConnect.fromId);
+    const targetBox = targetId ? layout.positions.get(targetId) : undefined;
+    const snapped = targetBox ? nearestPort(targetBox, pt) : null;
+    setDragConnect((prev) =>
+      prev
+        ? {
+            ...prev,
+            curX: snapped ? snapped.x : pt.x,
+            curY: snapped ? snapped.y : pt.y,
+            snapSide: snapped?.side,
+          }
+        : null,
+    );
+    setHoverTargetId(targetId);
   }
 
   async function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
@@ -519,15 +598,33 @@ export function TopologyCanvas({
           })}
 
           {dragConnect && (
-            <path
-              d={`M ${dragConnect.startX} ${dragConnect.startY} L ${dragConnect.curX} ${dragConnect.curY}`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeDasharray="4 3"
-              className="text-accent-300"
-              markerEnd="url(#topology-arrow)"
-            />
+            <>
+              <path
+                d={buildPreviewCurve(
+                  dragConnect.startX,
+                  dragConnect.startY,
+                  dragConnect.curX,
+                  dragConnect.curY,
+                  dragConnect.fromSide,
+                  dragConnect.snapSide,
+                )}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeDasharray="5 3"
+                className="text-accent-400"
+                markerEnd="url(#topology-arrow)"
+              />
+              {dragConnect.snapSide && (
+                <circle
+                  cx={dragConnect.curX}
+                  cy={dragConnect.curY}
+                  r={5}
+                  fill="currentColor"
+                  className="text-accent-400"
+                />
+              )}
+            </>
           )}
         </svg>
 
@@ -572,36 +669,60 @@ export function TopologyCanvas({
               className="group/node absolute flex items-center"
               style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
             >
-              {onConnect && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Connect from left port of ${node.label}`}
-                  onPointerDown={(e) => startPortDrag(e, node, "left")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handlePortActivate();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handlePortActivate();
-                    } else if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setConnectSourceId(null);
-                    }
-                  }}
-                  className={cn(
-                    "absolute -left-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
-                    isSelected || connectSourceId
-                      ? "opacity-100"
-                      : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
-                  )}
-                >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
-                </span>
-              )}
+              {onConnect &&
+                (["top", "right", "bottom", "left"] as const).map((side) => {
+                  const posClass =
+                    side === "top"
+                      ? "-top-5 left-1/2 -translate-x-1/2"
+                      : side === "bottom"
+                        ? "-bottom-5 left-1/2 -translate-x-1/2"
+                        : side === "left"
+                          ? "-left-5 top-1/2 -translate-y-1/2"
+                          : "-right-5 top-1/2 -translate-y-1/2";
+                  const showHandle =
+                    isSelected ||
+                    Boolean(connectSourceId) ||
+                    (dragConnect !== null && dragConnect.fromId !== node.id);
+                  return (
+                    <span
+                      key={side}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Connect from ${side} port of ${node.label}`}
+                      onPointerDown={(e) => startPortDrag(e, node, side)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handlePortActivate();
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handlePortActivate();
+                        } else if (e.key === "Escape") {
+                          e.stopPropagation();
+                          setConnectSourceId(null);
+                        }
+                      }}
+                      className={cn(
+                        "absolute z-10 flex h-5 w-5 cursor-crosshair items-center justify-center rounded-sm transition-opacity focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
+                        posClass,
+                        showHandle
+                          ? "opacity-100"
+                          : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "h-2.5 w-2.5 rounded-sm transition-transform hover:scale-125",
+                          connectSourceId === node.id
+                            ? "bg-accent-400 ring-2 ring-accent-400/40"
+                            : "bg-accent-400/80 ring-2 ring-canvas",
+                        )}
+                      />
+                    </span>
+                  );
+                })}
               <span
                 role="button"
                 tabIndex={0}
@@ -672,36 +793,6 @@ export function TopologyCanvas({
                   targetHover={isTargetHover}
                 />
               </span>
-              {onConnect && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Connect from right port of ${node.label}`}
-                  onPointerDown={(e) => startPortDrag(e, node, "right")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handlePortActivate();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handlePortActivate();
-                    } else if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setConnectSourceId(null);
-                    }
-                  }}
-                  className={cn(
-                    "absolute -right-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
-                    isSelected || connectSourceId
-                      ? "opacity-100"
-                      : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
-                  )}
-                >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
-                </span>
-              )}
               {onNodeResize && (
                 <span
                   role="button"
