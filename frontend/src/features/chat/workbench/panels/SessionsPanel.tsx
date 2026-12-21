@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Layers, X, Info, Folder, ArrowUp, Save, Plus } from "@/components/icons/actions/action-icons";
-import { BotIcon } from "@/components/icons";
+import { Avatar } from "@/components/ui/avatar";
 import { Button as UiButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select as UiSelect } from "@/components/ui/select";
@@ -311,7 +311,7 @@ function SessionsBody({
 }) {
   const sessions = useMemo(() => data.sessions ?? [], [data.sessions]);
   const selected = ctx.scopeSessionId || "";
-  const [memberBots, setMemberBots] = useState<{ id: string; label: string }[]>([]);
+  const [memberBots, setMemberBots] = useState<{ id: string; label: string; avatarUrl: string | null }[]>([]);
   const [controls, setControls] = useState<Record<string, SessionControls>>({});
   const [dialogBotId, setDialogBotId] = useState<string | null>(null);
   const [dialogCwd, setDialogCwd] = useState<string | undefined>(undefined);
@@ -327,6 +327,7 @@ function SessionsBody({
             .map((m) => ({
               id: m.member_id,
               label: m.display_name || m.username || m.member_id.slice(0, 8),
+              avatarUrl: m.avatar_url ?? null,
             })),
         );
       })
@@ -386,10 +387,13 @@ function SessionsBody({
       sessions.find((x) => x.bot_id === id && x.bot_name)?.bot_name ||
       memberBots.find((b) => b.id === id)?.label ||
       id.slice(0, 8);
+    const avatarOf = (id: string) =>
+      memberBots.find((b) => b.id === id)?.avatarUrl ?? null;
     return [...byBot.entries()]
       .map(([botId, ss]) => ({
         botId,
         label: labelOf(botId),
+        avatarUrl: avatarOf(botId),
         sessions: [...ss].sort((a, b) =>
           a.is_primary === b.is_primary
             ? (b.last_used_at || "").localeCompare(a.last_used_at || "")
@@ -429,8 +433,12 @@ function SessionsBody({
         groups.map((g) => (
           <ItemSection
             key={g.botId}
-            label={`${g.label} · ${g.sessions.length}`}
-            icon={BotIcon}
+            label={
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <Avatar name={g.label} src={g.avatarUrl} id={g.botId} size="small" />
+                <span className="truncate">{g.label} · {g.sessions.length}</span>
+              </span>
+            }
             presentationLevel="medium"
             controlSize="regular"
             action={
@@ -438,6 +446,7 @@ function SessionsBody({
                 <UiButton
                   action="add"
                   content="iconText"
+                  controlWidth="content"
                   variant="ghost"
                   controlSize="compact"
                   label="New session"
