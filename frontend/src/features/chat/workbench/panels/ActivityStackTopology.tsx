@@ -367,6 +367,7 @@ export function ActivityStackTopology({
           <div className="space-y-4">
             <Field label="Type">
               <DropdownSelect
+                controlWidth="fill"
                 controlSize="regular"
                 ariaLabel="Stack type"
                 label={typeMap.get(newStackType)?.label ?? newStackType}

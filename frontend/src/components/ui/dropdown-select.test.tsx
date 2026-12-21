@@ -86,7 +86,7 @@ describe("DropdownSelect", () => {
     expect(markup).not.toContain('aria-haspopup="listbox"');
   });
 
-  it("keeps text dropdown select resting unboxed and reveals outline on hover", () => {
+  it("uses the unified control surface matching Input across forms and toolbars", () => {
     const markup = renderToStaticMarkup(
       <DropdownSelect
         label="Chat"
@@ -95,9 +95,9 @@ describe("DropdownSelect", () => {
         onSelect={() => undefined}
       />,
     );
-    expect(markup).toContain("bg-transparent");
-    expect(markup).toContain("ring-transparent");
-    expect(markup).toContain("hover:ring-zinc-300/80");
+    expect(markup).toContain("bg-control");
+    expect(markup).toContain("hover:bg-control-hover");
+    expect(markup).not.toContain("bg-transparent");
   });
 });
 

@@ -173,7 +173,7 @@ export function DropdownSelect({
           !(open || active) &&
             (iconOnly
               ? "bg-zinc-900 hover:bg-zinc-800"
-              : "bg-transparent ring-1 ring-inset ring-transparent hover:bg-control/40 hover:ring-zinc-300/80 dark:hover:ring-zinc-700/80 hover:text-content-strong"),
+              : "bg-control hover:bg-control-hover hover:text-content-strong"),
           iconOnly ? "justify-center" : "justify-start",
           className,
         )}
