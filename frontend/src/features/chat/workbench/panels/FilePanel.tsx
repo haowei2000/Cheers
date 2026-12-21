@@ -854,83 +854,119 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                       onContextMenu={({ selectedText, fromLine, toLine, clientX, clientY }) => {
                         if (!selected) return false;
                         const isPinned = pinned.includes(selected);
-                        const menuActions: ContextAction[] = [];
-                        if (selectedText) {
-                          menuActions.push({
-                            id: "copy-selection",
-                            label: "Copy selection",
-                            icon: <Copy className="h-4 w-4" />,
-                            group: "primary",
-                            run: () => navigator.clipboard.writeText(selectedText),
-                          });
-                          if (!isPinned) {
-                            menuActions.push({
-                              id: "add-lines",
-                              label: "Add selection to context",
-                              icon: <AddContextIcon className="h-4 w-4" />,
-                              group: "primary",
-                              run: () => {
-                                addContext(ctx.channelId, rangedFileContextItem(selected, fromLine, toLine));
-                                setStatus(`Added ${basename(selected)}:${fromLine}-${toLine} to context`);
+                        const base = formatLocator(ctx.artifactId && selected === ctx.openTarget
+                          ? { kind: "artifact", artifactId: ctx.artifactId } : { kind: "desk", path: selected });
+                        const lineTag = fromLine === toLine ? `L${fromLine}` : `L${fromLine}-L${toLine}`;
+                        const menuActions: ContextAction[] = selectedText
+                          ? [
+                              {
+                                id: "copy-selection",
+                                label: "Copy selection",
+                                icon: <Copy className="h-4 w-4" />,
+                                group: "primary",
+                                run: () => navigator.clipboard.writeText(selectedText),
                               },
-                            });
-                          }
-                        }
-                        menuActions.push(
-                          {
-                            id: "preview",
-                            label: "Open preview",
-                            icon: <Eye className="h-4 w-4" />,
-                            group: "secondary",
-                            run: () => showRaw(selected, false),
-                          },
-                          {
-                            id: "add-context",
-                            label: isPinned ? "Already pinned" : "Add file to context",
-                            icon: <AddContextIcon className="h-4 w-4" />,
-                            disabled: isPinned,
-                            group: "secondary",
-                            run: () => addContext(ctx.channelId, {
-                              id: ctx.artifactId && selected === ctx.openTarget ? `artifact:${ctx.artifactId}` : `file:${selected}`,
-                              verb: ctx.artifactId && selected === ctx.openTarget ? "channel.artifacts.read" : "fs.read",
-                              params: ctx.artifactId && selected === ctx.openTarget ? { artifact_id: ctx.artifactId } : { path: selected },
-                              label: basename(selected),
-                              kind: "file",
-                            }),
-                          },
-                          {
-                            id: "pin",
-                            label: isPinned ? "Unpin from bot prompt" : "Pin to bot prompt",
-                            icon: isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
-                            group: "secondary",
-                            run: () => togglePin(selected),
-                          },
-                          {
-                            id: "copy-link",
-                            label: selectedText
-                              ? `Copy link (${fromLine === toLine ? `L${fromLine}` : `L${fromLine}-L${toLine}`})`
-                              : "Copy link",
-                            icon: <LinkIcon className="h-4 w-4" />,
-                            group: "secondary",
-                            run: () => {
-                              const base = formatLocator(ctx.artifactId && selected === ctx.openTarget
-                                ? { kind: "artifact", artifactId: ctx.artifactId } : { kind: "desk", path: selected });
-                              const anchor = selectedText
-                                ? (fromLine === toLine ? `#L${fromLine}` : `#L${fromLine}-L${toLine}`)
-                                : "";
-                              const uri = `${base}${anchor}`;
-                              void navigator.clipboard?.writeText(uri);
-                              setStatus(`Copied ${uri}`);
-                            },
-                          },
-                          {
-                            id: "download",
-                            label: "Download",
-                            icon: <Download className="h-4 w-4" />,
-                            group: "secondary",
-                            run: () => downloadText(selected, session.text),
-                          },
-                        );
+                              ...(!isPinned
+                                ? [
+                                    {
+                                      id: "add-lines",
+                                      label: "Add selection to context",
+                                      icon: <AddContextIcon className="h-4 w-4" />,
+                                      group: "primary" as const,
+                                      run: () => {
+                                        addContext(ctx.channelId, rangedFileContextItem(selected, fromLine, toLine));
+                                        setStatus(`Added ${basename(selected)}:${fromLine}-${toLine} to context`);
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                id: "annotate-selection",
+                                label: "Annotate selection",
+                                icon: <AnnotationIcon className="h-4 w-4" />,
+                                group: "primary",
+                                run: () => {
+                                  onAnnotate(
+                                    {
+                                      label: `${basename(selected)}:${lineTag}`,
+                                      locator: `${base}#${lineTag}`,
+                                      sourceLine: fromLine,
+                                    },
+                                    { x: clientX, y: clientY },
+                                  );
+                                },
+                              },
+                              {
+                                id: "copy-link",
+                                label: `Copy link (${lineTag})`,
+                                icon: <LinkIcon className="h-4 w-4" />,
+                                group: "secondary",
+                                run: () => {
+                                  const uri = `${base}#${lineTag}`;
+                                  void navigator.clipboard?.writeText(uri);
+                                  setStatus(`Copied ${uri}`);
+                                },
+                              },
+                            ]
+                          : [
+                              {
+                                id: "add-context",
+                                label: isPinned ? "Already pinned" : "Add file to context",
+                                icon: <AddContextIcon className="h-4 w-4" />,
+                                disabled: isPinned,
+                                group: "primary",
+                                run: () => addContext(ctx.channelId, {
+                                  id: ctx.artifactId && selected === ctx.openTarget ? `artifact:${ctx.artifactId}` : `file:${selected}`,
+                                  verb: ctx.artifactId && selected === ctx.openTarget ? "channel.artifacts.read" : "fs.read",
+                                  params: ctx.artifactId && selected === ctx.openTarget ? { artifact_id: ctx.artifactId } : { path: selected },
+                                  label: basename(selected),
+                                  kind: "file",
+                                }),
+                              },
+                              {
+                                id: "pin",
+                                label: isPinned ? "Unpin from bot prompt" : "Pin to bot prompt",
+                                icon: isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
+                                group: "primary",
+                                run: () => togglePin(selected),
+                              },
+                              {
+                                id: "annotate-file",
+                                label: "Annotate file",
+                                icon: <AnnotationIcon className="h-4 w-4" />,
+                                group: "primary",
+                                run: () => {
+                                  onAnnotate(
+                                    {
+                                      label: basename(selected),
+                                      locator: base,
+                                    },
+                                    { x: clientX, y: clientY },
+                                  );
+                                },
+                              },
+                              {
+                                id: "copy-link",
+                                label: "Copy link",
+                                icon: <LinkIcon className="h-4 w-4" />,
+                                group: "secondary",
+                                run: () => {
+                                  void navigator.clipboard?.writeText(base);
+                                  setStatus(`Copied ${base}`);
+                                },
+                              },
+                              ...(previewRenderer
+                                ? [
+                                    {
+                                      id: "preview",
+                                      label: "Open preview",
+                                      icon: <Eye className="h-4 w-4" />,
+                                      group: "secondary" as const,
+                                      run: () => showRaw(selected, false),
+                                    },
+                                  ]
+                                : []),
+                            ];
                         openContextMenu({
                           actions: menuActions,
                           anchor: pointRect(clientX, clientY),
