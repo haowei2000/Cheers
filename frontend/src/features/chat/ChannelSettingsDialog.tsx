@@ -426,7 +426,7 @@ export function ChannelSettingsDialog({
                         className="min-w-0 flex-1"
                       />
                     ) : (
-                      <span className="flex min-w-0 items-center font-serif text-regular font-bold text-content-primary">
+                      <span className="flex min-w-0 items-center font-utility text-regular font-semibold text-content-primary">
                         {channel.type !== "dm" && <span className="select-none text-content-muted">#</span>}
                         <span className="truncate">{savedMeta.name}</span>
                       </span>

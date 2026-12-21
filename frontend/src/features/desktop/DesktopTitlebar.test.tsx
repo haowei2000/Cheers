@@ -55,7 +55,7 @@ describe("DesktopTitlebar", () => {
     expect(markup).toContain("bg-sidebar");
     expect(markup).toContain("bg-panel");
     expect(markup).toContain("border-b border-zinc-300/40");
-    expect(markup).toContain("font-serif");
+    expect(markup).toContain("font-utility");
     expect(markup).toContain('data-window-sidebar-surface="true"');
     expect(markup).toContain('style="width:296px"');
     expect(markup).not.toContain("bg-rail");

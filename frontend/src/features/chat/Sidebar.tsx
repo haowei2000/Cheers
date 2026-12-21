@@ -228,7 +228,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
             <Menu className={controlIconClasses.comfortable} />
           </IconButton>
         )}
-        <span className="min-w-0 flex-1 truncate font-serif text-regular font-bold tracking-tight text-content-strong">
+        <span className="min-w-0 flex-1 truncate font-utility text-regular font-semibold tracking-tight text-content-strong">
           {workspace?.name ?? "Workspace"}
         </span>
         <div className="ml-1 flex shrink-0 items-center gap-1">

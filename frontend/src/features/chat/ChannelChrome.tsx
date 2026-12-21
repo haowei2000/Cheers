@@ -62,7 +62,7 @@ export function ChannelChrome({
       {isVoiceChannel && <VoiceToolbarHost />}
       {!panelNavigation && purpose && (
         <div className="hidden min-w-0 items-center gap-2 pl-1 md:flex">
-          <span className="select-none font-serif text-content-muted/40" aria-hidden="true">—</span>
+          <span className="select-none font-utility text-content-muted/40" aria-hidden="true">—</span>
           <span className="truncate font-reading text-compact italic text-content-muted">{purpose}</span>
         </div>
       )}

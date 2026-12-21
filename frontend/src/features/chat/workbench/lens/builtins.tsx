@@ -258,7 +258,7 @@ function KanbanLens({ data, onChange, readOnly, requestContextPick }: LensProps)
       {/* design-system-exempt: item-section - Kanban column grouping container */}
       {cols.map((c, ci) => (
         <div key={ci} className="w-52 shrink-0 flex flex-col border-r border-control/80 last:border-r-0 pr-4">
-          <div className="flex items-center justify-between pb-1 mb-2 border-b border-control/80 text-compact font-serif font-bold text-content-strong tracking-wide">
+          <div className="flex items-center justify-between pb-1 mb-2 border-b border-control/80 text-compact font-utility font-semibold text-content-strong tracking-wide">
             <span>{c.name}</span>
             <span className="font-code text-minimal text-content-muted tabular-nums">{c.items.length}</span>
           </div>
