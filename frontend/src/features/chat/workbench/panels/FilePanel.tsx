@@ -935,6 +935,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                           actions: menuActions,
                           anchor: pointRect(clientX, clientY),
                           source: "pointer",
+                          preserveFocus: true,
                         });
                         return true;
                       }}

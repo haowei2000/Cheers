@@ -150,6 +150,12 @@ textarea::selection,
   color: HighlightText;
 }
 
+/* Keep CodeMirror's drawn selection clearly visible even while a right-click
+   menu is open or the editor temporarily loses focus. */
+.cm-editor .cm-selectionLayer .cm-selectionBackground {
+  background-color: rgb(var(--tone-ink-700, 70 72 80) / 0.85) !important;
+}
+
 /* Source Serif 4 is self-hosted under SIL OFL 1.1. One variable file supplies
    both the classical display cut and the sturdier text cut through `opsz`. */
 @font-face {

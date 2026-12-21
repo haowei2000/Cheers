@@ -290,8 +290,11 @@ function baseExtensions(
     EditorView.domEventHandlers({
       mousedown(event, view) {
         // Keep CodeMirror's active selection intact on right-click (especially Safari/macOS).
+        // Returning `true` prevents CodeMirror's own mouse handler from moving the cursor.
         if (event.button === 2 && !view.state.selection.main.empty) {
           event.preventDefault();
+          event.stopPropagation();
+          return true;
         }
         return false;
       },

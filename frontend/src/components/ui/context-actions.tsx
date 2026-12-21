@@ -46,6 +46,8 @@ interface OpenRequest {
   anchor: DOMRect;
   source: SurfaceSource;
   restoreFocus?: HTMLElement | null;
+  /** Keep focus on the invoking editor/surface so custom selection highlights stay visible. */
+  preserveFocus?: boolean;
 }
 
 interface ContextActionsValue {
@@ -149,6 +151,7 @@ function ContextActionsOverlay({
       return;
     }
     // Preserve visible text selection when opening a right-click menu over highlighted text.
+    if (request.preserveFocus) return;
     if (window.getSelection && !window.getSelection()?.isCollapsed) return;
     panel.focus({ preventScroll: true });
   }, [isToolbar, readyToFocus, request]);
