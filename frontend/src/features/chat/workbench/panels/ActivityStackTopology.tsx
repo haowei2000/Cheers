@@ -176,6 +176,16 @@ function formatMetaValue(val: unknown): string {
   return JSON.stringify(val);
 }
 
+function toDatetimeLocalValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+}
+
 /**
  * Activity Stack topology workspace built on the standard `TopologyCanvas`,
  * `TabbedDialog`, and `PropertyRow` primitives.
@@ -1119,6 +1129,52 @@ export function ActivityStackTopology({
                       ? (activeStack.meta?.created_at ?? activeStack.created_at)
                       : activeStack.meta?.[key];
                 const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
+                if (key === "created_at" || key === "due_date" || key === "datetime") {
+                  const localVal =
+                    metaDrafts[key] !== undefined
+                      ? metaDrafts[key]
+                      : toDatetimeLocalValue(formatMetaValue(rawExisting));
+                  return (
+                    <PropertyRow key={key} label={key}>
+                      <Input
+                        type="datetime-local"
+                        controlSize="compact"
+                        aria-label={`Metadata ${key}`}
+                        value={localVal}
+                        onChange={(e) =>
+                          setMetaDrafts((d) => ({ ...d, [key]: e.target.value }))
+                        }
+                        onBlur={async () => {
+                          if (metaDrafts[key] === undefined) return;
+                          const raw = metaDrafts[key].trim();
+                          const existingLocal = toDatetimeLocalValue(formatMetaValue(rawExisting));
+                          if (raw === existingLocal) {
+                            setMetaDrafts((d) => {
+                              const next = { ...d };
+                              delete next[key];
+                              return next;
+                            });
+                            return;
+                          }
+                          const iso = raw ? new Date(raw).toISOString() : null;
+                          const ok = await runBusy(() =>
+                            onUpdateStack(activeStack.id, {
+                              meta_patch: { [key]: iso },
+                              expected_revision: activeStack.revision,
+                            }),
+                          );
+                          if (ok) {
+                            setMetaDrafts((d) => {
+                              const next = { ...d };
+                              delete next[key];
+                              return next;
+                            });
+                          }
+                        }}
+                      />
+                    </PropertyRow>
+                  );
+                }
                 if (key === "status") {
                   const statusValue = val || activeStack.status;
                   return (
