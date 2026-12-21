@@ -193,6 +193,8 @@ export function calculateStickySnap(
   };
 }
 
+export type ResizeEdge = "left" | "right" | "bottom" | "bottom-left" | "bottom-right";
+
 export interface WindowDrag {
   /** Attach to the window's root element (measured on drag/resize start). */
   ref: (el: HTMLElement | null) => void;
@@ -318,7 +320,15 @@ export function useWindowDrag(
   });
   const elRef = useRef<HTMLElement | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
-  const resizeRef = useRef<{ w: number; h: number; px: number; py: number } | null>(null);
+  const resizeRef = useRef<{
+    edge: ResizeEdge;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    px: number;
+    py: number;
+  } | null>(null);
   // Window-level move/up/cancel teardown — WKWebView often drops element capture
   // once the cursor leaves the title bar, so we drive the gesture from `window`.
   const dragCleanupRef = useRef<(() => void) | null>(null);
@@ -518,7 +528,7 @@ export function useWindowDrag(
     [enabled, toFront, getBounds, snap, stickySnap, persist, storageKey]
   );
 
-  // ── resizing (bottom-right grip) ──
+  // ── resizing (edges & bottom corners) ──
   const onResizeDown = useCallback(
     (e: ReactPointerEvent) => {
       toFront();
@@ -526,9 +536,32 @@ export function useWindowDrag(
       const panel = elRef.current;
       if (!panel) return;
       const grip = e.currentTarget as HTMLElement;
+      const rawEdge = grip.dataset.resizeEdge as ResizeEdge | undefined;
+      const edge: ResizeEdge =
+        rawEdge === "left" ||
+        rawEdge === "right" ||
+        rawEdge === "bottom" ||
+        rawEdge === "bottom-left" ||
+        rawEdge === "bottom-right"
+          ? rawEdge
+          : "bottom-right";
       const r = panel.getBoundingClientRect();
-      resizeRef.current = { w: r.width, h: r.height, px: e.clientX, py: e.clientY };
       const b = getBounds ? getBounds() : null;
+      const startPos = clampPos(
+        { x: r.left - (b ? b.left : 0), y: r.top - (b ? b.top : 0) },
+        r.width,
+        r.height,
+        b
+      );
+      resizeRef.current = {
+        edge,
+        x: geomRef.current.x ?? startPos.x,
+        y: geomRef.current.y ?? startPos.y,
+        w: r.width,
+        h: r.height,
+        px: e.clientX,
+        py: e.clientY,
+      };
       // Freeze the current spot: a default position is often right-anchored /
       // translated, and resizing an anchored edge moves the window instead of
       // growing it. Pin left/top first so the grip behaves like an OS window.
@@ -537,12 +570,7 @@ export function useWindowDrag(
         g.x == null || g.y == null
           ? {
               ...g,
-              ...clampPos(
-                { x: r.left - (b ? b.left : 0), y: r.top - (b ? b.top : 0) },
-                r.width,
-                r.height,
-                b
-              ),
+              ...startPos,
             }
           : g
       );
@@ -574,14 +602,33 @@ export function useWindowDrag(
         const rs = resizeRef.current;
         if (!rs) return;
         const bounds = getBounds ? getBounds() : null;
-        const g = geomRef.current;
-        // In bounded mode a window can't grow past the lane's right/bottom edge
-        // from its current top-left; otherwise it's clamped to the viewport.
-        const maxW = bounds ? bounds.width - (g.x ?? 0) : window.innerWidth - 16;
-        const maxH = bounds ? bounds.height - (g.y ?? 0) : window.innerHeight - 16;
-        const w = Math.min(Math.max(rs.w + (ev.clientX - rs.px), MIN_W), maxW);
-        const h = Math.min(Math.max(rs.h + (ev.clientY - rs.py), MIN_H), maxH);
-        setGeom((gg) => ({ ...gg, w: Math.round(w), h: Math.round(h) }));
+        const dx = ev.clientX - rs.px;
+        const dy = ev.clientY - rs.py;
+        const maxRightW = bounds ? bounds.width - rs.x : window.innerWidth - 16;
+        const maxH = bounds ? bounds.height - rs.y : window.innerHeight - 16;
+
+        let nextX = rs.x;
+        let nextW = rs.w;
+        if (rs.edge === "right" || rs.edge === "bottom-right") {
+          nextW = Math.min(Math.max(rs.w + dx, MIN_W), maxRightW);
+        } else if (rs.edge === "left" || rs.edge === "bottom-left") {
+          const minX = bounds ? 0 : 8;
+          const maxLeftGrow = rs.x + rs.w - minX;
+          nextW = Math.min(Math.max(rs.w - dx, MIN_W), maxLeftGrow);
+          nextX = rs.x + (rs.w - nextW);
+        }
+
+        let nextH = rs.h;
+        if (rs.edge === "bottom" || rs.edge === "bottom-left" || rs.edge === "bottom-right") {
+          nextH = Math.min(Math.max(rs.h + dy, MIN_H), maxH);
+        }
+
+        setGeom((gg) => ({
+          ...gg,
+          x: Math.round(nextX),
+          w: Math.round(nextW),
+          h: Math.round(nextH),
+        }));
       };
 
       const finish = (commit: boolean) => {

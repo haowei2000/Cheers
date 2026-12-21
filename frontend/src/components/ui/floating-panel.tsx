@@ -474,23 +474,18 @@ export function FloatingPanel({
       ...Object.values(portalActions),
       ...(!managed ? [{
         id: "expand-panel",
-        label: expandedPreset ? "Restore panel size" : "Expand panel",
+        label: expandedPreset ? "Restore panel size" : "Fit to content",
         priority: "secondary" as const,
         icon: expandedPreset ? RotateCcw : Maximize2,
         selected: expandedPreset,
         onSelect: () => {
           if (collapsed) toggleCollapsed();
-          setExpandedPreset((current) => !current);
+          if (drag.size) drag.reset();
+          else setExpandedPreset((current) => !current);
         },
-      }, {
-        id: "minimize-panel",
-        label: "Minimize panel",
-        priority: "secondary" as const,
-        icon: Minimize2,
-        onSelect: toggleCollapsed,
       }] : []),
     ],
-    [collapsed, expandedPreset, managed, panelActions, portalActions, toggleCollapsed]
+    [collapsed, drag, expandedPreset, managed, panelActions, portalActions, toggleCollapsed]
   );
   const desktopPanelActions = useMemo(
     () => docked || (panelWidth > 0 && panelWidth < 300)
@@ -613,6 +608,7 @@ export function FloatingPanel({
           {/* Underlay drag strip spanning the full width of the chrome header */}
           <div
             {...dragHandleProps}
+            onDoubleClick={!managed ? () => setExpandedPreset((current) => !current) : undefined}
             data-floating-panel-drag-strip=""
             className="pointer-events-auto absolute inset-x-0 top-0 z-20 hidden cursor-grab select-none active:cursor-grabbing md:block"
             style={{ height: "var(--floating-panel-chrome-top, 3.5rem)" }}
@@ -649,9 +645,8 @@ export function FloatingPanel({
                 )}
                 aria-label={docked ? (typeof title === "string" ? title : undefined) : `${title} — drag to move`}
               >
-                {!docked && <GripHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />}
                 {chromeTitle && (
-                  <span className={cn("max-w-32 truncate font-utility text-compact font-semibold text-content-primary", !docked && "ml-2")}>
+                  <span className="max-w-32 truncate font-utility text-compact font-semibold text-content-primary">
                     {chromeTitle}
                   </span>
                 )}
@@ -787,7 +782,12 @@ export function FloatingPanel({
               ) : children}
             </div>
           </PanelActionContext.Provider>
-          {!isMobile && (!managed || managed.floating) && <ResizeGrip resizeProps={managed?.resizeProps ?? drag.resizeProps} />}
+          {!isMobile && (!managed || managed.floating) && (
+            <ResizeGrip
+              resizeProps={managed?.resizeProps ?? drag.resizeProps}
+              onDoubleClick={!managed ? () => (drag.size ? drag.reset() : setExpandedPreset((current) => !current)) : undefined}
+            />
+          )}
           </PanelContextContext.Provider>
         </PanelNavigationContext.Provider>
       )}
