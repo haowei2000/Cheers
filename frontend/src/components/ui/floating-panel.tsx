@@ -2,7 +2,7 @@ import { useManagedPanel } from "./managed-panel";
 import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, PanelRightOpen, PanelRightClose, type LucideIcon } from "@/components/icons/actions/action-icons";
+import { GripHorizontal, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useWindowDrag } from "@/hooks/useWindowDrag";
@@ -680,7 +680,7 @@ export function FloatingPanel({
               data-floating-panel-actions=""
               className="pointer-events-auto ml-auto flex flex-nowrap items-center gap-2"
             >
-              {(desktopPanelActions.length > 0 || managed?.canExpand || managed?.canFloat) && (
+              {(desktopPanelActions.length > 0 || managed?.canExpand) && (
                 <ButtonGroup
                   label="Panel actions"
                   controlSize={FLOATING_CHROME_CONTROL_SIZE}
@@ -703,7 +703,6 @@ export function FloatingPanel({
                       accessibleLabel={managed.expanded ? "Exit full screen" : "Expand panel to full screen"}
                     />
                   )}
-                  {managed?.canFloat && <IconButton label={managed.floating ? "Dock panel" : "Float panel"} onClick={managed.toggleFloating}>{managed.floating ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}</IconButton>}
                 </ButtonGroup>
               )}
               <div
