@@ -31,6 +31,7 @@ import type {
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { Dialog, TabbedDialog } from "@/components/ui/dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field, PropertyRow } from "@/components/ui/field";
@@ -174,16 +175,6 @@ function formatMetaValue(val: unknown): string {
   if (typeof val === "string") return val;
   if (Array.isArray(val)) return val.map(String).join(", ");
   return JSON.stringify(val);
-}
-
-function toDatetimeLocalValue(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)) return trimmed;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}T${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
 }
 
 /**
@@ -1130,46 +1121,22 @@ export function ActivityStackTopology({
                       : activeStack.meta?.[key];
                 const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
                 if (key === "created_at" || key === "due_date" || key === "datetime") {
-                  const localVal =
-                    metaDrafts[key] !== undefined
-                      ? metaDrafts[key]
-                      : toDatetimeLocalValue(formatMetaValue(rawExisting));
+                  const isoValue = typeof rawExisting === "string" ? rawExisting : null;
                   return (
                     <PropertyRow key={key} label={key}>
-                      <Input
-                        type="datetime-local"
+                      <DateTimePicker
                         controlSize="compact"
-                        aria-label={`Metadata ${key}`}
-                        value={localVal}
-                        onChange={(e) =>
-                          setMetaDrafts((d) => ({ ...d, [key]: e.target.value }))
-                        }
-                        onBlur={async () => {
-                          if (metaDrafts[key] === undefined) return;
-                          const raw = metaDrafts[key].trim();
-                          const existingLocal = toDatetimeLocalValue(formatMetaValue(rawExisting));
-                          if (raw === existingLocal) {
-                            setMetaDrafts((d) => {
-                              const next = { ...d };
-                              delete next[key];
-                              return next;
-                            });
-                            return;
-                          }
-                          const iso = raw ? new Date(raw).toISOString() : null;
-                          const ok = await runBusy(() =>
+                        ariaLabel={`Metadata ${key}`}
+                        placeholder={`Set ${key}…`}
+                        value={isoValue}
+                        disabled={busy}
+                        onChange={(nextIso) => {
+                          void runBusy(() =>
                             onUpdateStack(activeStack.id, {
-                              meta_patch: { [key]: iso },
+                              meta_patch: { [key]: nextIso },
                               expected_revision: activeStack.revision,
                             }),
                           );
-                          if (ok) {
-                            setMetaDrafts((d) => {
-                              const next = { ...d };
-                              delete next[key];
-                              return next;
-                            });
-                          }
                         }}
                       />
                     </PropertyRow>
