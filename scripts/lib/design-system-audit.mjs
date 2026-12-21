@@ -275,7 +275,7 @@ export function auditSources(files, ts, policy) {
             result.findings.push({ file, line, rule: "nonStandardSpacing", token: spacingTokens.join(" ") });
           }
           for (const token of tokens) {
-            if (NON_STANDARD_RADIUS.has(token) && !exempt) {
+            if ((NON_STANDARD_RADIUS.has(token) || /^rounded-\[/.test(utilityBase(token)) || (utilityBase(token) === "rounded-none" && !primitive)) && !exempt) {
               result.violations.nonStandardRadius += 1;
               result.findings.push({ file, line, rule: "nonStandardRadius", token });
             }

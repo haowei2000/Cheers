@@ -104,7 +104,7 @@ function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, on
         ) : undefined}
         criticalStatus={unread}
         className={cn(
-          "rounded-none border-b-0 transition-all duration-100",
+          "border-b-0 transition-all duration-100",
           !selected && "hover:bg-control/30"
         )}
       />

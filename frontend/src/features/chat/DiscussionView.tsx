@@ -161,7 +161,7 @@ function DiscussionTopicRow({
           </span>
         )}
         className={cn(
-          "rounded-none border-b border-b-control/40 transition-colors",
+          "border-b border-b-control/40 transition-colors",
           !selected && "bg-transparent hover:bg-control/30"
         )}
       />
