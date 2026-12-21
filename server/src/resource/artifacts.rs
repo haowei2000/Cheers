@@ -180,7 +180,17 @@ pub async fn handle_resolve(db: &PgPool, principal: &Principal, params: &Value) 
     let uri = params.get("uri").and_then(Value::as_str).unwrap_or("");
     let locator = parse(uri)
         .ok_or_else(|| super::resource_error("INVALID_LOCATOR", "invalid artifact reference"))?;
-    if let Locator::Artifact { artifact_id, .. } = locator {
+    let artifact_id = match &locator {
+        Locator::Artifact { artifact_id, .. } => Some(artifact_id.as_str()),
+        Locator::Canonical(full) => match &full.target {
+            cheers_interactive_core::cheers_uri::CheersUri::Artifact { id, .. } => {
+                Some(id.as_str())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(artifact_id) = artifact_id {
         return handle_get(
             db,
             principal,
