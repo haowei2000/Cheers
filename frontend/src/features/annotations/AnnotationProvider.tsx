@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Plus, Search, X, ChevronRight } from "@/components/icons/actions/action-icons";
+import { Plus, Search, X } from "@/components/icons/actions/action-icons";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AnnotationTarget, SavedAnnotation } from "@/api/annotations";
 import { ActionButton } from "@/components/icons";
@@ -216,26 +216,8 @@ export function AnnotationProvider({
           ? "w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
           : "h-[min(40rem,calc(100dvh-10rem))] w-96 max-w-[calc(100vw-2rem)]"
       }
-      chromeTitle={
-        selected
-          ? undefined
-          : <>Annotations <span className="font-normal tabular-nums text-content-muted">{visible.length}</span></>
-      }
-            panelContext={selected ? (
-              <div className="flex min-w-0 items-center gap-1">
-                <ActionButton
-                  action="back"
-                  context="windowChrome"
-                  controlSize="compact"
-                  accessibleLabel="Back to annotations"
-                  disabled={mode !== "browse" || store.pending}
-                  onClick={() => setActive(null)}
-                />
-                <span className="min-w-0 truncate font-utility text-compact font-medium text-content-primary">
-                  {selected.label}
-                </span>
-              </div>
-            ) : searchOpen ? (
+      chromeTitle={<>Annotations <span className="font-normal tabular-nums text-content-muted">{visible.length}</span></>}
+            panelContext={searchOpen ? (
               <SearchInput
                 ref={searchRef}
                 containerClassName="w-28"
@@ -337,155 +319,151 @@ export function AnnotationProvider({
                   />
                 </Banner>
               )}
-              {selected ? (
-                <div className="space-y-4 py-1">
-                  {mode === "edit" ? (
-                    editor(selected)
-                  ) : mode === "delete" ? (
-                    <div className="space-y-3 p-1">
-                      <p className="font-utility text-regular text-content-primary">
-                        Delete this annotation?
-                      </p>
-                      <div className="flex gap-2">
-                        <ActionButton
-                          action="cancel"
-                          context="confirmation"
-                          disabled={store.pending}
-                          onClick={() => setMode("browse")}
-                        />
-                        <ActionButton
-                          action="delete"
-                          context="confirmation"
-                          disabled={store.pending}
-                          onClick={() =>
-                            void handle(() => store.remove(selected))
-                          }
-                        />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular leading-reading text-content-primary">
-                        {selected.note}
-                      </p>
-                      <p className="font-utility text-compact text-content-muted">
-                        {selected.author_id === userId
-                          ? "You"
-                          : selected.author_id
-                            ? "Channel member"
-                            : "Author unavailable"}{" "}
-                        · {new Date(selected.created_at).toLocaleDateString()} ·{" "}
-                        <span className="font-code">
-                          {selected.target.kind === "file"
-                            ? selected.target.path
-                            : `${selected.target.snapshot.phase} · ${selected.target.event_id.slice(0, 8)}`}
-                        </span>
-                      </p>
-                      <div className="flex items-center gap-2 border-t border-control/60 pt-3">
-                        <Button
-                          action="send"
-                          content="text"
-                          variant="primary"
-                          aria-label="Add annotation and source to message draft"
-                          title="Adds the note and its source to your message draft for review."
-                          onClick={() => {
-                            onCompose(annotationFeedback(selected), selected);
-                            setSelection(null);
-                          }}
-                        >
-                          Send
-                        </Button>
-                        <Button
-                          action="open"
-                          content="text"
-                          variant="secondary"
-                          aria-label="Locate annotation source"
-                          onClick={() => {
-                            setRevealed({ ...selected });
-                            setSelection(null);
-                            void (
-                              selected.target.kind === "file" &&
-                                selection.reveal
-                                ? selection.reveal
-                                : onReveal
-                            )(selected);
-                          }}
-                        >
-                          Locate
-                        </Button>
-                        {editable(selected) && (
-                          <div className="ml-auto flex items-center gap-1">
+              <CollectionManager
+                label="Annotations"
+                count={visible.length}
+                query={query}
+                onQueryChange={setQuery}
+                addLabel="Add annotation on selected object"
+                showHeader={false}
+                showSearch={false}
+                showAdd={false}
+                onAdd={beginAdd}
+                addDisabled={mode !== "browse" || store.pending || isUnsupported}
+              >
+                {mode === "add" && <ItemGroup>{editor()}</ItemGroup>}
+                {store.isLoading && (
+                  <WorkbenchItem title="Loading annotations…" />
+                )}
+                {!store.isLoading && visible.length === 0 && (
+                  <EmptyState
+                    title={
+                      isUnsupported
+                        ? "Annotations not supported"
+                        : query
+                          ? "No matching annotations"
+                          : "No annotations in this scope"
+                    }
+                    hint={
+                      isUnsupported
+                        ? "The connected server does not support annotations. Upgrade the gateway to enable this feature."
+                        : undefined
+                    }
+                    className="py-4"
+                  />
+                )}
+                {visible.map((item) => (
+                  <ItemGroup key={item.id}>
+                    <WorkbenchItem
+                      leading={<EditorialIcon name="annotation" />}
+                      title={item.label}
+                      selected={active === item.id}
+                      status={item.target.kind === "file" ? "File" : "Event"}
+                      onClick={() => {
+                        if (mode !== "browse") return;
+                        setActive(active === item.id ? null : item.id);
+                      }}
+                    />
+                    {active === item.id &&
+                      (mode === "edit" ? (
+                        editor(item)
+                      ) : mode === "delete" ? (
+                        <div className="p-3 space-y-2">
+                          <p className="text-regular">
+                            Delete this annotation?
+                          </p>
+                          <div className="flex gap-2">
                             <ActionButton
-                              action="edit"
-                              context="inlineEdit"
-                              accessibleLabel="Edit annotation"
-                              onClick={() => {
-                                setDraft(selected.note);
-                                setMode("edit");
-                              }}
+                              action="cancel"
+                              context="confirmation"
+                              disabled={store.pending}
+                              onClick={() => setMode("browse")}
                             />
                             <ActionButton
                               action="delete"
-                              context="inlineEdit"
-                              accessibleLabel="Delete annotation"
-                              onClick={() => setMode("delete")}
+                              context="confirmation"
+                              disabled={store.pending}
+                              onClick={() =>
+                                void handle(() => store.remove(item))
+                              }
                             />
                           </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : (
-                <CollectionManager
-                  label="Annotations"
-                  count={visible.length}
-                  query={query}
-                  onQueryChange={setQuery}
-                  addLabel="Add annotation on selected object"
-                  showHeader={false}
-                  showSearch={false}
-                  showAdd={false}
-                  onAdd={beginAdd}
-                  addDisabled={mode !== "browse" || store.pending || isUnsupported}
-                >
-                  {mode === "add" && <ItemGroup>{editor()}</ItemGroup>}
-                  {store.isLoading && (
-                    <WorkbenchItem title="Loading annotations…" />
-                  )}
-                  {!store.isLoading && visible.length === 0 && (
-                    <EmptyState
-                      title={
-                        isUnsupported
-                          ? "Annotations not supported"
-                          : query
-                            ? "No matching annotations"
-                            : "No annotations in this scope"
-                      }
-                      hint={
-                        isUnsupported
-                          ? "The connected server does not support annotations. Upgrade the gateway to enable this feature."
-                          : undefined
-                      }
-                      className="py-4"
-                    />
-                  )}
-                  {visible.map((item) => (
-                    <ItemGroup key={item.id}>
-                      <WorkbenchItem
-                        leading={<EditorialIcon name="annotation" />}
-                        title={item.label}
-                        status={item.target.kind === "file" ? "File" : "Event"}
-                        trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
-                        onClick={() => {
-                          if (mode !== "browse") return;
-                          setActive(item.id);
-                        }}
-                      />
-                    </ItemGroup>
-                  ))}
-                </CollectionManager>
-              )}
+                        </div>
+                      ) : (
+                        <div className="space-y-3 border-b border-control/40 px-3 pb-3 pt-2">
+                          <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular text-content-primary">
+                            {item.note}
+                          </p>
+                          <p className="font-utility text-compact text-content-muted">
+                            {item.author_id === userId
+                              ? "You"
+                              : item.author_id
+                                ? "Channel member"
+                                : "Author unavailable"}{" "}
+                            · {new Date(item.created_at).toLocaleDateString()} ·{" "}
+                            <span className="font-code">
+                              {item.target.kind === "file"
+                                ? item.target.path
+                                : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
+                            </span>
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <Button
+                              action="send"
+                              content="text"
+                              variant="primary"
+                              aria-label="Add annotation and source to message draft"
+                              title="Adds the note and its source to your message draft for review."
+                              onClick={() => {
+                                onCompose(annotationFeedback(item), item);
+                                setSelection(null);
+                              }}
+                            >
+                              Send
+                            </Button>
+                            <Button
+                              action="open"
+                              content="text"
+                              variant="secondary"
+                              aria-label="Locate annotation source"
+                              onClick={() => {
+                                setRevealed({ ...item });
+                                setSelection(null);
+                                void (
+                                  item.target.kind === "file" &&
+                                    selection.reveal
+                                    ? selection.reveal
+                                    : onReveal
+                                )(item);
+                              }}
+                            >
+                              Locate
+                            </Button>
+                            {editable(item) && (
+                              <div className="ml-auto flex items-center gap-1">
+                                <ActionButton
+                                  action="edit"
+                                  context="inlineEdit"
+                                  accessibleLabel="Edit annotation"
+                                  onClick={() => {
+                                    setDraft(item.note);
+                                    setMode("edit");
+                                  }}
+                                />
+                                <ActionButton
+                                  action="delete"
+                                  context="inlineEdit"
+                                  accessibleLabel="Delete annotation"
+                                  onClick={() => setMode("delete")}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </ItemGroup>
+                ))}
+              </CollectionManager>
               {mode === "browse" && selected && (
                 <span className="sr-only" role="status">
                   Selected annotation: {selected.label}
