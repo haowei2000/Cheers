@@ -47,6 +47,10 @@ export interface TopologyNode {
   parentId?: string;
   /** Renders the node as a container surface for child nodes. */
   isGroup?: boolean;
+  /** Revealed when the node is resized to medium height (>= 56px). */
+  subtitle?: string;
+  /** Revealed when the node is resized to tall height (>= 96px). */
+  summary?: string;
   x?: number;
   y?: number;
   w?: number;
@@ -122,11 +126,14 @@ const HANDLE_CLASS =
   "!rounded-sm !border-0 !bg-accent-400/90 !opacity-0 group-hover/node:!opacity-100 !transition-opacity";
 const HANDLE_STYLE = { width: 10, height: 10 };
 
-function CheersTopologyNode({ data, selected }: NodeProps<CheersFlowNode>) {
+function CheersTopologyNode({ data, selected, height }: NodeProps<CheersFlowNode>) {
   const { node, connectable, resizable, onResizeCommit } = data;
   const Icon = node.icon;
   const tone = node.tone ?? "neutral";
   const shape = node.shape ?? "badge";
+  const liveHeight = typeof height === "number" ? height : (node.h ?? NODE_H);
+  const showSubtitle = liveHeight >= 56 && Boolean(node.subtitle);
+  const showSummary = !node.isGroup && liveHeight >= 96 && Boolean(node.summary);
 
   const isGroup = Boolean(node.isGroup);
   const surfaceClass = isGroup
@@ -190,24 +197,40 @@ function CheersTopologyNode({ data, selected }: NodeProps<CheersFlowNode>) {
 
       <div
         className={cn(
-          "flex h-full w-full gap-2 rounded-sm font-utility text-compact transition-colors",
-          isGroup ? "items-start px-3 pt-2" : "items-center px-3",
+          "flex h-full w-full flex-col overflow-hidden rounded-sm font-utility text-compact transition-colors",
+          isGroup
+            ? "justify-start px-3 pt-2"
+            : showSubtitle || showSummary
+              ? "justify-start gap-1 px-3 py-2"
+              : "justify-center px-3",
           surfaceClass,
           selected && "ring-2 ring-inset ring-accent-400",
         )}
       >
-        <span
-          className={cn("h-2 w-2 shrink-0 rounded-sm", NODE_DOT_CLASSES[tone])}
-          aria-hidden="true"
-        />
-        {node.customIcon ? (
-          <span className="shrink-0 leading-none" aria-hidden="true">
-            {node.customIcon}
-          </span>
-        ) : Icon ? (
-          <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
-        ) : null}
-        <span className="min-w-0 flex-1 truncate">{node.label}</span>
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={cn("h-2 w-2 shrink-0 rounded-sm", NODE_DOT_CLASSES[tone])}
+            aria-hidden="true"
+          />
+          {node.customIcon ? (
+            <span className="shrink-0 leading-none" aria-hidden="true">
+              {node.customIcon}
+            </span>
+          ) : Icon ? (
+            <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+          ) : null}
+          <span className="min-w-0 flex-1 truncate">{node.label}</span>
+        </div>
+        {showSubtitle && (
+          <div className="truncate pl-4 font-code text-minimal text-content-muted">
+            {node.subtitle}
+          </div>
+        )}
+        {showSummary && (
+          <div className="mt-1 min-h-0 flex-1 overflow-hidden pl-4 font-reading text-minimal text-content-secondary">
+            {node.summary}
+          </div>
+        )}
       </div>
     </div>
   );

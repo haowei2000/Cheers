@@ -348,6 +348,13 @@ export function ActivityStackTopology({
           : undefined;
       const isGroup = stack.meta?.is_group === true || parentIds.has(stack.id);
       const effectiveStatus = stack.status;
+      const subtitle = `${st?.label ?? stack.type_key} · ${effectiveStatus} · ${stepCount} related`;
+      const rawContent =
+        typeof stack.meta?.content === "string" && stack.meta.content.trim()
+          ? stack.meta.content.trim()
+          : typeof stack.meta?.summary === "string" && stack.meta.summary.trim()
+            ? stack.meta.summary.trim()
+            : undefined;
       return {
         id: stack.id,
         label: stack.title,
@@ -357,6 +364,8 @@ export function ActivityStackTopology({
         shape,
         parentId,
         isGroup,
+        subtitle,
+        summary: rawContent,
         x: typeof stack.meta?.x === "number" ? stack.meta.x : undefined,
         y: typeof stack.meta?.y === "number" ? stack.meta.y : undefined,
         w: typeof stack.meta?.w === "number" ? stack.meta.w : undefined,
