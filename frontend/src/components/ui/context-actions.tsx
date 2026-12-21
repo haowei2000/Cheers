@@ -148,6 +148,8 @@ function ContextActionsOverlay({
       panel.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
       return;
     }
+    // Preserve visible text selection when opening a right-click menu over highlighted text.
+    if (window.getSelection && !window.getSelection()?.isCollapsed) return;
     panel.focus({ preventScroll: true });
   }, [isToolbar, readyToFocus, request]);
 
@@ -206,7 +208,7 @@ function ContextActionsOverlay({
           trailing={action.shortcut ? <kbd className="text-minimal text-content-muted">{action.shortcut}</kbd> : undefined}
           disabled={action.disabled}
           controlSize="regular"
-          onMouseDown={isToolbar ? (event) => event.preventDefault() : undefined}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => void run(action)}
           className={cn(
             isToolbar && "w-auto min-w-0 px-2",
