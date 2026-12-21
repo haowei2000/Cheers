@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowUpRight, Forward, Maximize2 } from "@/components/icons/actions/action-icons";
+import { ArrowUpRight, Forward } from "@/components/icons/actions/action-icons";
 import { ActionTargetChip } from "@/components/ui/action-target-chip";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -187,26 +187,24 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
         <div className="pt-1 flex items-center gap-2">
           <Button
             action="expand"
-            content="iconText"
+            content="text"
             controlWidth="content"
             controlSize="compact"
             variant="ghost"
-            label="View details"
             onClick={() => setDetailOpen(true)}
           >
-            <Maximize2 aria-hidden="true" />
+            View details
           </Button>
           {canJump && (
             <Button
               action="open"
-              content="iconText"
+              content="text"
               controlWidth="content"
               controlSize="compact"
               variant="ghost"
-              label="Jump to source"
               onClick={() => jumpToSource(firstMsgId)}
             >
-              <ArrowUpRight aria-hidden="true" />
+              Jump to source
             </Button>
           )}
         </div>
