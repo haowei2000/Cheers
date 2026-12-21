@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { Plus, Search, X } from "@/components/icons/actions/action-icons";
+import { ChevronDown, ChevronRight, Plus, Search, X } from "@/components/icons/actions/action-icons";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AnnotationTarget, SavedAnnotation } from "@/api/annotations";
 import { ActionButton } from "@/components/icons";
@@ -352,19 +352,29 @@ export function AnnotationProvider({
                     className="py-4"
                   />
                 )}
-                {visible.map((item) => (
-                  <ItemGroup key={item.id}>
+                {visible.map((item) => {
+                  const isOpen = active === item.id;
+                  return (
+                  <ItemGroup
+                    key={item.id}
+                    className={isOpen ? "rounded-sm bg-control/30" : undefined}
+                  >
                     <WorkbenchItem
                       leading={<EditorialIcon name="annotation" />}
                       title={item.label}
-                      selected={active === item.id}
+                      selected={isOpen}
                       status={item.target.kind === "file" ? "File" : "Event"}
+                      trailing={
+                        isOpen
+                          ? <ChevronDown className="h-4 w-4 text-content-muted" aria-hidden="true" />
+                          : <ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />
+                      }
                       onClick={() => {
                         if (mode !== "browse") return;
-                        setActive(active === item.id ? null : item.id);
+                        setActive(isOpen ? null : item.id);
                       }}
                     />
-                    {active === item.id &&
+                    {isOpen &&
                       (mode === "edit" ? (
                         editor(item)
                       ) : mode === "delete" ? (
@@ -390,7 +400,7 @@ export function AnnotationProvider({
                           </div>
                         </div>
                       ) : (
-                        <div className="space-y-3 border-b border-control/40 px-3 pb-3 pt-2">
+                        <div className="space-y-3 px-3 pb-3 pt-2">
                           <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular text-content-primary">
                             {item.note}
                           </p>
@@ -462,7 +472,8 @@ export function AnnotationProvider({
                         </div>
                       ))}
                   </ItemGroup>
-                ))}
+                  );
+                })}
               </CollectionManager>
               {mode === "browse" && selected && (
                 <span className="sr-only" role="status">
