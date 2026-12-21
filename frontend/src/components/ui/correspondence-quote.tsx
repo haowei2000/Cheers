@@ -33,9 +33,9 @@ export interface CorrespondenceQuoteProps {
 
 /**
  * Editorial Correspondence quote/forward pattern:
- * - Borderless resting surface with a subtle left hairline (no boxed-card wall)
+ * - Clean `rounded-sm` subtle surface with ItemList dividers (no Markdown `border-l-2` bar)
  * - Utility sans for source/sender metadata, reading serif for message excerpts
- * - Clicking the quote opens the full detail Dialog; no redundant bottom button bar
+ * - Clicking any row opens the full detail Dialog; no redundant bottom button bar
  */
 export function CorrespondenceQuote({
   sourceLabel,
@@ -65,7 +65,7 @@ export function CorrespondenceQuote({
         </span>
       </div>
 
-      <div className="border-l-2 border-zinc-300/60 dark:border-zinc-700/80 pl-3">
+      <div className="rounded-sm bg-panel/40 px-2 py-1">
         <ItemList presentationLevel="minimal" controlSize="compact">
           {previewItems.map((item) => (
             <OperationsItem
