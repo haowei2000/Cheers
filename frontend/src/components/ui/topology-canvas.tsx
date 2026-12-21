@@ -37,6 +37,7 @@ export interface TopologyCanvasProps {
   emptyHint?: string;
   onNodeClick?: (nodeId: string) => void;
   onNodeDoubleClick?: (nodeId: string) => void;
+  onNodeContextMenu?: (nodeId: string, anchor: { x: number; y: number }) => void;
   onNodeMove?: (nodeId: string, pos: { x: number; y: number }) => void | Promise<void>;
   onNodeResize?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>;
   onAutoLayout?: (positions: Record<string, { x: number; y: number }>) => void | Promise<void>;
@@ -160,6 +161,7 @@ export function TopologyCanvas({
   emptyHint,
   onNodeClick,
   onNodeDoubleClick,
+  onNodeContextMenu,
   onNodeMove,
   onNodeResize,
   onAutoLayout,
@@ -551,6 +553,13 @@ export function TopologyCanvas({
           return (
             <div
               key={node.id}
+              onContextMenu={(event) => {
+                if (!onNodeContextMenu) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setSelectedId(node.id);
+                onNodeContextMenu(node.id, { x: event.clientX, y: event.clientY });
+              }}
               onMouseEnter={(event) => {
                 hoverStopRef.current?.();
                 hoverStopRef.current = whenPointerRests(event.currentTarget, () => setHoveredId(node.id));

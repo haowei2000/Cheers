@@ -10,6 +10,7 @@ import {
   FileText,
   GitBranch,
   Layers,
+  Link2,
   MessageSquare,
   Plus,
   Rocket,
@@ -31,7 +32,10 @@ import type {
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
+import { pointRect, useContextActions } from "@/components/ui/context-actions";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import toast from "react-hot-toast";
 import { Dialog, TabbedDialog } from "@/components/ui/dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field, PropertyRow } from "@/components/ui/field";
@@ -46,7 +50,7 @@ import { makeArtifactClient, type Artifact } from "../../artifacts/client";
 import type { SendResourceReq } from "../fsClient";
 import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { Input } from "@/components/ui/input";
-import { ItemList, OperationsItem } from "@/components/ui/item";
+import { ItemGroup, ItemList, OperationsItem } from "@/components/ui/item";
 import {
   TopologyCanvas,
   type TopologyEdge,
@@ -210,7 +214,9 @@ export function ActivityStackTopology({
   const [pickerArtifacts, setPickerArtifacts] = useState<Artifact[]>([]);
   const [pickerLoading, setPickerLoading] = useState(false);
   const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { open: openContextMenu } = useContextActions();
 
   const [newStackType, setNewStackType] = useState("development");
   const [newStackTitle, setNewStackTitle] = useState("");
@@ -377,6 +383,61 @@ export function ActivityStackTopology({
           setMetaDrafts({});
           setStackTab("overview");
           setModal({ kind: "stack", id: stackId });
+        }}
+        onNodeContextMenu={(stackId, anchor) => {
+          const stack = stackPool.find((s) => s.id === stackId);
+          if (!stack) return;
+          const uri = `cheers:stack/${stack.id}`;
+          openContextMenu({
+            anchor: pointRect(anchor.x, anchor.y),
+            source: "pointer",
+            actions: [
+              {
+                id: "open-stack",
+                label: "Open",
+                icon: <Layers className="h-4 w-4" />,
+                group: "primary",
+                run: () => {
+                  setTitleDraft(null);
+                  setIconDraft(null);
+                  setMetaDrafts({});
+                  setStackTab("content");
+                  setModal({ kind: "stack", id: stack.id });
+                },
+              },
+              {
+                id: "copy-stack-link",
+                label: "Copy link",
+                icon: <Link2 className="h-4 w-4" />,
+                group: "secondary",
+                run: () => {
+                  void navigator.clipboard?.writeText(uri);
+                  toast.success(`Copied ${uri}`);
+                },
+              },
+              {
+                id: "tag-stack",
+                label: "Manage tags",
+                icon: <Tag className="h-4 w-4" />,
+                group: "secondary",
+                run: () => setTagTargetUri(uri),
+              },
+              {
+                id: "delete-stack",
+                label: "Delete",
+                icon: <Trash2 className="h-4 w-4" />,
+                group: "danger",
+                run: () => {
+                  setTitleDraft(null);
+                  setIconDraft(null);
+                  setMetaDrafts({});
+                  setStackTab("overview");
+                  setConfirmDeleteStackId(stack.id);
+                  setModal({ kind: "stack", id: stack.id });
+                },
+              },
+            ],
+          });
         }}
         onNodeMove={async (stackId, pos) => {
           const stack = stacks.find((s) => s.id === stackId);
@@ -1025,30 +1086,64 @@ export function ActivityStackTopology({
                 ) : (
                   <ItemList presentationLevel="medium" controlSize="compact" aria-label="Related items">
                     {activeStackSteps.map((step, idx) => (
-                      <OperationsItem
+                      <ItemGroup
                         key={step.id}
-                        leading={
-                          <span className="font-code text-minimal text-content-muted">
-                            {String(idx + 1).padStart(2, "0")}
-                          </span>
-                        }
-                        title={step.title_override || step.target_id}
-                        trailing={
-                          <div className="flex items-center gap-2">
-                            <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
-                              {step.node_kind}
-                            </Badge>
-                            <IconButton
-                              label="Remove related item"
-                              controlSize="compact"
-                              disabled={busy}
-                              onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </IconButton>
-                          </div>
-                        }
-                      />
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          openContextMenu({
+                            anchor: pointRect(event.clientX, event.clientY),
+                            source: "pointer",
+                            actions: [
+                              {
+                                id: "copy-related-link",
+                                label: "Copy link",
+                                icon: <Link2 className="h-4 w-4" />,
+                                group: "secondary",
+                                run: () => {
+                                  void navigator.clipboard?.writeText(step.target_id);
+                                  toast.success(`Copied ${step.target_id}`);
+                                },
+                              },
+                              {
+                                id: "remove-related",
+                                label: "Remove",
+                                icon: <Trash2 className="h-4 w-4" />,
+                                group: "danger",
+                                disabled: busy,
+                                run: () => {
+                                  void runBusy(() => onDetachNode(activeStack.id, step.id));
+                                },
+                              },
+                            ],
+                          });
+                        }}
+                      >
+                        <OperationsItem
+                          containerRole="presentation"
+                          leading={
+                            <span className="font-code text-minimal text-content-muted">
+                              {String(idx + 1).padStart(2, "0")}
+                            </span>
+                          }
+                          title={step.title_override || step.target_id}
+                          trailing={
+                            <div className="flex items-center gap-2">
+                              <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
+                                {step.node_kind}
+                              </Badge>
+                              <IconButton
+                                label="Remove related item"
+                                controlSize="compact"
+                                disabled={busy}
+                                onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </IconButton>
+                            </div>
+                          }
+                        />
+                      </ItemGroup>
                     ))}
                   </ItemList>
                 )}
@@ -1359,6 +1454,13 @@ export function ActivityStackTopology({
             </div>
           </div>
         </Dialog>
+      )}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag activity stack"
+          onClose={() => setTagTargetUri(null)}
+        />
       )}
     </div>
   );
