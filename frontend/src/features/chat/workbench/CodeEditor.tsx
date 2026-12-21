@@ -243,6 +243,10 @@ function createAnnotationExtensions(
   return [gutterExt, lineHighlightExt];
 }
 
+function isProsePath(path: string): boolean {
+  return /\.(md|markdown|mdx|txt)$/i.test(path.trim());
+}
+
 function baseExtensions(
   path: string,
   onChange: (v: string) => void,
@@ -251,11 +255,11 @@ function baseExtensions(
   activeAnnotationId?: string | null,
   onSelectAnnotation?: (id: string) => void
 ): Extension[] {
+  const showLineNumbers = !isProsePath(path);
   return [
     annotationsConf.of(createAnnotationExtensions(notes, activeAnnotationId, onSelectAnnotation)),
-    lineNumbers(),
+    ...(showLineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []),
     highlightActiveLine(),
-    highlightActiveLineGutter(),
     drawSelection(),
     history(),
     indentOnInput(),

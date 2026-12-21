@@ -334,6 +334,7 @@ export function useContextSurface({
   const selectionActionsRef = useRef(selectionActions);
   const longPressRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
+  const lastRightClickSelectionRef = useRef<SelectionActionContext | null>(null);
   const suppressClickRef = useRef(false);
   actionsRef.current = actions;
   selectionActionsRef.current = selectionActions;
@@ -363,10 +364,12 @@ export function useContextSurface({
       if (disabled || preservesNativeContextMenu(event.target)) return;
       const surface = surfaceRef.current;
       if (!surface) return;
-      const selection = selectionInSurface(surface);
-      const next = selection && selectionActionsRef.current
+      const selection = selectionInSurface(surface) ?? lastRightClickSelectionRef.current;
+      lastRightClickSelectionRef.current = null;
+      const selectionItems = selection && selectionActionsRef.current
         ? selectionActionsRef.current(selection)
-        : actionsRef.current();
+        : [];
+      const next = available(selectionItems).length ? selectionItems : actionsRef.current();
       if (!available(next).length) return;
       event.preventDefault();
       event.stopPropagation();
@@ -395,7 +398,13 @@ export function useContextSurface({
       open({ actions: next, anchor: surface.getBoundingClientRect(), source: "keyboard", restoreFocus: surface });
     },
     onPointerDown(event: ReactPointerEvent<HTMLElement>) {
-      if (disabled || event.pointerType === "mouse" || preservesNativeContextMenu(event.target)) return;
+      if (disabled || preservesNativeContextMenu(event.target)) return;
+      if (event.pointerType === "mouse") {
+        if (event.button === 2 && surfaceRef.current) {
+          lastRightClickSelectionRef.current = selectionInSurface(surfaceRef.current);
+        }
+        return;
+      }
       clearLongPress();
       startRef.current = { x: event.clientX, y: event.clientY };
       const target = event.currentTarget;
