@@ -41,6 +41,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { parseLocator } from "../../locator";
 import { contextItemLocator } from "../../context/contextPick";
 import { hasCheersDragData, readCheersDragItem } from "../../context/dragUri";
+import { makeArtifactClient, type Artifact } from "../../artifacts/client";
+import type { SendResourceReq } from "../fsClient";
+import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { Input } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import {
@@ -51,6 +54,8 @@ import {
 } from "@/components/ui/topology-canvas";
 
 interface ActivityStackTopologyProps {
+  channelId?: string;
+  sendResourceReq?: SendResourceReq;
   stacks: ActivityStack[];
   allStacks?: ActivityStack[];
   types: ActivityStackType[];
@@ -174,6 +179,8 @@ function formatMetaValue(val: unknown): string {
  * `TabbedDialog`, and `PropertyRow` primitives.
  */
 export function ActivityStackTopology({
+  channelId,
+  sendResourceReq,
   stacks,
   allStacks,
   types,
@@ -196,6 +203,9 @@ export function ActivityStackTopology({
   const [contentDraft, setContentDraft] = useState("");
   const [relatedQuery, setRelatedQuery] = useState("");
   const [relatedDropActive, setRelatedDropActive] = useState(false);
+  const annotationSurface = useAnnotationSurface();
+  const [pickerArtifacts, setPickerArtifacts] = useState<Artifact[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
   const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -219,6 +229,28 @@ export function ActivityStackTopology({
       setNewStackType(types[0].key);
     }
   }, [types, typeMap, newStackType]);
+
+  useEffect(() => {
+    if (modal?.kind !== "stack" || stackTab !== "steps" || !channelId || !sendResourceReq) {
+      return;
+    }
+    let cancelled = false;
+    setPickerLoading(true);
+    makeArtifactClient(sendResourceReq, channelId)
+      .list()
+      .then((page) => {
+        if (!cancelled) setPickerArtifacts(page.artifacts ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setPickerArtifacts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setPickerLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [modal, stackTab, channelId, sendResourceReq]);
 
   async function runBusy(fn: () => Promise<void>): Promise<boolean> {
     if (busy) return false;
@@ -707,14 +739,63 @@ export function ActivityStackTopology({
           )}
 
           {stackTab === "steps" && (() => {
-            const q = relatedQuery.trim().toLowerCase();
-            const filteredRelated = q
-              ? activeStackSteps.filter((step) =>
-                  `${step.title_override ?? ""} ${step.target_id} ${step.node_kind}`
-                    .toLowerCase()
-                    .includes(q),
-                )
-              : activeStackSteps;
+            const rawQuery = relatedQuery.trim();
+            const q = rawQuery.toLowerCase();
+            const attachedIds = new Set(activeStackSteps.map((s) => s.target_id));
+
+            type PickerCandidate = {
+              id: string;
+              node_kind: string;
+              target_id: string;
+              title: string;
+              badge: string;
+              searchText: string;
+            };
+
+            const candidates: PickerCandidate[] = [];
+            for (const artifact of pickerArtifacts) {
+              if (attachedIds.has(artifact.uri)) continue;
+              const title = artifact.title || artifact.path || artifact.artifact_id;
+              candidates.push({
+                id: `artifact:${artifact.artifact_id}`,
+                node_kind: "artifact",
+                target_id: artifact.uri,
+                title,
+                badge: "artifact",
+                searchText: `${title} ${artifact.path ?? ""} ${artifact.uri}`.toLowerCase(),
+              });
+            }
+            for (const note of annotationSurface?.notes ?? []) {
+              const targetUri = `cheers:annotation/${note.id}`;
+              if (attachedIds.has(targetUri)) continue;
+              const title = note.label || note.note.trim().slice(0, 48) || `annotation:${note.id.slice(0, 8)}`;
+              candidates.push({
+                id: `annotation:${note.id}`,
+                node_kind: "note",
+                target_id: targetUri,
+                title,
+                badge: "annotation",
+                searchText: `${title} ${note.note} ${targetUri}`.toLowerCase(),
+              });
+            }
+            for (const stack of stackPool) {
+              if (stack.id === activeStack.id) continue;
+              const targetUri = `cheers:stack/${stack.id}`;
+              if (attachedIds.has(targetUri)) continue;
+              const typeLabel = typeMap.get(stack.type_key)?.label ?? stack.type_key;
+              candidates.push({
+                id: `stack:${stack.id}`,
+                node_kind: "stack",
+                target_id: targetUri,
+                title: stack.title,
+                badge: "stack",
+                searchText: `${stack.title} ${typeLabel} ${stack.status} ${targetUri}`.toLowerCase(),
+              });
+            }
+
+            const matchingCandidates = q
+              ? candidates.filter((c) => c.searchText.includes(q)).slice(0, 12)
+              : [];
 
             const inferFromInput = (raw: string): { node_kind: string; target_id: string; title_override?: string } => {
               const trimmed = raw.trim();
@@ -799,21 +880,109 @@ export function ActivityStackTopology({
               >
                 <SearchInput
                   controlSize="compact"
-                  aria-label="Search related items"
-                  placeholder="Search related items…"
+                  aria-label="Search resources to add"
+                  placeholder="Search artifacts, annotations, stacks, or paste cheers: URI…"
                   value={relatedQuery}
                   onChange={(e) => setRelatedQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && rawQuery.startsWith("cheers:") && !busy) {
+                      e.preventDefault();
+                      const payload = inferFromInput(rawQuery);
+                      void runBusy(() => onAttachNode(activeStack.id, payload)).then((ok) => {
+                        if (ok) setRelatedQuery("");
+                      });
+                    }
+                  }}
                 />
 
-                {filteredRelated.length === 0 ? (
+                {q.length > 0 && (
+                  <div className="space-y-2 rounded-sm bg-control/20 p-2">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="font-utility text-minimal text-content-muted">
+                        {pickerLoading
+                          ? "Searching resources…"
+                          : matchingCandidates.length > 0
+                            ? `${matchingCandidates.length} matching resource${matchingCandidates.length === 1 ? "" : "s"}`
+                            : "No matching resources"}
+                      </span>
+                      {rawQuery.startsWith("cheers:") && !attachedIds.has(rawQuery) && (
+                        <UiButton
+                          type="button"
+                          action="add"
+                          variant="secondary"
+                          controlSize="compact"
+                          disabled={busy}
+                          onClick={() => {
+                            const payload = inferFromInput(rawQuery);
+                            void runBusy(() => onAttachNode(activeStack.id, payload)).then((ok) => {
+                              if (ok) setRelatedQuery("");
+                            });
+                          }}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Link URI
+                        </UiButton>
+                      )}
+                    </div>
+                    {matchingCandidates.length > 0 && (
+                      <ItemList
+                        presentationLevel="medium"
+                        controlSize="compact"
+                        aria-label="Matching resources"
+                      >
+                        {matchingCandidates.map((cand) => (
+                          <OperationsItem
+                            key={cand.id}
+                            leading={
+                              cand.node_kind === "artifact" ? (
+                                <FileText className="h-3.5 w-3.5 text-content-muted" />
+                              ) : cand.node_kind === "stack" ? (
+                                <Layers className="h-3.5 w-3.5 text-content-muted" />
+                              ) : (
+                                <MessageSquare className="h-3.5 w-3.5 text-content-muted" />
+                              )
+                            }
+                            title={cand.title}
+                            trailing={
+                              <div className="flex items-center gap-2">
+                                <Badge tone="neutral">{cand.badge}</Badge>
+                                <UiButton
+                                  type="button"
+                                  action="add"
+                                  variant="secondary"
+                                  controlSize="compact"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    void runBusy(() =>
+                                      onAttachNode(activeStack.id, {
+                                        node_kind: cand.node_kind,
+                                        target_id: cand.target_id,
+                                        title_override: cand.title,
+                                      }),
+                                    ).then((ok) => {
+                                      if (ok) setRelatedQuery("");
+                                    });
+                                  }}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Add
+                                </UiButton>
+                              </div>
+                            }
+                          />
+                        ))}
+                      </ItemList>
+                    )}
+                  </div>
+                )}
+
+                {activeStackSteps.length === 0 ? (
                   <p className="font-utility text-compact text-content-muted">
-                    {q
-                      ? "No matching related items."
-                      : "No related items yet. Paste a cheers: URI or drag any item here."}
+                    No related items yet. Search above, paste a cheers: URI, or drag any item here.
                   </p>
                 ) : (
                   <ItemList presentationLevel="medium" controlSize="compact" aria-label="Related items">
-                    {filteredRelated.map((step, idx) => (
+                    {activeStackSteps.map((step, idx) => (
                       <OperationsItem
                         key={step.id}
                         leading={
