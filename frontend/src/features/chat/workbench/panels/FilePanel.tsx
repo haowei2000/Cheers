@@ -28,6 +28,7 @@ import {
   EyeOff,
   Layers,
   Pin,
+  PinOff,
   Link as LinkIcon,
 } from "@/components/icons/actions/action-icons";
 import type { WorkbenchContext } from "../context";
@@ -303,6 +304,13 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
             label: basename(selected),
             kind: "file",
           }),
+        },
+        {
+          id: "pin",
+          label: pinned.includes(selected) ? "Unpin from bot prompt" : "Pin to bot prompt",
+          icon: pinned.includes(selected) ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
+          group: "secondary",
+          run: () => togglePin(selected),
         },
         {
           id: "copy-link",
@@ -748,68 +756,9 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                   action={{
                     id: "download",
                     label: `Download ${basename(selected)}`,
-                    priority: "secondary",
+                    priority: "primary",
                     icon: Download,
                     onSelect: () => downloadText(selected, session.text),
-                  }}
-                />
-                <FloatingPanelActionPortal
-                  action={{
-                    id: "pin",
-                    label: pinned.includes(selected)
-                      ? "Pinned — injected into every prompt; click to unpin"
-                      : "Pin: inject this file into every bot prompt",
-                    priority: "secondary",
-                    icon: Pin,
-                    selected: pinned.includes(selected),
-                    control: <PinToggle path={selected} pinned={pinned} togglePin={togglePin} />,
-                  }}
-                />
-                <FloatingPanelActionPortal
-                  action={{
-                    id: "attach-file",
-                    label: pinned.includes(selected)
-                      ? "Already pinned — sent in every prompt"
-                      : addToContextTitle("this file"),
-                    priority: "secondary",
-                    icon: AddContextIcon,
-                    disabled: pinned.includes(selected),
-                    control: (
-                      <AttachContextButton
-                        channelId={ctx.channelId}
-                        disabled={pinned.includes(selected)}
-                        disabledTitle="Already pinned — sent in every prompt"
-                        title={addToContextTitle("this file")}
-                        item={{
-                          id: `file:${selected}`,
-                          verb: "fs.read",
-                          params: { path: selected },
-                          label: basename(selected),
-                          kind: "file",
-                        }}
-                      />
-                    ),
-                  }}
-                />
-                <FloatingPanelActionPortal
-                  action={{
-                    id: "attach-lines",
-                    label: pinned.includes(selected)
-                      ? "Already pinned — sent in every prompt"
-                      : `${addToContextTitle("the selected lines")} (select text first)`,
-                    priority: "secondary",
-                    icon: AddContextIcon,
-                    disabled: pinned.includes(selected),
-                    onSelect: () => {
-                      const selection = window.getSelection()?.toString() ?? "";
-                      const range = selectionLineRange(session.text, selection);
-                      if (!range) {
-                        setStatus("Select some text in the file first, then attach.");
-                        return;
-                      }
-                      addContext(ctx.channelId, rangedFileContextItem(selected, range.start, range.end));
-                      setStatus(`Added ${basename(selected)}:${range.start}-${range.end} to context`);
-                    },
                   }}
                 />
                   {effMode === "preview" && previewRenderer && (

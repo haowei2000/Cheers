@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, FileText, Plus, RefreshCw, Workflow } from "@/components/icons/actions/action-icons";
+import { ChevronRight, Copy, FileText, MessageSquarePlus, Plus, RefreshCw, Workflow } from "@/components/icons/actions/action-icons";
+import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { FileGlyph } from "@/components/ui/file-icon";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Button } from "@/components/ui/button";
@@ -220,34 +221,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
     if (!chromeRef.current) return;
     if (selected) {
       chromeRef.current({
-        actions: [
-          {
-            id: "refresh",
-            label: "Refresh artifact",
-            priority: "secondary",
-            icon: RefreshCw,
-            disabled: hasEdits,
-            onSelect: () => { void refresh(); void open(selected.uri); },
-          },
-          {
-            id: "copy",
-            label: "Copy artifact link",
-            priority: "secondary",
-            icon: Copy,
-            onSelect: () => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); },
-          },
-          {
-            id: "add-context",
-            label: "Add artifact to context",
-            priority: "secondary",
-            control: (
-              <Button action="addContext" content="icon" variant="ghost" controlSize="compact" aria-label="Add artifact to context" onClick={() => {
-                const item = locatorToContextItem(selected.uri, selected.title);
-                if (item) addContext(ctx.channelId, item);
-              }} />
-            ),
-          },
-        ],
+        actions: [],
       });
       return;
     }
@@ -412,11 +386,21 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
               onClick={() => setCurrentFolder(folder.path)}
             />
           ))}
-          {directItems.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
-            leading={artifactType(item) === "Canvas" ? <Workflow className="h-4 w-4" aria-hidden="true" /> : <FileGlyph name={item.title} size={18} />}
-            status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
-            trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
-            onClick={() => { void open(item.uri); }} />)}
+          {directItems.map((item) => (
+            <ArtifactListRow
+              key={item.artifact_id}
+              item={item}
+              onOpen={() => { void open(item.uri); }}
+              onCopyLink={() => {
+                void navigator.clipboard.writeText(item.uri).catch(() => setError("Could not copy the link"));
+              }}
+              onAddToContext={() => {
+                const picked = locatorToContextItem(item.uri, item.title);
+                if (picked) addContext(ctx.channelId, picked);
+              }}
+              onRefresh={() => { void refresh(); }}
+            />
+          ))}
         </ItemList>
       )}
       {loading ? <SurfaceSpinner /> : folders.length === 0 && directItems.length === 0 && !error ? (
@@ -429,6 +413,64 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       {next && <div className="mt-3 flex justify-center"><Button action="more" variant="secondary" disabled={loading} onClick={() => { void refresh(next); }}>Load more</Button></div>}
     </div>}
   </div>;
+}
+
+function ArtifactListRow({
+  item,
+  onOpen,
+  onCopyLink,
+  onAddToContext,
+  onRefresh,
+}: {
+  item: Artifact;
+  onOpen: () => void;
+  onCopyLink: () => void;
+  onAddToContext: () => void;
+  onRefresh: () => void;
+}) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const surface = useContextSurface({
+    surfaceRef: rowRef,
+    actions: (): ContextAction[] => [
+      {
+        id: "copy-link",
+        label: "Copy link",
+        icon: <Copy className="h-4 w-4" />,
+        group: "primary",
+        run: onCopyLink,
+      },
+      {
+        id: "add-context",
+        label: "Add to context",
+        icon: <MessageSquarePlus className="h-4 w-4" />,
+        group: "primary",
+        run: onAddToContext,
+      },
+      {
+        id: "refresh",
+        label: "Refresh",
+        icon: <RefreshCw className="h-4 w-4" />,
+        group: "secondary",
+        run: onRefresh,
+      },
+    ],
+  });
+
+  return (
+    <div ref={rowRef} {...surface}>
+      <WorkbenchItem
+        title={item.title}
+        leading={
+          artifactType(item) === "Canvas"
+            ? <Workflow className="h-4 w-4" aria-hidden="true" />
+            : <FileGlyph name={item.title} size={18} />
+        }
+        status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
+        trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
+        onClick={onOpen}
+      />
+    </div>
+  );
 }
 
 function AttachmentContent({ artifact, ctx }: { artifact: Artifact; ctx: WorkbenchContext }) {
