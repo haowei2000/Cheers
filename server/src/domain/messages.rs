@@ -74,6 +74,9 @@ pub struct CreateMessageParams {
     /// (docs/design/RESOURCE_CONTEXT.md). Persisted on the row and threaded into
     /// any triggered bot's task frame via the frozen dispatch input and shared task-frame builder.
     pub context_bundle: Option<serde_json::Value>,
+    /// Optional structured payload for typed user messages (currently only
+    /// `msg_type == "forward"`).
+    pub content_data: Option<serde_json::Value>,
     /// Pre-chosen message id, for a caller that must be able to retry safely.
     ///
     /// Inbound integration events are the case this exists for: the delivery
@@ -317,24 +320,25 @@ pub async fn create_message(
         .await
         .map_err(AppError::Db)?;
 
-    let thread_root_msg_id: Option<String> = sqlx::query_scalar!(
+    let thread_root_msg_id: Option<String> = sqlx::query_scalar(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
              is_partial, is_deleted, in_reply_to_msg_id, file_ids, created_at, channel_seq,
-             context_bundle)
-         VALUES ($1, $2, 'user', $3, $4, $5, FALSE, FALSE, $6, $7, $8, $9, $10)
+             context_bundle, content_data)
+         VALUES ($1, $2, 'user', $3, $4, $5, FALSE, FALSE, $6, $7, $8, $9, $10, $11)
          RETURNING thread_root_msg_id",
-        msg_id.to_string(),
-        params.channel_id.to_string(),
-        params.user_id.to_string(),
-        &params.content,
-        msg_type,
-        params.reply_to_msg_id.map(|id| id.to_string()),
-        json!(file_ids.clone()),
-        now,
-        seq,
-        row_bundle.clone(),
     )
+    .bind(msg_id.to_string())
+    .bind(params.channel_id.to_string())
+    .bind(params.user_id.to_string())
+    .bind(&params.content)
+    .bind(msg_type)
+    .bind(params.reply_to_msg_id.map(|id| id.to_string()))
+    .bind(json!(file_ids.clone()))
+    .bind(now)
+    .bind(seq)
+    .bind(row_bundle.clone())
+    .bind(params.content_data.clone())
     .fetch_one(&mut *tx)
     .await
     .map_err(AppError::Db)?;
@@ -468,7 +472,7 @@ pub async fn create_message(
             .collect(),
         files: message_files,
         created_at: now,
-        content_data: None,
+        content_data: params.content_data.clone(),
         context_bundle: row_bundle.clone(),
         trace_count: Some(0),
         trace_has_failure: Some(false),

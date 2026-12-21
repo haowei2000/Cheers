@@ -220,6 +220,8 @@ pub struct SendMessageRequest {
     /// this message. Persisted and threaded into any triggered bot's task frame.
     #[serde(default)]
     pub context_bundle: Option<serde_json::Value>,
+    #[serde(default)]
+    pub content_data: Option<serde_json::Value>,
 }
 
 pub async fn send_message(
@@ -245,6 +247,11 @@ pub async fn send_message(
     );
 
     let mention_ids_for_push = body.mention_ids.clone();
+    let content_data = if body.msg_type.as_deref() == Some("forward") {
+        body.content_data
+    } else {
+        None
+    };
     let params = CreateMessageParams {
         user_id,
         channel_id,
@@ -256,6 +263,7 @@ pub async fn send_message(
         mention_names: body.mention_names,
         session_id: body.session_id,
         context_bundle: body.context_bundle,
+        content_data,
         msg_id: None,
     };
     let dto = messages::create_message(

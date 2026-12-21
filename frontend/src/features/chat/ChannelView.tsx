@@ -253,6 +253,7 @@ export function ChannelView({
   const [selectMode, setSelectMode] = useState(false);
   const [forward, setForward] = useState<{
     content: string;
+    forwardData: unknown;
     count: number;
   } | null>(null);
   // Live draft text (from the composer) → F3 suggested context (filename detection).
@@ -1333,7 +1334,28 @@ export function ChannelView({
     [memberNames],
   );
 
-  /** Markdown quote block with provenance — the forward payload. */
+  const buildForwardPayload = useCallback(
+    (msgs: Message[]) => ({
+      source_channel_id: channel?.channel_id ?? "",
+      source_channel_name:
+        channel?.type === "dm"
+          ? channel.peer_name || channel.name || "Direct Message"
+          : channel?.name ?? "channel",
+      source_channel_type: channel?.type ?? "public",
+      items: msgs.map((m) => ({
+        msg_id: m.msg_id,
+        sender_id: m.sender_id,
+        sender_name: displayName(m),
+        sender_type: m.sender_type,
+        avatar_url: memberById.get(m.sender_id)?.avatar_url ?? null,
+        content: (m.content ?? "").replace(/<#file:[^>]+>/g, "").trim(),
+        created_at: m.created_at,
+      })),
+    }),
+    [channel?.channel_id, channel?.type, channel?.peer_name, channel?.name, displayName, memberById],
+  );
+
+  /** Markdown quote block with provenance — plain-text fallback for search. */
   const buildForwardContent = useCallback(
     (msgs: Message[]): string => {
       const blocks = msgs.map((m) => {
@@ -1505,7 +1527,11 @@ export function ChannelView({
         applyReplyDefaults(m);
       },
       onForward: (m) =>
-        setForward({ content: buildForwardContent([m]), count: 1 }),
+        setForward({
+          content: buildForwardContent([m]),
+          forwardData: buildForwardPayload([m]),
+          count: 1,
+        }),
       onMention: (m) => mentionMember(m.sender_id),
       onUseSuggestedQuestion: (question) => {
         if (question.slots.some((slot) => slot.kind === "mention")) setSelectedSessionId("");
@@ -1543,6 +1569,7 @@ export function ChannelView({
       onForwardSelection: () =>
         setForward({
           content: buildForwardContent(selectedMessagesRef.current),
+          forwardData: buildForwardPayload(selectedMessagesRef.current),
           count: selectedMessagesRef.current.length,
         }),
       onClearSelection: () => clearSelectionRef.current(),
@@ -1550,6 +1577,7 @@ export function ChannelView({
     }),
     [
       buildForwardContent,
+      buildForwardPayload,
       retryMessage,
       applyReplyDefaults,
       mentionMember,
@@ -1995,6 +2023,7 @@ export function ChannelView({
                     onClick={() =>
                       setForward({
                         content: buildForwardContent(selectedMessages),
+                        forwardData: buildForwardPayload(selectedMessages),
                         count: selectedMessages.length,
                       })
                     }
@@ -2028,6 +2057,7 @@ export function ChannelView({
         {forward && (
           <ForwardDialog
             content={forward.content}
+            forwardData={forward.forwardData}
             sourceChannelId={channel.channel_id}
             messageCount={forward.count}
             onClose={() => {

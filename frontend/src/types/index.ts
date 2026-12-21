@@ -297,6 +297,7 @@ export interface Message {
     | "elicitation"
     | "auth_required"
     | "task_claim_confirmation"
+    | "forward"
     | "notification";
   /** The message this one replies to. Wire name is `reply_to_msg_id` on every
    *  server path (REST DTO + WS frames) — the DB column `in_reply_to_msg_id`

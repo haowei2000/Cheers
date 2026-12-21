@@ -32,6 +32,7 @@ import { attachmentErrors, FileGrid } from "./fileView";
 import { PathOpenContext, ResolveRefContext } from "./workspaceLink";
 import { PermissionCard } from "./PermissionCard";
 import { AgentInteractionCard } from "./AgentInteractionCard";
+import { ForwardedMessageCard, parseForwardPayload } from "./ForwardedMessageCard";
 import { TaskClaimConfirmationCard } from "./TaskClaimConfirmationCard";
 import { BotTracePanel } from "./BotTracePanel";
 import { stopTurn } from "./stopTurn";
@@ -1172,6 +1173,12 @@ function MessageBody({
   const missing = message.sender_type === "bot" && !active
     ? attachmentErrors(message.content_data)
     : [];
+  const forwardPayload =
+    message.msg_type === "forward" ? parseForwardPayload(message.content_data) : null;
+
+  if (forwardPayload) {
+    return <ForwardedMessageCard payload={forwardPayload} />;
+  }
 
   return (
     <div className="relative">

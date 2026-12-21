@@ -15,12 +15,15 @@ import type { Channel } from "@/types";
  */
 export function ForwardDialog({
   content,
+  forwardData,
   sourceChannelId,
   messageCount,
   onClose,
 }: {
   /** The already-formatted forward payload (markdown quote block). */
   content: string;
+  /** Optional structured forward payload stored in `content_data`. */
+  forwardData?: unknown;
   /** Origin channel — excluded from the target list (forwarding in place is a no-op). */
   sourceChannelId: string;
   messageCount: number;
@@ -65,7 +68,11 @@ export function ForwardDialog({
     if (sending) return;
     setSending(target.channel_id);
     try {
-      await sendMessage(target.channel_id, content);
+      await sendMessage(
+        target.channel_id,
+        content,
+        forwardData ? { msg_type: "forward", content_data: forwardData } : {},
+      );
       toast.success(
         `Forwarded ${messageCount > 1 ? `${messageCount} messages` : "message"} to ${
           target.type === "dm" ? labelOf(target) : `#${labelOf(target)}`

@@ -44,6 +44,8 @@ export async function sendMessage(
     // Resource-context bundle (docs/design/RESOURCE_CONTEXT.md): refs to Cheers
     // resources the sender attached, delivered to any triggered bot.
     context_bundle?: unknown;
+    msg_type?: string;
+    content_data?: unknown;
   } = {}
 ): Promise<Message> {
   return apiJson<Message>(`/channels/${channelId}/messages`, {
