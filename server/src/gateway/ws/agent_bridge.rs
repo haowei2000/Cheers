@@ -3132,9 +3132,18 @@ async fn resolve_host(
 ) -> Result<BotInfo, AuthFailure> {
     let credential_hash = hash_host_credential(credential);
 
-    let row: Option<(String, String, Option<chrono::DateTime<chrono::Utc>>, String, String, Option<String>, bool, Option<Value>, Option<String>)> =
-        sqlx::query_as(
-            "SELECT h.host_id,
+    let row: Option<(
+        String,
+        String,
+        Option<chrono::DateTime<chrono::Utc>>,
+        String,
+        String,
+        Option<String>,
+        bool,
+        Option<Value>,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT h.host_id,
                     CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
                     COALESCE(bhb.revoked_at, h.revoked_at) AS revoked_at,
                     b.bot_id, b.username, b.display_name, b.is_disabled,
@@ -3145,14 +3154,23 @@ async fn resolve_host(
              WHERE h.credential_hash = $1
              ORDER BY CASE WHEN bhb.status = 'active' THEN 0 ELSE 1 END, bhb.updated_at DESC
              LIMIT 1",
-        )
-        .bind(&credential_hash)
-        .fetch_optional(db)
-        .await
-        .ok()
-        .flatten();
-    let (host_id_s, host_status, revoked_at, bot_id_s, username, display_name, is_disabled, binding_config, created_by) =
-        row.ok_or(AuthFailure::InvalidToken)?;
+    )
+    .bind(&credential_hash)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+    let (
+        host_id_s,
+        host_status,
+        revoked_at,
+        bot_id_s,
+        username,
+        display_name,
+        is_disabled,
+        binding_config,
+        created_by,
+    ) = row.ok_or(AuthFailure::InvalidToken)?;
 
     // Admin kill-switch: a disabled bot may not establish the bridge, so a kicked
     // connector can't immediately reconnect.

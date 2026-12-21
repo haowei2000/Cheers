@@ -66,17 +66,20 @@ export function TagPickerDialog({
 
   async function toggleTag(tag: Tag) {
     setBusyId(tag.tag_id);
-    const next = new Set(attachedIds);
+    const shouldDetach = attachedIds.has(tag.tag_id);
     try {
-      if (next.has(tag.tag_id)) {
+      if (shouldDetach) {
         await detachTag(tag.tag_id, targetUri);
-        next.delete(tag.tag_id);
       } else {
         await attachTag(tag.tag_id, targetUri);
-        next.add(tag.tag_id);
       }
-      setAttachedIds(next);
-      onChanged?.(allTags.filter((t) => next.has(t.tag_id)));
+      setAttachedIds((prev) => {
+        const next = new Set(prev);
+        if (shouldDetach) next.delete(tag.tag_id);
+        else next.add(tag.tag_id);
+        onChanged?.(allTags.filter((t) => next.has(t.tag_id)));
+        return next;
+      });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update tag");
     } finally {

@@ -659,13 +659,19 @@ pub async fn revoke_host(
         .await?;
     }
     let active_bot_ids: Vec<String> = sqlx::query_scalar(
-        "UPDATE bot_host_bindings
-         SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()
-         WHERE host_id = $1 AND revoked_at IS NULL
-         RETURNING bot_id",
+        "SELECT bot_id FROM bot_host_bindings
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
     )
     .bind(&host_id)
     .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE bot_host_bindings
+         SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()
+         WHERE host_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(&host_id)
+    .execute(&mut *tx)
     .await?;
     let next_host_status = status_after_revoke(&previous_status);
     sqlx::query(

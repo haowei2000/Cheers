@@ -2879,8 +2879,18 @@ impl RuntimeContext {
         }
         let effective_cwd = session_cwd
             .map(str::to_string)
-            .or_else(|| self.config.agent.cwd.as_ref().map(|p| p.display().to_string()))
-            .or_else(|| std::env::current_dir().ok().map(|p| p.display().to_string()));
+            .or_else(|| {
+                self.config
+                    .agent
+                    .cwd
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+            })
+            .or_else(|| {
+                std::env::current_dir()
+                    .ok()
+                    .map(|p| p.display().to_string())
+            });
         let git_branch = effective_cwd
             .as_deref()
             .and_then(|raw| Self::detect_git_branch(std::path::Path::new(raw)));
@@ -2889,62 +2899,57 @@ impl RuntimeContext {
                 v: BRIDGE_PROTOCOL_VERSION,
                 provider_session_key: Some(provider_session_key.to_string()),
                 provider_session_id: Some(provider_session_id.to_string()),
-                metadata: self
-                    .config
-                    .policy
-                    .session_update
-                    .include_metadata
-                    .then(|| {
-                        json!({
-                            "account_id": self.account_id.clone(),
-                            "command": self.config.agent.command.clone(),
-                            "cwd": effective_cwd,
-                            "branch": git_branch,
-                        })
-                    }),
+                metadata: self.config.policy.session_update.include_metadata.then(|| {
+                    json!({
+                        "account_id": self.account_id.clone(),
+                        "command": self.config.agent.command.clone(),
+                        "cwd": effective_cwd,
+                        "branch": git_branch,
+                    })
+                }),
                 acp_capability: None,
             })
             .await
     }
 
-/// Best-effort read of the current Git branch for `dir` without spawning git.
-/// Walks up ancestors for `.git/HEAD` (or a worktree `.git` `gitdir:` pointer).
-fn detect_git_branch(dir: &std::path::Path) -> Option<String> {
-    let mut current = Some(dir);
-    while let Some(candidate) = current {
-        let dot_git = candidate.join(".git");
-        let head_path = if dot_git.is_dir() {
-            Some(dot_git.join("HEAD"))
-        } else if dot_git.is_file() {
-            let content = std::fs::read_to_string(&dot_git).ok()?;
-            let gitdir = content.strip_prefix("gitdir:")?.trim();
-            let resolved = std::path::Path::new(gitdir);
-            Some(
-                if resolved.is_absolute() {
-                    resolved.to_path_buf()
-                } else {
-                    candidate.join(resolved)
+    /// Best-effort read of the current Git branch for `dir` without spawning git.
+    /// Walks up ancestors for `.git/HEAD` (or a worktree `.git` `gitdir:` pointer).
+    fn detect_git_branch(dir: &std::path::Path) -> Option<String> {
+        let mut current = Some(dir);
+        while let Some(candidate) = current {
+            let dot_git = candidate.join(".git");
+            let head_path = if dot_git.is_dir() {
+                Some(dot_git.join("HEAD"))
+            } else if dot_git.is_file() {
+                let content = std::fs::read_to_string(&dot_git).ok()?;
+                let gitdir = content.strip_prefix("gitdir:")?.trim();
+                let resolved = std::path::Path::new(gitdir);
+                Some(
+                    if resolved.is_absolute() {
+                        resolved.to_path_buf()
+                    } else {
+                        candidate.join(resolved)
+                    }
+                    .join("HEAD"),
+                )
+            } else {
+                None
+            };
+            if let Some(head) = head_path {
+                let text = std::fs::read_to_string(head).ok()?;
+                let trimmed = text.trim();
+                if let Some(branch) = trimmed.strip_prefix("ref: refs/heads/") {
+                    let branch = branch.trim();
+                    if !branch.is_empty() {
+                        return Some(branch.to_string());
+                    }
                 }
-                .join("HEAD"),
-            )
-        } else {
-            None
-        };
-        if let Some(head) = head_path {
-            let text = std::fs::read_to_string(head).ok()?;
-            let trimmed = text.trim();
-            if let Some(branch) = trimmed.strip_prefix("ref: refs/heads/") {
-                let branch = branch.trim();
-                if !branch.is_empty() {
-                    return Some(branch.to_string());
-                }
+                return None;
             }
-            return None;
+            current = candidate.parent();
         }
-        current = candidate.parent();
+        None
     }
-    None
-}
 
     async fn handle_cancel(&self, msg_id: &str, reason: Option<&str>) -> anyhow::Result<()> {
         if !self.config.policy.sessions.cancel {

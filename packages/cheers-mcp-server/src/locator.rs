@@ -154,7 +154,9 @@ pub fn parse(uri: &str) -> Option<Locator> {
             &canonical.target,
             cheers_interactive_core::cheers_uri::CheersUri::Artifact {
                 version: None,
-                anchor: Some(cheers_interactive_core::cheers_uri::ArtifactAnchor::Lines(_)),
+                anchor: Some(cheers_interactive_core::cheers_uri::ArtifactAnchor::Lines(
+                    _
+                )),
                 ..
             }
         ) {
@@ -489,9 +491,7 @@ pub fn resolve(locator: &Locator, channel_id: &str) -> Result<(&'static str, Val
                     "channel.stacks.get",
                     json!({ "channel_id": channel_id, "stack_id": id }),
                 ),
-                CheersUri::Message { .. } => {
-                    return Err(Unresolvable::MessageIdHasNoReadResource)
-                }
+                CheersUri::Message { .. } => return Err(Unresolvable::MessageIdHasNoReadResource),
                 CheersUri::HostFs { .. } => {
                     return Err(Unresolvable::WorkspacePathNeedsMoreThanALocator)
                 }
@@ -841,9 +841,15 @@ mod tests {
         }
         let cross_channel = parse("cheers:channel/00000000-0000-0000-0000-000000000002#members")
             .expect("valid canonical cross-channel URI");
-        assert_eq!(resolve(&cross_channel, CH), Err(Unresolvable::ChannelMismatch));
+        assert_eq!(
+            resolve(&cross_channel, CH),
+            Err(Unresolvable::ChannelMismatch)
+        );
         let unsupported = parse("cheers:annotation/00000000-0000-0000-0000-000000000007")
             .expect("valid canonical annotation URI");
-        assert_eq!(resolve(&unsupported, CH), Err(Unresolvable::UnsupportedCanonicalUri));
+        assert_eq!(
+            resolve(&unsupported, CH),
+            Err(Unresolvable::UnsupportedCanonicalUri)
+        );
     }
 }

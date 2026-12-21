@@ -342,13 +342,10 @@ pub async fn redeem_host_pairing(
         ),
     )
     .await?;
-    let bot_row = sqlx::query!(
-        "SELECT username FROM bots WHERE bot_id = $1",
-        &bot_id,
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(opaque)?;
+    let bot_row = sqlx::query!("SELECT username FROM bots WHERE bot_id = $1", &bot_id,)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(opaque)?;
     let username: String = bot_row.username.clone();
     let account_id = connector_config::sanitize_account_id(&username);
 

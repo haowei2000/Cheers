@@ -920,17 +920,27 @@ export function ActivityStackTopology({
                       typeof activeStack.meta?.parent_id === "string"
                         ? activeStack.meta.parent_id
                         : "";
+                    const excluded = new Set<string>([activeStack.id]);
+                    const queue = [activeStack.id];
+                    while (queue.length > 0) {
+                      const curr = queue.pop()!;
+                      for (const candidate of stackPool) {
+                        if (
+                          !excluded.has(candidate.id) &&
+                          candidate.meta?.parent_id === curr
+                        ) {
+                          excluded.add(candidate.id);
+                          queue.push(candidate.id);
+                        }
+                      }
+                    }
                     const parentOptions: { value: string; label: string; leading?: ReactNode }[] = [
                       {
                         value: "",
                         label: "None (top-level)",
                       },
                       ...stackPool
-                        .filter(
-                          (s) =>
-                            s.id !== activeStack.id &&
-                            s.meta?.parent_id !== activeStack.id,
-                        )
+                        .filter((s) => !excluded.has(s.id))
                         .map((s) => ({
                           value: s.id,
                           label: s.title,

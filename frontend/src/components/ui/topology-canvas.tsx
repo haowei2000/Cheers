@@ -397,19 +397,18 @@ function TopologyCanvasInner({
   onConnect,
   className,
 }: TopologyCanvasProps) {
-  const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<CheersFlowNode>([]);
+  const computedNodes = useMemo(
+    () => buildInitialNodes(nodes, Boolean(onConnect), Boolean(onNodeResize), onNodeResize),
+    [nodes, onConnect, onNodeResize],
+  );
+  const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<CheersFlowNode>(computedNodes);
   const [hoveredDetail, setHoveredDetail] = useState<{
     node: TopologyNode;
     x: number;
     y: number;
   } | null>(null);
   const { fitView } = useReactFlow();
-  const initializedRef = useRef(false);
-
-  const computedNodes = useMemo(
-    () => buildInitialNodes(nodes, Boolean(onConnect), Boolean(onNodeResize), onNodeResize),
-    [nodes, onConnect, onNodeResize],
-  );
+  const initializedRef = useRef(computedNodes.length > 0);
 
   useEffect(() => {
     setFlowNodes((prev) => {
@@ -457,14 +456,33 @@ function TopologyCanvasInner({
 
   const handleAutoLayout = useCallback(async () => {
     const next: Record<string, { x: number; y: number }> = {};
-    nodes.forEach((node, index) => {
-      const col = index % COLS;
-      const row = Math.floor(index / COLS);
-      next[node.id] = {
-        x: PAD_X + col * (NODE_W + GAP_X),
-        y: PAD_Y + row * (NODE_H + GAP_Y),
-      };
-    });
+    const validIds = new Set(nodes.map((n) => n.id));
+    const byParent = new Map<string, TopologyNode[]>();
+    for (const node of nodes) {
+      const parentKey =
+        node.parentId && node.parentId !== node.id && validIds.has(node.parentId)
+          ? node.parentId
+          : "";
+      const list = byParent.get(parentKey) ?? [];
+      list.push(node);
+      byParent.set(parentKey, list);
+    }
+    for (const [parentKey, siblings] of byParent.entries()) {
+      const isNested = parentKey !== "";
+      const cols = isNested ? 2 : COLS;
+      const startX = isNested ? 20 : PAD_X;
+      const startY = isNested ? 44 : PAD_Y;
+      const gapX = isNested ? 24 : GAP_X;
+      const gapY = isNested ? 20 : GAP_Y;
+      siblings.forEach((node, index) => {
+        const col = index % cols;
+        const row = Math.floor(index / cols);
+        next[node.id] = {
+          x: startX + col * (NODE_W + gapX),
+          y: startY + row * (NODE_H + gapY),
+        };
+      });
+    }
     setFlowNodes((prev) =>
       prev.map((n) => ({
         ...n,

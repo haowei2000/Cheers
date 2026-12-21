@@ -8,19 +8,16 @@ use uuid::Uuid;
 
 use super::{db_err, resource_error, Principal, PrincipalType, ResourceResult};
 
-async fn resolve_acting_user_id(_db: &PgPool, principal: &Principal) -> Result<String, (String, String)> {
+async fn resolve_acting_user_id(
+    _db: &PgPool,
+    principal: &Principal,
+) -> Result<String, (String, String)> {
     match principal.principal_type {
         PrincipalType::User => Ok(principal.principal_id.to_string()),
-        PrincipalType::Bot => {
-            if let Some(delegated_user) = principal.on_behalf_of {
-                Ok(delegated_user.to_string())
-            } else {
-                Err(resource_error(
-                    "PERMISSION_DENIED",
-                    "bot tag operations require an explicit delegated user (on_behalf_of)",
-                ))
-            }
-        }
+        PrincipalType::Bot => Err(resource_error(
+            "PERMISSION_DENIED",
+            "bot tag operations require an explicit user delegation grant",
+        )),
     }
 }
 
@@ -44,7 +41,11 @@ fn require_cheers_uri<'a>(params: &'a Value, key: &str) -> Result<&'a str, (Stri
     Ok(uri)
 }
 
-async fn ensure_workspace_member(db: &PgPool, workspace_id: &str, user_id: &str) -> Result<(), (String, String)> {
+async fn ensure_workspace_member(
+    db: &PgPool,
+    workspace_id: &str,
+    user_id: &str,
+) -> Result<(), (String, String)> {
     let is_member: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM workspace_memberships
@@ -57,12 +58,19 @@ async fn ensure_workspace_member(db: &PgPool, workspace_id: &str, user_id: &str)
     .await
     .map_err(db_err("tags"))?;
     if !is_member {
-        return Err(resource_error("PERMISSION_DENIED", "not an active member of this workspace"));
+        return Err(resource_error(
+            "PERMISSION_DENIED",
+            "not an active member of this workspace",
+        ));
     }
     Ok(())
 }
 
-async fn ensure_tag_access(db: &PgPool, tag_id: &str, user_id: &str) -> Result<(), (String, String)> {
+async fn ensure_tag_access(
+    db: &PgPool,
+    tag_id: &str,
+    user_id: &str,
+) -> Result<(), (String, String)> {
     let row: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT owner_user_id, workspace_id FROM tags WHERE tag_id = $1")
             .bind(tag_id)
@@ -107,36 +115,33 @@ pub async fn handle_list(db: &PgPool, principal: &Principal, params: &Value) -> 
         .map(str::trim)
         .filter(|s| !s.is_empty());
     let rows = match ws {
-        Some(ws_id) => {
-            sqlx::query(
-                "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
+        Some(ws_id) => sqlx::query(
+            "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
                         t.description, t.created_at, t.updated_at,
                         COUNT(tl.link_id)::bigint AS link_count
                  FROM tags t
                  LEFT JOIN tag_links tl ON tl.tag_id = t.tag_id
                  WHERE t.workspace_id = $1
-                   AND (t.owner_user_id = $2 OR EXISTS (
+                   AND EXISTS (
                         SELECT 1 FROM workspace_memberships wm
                         WHERE wm.workspace_id = t.workspace_id
                           AND wm.user_id = $2 AND wm.status = 'active'
-                   ))
+                   )
                  GROUP BY t.tag_id
                  ORDER BY LOWER(t.name) ASC",
-            )
-            .bind(ws_id)
-            .bind(&user_id)
-            .fetch_all(db)
-            .await
-            .map_err(db_err("tags"))?
-        }
-        None => {
-            sqlx::query(
-                "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
+        )
+        .bind(ws_id)
+        .bind(&user_id)
+        .fetch_all(db)
+        .await
+        .map_err(db_err("tags"))?,
+        None => sqlx::query(
+            "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
                         t.description, t.created_at, t.updated_at,
                         COUNT(tl.link_id)::bigint AS link_count
                  FROM tags t
                  LEFT JOIN tag_links tl ON tl.tag_id = t.tag_id
-                 WHERE t.owner_user_id = $1
+                 WHERE (t.workspace_id IS NULL AND t.owner_user_id = $1)
                     OR (t.workspace_id IS NOT NULL AND EXISTS (
                         SELECT 1 FROM workspace_memberships wm
                         WHERE wm.workspace_id = t.workspace_id
@@ -144,12 +149,11 @@ pub async fn handle_list(db: &PgPool, principal: &Principal, params: &Value) -> 
                     ))
                  GROUP BY t.tag_id
                  ORDER BY LOWER(t.name) ASC",
-            )
-            .bind(&user_id)
-            .fetch_all(db)
-            .await
-            .map_err(db_err("tags"))?
-        }
+        )
+        .bind(&user_id)
+        .fetch_all(db)
+        .await
+        .map_err(db_err("tags"))?,
     };
     let tags = rows.iter().map(tag_json).collect::<Result<Vec<_>, _>>()?;
     Ok(json!({ "tags": tags }))
@@ -159,7 +163,10 @@ pub async fn handle_create(db: &PgPool, principal: &Principal, params: &Value) -
     let user_id = resolve_acting_user_id(db, principal).await?;
     let name = require_str(params, "name")?;
     if name.chars().count() > 64 {
-        return Err(resource_error("BAD_REQUEST", "tag name must be <= 64 chars"));
+        return Err(resource_error(
+            "BAD_REQUEST",
+            "tag name must be <= 64 chars",
+        ));
     }
     let color = params
         .get("color")
@@ -277,7 +284,11 @@ pub async fn handle_items(db: &PgPool, principal: &Principal, params: &Value) ->
     Ok(json!({ "tag_id": tag_id, "links": links }))
 }
 
-pub async fn handle_by_target(db: &PgPool, principal: &Principal, params: &Value) -> ResourceResult {
+pub async fn handle_by_target(
+    db: &PgPool,
+    principal: &Principal,
+    params: &Value,
+) -> ResourceResult {
     let user_id = resolve_acting_user_id(db, principal).await?;
     let target_uri = require_cheers_uri(params, "target_uri")?;
     let rows = sqlx::query(

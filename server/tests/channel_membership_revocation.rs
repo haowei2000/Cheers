@@ -466,8 +466,15 @@ async fn pending_invites_resolve_only_their_actual_recipient_after_a_successful_
     f.join(&db, f.other_channel, &invitee, "member").await;
     let outside = f.new_channel().await;
     let bot = Uuid::new_v4();
-    sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor) VALUES($1,$2,$3,FALSE)")
-        .bind(bot.to_string()).bind(format!("pending-{bot}")).bind(f.member.id.to_string()).execute(&db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO bots(bot_id,username,created_by,external_processor) VALUES($1,$2,$3,FALSE)",
+    )
+    .bind(bot.to_string())
+    .bind(format!("pending-{bot}"))
+    .bind(f.member.id.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
     for channel in [f.channel, outside] {
         sqlx::query("INSERT INTO channel_invites(channel_id,user_id,role,invited_by) VALUES($1,$2,'member',$3)")
             .bind(channel.to_string()).bind(invitee.id.to_string()).bind(f.admin.id.to_string()).execute(&db).await.unwrap();

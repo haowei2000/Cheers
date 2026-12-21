@@ -121,12 +121,11 @@ async fn ensure_tag_access(
     tag_id: &str,
     user_id: &str,
 ) -> Result<(String, Option<String>), AppError> {
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT owner_user_id, workspace_id FROM tags WHERE tag_id = $1",
-    )
-    .bind(tag_id)
-    .fetch_optional(db)
-    .await?;
+    let row: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT owner_user_id, workspace_id FROM tags WHERE tag_id = $1")
+            .bind(tag_id)
+            .fetch_optional(db)
+            .await?;
     let Some((owner_user_id, workspace_id)) = row else {
         return Err(AppError::NotFound);
     };
@@ -144,12 +143,16 @@ async fn ensure_tag_access(
         if is_member {
             return Ok((owner_user_id, workspace_id));
         }
-        return Err(AppError::Forbidden("you do not have access to this tag".into()));
+        return Err(AppError::Forbidden(
+            "you do not have access to this tag".into(),
+        ));
     }
     if owner_user_id == user_id {
         return Ok((owner_user_id, workspace_id));
     }
-    Err(AppError::Forbidden("you do not have access to this tag".into()))
+    Err(AppError::Forbidden(
+        "you do not have access to this tag".into(),
+    ))
 }
 
 /// GET /api/v1/tags
@@ -158,7 +161,11 @@ pub async fn list_tags(
     Extension(claims): Extension<Claims>,
     Query(query): Query<ListTagsQuery>,
 ) -> Result<Json<Value>, AppError> {
-    let rows = match query.workspace_id.as_deref().filter(|s| !s.trim().is_empty()) {
+    let rows = match query
+        .workspace_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         Some(ws_id) => {
             sqlx::query(
                 "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
@@ -167,11 +174,11 @@ pub async fn list_tags(
                  FROM tags t
                  LEFT JOIN tag_links tl ON tl.tag_id = t.tag_id
                  WHERE t.workspace_id = $1
-                   AND (t.owner_user_id = $2 OR EXISTS (
+                   AND EXISTS (
                         SELECT 1 FROM workspace_memberships wm
                         WHERE wm.workspace_id = t.workspace_id
                           AND wm.user_id = $2 AND wm.status = 'active'
-                   ))
+                   )
                  GROUP BY t.tag_id
                  ORDER BY LOWER(t.name) ASC",
             )
@@ -187,7 +194,7 @@ pub async fn list_tags(
                         COUNT(tl.link_id)::bigint AS link_count
                  FROM tags t
                  LEFT JOIN tag_links tl ON tl.tag_id = t.tag_id
-                 WHERE t.owner_user_id = $1
+                 WHERE (t.workspace_id IS NULL AND t.owner_user_id = $1)
                     OR (t.workspace_id IS NOT NULL AND EXISTS (
                         SELECT 1 FROM workspace_memberships wm
                         WHERE wm.workspace_id = t.workspace_id
@@ -201,10 +208,7 @@ pub async fn list_tags(
             .await?
         }
     };
-    let tags = rows
-        .iter()
-        .map(row_to_tag)
-        .collect::<Result<Vec<_>, _>>()?;
+    let tags = rows.iter().map(row_to_tag).collect::<Result<Vec<_>, _>>()?;
     Ok(Json(json!({ "tags": tags })))
 }
 
@@ -402,13 +406,11 @@ pub async fn detach_tag(
 ) -> Result<Json<Value>, AppError> {
     ensure_tag_access(&state.db, &tag_id, &claims.sub).await?;
     let target_uri = validate_target_uri(&query.target_uri)?;
-    let result = sqlx::query(
-        "DELETE FROM tag_links WHERE tag_id = $1 AND target_uri = $2",
-    )
-    .bind(&tag_id)
-    .bind(&target_uri)
-    .execute(&state.db)
-    .await?;
+    let result = sqlx::query("DELETE FROM tag_links WHERE tag_id = $1 AND target_uri = $2")
+        .bind(&tag_id)
+        .bind(&target_uri)
+        .execute(&state.db)
+        .await?;
     Ok(Json(json!({
         "tag_id": tag_id,
         "target_uri": target_uri,
@@ -442,9 +444,6 @@ pub async fn list_tags_by_target(
     .bind(&claims.sub)
     .fetch_all(&state.db)
     .await?;
-    let tags = rows
-        .iter()
-        .map(row_to_tag)
-        .collect::<Result<Vec<_>, _>>()?;
+    let tags = rows.iter().map(row_to_tag).collect::<Result<Vec<_>, _>>()?;
     Ok(Json(json!({ "target_uri": target_uri, "tags": tags })))
 }

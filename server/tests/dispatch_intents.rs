@@ -901,12 +901,11 @@ async fn cancel_prepared_session(db: &PgPool, other_active: bool) {
     dispatch_intents::deliver_trigger(db, &fanout(), &StreamRegistry::new(), &locator, trigger)
         .await
         .unwrap();
-    let after: String =
-        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
-            .bind(session)
-            .fetch_one(db)
-            .await
-            .unwrap();
+    let after: String = sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
+        .bind(session)
+        .fetch_one(db)
+        .await
+        .unwrap();
     assert_eq!(after, if other_active { "busy" } else { "idle" });
     assert!(runs(db, trigger).await[0]["dispatch_input"].is_null());
 }

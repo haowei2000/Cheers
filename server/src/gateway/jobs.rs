@@ -207,9 +207,15 @@ pub async fn claim_next(
     .await
 }
 
-/// Mark a job as succeeded and clear its lease, fenced by `worker_id` so a slow
-/// worker whose lease expired cannot overwrite a replacement worker's outcome.
-pub async fn complete(pool: &PgPool, job_id: &str, worker_id: &str) -> Result<bool, sqlx::Error> {
+/// Mark a job as succeeded and clear its lease, fenced by `worker_id` and the
+/// claim's unique `attempts` generation so even a reclaimed job under the same
+/// worker ID cannot be overwritten by a stale attempt.
+pub async fn complete(
+    pool: &PgPool,
+    job_id: &str,
+    worker_id: &str,
+    claim_attempt: i32,
+) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(
         "UPDATE background_jobs
          SET status = 'succeeded',
@@ -219,32 +225,36 @@ pub async fn complete(pool: &PgPool, job_id: &str, worker_id: &str) -> Result<bo
              updated_at = now()
          WHERE id = $1
            AND status = 'running'
-           AND locked_by = $2",
+           AND locked_by = $2
+           AND attempts = $3",
     )
     .bind(job_id)
     .bind(worker_id)
+    .bind(claim_attempt)
     .execute(pool)
     .await?;
     Ok(res.rows_affected() > 0)
 }
 
-/// Record a job failure fenced by `worker_id`: either reschedule with
-/// exponential backoff + jitter, or transition to `dead` once `attempts >= max_attempts`.
-/// Returns `Ok(None)` when the caller no longer owns the running lease.
+/// Record a job failure fenced by `worker_id` and `claim_attempt`: either
+/// reschedule with exponential backoff + jitter, or transition to `dead` once
+/// `attempts >= max_attempts`. Returns `Ok(None)` when the lease was lost.
 pub async fn fail(
     pool: &PgPool,
     job_id: &str,
     worker_id: &str,
+    claim_attempt: i32,
     error: &str,
 ) -> Result<Option<JobStatus>, sqlx::Error> {
     let err_text = truncate_error(error);
     let row: Option<(i32, i32)> = sqlx::query_as(
         "SELECT attempts, max_attempts
          FROM background_jobs
-         WHERE id = $1 AND status = 'running' AND locked_by = $2",
+         WHERE id = $1 AND status = 'running' AND locked_by = $2 AND attempts = $3",
     )
     .bind(job_id)
     .bind(worker_id)
+    .bind(claim_attempt)
     .fetch_optional(pool)
     .await?;
 
@@ -258,14 +268,16 @@ pub async fn fail(
              SET status = 'dead',
                  locked_until = NULL,
                  locked_by = NULL,
-                 last_error = $3,
+                 last_error = $4,
                  updated_at = now()
              WHERE id = $1
                AND status = 'running'
-               AND locked_by = $2",
+               AND locked_by = $2
+               AND attempts = $3",
         )
         .bind(job_id)
         .bind(worker_id)
+        .bind(claim_attempt)
         .bind(&err_text)
         .execute(pool)
         .await?;
@@ -276,17 +288,19 @@ pub async fn fail(
         let res = sqlx::query(
             "UPDATE background_jobs
              SET status = 'pending',
-                 run_at = $3,
+                 run_at = $4,
                  locked_until = NULL,
                  locked_by = NULL,
-                 last_error = $4,
+                 last_error = $5,
                  updated_at = now()
              WHERE id = $1
                AND status = 'running'
-               AND locked_by = $2",
+               AND locked_by = $2
+               AND attempts = $3",
         )
         .bind(job_id)
         .bind(worker_id)
+        .bind(claim_attempt)
         .bind(run_at)
         .bind(&err_text)
         .execute(pool)
@@ -315,11 +329,10 @@ pub async fn requeue_dead(pool: &PgPool, job_id: &str) -> Result<bool, sqlx::Err
 
 /// Snapshot queue counts by status for observability endpoints.
 pub async fn stats(pool: &PgPool) -> Result<JobQueueStats, sqlx::Error> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT status, COUNT(*)::bigint FROM background_jobs GROUP BY status",
-    )
-    .fetch_all(pool)
-    .await?;
+    let rows: Vec<(String, i64)> =
+        sqlx::query_as("SELECT status, COUNT(*)::bigint FROM background_jobs GROUP BY status")
+            .fetch_all(pool)
+            .await?;
 
     let mut out = JobQueueStats::default();
     for (status, count) in rows {

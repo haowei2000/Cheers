@@ -565,8 +565,13 @@ async fn rejection_write_and_commit_failures_preserve_the_owned_reservation_for_
 async fn a_policy_database_failure_does_not_become_a_durable_rejection(db: PgPool) {
     let fixture = Fixture::seed(&db).await;
     let events = Events::default();
-    sqlx::query("UPDATE bots SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1")
-        .bind(fixture.bot.to_string()).execute(&db).await.unwrap();
+    sqlx::query(
+        "UPDATE bots SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1",
+    )
+    .bind(fixture.bot.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO ai_data_consents(user_id,channel_id,bot_id,policy_version) VALUES($1,$2,$3,'v2')")
         .bind(fixture.user.to_string()).bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(&db).await.unwrap();
     let before = fixture.evaluation(&db).await;

@@ -128,13 +128,10 @@ pub async fn list_permissions(
 /// Read the bot's `connector_control` object — advertised options (reported by the
 /// connector under `options`) + desired overrides (`configOptions`) live here.
 async fn load_connector_control(state: &AppState, bot_id: &str) -> Result<Value, AppError> {
-    let row = sqlx::query!(
-        "SELECT binding_config FROM bots WHERE bot_id = $1",
-        bot_id,
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = sqlx::query!("SELECT binding_config FROM bots WHERE bot_id = $1", bot_id,)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
     Ok(row
         .binding_config
         .clone()

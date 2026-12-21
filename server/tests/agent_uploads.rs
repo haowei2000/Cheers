@@ -381,12 +381,11 @@ async fn publishing_twice_returns_the_same_artifact(db: PgPool) {
     let first = fixture.finish(&upload).await;
     let second = fixture.finish(&upload).await;
     assert_eq!(first["structuredContent"], second["structuredContent"]);
-    let records: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE channel_id = $1")
-            .bind(&fixture.channel)
-            .fetch_one(&db)
-            .await
-            .unwrap();
+    let records: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE channel_id = $1")
+        .bind(&fixture.channel)
+        .fetch_one(&db)
+        .await
+        .unwrap();
     assert_eq!(records, 1);
 }
 

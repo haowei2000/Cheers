@@ -89,9 +89,13 @@ async fn enrich_execution_target_state(
     let Some(host_id) = target.get("host_id").and_then(Value::as_str) else {
         return Ok(());
     };
-    let row: Option<(String, String, Option<chrono::DateTime<chrono::Utc>>, Option<String>)> =
-        sqlx::query_as(
-            "SELECT uh.device_name,
+    let row: Option<(
+        String,
+        String,
+        Option<chrono::DateTime<chrono::Utc>>,
+        Option<String>,
+    )> = sqlx::query_as(
+        "SELECT uh.device_name,
                     CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
                     COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
                     COALESCE(b.display_name, b.username) AS bot_name
@@ -99,11 +103,11 @@ async fn enrich_execution_target_state(
                JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
                JOIN bots b ON b.bot_id = bhb.bot_id
               WHERE uh.host_id = $1 AND bhb.bot_id = $2",
-        )
-        .bind(host_id)
-        .bind(bot_id)
-        .fetch_optional(&state.db)
-        .await?;
+    )
+    .bind(host_id)
+    .bind(bot_id)
+    .fetch_optional(&state.db)
+    .await?;
     let parsed_bot = Uuid::parse_str(bot_id).ok();
     let online = match (&row, parsed_bot) {
         (Some((_, host_status, revoked_at, _)), Some(bot_id)) => {
@@ -120,7 +124,10 @@ async fn enrich_execution_target_state(
     status.insert("target_online".into(), Value::Bool(online));
     if let Some((device_name, _, _, bot_name)) = row {
         status.insert("target_device".into(), json!(device_name));
-        status.insert("target_bot_name".into(), json!(bot_name.unwrap_or_default()));
+        status.insert(
+            "target_bot_name".into(),
+            json!(bot_name.unwrap_or_default()),
+        );
     }
     Ok(())
 }

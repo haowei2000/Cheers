@@ -618,13 +618,12 @@ pub async fn bot_owner_id<'a, E>(executor: E, bot_id: &str) -> Result<Option<Str
 where
     E: Executor<'a, Database = Postgres>,
 {
-    Ok(sqlx::query!(
-        "SELECT created_by FROM bots WHERE bot_id = $1",
-        bot_id,
+    Ok(
+        sqlx::query!("SELECT created_by FROM bots WHERE bot_id = $1", bot_id,)
+            .fetch_optional(executor)
+            .await?
+            .and_then(|r| r.created_by),
     )
-    .fetch_optional(executor)
-    .await?
-    .and_then(|r| r.created_by))
 }
 
 async fn is_friend(connection: &mut PgConnection, a: &str, b: &str) -> Result<bool, sqlx::Error> {

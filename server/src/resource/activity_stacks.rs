@@ -352,14 +352,21 @@ pub async fn handle_export(db: &PgPool, principal: &Principal, params: &Value) -
         .stacks
         .iter()
         .map(|s| {
-            let key = key_by_id.get(&s.id).cloned().unwrap_or_else(|| s.id.clone());
+            let key = key_by_id
+                .get(&s.id)
+                .cloned()
+                .unwrap_or_else(|| s.id.clone());
             let parent = s
                 .meta
                 .get("parent_id")
                 .and_then(|v| v.as_str())
                 .and_then(|pid| key_by_id.get(pid))
                 .cloned();
-            let is_group = s.meta.get("is_group").and_then(|v| v.as_bool()).unwrap_or(false);
+            let is_group = s
+                .meta
+                .get("is_group")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let content = s.meta.get("content").and_then(|v| v.as_str());
             let mut position = serde_json::Map::new();
             for axis in ["x", "y", "w", "h"] {
@@ -537,11 +544,76 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
         }
         pending_nodes = next_pending;
         if !progressed {
-            // Remaining nodes have missing/cyclic parents; process them after
-            // so caller gets a crisp validation result.
-            ordered_nodes.extend(pending_nodes);
-            break;
+            // Remaining nodes have missing or cyclic parent references; fail
+            // before writing anything so dry_run and real apply agree.
+            let bad_keys: Vec<String> = pending_nodes
+                .iter()
+                .filter_map(|n| {
+                    n.get("key")
+                        .or_else(|| n.get("stack_id"))
+                        .and_then(|v| v.as_str())
+                })
+                .map(str::to_string)
+                .collect();
+            return Err(resource_error(
+                "BAD_REQUEST",
+                format!(
+                    "graph contains missing or cyclic parent references for node(s): {}",
+                    bad_keys.join(", ")
+                ),
+            ));
         }
+    }
+
+    // Validate all edge endpoints before mutating storage.
+    for edge in &raw_edges {
+        if let Some(from_key) = edge
+            .get("from")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            if !seen_keys.contains(from_key) && !id_by_key.contains_key(from_key) {
+                return Err(resource_error(
+                    "BAD_REQUEST",
+                    format!("edge references unknown source '{from_key}'"),
+                ));
+            }
+        }
+        if let Some(to_key) = edge
+            .get("to")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            if !seen_keys.contains(to_key) && !id_by_key.contains_key(to_key) {
+                return Err(resource_error(
+                    "BAD_REQUEST",
+                    format!("edge references unknown target '{to_key}'"),
+                ));
+            }
+        }
+    }
+
+    // Validate required node fields before mutating storage.
+    for node in &ordered_nodes {
+        let key = node
+            .get("key")
+            .or_else(|| node.get("stack_id"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| resource_error("BAD_REQUEST", "each node requires a non-empty key"))?;
+        node.get("title")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or_else(|| {
+                resource_error(
+                    "BAD_REQUEST",
+                    format!("node '{key}' requires a non-empty title"),
+                )
+            })?;
     }
 
     let mut created = Vec::new();
@@ -564,7 +636,10 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| {
-                resource_error("BAD_REQUEST", format!("node '{key}' requires a non-empty title"))
+                resource_error(
+                    "BAD_REQUEST",
+                    format!("node '{key}' requires a non-empty title"),
+                )
             })?
             .to_string();
         let type_key = node
@@ -623,33 +698,47 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
             .and_then(|v| v.as_str())
             .map(str::trim)
             .filter(|v| !v.is_empty());
-        let existing_id = id_by_key
-            .get(&key)
-            .cloned()
-            .or_else(|| explicit_id.and_then(|id| existing_by_id.contains_key(id).then(|| id.to_string())));
+        let existing_id = id_by_key.get(&key).cloned().or_else(|| {
+            explicit_id.and_then(|id| existing_by_id.contains_key(id).then(|| id.to_string()))
+        });
 
         let resolved_id = if let Some(sid) = existing_id {
-            updated.push(key.clone());
-            if !dry_run {
-                let expected_revision = existing_by_id.get(&sid).map(|s| s.revision);
-                let patched = activity_stacks::update_stack(
-                    db,
-                    &channel_id_str,
-                    &sid,
-                    &actor_id,
-                    actor_type,
-                    UpdateStackInput {
-                        title: Some(title),
-                        status,
-                        type_key: Some(type_key),
-                        meta: None,
-                        meta_patch: Some(Value::Object(meta_patch)),
-                        expected_revision,
-                    },
-                )
-                .await
-                .map_err(map_app_error)?;
-                existing_by_id.insert(patched.id.clone(), patched);
+            let needs_update = match existing_by_id.get(&sid) {
+                Some(existing) => {
+                    let meta_changed = meta_patch
+                        .iter()
+                        .any(|(k, v)| existing.meta.get(k) != Some(v));
+                    let status_changed = status.as_deref().is_some_and(|st| st != existing.status);
+                    existing.title != title
+                        || existing.type_key != type_key
+                        || status_changed
+                        || meta_changed
+                }
+                None => true,
+            };
+            if needs_update {
+                updated.push(key.clone());
+                if !dry_run {
+                    let expected_revision = existing_by_id.get(&sid).map(|s| s.revision);
+                    let patched = activity_stacks::update_stack(
+                        db,
+                        &channel_id_str,
+                        &sid,
+                        &actor_id,
+                        actor_type,
+                        UpdateStackInput {
+                            title: Some(title),
+                            status,
+                            type_key: Some(type_key),
+                            meta: None,
+                            meta_patch: Some(Value::Object(meta_patch)),
+                            expected_revision,
+                        },
+                    )
+                    .await
+                    .map_err(map_app_error)?;
+                    existing_by_id.insert(patched.id.clone(), patched);
+                }
             }
             sid
         } else {
@@ -781,7 +870,9 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
                 format!("edge references unknown target '{to_key}'"),
             ));
         };
-        if src_id == dst_id || existing_edges.contains(&(src_id.clone(), dst_id.clone(), relation.clone())) {
+        if src_id == dst_id
+            || existing_edges.contains(&(src_id.clone(), dst_id.clone(), relation.clone()))
+        {
             continue;
         }
         edges_added.push(json!({ "from": from_key, "to": to_key, "relation": relation }));

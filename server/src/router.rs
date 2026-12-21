@@ -756,10 +756,7 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             "/api/v1/bots/:bot_id/connector-config",
             get(api::pairing::get_connector_config),
         )
-        .route(
-            "/api/v1/me/hosts",
-            get(api::hosts::list_my_hosts),
-        )
+        .route("/api/v1/me/hosts", get(api::hosts::list_my_hosts))
         .route(
             "/api/v1/me/hosts/:host_id/bindings",
             post(api::hosts::rebind_host_bot),

@@ -871,7 +871,7 @@ function RegularMessageItem({
       } });
     }
     if (message.msg_id) {
-      next.push(createTagContextAction(`cheers:msg/${message.msg_id}`, setTagTargetUri));
+      next.push(createTagContextAction(`cheers:message/${message.msg_id}`, setTagTargetUri));
     }
     return next;
   };

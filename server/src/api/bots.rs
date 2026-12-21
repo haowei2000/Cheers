@@ -96,13 +96,10 @@ pub(crate) fn is_admin(claims: &Claims) -> bool {
 
 /// Fetch a bot's `created_by` owner; NotFound if the bot doesn't exist.
 async fn bot_owner(state: &AppState, bot_id: &str) -> Result<Option<String>, AppError> {
-    let row = sqlx::query!(
-        "SELECT created_by FROM bots WHERE bot_id = $1",
-        bot_id,
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = sqlx::query!("SELECT created_by FROM bots WHERE bot_id = $1", bot_id,)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
     Ok(row.created_by.clone())
 }
 

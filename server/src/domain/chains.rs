@@ -177,7 +177,10 @@ async fn enqueue_children(
     let author_name = sqlx::query_scalar!(
         "SELECT COALESCE(NULLIF(display_name,''),username) AS \"name!\" FROM bots WHERE bot_id=$1",
         author_bot_id.to_string(),
-    ).fetch_optional(&mut **tx).await?.ok_or(AppError::NotFound)?;
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
     let file_ids: Vec<String> = source
         .file_ids
         .map(serde_json::from_value)
