@@ -221,6 +221,21 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
     if (!chromeRef.current) return;
     if (selected) {
       chromeRef.current({
+        context: (
+          <div className="flex min-w-0 items-center gap-1">
+            <ActionButton
+              action="back"
+              context="windowChrome"
+              controlSize="compact"
+              accessibleLabel="Back to artifacts"
+              disabled={hasEdits}
+              onClick={() => { openingGeneration.current++; setSelected(null); setOpening(false); }}
+            />
+            <span className="min-w-0 truncate font-utility text-compact font-medium text-content-primary">
+              {selected.title}
+            </span>
+          </div>
+        ),
         actions: [],
       });
       return;
@@ -310,21 +325,6 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
         </>
       )}
     </div>
-    )}
-    {onChromeChange && selected && (
-      <div className="flex shrink-0 items-center gap-2 border-b border-control/60 px-3 py-2">
-        <ActionButton
-          action="back"
-          context="windowChrome"
-          controlSize="compact"
-          accessibleLabel="Back to artifacts"
-          disabled={hasEdits}
-          onClick={() => { openingGeneration.current++; setSelected(null); setOpening(false); }}
-        />
-        <span className="min-w-0 flex-1 truncate font-utility text-regular font-medium text-content-primary">
-          {selected.title}
-        </span>
-      </div>
     )}
     {error && <Banner severity="error">{error}</Banner>}
     {opening ? <SurfaceSpinner /> : selected ? (

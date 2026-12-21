@@ -907,12 +907,18 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                           },
                           {
                             id: "copy-link",
-                            label: "Copy link",
+                            label: selectedText
+                              ? `Copy link (${fromLine === toLine ? `L${fromLine}` : `L${fromLine}-L${toLine}`})`
+                              : "Copy link",
                             icon: <LinkIcon className="h-4 w-4" />,
                             group: "secondary",
                             run: () => {
-                              const uri = formatLocator(ctx.artifactId && selected === ctx.openTarget
+                              const base = formatLocator(ctx.artifactId && selected === ctx.openTarget
                                 ? { kind: "artifact", artifactId: ctx.artifactId } : { kind: "desk", path: selected });
+                              const anchor = selectedText
+                                ? (fromLine === toLine ? `#L${fromLine}` : `#L${fromLine}-L${toLine}`)
+                                : "";
+                              const uri = `${base}${anchor}`;
                               void navigator.clipboard?.writeText(uri);
                               setStatus(`Copied ${uri}`);
                             },

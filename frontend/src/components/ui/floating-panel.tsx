@@ -643,8 +643,7 @@ export function FloatingPanel({
             <div
               ref={setNavigationTarget}
               data-floating-panel-navigation=""
-              style={{ maxWidth: navigationSlotWidth }}
-              className="pointer-events-auto flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-hidden"
+              className="pointer-events-auto flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden"
             >
               {primaryNavigation && (
                 <div data-floating-panel-primary-navigation="" className="min-w-0 max-w-full shrink-0">
