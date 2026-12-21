@@ -68,8 +68,8 @@ const editorTheme = (dark: boolean) => EditorView.theme(
     ".cm-activeLineGutter": { backgroundColor: "transparent", color: "rgb(var(--text-muted))" },
     ".cm-activeLine": { backgroundColor: "rgb(var(--tone-zinc-900) / 0.5)" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "rgb(var(--tone-zinc-300))" },
-    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
-      backgroundColor: "rgb(var(--tone-zinc-600) / 0.24)",
+    "&.cm-focused .cm-selectionBackground, .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
+      backgroundColor: dark ? "rgb(var(--tone-ink-700, 70 72 80) / 0.85)" : "rgb(var(--tone-zinc-300) / 0.75)",
     },
     ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
       backgroundColor: "rgb(var(--tone-zinc-500) / 0.2)",
