@@ -233,8 +233,8 @@ function ContextActionsOverlay({
         "z-110 bg-zinc-900 font-utility text-regular shadow-xl shadow-black/40 focus:outline-none",
         isToolbar
           ? "flex items-center gap-1 rounded-sm p-1"
-          : "w-56 max-w-[calc(100vw-1rem)] rounded-concentric p-1 [--concentric-inset:0.25rem]",
-        isSheet && "fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] w-auto rounded-concentric p-2",
+          : "w-56 max-w-[calc(100vw-1rem)] rounded-sm p-1",
+        isSheet && "fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] w-auto rounded-sm p-2",
       )}
       style={
         isSheet

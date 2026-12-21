@@ -757,7 +757,7 @@ function CodemapKindIcon({ kind }: { kind: string }) {
 
 function CodemapInspector({ node, onClose }: { node: CodemapNode; onClose?: () => void }) {
   return (
-    <aside className="floating-control-surface h-full w-full overflow-y-auto rounded-concentric p-4 text-compact">
+    <aside className="floating-control-surface h-full w-full overflow-y-auto rounded-sm p-4 text-compact">
       <div className="flex items-start gap-3">
         {onClose && (
           <UiButton
@@ -940,13 +940,13 @@ function CodemapLens({ data, requestContextPick }: LensProps) {
         </div>
 
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end gap-3 opacity-0 transition-opacity duration-150 group-hover/floating-panel:opacity-100 group-focus-within/floating-panel:opacity-100 max-md:opacity-100">
-          <div className="floating-control-surface pointer-events-auto flex items-center gap-3 rounded-concentric px-3 py-2 text-minimal text-content-muted">
+          <div className="floating-control-surface pointer-events-auto flex items-center gap-3 rounded-sm px-3 py-2 text-minimal text-content-muted">
             <span className="flex items-center gap-1"><CheckCircle2 className="h-3.5 w-3.5 text-success-400" /> Explored</span>
             <span className="flex items-center gap-1"><CircleDotDashed className="h-3.5 w-3.5 text-warning-400" /> Partial</span>
             <span className="flex items-center gap-1"><TriangleAlert className="h-3.5 w-3.5 text-stale-400" /> Stale</span>
           </div>
           <div className="flex-1" />
-          <div className="floating-control-surface pointer-events-auto flex items-center rounded-concentric p-1">
+          <div className="floating-control-surface pointer-events-auto flex items-center rounded-sm p-1">
             <UiButton variant="ghost" type="button" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Minus className="h-4 w-4" /></UiButton>
             <span className="w-12 text-center text-minimal tabular-nums text-content-muted">{Math.round(scale * 100)}%</span>
             <UiButton variant="ghost" type="button" onClick={() => zoom(1.2)} aria-label="Zoom in" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Plus className="h-4 w-4" /></UiButton>
@@ -958,7 +958,7 @@ function CodemapLens({ data, requestContextPick }: LensProps) {
       {selected && (
         <div
           data-codemap-inspector=""
-          className="absolute bottom-16 right-3 z-20 w-72 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-concentric max-md:left-3 max-md:w-auto"
+          className="absolute bottom-16 right-3 z-20 w-72 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-sm max-md:left-3 max-md:w-auto"
           style={{ top: "calc(var(--floating-panel-safe-top) + 0.5rem)" }}
         >
           <CodemapInspector node={selected} onClose={() => setSelectedId(null)} />

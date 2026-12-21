@@ -13,7 +13,6 @@
      with translucent glass tokens and a crisp hairline edge, while honoring
      prefers-reduced-transparency. */
   .floating-control-surface {
-    --concentric-inset: 0.25rem;
     background-color: rgb(var(--surface-glass) / var(--glass-alpha-opaque));
     box-shadow: 0 0 0 1px rgb(var(--glass-edge) / var(--glass-edge-alpha));
   }
@@ -781,8 +780,7 @@ textarea::selection,
 /* Progressive enhancement: browsers without CSS corner-shape keep the same
    radii with the standard quarter-circle curve. */
 @supports (corner-shape: squircle) {
-  .rounded-sm,
-  .rounded-concentric {
+  .rounded-sm {
     corner-shape: squircle;
   }
 }

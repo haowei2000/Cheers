@@ -662,7 +662,7 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
         </p>
 
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end gap-3 opacity-0 transition-opacity duration-150 group-hover/floating-panel:opacity-100 group-focus-within/floating-panel:opacity-100 max-md:opacity-100">
-          <div className="floating-control-surface pointer-events-auto flex items-center gap-1 rounded-concentric p-1">
+          <div className="floating-control-surface pointer-events-auto flex items-center gap-1 rounded-sm p-1">
             <UiButton
               variant="ghost"
               type="button"
@@ -718,7 +718,7 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
             {connectingFromId && <span role="status" className="px-2 text-minimal text-content-muted">Choose a target node</span>}
           </div>
           <div className="flex-1" />
-          <div className="floating-control-surface pointer-events-auto flex items-center rounded-concentric p-1">
+          <div className="floating-control-surface pointer-events-auto flex items-center rounded-sm p-1">
             <UiButton variant="ghost" type="button" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
               <Minus className="h-4 w-4" />
             </UiButton>

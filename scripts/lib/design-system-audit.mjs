@@ -35,6 +35,7 @@ const NON_STANDARD_RADIUS = new Set([
   "rounded-lg",
   "rounded-xl",
   "rounded-2xl",
+  "rounded-concentric",
 ]);
 
 /** Create a zeroed count record for each audited native form-control tag. */

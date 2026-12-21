@@ -173,7 +173,7 @@ export function AnnotationComposer({
         top: box.top,
         width: COMPOSER_W,
       }}
-      className="z-50 flex flex-col gap-2 rounded-concentric [--concentric-inset:0.5rem] bg-panel p-3 elevation-overlay ring-1 ring-control/40 outline-none"
+      className="z-50 flex flex-col gap-2 rounded-sm bg-panel p-3 elevation-overlay ring-1 ring-control/40 outline-none"
     >
       <div className="flex items-center gap-2">
         <EditorialIcon
