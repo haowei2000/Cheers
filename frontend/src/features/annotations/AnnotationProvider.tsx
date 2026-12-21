@@ -52,6 +52,7 @@ export function AnnotationProvider({
   onReveal,
   onCompose,
   onOpenChange,
+  open: controlledOpen,
   externalHost = false,
   children,
 }: {
@@ -62,6 +63,8 @@ export function AnnotationProvider({
   onReveal: (item: SavedAnnotation) => void | Promise<void>;
   onCompose: (text: string, item: SavedAnnotation) => void;
   onOpenChange?: (open: boolean) => void;
+  /** Optional controlled open state used when restoring saved panel layouts. */
+  open?: boolean;
   /** When true, the caller mounts `<AnnotationsWindow />` inside PanelWorkspace. */
   externalHost?: boolean;
   children: ReactNode;
@@ -69,6 +72,22 @@ export function AnnotationProvider({
   const store = useChannelAnnotations(channelId);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [collapsed, setCollapsed] = useState(false);
+  const prevControlledOpenRef = useRef<boolean | undefined>(controlledOpen);
+  useEffect(() => {
+    if (controlledOpen === undefined) return;
+    if (prevControlledOpenRef.current === controlledOpen) return;
+    prevControlledOpenRef.current = controlledOpen;
+    if (controlledOpen && !selection) {
+      setSelection({});
+      setScope("all");
+      setMode("browse");
+      setError(null);
+      setCollapsed(false);
+    } else if (!controlledOpen && selection) {
+      setSelection(null);
+      setRevealed(null);
+    }
+  }, [controlledOpen, selection]);
   useEffect(() => {
     onOpenChange?.(Boolean(selection));
   }, [onOpenChange, selection]);

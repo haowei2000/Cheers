@@ -1778,6 +1778,7 @@ export function ChannelView({
   return (
     <AnnotationProvider key={channel.channel_id} channelId={channel.channel_id} userId={user?.user_id} canWrite={channel.my_role !== "readonly"} canManage={channel.my_role === "owner" || channel.my_role === "admin"}
       externalHost
+      open={annotationsOpen}
       onOpenChange={setAnnotationsOpen}
       onCompose={(_text, item) => {
         const target = item.target;

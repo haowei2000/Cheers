@@ -72,12 +72,14 @@ export function FleetHosts({
             {myHosts.map((host) => {
               const activeBindings = host.bindings.filter((b) => b.status === "active").length;
               const rootsCount = Array.isArray(host.allowed_roots) ? host.allowed_roots.length : 0;
+              const rootsLabel =
+                rootsCount > 0 ? `${rootsCount} root${rootsCount === 1 ? "" : "s"}` : "roots pending";
               return (
                 <OperationsItem
                   key={host.host_id}
                   leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
                   title={host.device_name}
-                  subtitle={`${host.uri} · ${rootsCount} root${rootsCount === 1 ? "" : "s"} · ${host.bindings.length} bound (${activeBindings} active)`}
+                  subtitle={`${host.uri} · ${rootsLabel} · ${host.bindings.length} bound (${activeBindings} active)`}
                   metadata={
                     <div className="flex items-center gap-2">
                       <Badge tone={hostTone(host.status)} indicator>
