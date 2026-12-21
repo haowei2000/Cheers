@@ -69,7 +69,11 @@ interface ActivityStackTopologyProps {
   ownerOptions?: { value: string; label: string; leading?: ReactNode }[];
   creatingStack: boolean;
   onCloseCreateStack: () => void;
-  onCreateStack: (input: { type_key: string; title: string }) => Promise<void>;
+  onCreateStack: (input: {
+    type_key: string;
+    title: string;
+    meta?: Record<string, unknown>;
+  }) => Promise<void>;
   onUpdateStack: (
     stackId: string,
     input: {
@@ -220,6 +224,8 @@ export function ActivityStackTopology({
 
   const [newStackType, setNewStackType] = useState("development");
   const [newStackTitle, setNewStackTitle] = useState("");
+  const [newStackParentId, setNewStackParentId] = useState("");
+  const [creatingChildOf, setCreatingChildOf] = useState<string | null>(null);
 
   const [stepKind, setStepKind] = useState("note");
   const [stepTarget, setStepTarget] = useState("");
@@ -437,6 +443,37 @@ export function ActivityStackTopology({
                   ]
                 : []),
               {
+                id: "add-child-stack",
+                label: "Add child",
+                icon: <Plus className="h-4 w-4" />,
+                group: "primary",
+                run: () => {
+                  setNewStackTitle("");
+                  setNewStackParentId(stack.id);
+                  setCreatingChildOf(stack.id);
+                },
+              },
+              {
+                id: "toggle-group-stack",
+                label: stack.meta?.is_group === true ? "Remove group" : "Make group",
+                icon: <Layers className="h-4 w-4" />,
+                group: "secondary",
+                run: () => {
+                  const nextIsGroup = stack.meta?.is_group !== true;
+                  void runBusy(() =>
+                    onUpdateStack(stack.id, {
+                      meta_patch: {
+                        is_group: nextIsGroup,
+                        ...(nextIsGroup && typeof stack.meta?.h !== "number"
+                          ? { w: 260, h: 160 }
+                          : {}),
+                      },
+                      expected_revision: stack.revision,
+                    }),
+                  );
+                },
+              },
+              {
                 id: "copy-stack-link",
                 label: "Copy link",
                 icon: <Link2 className="h-4 w-4" />,
@@ -501,8 +538,15 @@ export function ActivityStackTopology({
         }}
       />
 
-      {creatingStack && (
-        <Dialog title="New Activity Stack" onClose={onCloseCreateStack}>
+      {(creatingStack || creatingChildOf !== null) && (
+        <Dialog
+          title={creatingChildOf ? "New Child Stack" : "New Activity Stack"}
+          onClose={() => {
+            setCreatingChildOf(null);
+            setNewStackParentId("");
+            onCloseCreateStack();
+          }}
+        >
           <div className="space-y-4">
             <Field label="Type">
               <DropdownSelect
@@ -523,8 +567,43 @@ export function ActivityStackTopology({
                 placeholder="e.g. Auth v2 Rollout"
               />
             </Field>
+            <Field label="Parent">
+              {(() => {
+                const parentOptions: { value: string; label: string; leading?: ReactNode }[] = [
+                  { value: "", label: "None (top-level)" },
+                  ...stackPool.map((s) => ({
+                    value: s.id,
+                    label: s.title,
+                    leading: <Layers className="h-3.5 w-3.5 text-content-muted" />,
+                  })),
+                ];
+                const selectedParent = parentOptions.find((o) => o.value === newStackParentId);
+                return (
+                  <DropdownSelect
+                    controlWidth="fill"
+                    controlSize="regular"
+                    ariaLabel="Parent stack"
+                    leading={selectedParent?.leading}
+                    label={selectedParent?.label ?? "None (top-level)"}
+                    value={newStackParentId}
+                    onSelect={setNewStackParentId}
+                    options={parentOptions}
+                  />
+                );
+              })()}
+            </Field>
             <div className="flex justify-end gap-2">
-              <UiButton type="button" action="cancel" variant="ghost" disabled={busy} onClick={onCloseCreateStack}>
+              <UiButton
+                type="button"
+                action="cancel"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setCreatingChildOf(null);
+                  setNewStackParentId("");
+                  onCloseCreateStack();
+                }}
+              >
                 Cancel
               </UiButton>
               <UiButton
@@ -534,10 +613,16 @@ export function ActivityStackTopology({
                 disabled={busy || !newStackTitle.trim()}
                 onClick={async () => {
                   const ok = await runBusy(() =>
-                    onCreateStack({ type_key: newStackType, title: newStackTitle.trim() }),
+                    onCreateStack({
+                      type_key: newStackType,
+                      title: newStackTitle.trim(),
+                      ...(newStackParentId ? { meta: { parent_id: newStackParentId } } : {}),
+                    }),
                   );
                   if (ok) {
                     setNewStackTitle("");
+                    setNewStackParentId("");
+                    setCreatingChildOf(null);
                     onCloseCreateStack();
                   }
                 }}
