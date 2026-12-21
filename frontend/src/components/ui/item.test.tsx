@@ -203,6 +203,8 @@ describe("ItemRow resting foreground", () => {
   it("still marks the selected row with the shared selected surface", () => {
     const markup = renderToStaticMarkup(<OperationsItem title="Password" selected />);
     expect(markup).toContain("bg-selected");
-    expect(markup).toContain("border-l-selected-indicator");
+    expect(markup).toContain("rounded-sm");
+    expect(markup).not.toContain("rounded-none");
+    expect(markup).not.toContain("border-l-selected-indicator");
   });
 });
