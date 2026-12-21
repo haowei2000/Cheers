@@ -94,7 +94,7 @@ const STATUS_OPTIONS = [
 ];
 
 const STEP_KIND_OPTIONS = [
-  { value: "note", label: "Step / Note", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "note", label: "Note", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
   { value: "message", label: "Message", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
   { value: "artifact", label: "Artifact", leading: <FileText className="h-3.5 w-3.5 text-content-muted" /> },
   { value: "trace", label: "Trace", leading: <GitBranch className="h-3.5 w-3.5 text-content-muted" /> },
@@ -414,7 +414,7 @@ export function ActivityStackTopology({
           title={activeStack.title}
           tabs={[
             { id: "overview", label: "Overview" },
-            { id: "steps", label: `Steps (${activeStackSteps.length})` },
+            { id: "steps", label: `Related (${activeStackSteps.length})` },
             { id: "meta", label: "Metadata" },
           ]}
           selectedTab={stackTab}
@@ -618,7 +618,7 @@ export function ActivityStackTopology({
           {stackTab === "steps" && (
             <div className="space-y-3">
               {activeStackSteps.length === 0 ? (
-                <p className="text-compact text-content-muted">No steps recorded yet.</p>
+                <p className="text-compact text-content-muted">No related items yet.</p>
               ) : (
                 <ItemList presentationLevel="minimal" controlSize="compact">
                   {activeStackSteps.map((step, idx) => (
@@ -636,7 +636,7 @@ export function ActivityStackTopology({
                             {step.node_kind}
                           </Badge>
                           <IconButton
-                            label="Remove step"
+                            label="Remove related item"
                             controlSize="compact"
                             disabled={busy}
                             onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
@@ -654,7 +654,7 @@ export function ActivityStackTopology({
                 <DropdownSelect
                   controlSize="compact"
                   controlWidth="content"
-                  ariaLabel="Step kind"
+                  ariaLabel="Related kind"
                   label={STEP_KIND_OPTIONS.find((o) => o.value === stepKind)?.label ?? stepKind}
                   value={stepKind}
                   onSelect={setStepKind}
@@ -672,7 +672,7 @@ export function ActivityStackTopology({
                   controlSize="compact"
                   value={stepTitle}
                   onChange={(e) => setStepTitle(e.target.value)}
-                  placeholder="Step label"
+                  placeholder="Label"
                   className="min-w-28 flex-1"
                 />
                 <UiButton
@@ -682,7 +682,7 @@ export function ActivityStackTopology({
                   controlSize="compact"
                   disabled={busy || (!stepTarget.trim() && !stepTitle.trim())}
                   onClick={async () => {
-                    const target = stepTarget.trim() || `step-${Date.now()}`;
+                    const target = stepTarget.trim() || `item-${Date.now()}`;
                     const ok = await runBusy(() =>
                       onAttachNode(activeStack.id, {
                         node_kind: stepKind,
@@ -697,7 +697,7 @@ export function ActivityStackTopology({
                   }}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Add Step
+                  Add Related
                 </UiButton>
               </div>
             </div>
@@ -709,7 +709,8 @@ export function ActivityStackTopology({
                 new Set([
                   "status",
                   "content",
-                  "datetime",
+                  "created_at",
+                  "due_date",
                   ...(typeMap.get(activeStack.type_key)?.recommended_meta_keys ?? [
                     "owner",
                     "priority",
@@ -722,7 +723,9 @@ export function ActivityStackTopology({
                 const rawExisting =
                   key === "status"
                     ? activeStack.status
-                    : activeStack.meta?.[key];
+                    : key === "created_at"
+                      ? (activeStack.meta?.created_at ?? activeStack.created_at)
+                      : activeStack.meta?.[key];
                 const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
                 if (key === "status") {
                   return (
