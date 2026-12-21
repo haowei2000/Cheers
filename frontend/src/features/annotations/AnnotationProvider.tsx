@@ -274,7 +274,7 @@ export function AnnotationProvider({
               },
               {
                 id: "refresh-annotations",
-                label: "Refresh annotations",
+                label: "Refresh",
                 priority: "secondary",
                 onSelect: () => void store.refetch(),
               },

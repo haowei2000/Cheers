@@ -115,8 +115,8 @@ function DiscussionTopicRow({
   const contextSurface = useContextSurface({
     surfaceRef,
     actions: () => [
-      { id: "open", label: "Open discussion", icon: <MessageCircle className="h-4 w-4" />, run: onOpen },
-      { id: "copy", label: "Copy topic text", icon: <Copy className="h-4 w-4" />, run: () => navigator.clipboard.writeText(topic.root.content ?? "") },
+      { id: "open", label: "Open", icon: <MessageCircle className="h-4 w-4" />, run: onOpen },
+      { id: "copy", label: "Copy", icon: <Copy className="h-4 w-4" />, run: () => navigator.clipboard.writeText(topic.root.content ?? "") },
     ],
   });
   return (

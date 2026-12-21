@@ -353,7 +353,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       return [
         {
           id: "add-context",
-          label: isPinned ? "Already pinned" : "Add file to context",
+          label: isPinned ? "Already pinned" : "Add to context",
           icon: <AddContextIcon className="h-4 w-4" />,
           disabled: isPinned,
           group: "primary",
@@ -367,14 +367,14 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         },
         {
           id: "pin",
-          label: isPinned ? "Unpin from bot prompt" : "Pin to bot prompt",
+          label: isPinned ? "Unpin from prompt" : "Pin to prompt",
           icon: isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
           group: "primary",
           run: () => togglePin(selected),
         },
         {
           id: "annotate-file",
-          label: "Annotate file",
+          label: "Annotate",
           icon: <AnnotationIcon className="h-4 w-4" />,
           group: "primary",
           run: () => {
@@ -395,7 +395,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
           ? [
               {
                 id: "preview",
-                label: "Open preview",
+                label: "Preview",
                 icon: <Eye className="h-4 w-4" />,
                 group: "secondary" as const,
                 run: () => showRaw(selected, false),
@@ -847,31 +847,6 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                       }}
                     />
                   )}
-                  <FloatingPanelActionPortal
-                    action={{
-                      id: "annotations",
-                      label: annotations.notes.length === 0
-                        ? (selected ? `Notes on ${selected}` : "Annotations")
-                        : `${annotations.notes.length} note${annotations.notes.length > 1 ? "s" : ""} on ${selected}`,
-                      priority: "primary",
-                      icon: AnnotationIcon,
-                      control: (
-                        <AnnotationsButton
-                          notes={annotations.notes}
-                          allNotes={annotations.doc.notes}
-                          currentPath={selected ?? undefined}
-                          text={session.parsedText}
-                          onSelectAnnotation={setActiveAnnotationId}
-                          onReveal={onRevealNote}
-                          onSelectFile={(path) => {
-                            setSelected(path);
-                            showRaw(path, true);
-                          }}
-                        />
-                      ),
-                    }}
-                    active={Boolean(selected || annotations.doc.notes.length > 0)}
-                  />
                   <FloatingPanelActionPortal
                     action={{
                       id: "save-file",

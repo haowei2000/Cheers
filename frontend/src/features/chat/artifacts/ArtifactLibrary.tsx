@@ -260,7 +260,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       actions: [
         {
           id: "refresh",
-          label: "Refresh artifacts",
+          label: "Refresh",
           priority: "secondary",
           icon: RefreshCw,
           disabled: hasEdits,
@@ -268,7 +268,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
         },
         {
           id: "new-canvas",
-          label: "New canvas",
+          label: "New artifact",
           priority: "primary",
           icon: Plus,
           disabled: naming,

@@ -218,11 +218,11 @@ export function FileTile({ file, channelId }: { file: FileInfo; channelId?: stri
   const contextSurface = useContextSurface({
     surfaceRef,
     actions: () => durable ? [
-      { id: "preview", label: "Open preview", icon: <Eye className="h-4 w-4" />, run: () => setOpen(true) },
+      { id: "preview", label: "Preview", icon: <Eye className="h-4 w-4" />, run: () => setOpen(true) },
       { id: "download", label: "Download", icon: <Download className="h-4 w-4" />, run: () => downloadFile(file) },
       ...(channelId ? [{
         id: "context",
-        label: "Add file to context",
+        label: "Add to context",
         icon: <AddContextIcon className="h-4 w-4" />,
         group: "secondary" as const,
         run: () => addContext(channelId, {

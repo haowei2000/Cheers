@@ -834,7 +834,7 @@ function RegularMessageItem({
     }
     const next: ContextAction[] = [
       { id: "reply", label: "Reply", icon: <MessageCircleMore className="h-4 w-4" />, restoreFocus: false, run: () => actions.onReply(message) },
-      { id: "copy", label: "Copy message", icon: <Copy className="h-4 w-4" />, run: () => copyMessage(message) },
+      { id: "copy", label: "Copy", icon: <Copy className="h-4 w-4" />, run: () => copyMessage(message) },
       { id: "forward", label: "Forward", icon: <Forward className="h-4 w-4" />, run: () => actions.onForward(message) },
       { id: "select", label: "Select message", icon: <CheckSquare className="h-4 w-4" />, run: () => actions.onToggleSelect(message) },
     ];
@@ -849,7 +849,7 @@ function RegularMessageItem({
     if (channelId && contextRef) {
       next.push({
         id: "add-context",
-        label: "Add message to context",
+        label: "Add to context",
         icon: <AddContextIcon className="h-4 w-4" />,
         group: "secondary",
         run: () => useContextPickStore.getState().add(channelId, contextRef),
