@@ -10,6 +10,7 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { EditorialIcon } from "@/components/icons";
 import { ControlTrigger } from "@/components/ui/control-trigger";
+import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -141,23 +142,30 @@ export function AnnotationProvider({
         .includes(needle),
   );
   const editor = (item?: SavedAnnotation) => (
-    <div className="space-y-2 p-3">
-      <span id="annotation-note-label" className="block text-regular text-content-secondary">
-        {item
-          ? `Edit: ${item.label}`
-          : `Note on ${selection?.label ?? "selected object"}`}
-      </span>
+    <div className="space-y-2 px-3 pb-3 pt-2">
+      {!item && (
+        <span id="annotation-note-label" className="block font-utility text-compact text-content-secondary">
+          Note on {selection?.label ?? "selected object"}
+        </span>
+      )}
       <Textarea
         id="annotation-note"
-        aria-labelledby="annotation-note-label"
+        aria-labelledby={!item ? "annotation-note-label" : undefined}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        rows={4}
+        rows={3}
+        autoFocus
         disabled={store.pending}
         maxLength={16384}
-        aria-label="Annotation note"
+        aria-label={item ? `Edit ${item.label}` : "Annotation note"}
         controlSize="regular"
         onKeyDown={(e) => {
+          if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            if (draft.trim() && draft !== (item?.note ?? "")) setDiscard("cancel");
+            else setMode("browse");
+            return;
+          }
           if (
             e.key === "Enter" &&
             (e.metaKey || e.ctrlKey) &&
@@ -168,23 +176,18 @@ export function AnnotationProvider({
           }
         }}
       />
-      <div className="flex justify-end gap-2">
-        <ActionButton
-          action="cancel"
-          context="inlineEdit"
-          accessibleLabel="Cancel annotation edit"
-          disabled={store.pending}
-          onClick={() => {
-            if (draft.trim()) setDiscard("cancel");
+      <div className="flex justify-end">
+        <InlineEditActions
+          label={item ? item.label : "annotation"}
+          editing
+          saving={store.pending}
+          disabled={!draft.trim()}
+          onEdit={() => {}}
+          onCancel={() => {
+            if (draft.trim() && draft !== (item?.note ?? "")) setDiscard("cancel");
             else setMode("browse");
           }}
-        />
-        <ActionButton
-          action="save"
-          context="inlineEdit"
-          accessibleLabel="Save annotation"
-          disabled={store.pending || !draft.trim()}
-          onClick={() => submit(item)}
+          onSave={() => submit(item)}
         />
       </div>
     </div>
