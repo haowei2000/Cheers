@@ -647,56 +647,61 @@ export function ActivityStackTopology({
                     const isPreset = ICON_PRESET_OPTIONS.some((o) => o.value === currentIcon);
                     const TypeDefaultIcon =
                       stackTypeIcon(typeMap.get(activeStack.type_key)?.icon) ?? Layers;
+                    const presetOpt = ICON_PRESET_OPTIONS.find((o) => o.value === currentIcon);
+                    const dropdownOptions = [
+                      {
+                        value: "",
+                        label: "Default",
+                        leading: <TypeDefaultIcon className="h-3.5 w-3.5 text-content-muted" />,
+                      },
+                      ...ICON_PRESET_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        return {
+                          value: opt.value,
+                          label: opt.label,
+                          leading: <Icon className="h-3.5 w-3.5 text-content-muted" />,
+                        };
+                      }),
+                    ];
+                    const activeLeading = presetOpt ? (
+                      <presetOpt.icon className="h-3.5 w-3.5 text-content-primary" />
+                    ) : currentIcon ? (
+                      <span className="text-compact leading-none">{currentIcon}</span>
+                    ) : (
+                      <TypeDefaultIcon className="h-3.5 w-3.5 text-content-primary" />
+                    );
                     return (
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Preset icons">
-                          <IconButton
-                            label="Use type default icon"
-                            controlSize="compact"
-                            disabled={busy}
-                            selected={!currentIcon}
-                            onClick={() => {
-                              setIconDraft(null);
-                              void runBusy(() =>
-                                onUpdateStack(activeStack.id, {
-                                  meta_patch: { icon: null },
-                                  expected_revision: activeStack.revision,
-                                }),
-                              );
-                            }}
-                          >
-                            <TypeDefaultIcon className="h-3.5 w-3.5" />
-                          </IconButton>
-                          {ICON_PRESET_OPTIONS.map((opt) => {
-                            const Icon = opt.icon;
-                            const active = currentIcon === opt.value;
-                            return (
-                              <IconButton
-                                key={opt.value}
-                                label={opt.label}
-                                controlSize="compact"
-                                disabled={busy}
-                                selected={active}
-                                onClick={() => {
-                                  setIconDraft(null);
-                                  void runBusy(() =>
-                                    onUpdateStack(activeStack.id, {
-                                      meta_patch: { icon: opt.value },
-                                      expected_revision: activeStack.revision,
-                                    }),
-                                  );
-                                }}
-                              >
-                                <Icon className="h-3.5 w-3.5" />
-                              </IconButton>
+                      <div className="flex items-center gap-2">
+                        <DropdownSelect
+                          content="icon"
+                          controlSize="compact"
+                          ariaLabel={
+                            presetOpt
+                              ? `Icon: ${presetOpt.label}`
+                              : currentIcon
+                                ? `Icon: ${currentIcon}`
+                                : "Icon: Default"
+                          }
+                          leading={activeLeading}
+                          label={presetOpt?.label ?? "Default"}
+                          value={isPreset ? currentIcon : ""}
+                          onSelect={async (icon) => {
+                            setIconDraft(null);
+                            await runBusy(() =>
+                              onUpdateStack(activeStack.id, {
+                                meta_patch: { icon: icon || null },
+                                expected_revision: activeStack.revision,
+                              }),
                             );
-                          })}
-                        </div>
+                          }}
+                          options={dropdownOptions}
+                        />
                         <Input
                           controlSize="compact"
                           value={iconDraft ?? (isPreset ? "" : currentIcon)}
-                          placeholder="Or type custom emoji…"
+                          placeholder="Emoji"
                           aria-label="Custom emoji icon"
+                          className="min-w-0 flex-1"
                           onChange={(e) => setIconDraft(e.target.value)}
                           onBlur={async () => {
                             if (iconDraft === null) return;
