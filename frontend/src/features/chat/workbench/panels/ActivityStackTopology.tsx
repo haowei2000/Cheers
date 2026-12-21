@@ -154,17 +154,19 @@ const SHAPE_OPTIONS: { value: TopologyNodeShape; label: string; leading: ReactNo
   { value: "outline", label: "Outline", leading: <Square className="h-3.5 w-3.5 text-content-muted" /> },
 ];
 
-const ICON_PRESET_OPTIONS = [
-  { value: "", label: "Type default" },
-  { value: "clipboard-list", label: "Clipboard" },
-  { value: "code-2", label: "Code" },
-  { value: "message-square", label: "Discussion" },
-  { value: "shield-check", label: "Review" },
-  { value: "alert-triangle", label: "Incident" },
-  { value: "bug", label: "Bug" },
-  { value: "rocket", label: "Release" },
-  { value: "sparkles", label: "Feature" },
-  { value: "wrench", label: "Ops" },
+const ICON_PRESET_OPTIONS: { value: string; label: string; icon: LucideIcon }[] = [
+  { value: "clipboard-list", label: "Clipboard", icon: ClipboardList },
+  { value: "code-2", label: "Code", icon: Code2 },
+  { value: "message-square", label: "Discussion", icon: MessageSquare },
+  { value: "shield-check", label: "Review", icon: ShieldCheck },
+  { value: "alert-triangle", label: "Incident", icon: AlertTriangle },
+  { value: "layers", label: "Layers", icon: Layers },
+  { value: "sparkles", label: "Feature", icon: Sparkles },
+  { value: "git-branch", label: "Branch", icon: GitBranch },
+  { value: "bug", label: "Bug", icon: Bug },
+  { value: "file-text", label: "Document", icon: FileText },
+  { value: "rocket", label: "Release", icon: Rocket },
+  { value: "wrench", label: "Ops", icon: Wrench },
 ];
 
 function formatMetaValue(val: unknown): string {
@@ -414,6 +416,7 @@ export function ActivityStackTopology({
                 controlWidth="fill"
                 controlSize="regular"
                 ariaLabel="Stack type"
+                leading={stackTypeOptions.find((o) => o.value === newStackType)?.leading}
                 label={typeMap.get(newStackType)?.label ?? newStackType}
                 value={newStackType}
                 onSelect={setNewStackType}
@@ -574,6 +577,7 @@ export function ActivityStackTopology({
                     controlSize="compact"
                     controlWidth="content"
                     ariaLabel="Stack type"
+                    leading={stackTypeOptions.find((o) => o.value === activeStack.type_key)?.leading}
                     label={typeMap.get(activeStack.type_key)?.label ?? activeStack.type_key}
                     value={activeStack.type_key}
                     onSelect={async (type_key) => {
@@ -592,6 +596,7 @@ export function ActivityStackTopology({
                     controlSize="compact"
                     controlWidth="content"
                     ariaLabel="Stack status"
+                    leading={STATUS_OPTIONS.find((o) => o.value === activeStack.status)?.leading}
                     label={activeStack.status}
                     value={activeStack.status}
                     onSelect={async (status) => {
@@ -611,6 +616,10 @@ export function ActivityStackTopology({
                     controlSize="compact"
                     controlWidth="content"
                     ariaLabel="Node shape"
+                    leading={
+                      SHAPE_OPTIONS.find((o) => o.value === activeStack.meta?.shape)?.leading ??
+                      SHAPE_OPTIONS[0].leading
+                    }
                     label={
                       SHAPE_OPTIONS.find((o) => o.value === activeStack.meta?.shape)?.label ??
                       "Badge"
@@ -632,51 +641,78 @@ export function ActivityStackTopology({
                   />
                 </PropertyRow>
                 <PropertyRow label="Icon">
-                  <div className="flex items-center gap-2">
-                    <DropdownSelect
-                      controlSize="compact"
-                      controlWidth="content"
-                      ariaLabel="Preset icon"
-                      label={
-                        ICON_PRESET_OPTIONS.find((o) => o.value === activeStack.meta?.icon)
-                          ?.label ?? "Custom"
-                      }
-                      value={
-                        typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : ""
-                      }
-                      onSelect={async (icon) => {
-                        setIconDraft(null);
-                        await runBusy(() =>
-                          onUpdateStack(activeStack.id, {
-                            meta_patch: { icon: icon || null },
-                            expected_revision: activeStack.revision,
-                          }),
-                        );
-                      }}
-                      options={ICON_PRESET_OPTIONS}
-                    />
-                    <Input
-                      controlSize="compact"
-                      value={
-                        iconDraft ??
-                        (typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : "")
-                      }
-                      placeholder="Emoji / key"
-                      onChange={(e) => setIconDraft(e.target.value)}
-                      onBlur={async () => {
-                        if (iconDraft === null) return;
-                        const next = iconDraft.trim();
-                        const ok = await runBusy(() =>
-                          onUpdateStack(activeStack.id, {
-                            meta_patch: { icon: next || null },
-                            expected_revision: activeStack.revision,
-                          }),
-                        );
-                        if (ok) setIconDraft(null);
-                      }}
-                      className="min-w-0 flex-1"
-                    />
-                  </div>
+                  {(() => {
+                    const currentIcon =
+                      typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : "";
+                    const isPreset = ICON_PRESET_OPTIONS.some((o) => o.value === currentIcon);
+                    const TypeDefaultIcon =
+                      stackTypeIcon(typeMap.get(activeStack.type_key)?.icon) ?? Layers;
+                    return (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Preset icons">
+                          <IconButton
+                            label="Use type default icon"
+                            controlSize="compact"
+                            disabled={busy}
+                            selected={!currentIcon}
+                            onClick={() => {
+                              setIconDraft(null);
+                              void runBusy(() =>
+                                onUpdateStack(activeStack.id, {
+                                  meta_patch: { icon: null },
+                                  expected_revision: activeStack.revision,
+                                }),
+                              );
+                            }}
+                          >
+                            <TypeDefaultIcon className="h-3.5 w-3.5" />
+                          </IconButton>
+                          {ICON_PRESET_OPTIONS.map((opt) => {
+                            const Icon = opt.icon;
+                            const active = currentIcon === opt.value;
+                            return (
+                              <IconButton
+                                key={opt.value}
+                                label={opt.label}
+                                controlSize="compact"
+                                disabled={busy}
+                                selected={active}
+                                onClick={() => {
+                                  setIconDraft(null);
+                                  void runBusy(() =>
+                                    onUpdateStack(activeStack.id, {
+                                      meta_patch: { icon: opt.value },
+                                      expected_revision: activeStack.revision,
+                                    }),
+                                  );
+                                }}
+                              >
+                                <Icon className="h-3.5 w-3.5" />
+                              </IconButton>
+                            );
+                          })}
+                        </div>
+                        <Input
+                          controlSize="compact"
+                          value={iconDraft ?? (isPreset ? "" : currentIcon)}
+                          placeholder="Or type custom emoji…"
+                          aria-label="Custom emoji icon"
+                          onChange={(e) => setIconDraft(e.target.value)}
+                          onBlur={async () => {
+                            if (iconDraft === null) return;
+                            const next = iconDraft.trim();
+                            const ok = await runBusy(() =>
+                              onUpdateStack(activeStack.id, {
+                                meta_patch: { icon: next || null },
+                                expected_revision: activeStack.revision,
+                              }),
+                            );
+                            if (ok) setIconDraft(null);
+                          }}
+                        />
+                      </div>
+                    );
+                  })()}
                 </PropertyRow>
                 <PropertyRow label="Updated">
                   <span className="inline-flex items-center gap-1 text-compact text-content-secondary">
@@ -1079,14 +1115,16 @@ export function ActivityStackTopology({
                       : activeStack.meta?.[key];
                 const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
                 if (key === "status") {
+                  const statusValue = val || activeStack.status;
                   return (
                     <PropertyRow key={key} label={key}>
                       <DropdownSelect
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel="Metadata status"
-                        label={val || activeStack.status}
-                        value={val || activeStack.status}
+                        leading={STATUS_OPTIONS.find((o) => o.value === statusValue)?.leading}
+                        label={statusValue}
+                        value={statusValue}
                         onSelect={async (status) => {
                           await onUpdateStack(activeStack.id, {
                             status,
@@ -1106,6 +1144,7 @@ export function ActivityStackTopology({
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel="Metadata priority"
+                        leading={PRIORITY_OPTIONS.find((o) => o.value === val)?.leading}
                         label={val || "Select priority"}
                         value={val}
                         onSelect={async (priority) => {
@@ -1126,6 +1165,7 @@ export function ActivityStackTopology({
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel="Metadata severity"
+                        leading={SEVERITY_OPTIONS.find((o) => o.value === val)?.leading}
                         label={val || "Select severity"}
                         value={val}
                         onSelect={async (severity) => {
@@ -1146,6 +1186,7 @@ export function ActivityStackTopology({
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel={`Metadata ${key}`}
+                        leading={ownerOptions.find((o) => o.value === val)?.leading}
                         label={val || `Select ${key}`}
                         value={val}
                         onSelect={async (nextVal) => {
