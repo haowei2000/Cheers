@@ -390,28 +390,42 @@ export function AnnotationProvider({
                           </div>
                         </div>
                       ) : (
-                        <div className="p-3 space-y-3">
+                        <div className="space-y-3 border-b border-control/40 px-3 pb-3 pt-2">
                           <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular text-content-primary">
                             {item.note}
                           </p>
-                          <p className="text-compact text-content-muted">
+                          <p className="font-utility text-compact text-content-muted">
                             {item.author_id === userId
                               ? "You"
                               : item.author_id
                                 ? "Channel member"
                                 : "Author unavailable"}{" "}
-                            · {new Date(item.created_at).toLocaleDateString()}
+                            · {new Date(item.created_at).toLocaleDateString()} ·{" "}
+                            <span className="font-code">
+                              {item.target.kind === "file"
+                                ? item.target.path
+                                : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
+                            </span>
                           </p>
-                          <p className="font-code text-compact break-all text-content-muted">
-                            {item.target.kind === "file"
-                              ? item.target.path
-                              : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            <ActionButton
+                          <div className="flex items-center gap-2">
+                            <Button
+                              action="send"
+                              content="text"
+                              variant="primary"
+                              aria-label="Add annotation and source to message draft"
+                              title="Adds the note and its source to your message draft for review."
+                              onClick={() => {
+                                onCompose(annotationFeedback(item), item);
+                                setSelection(null);
+                              }}
+                            >
+                              Send
+                            </Button>
+                            <Button
                               action="open"
-                              context="settings"
-                              accessibleLabel="Locate annotation source"
+                              content="text"
+                              variant="secondary"
+                              aria-label="Locate annotation source"
                               onClick={() => {
                                 setRevealed({ ...item });
                                 setSelection(null);
@@ -422,20 +436,11 @@ export function AnnotationProvider({
                                     : onReveal
                                 )(item);
                               }}
-                            />
-                            <Button
-                              action="send"
-                              aria-label="Add annotation and source to message draft"
-                              title="Send adds the note and its source to your message draft for review."
-                              onClick={() => {
-                                onCompose(annotationFeedback(item), item);
-                                setSelection(null);
-                              }}
                             >
-                              Send
+                              Locate
                             </Button>
                             {editable(item) && (
-                              <>
+                              <div className="ml-auto flex items-center gap-1">
                                 <ActionButton
                                   action="edit"
                                   context="inlineEdit"
@@ -451,10 +456,9 @@ export function AnnotationProvider({
                                   accessibleLabel="Delete annotation"
                                   onClick={() => setMode("delete")}
                                 />
-                              </>
+                              </div>
                             )}
                           </div>
-
                         </div>
                       ))}
                   </ItemGroup>
