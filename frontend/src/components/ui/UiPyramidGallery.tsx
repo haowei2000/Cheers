@@ -43,6 +43,7 @@ import { FloatingPanel } from "./floating-panel";
 import { HelpLabel } from "./help-text";
 import { IconButton } from "./icon-button";
 import { InlineEditActions } from "./inline-edit-actions";
+import { InlineEditableText } from "./inline-editable-text";
 import { InlineReference } from "./inline-reference";
 import { Input } from "./input";
 import { EntityItem, ItemList, NavigationItem } from "./item";
@@ -578,6 +579,16 @@ export function UiPyramidGallery() {
                     },
                   ]}
                 />
+                <div className="rounded-sm bg-panel p-4 space-y-2">
+                  <p className="font-utility text-compact text-content-muted">
+                    InlineEditableText (hover &amp; click to edit · Esc to cancel · ⌘/Ctrl+Enter to save)
+                  </p>
+                  <InlineEditableText
+                    value="Keep metadata visually distinct with avatars and file icons."
+                    label="sample note"
+                    onSave={() => {}}
+                  />
+                </div>
                 <div className="flex flex-col gap-6 rounded-sm bg-panel p-4 sm:flex-row">
                   <SectionNav
                     ariaLabel="Pattern nav"
