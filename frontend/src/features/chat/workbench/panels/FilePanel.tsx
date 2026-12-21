@@ -57,7 +57,7 @@ import { RendererHost } from "../renderers/RendererHost";
 import { isComposing } from "@/lib/ime";
 import { cn } from "@/lib/cn";
 import { FileTreeItem } from "@/components/ui/item";
-import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
+import { pointRect, useContextActions, useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 
 // Click-gated: the CodeMirror editor (its own chunk, incl. md/json language packs) only
 // downloads when a user actually opens Raw mode — keeps it off the chat critical path, like
@@ -273,6 +273,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
     }
   }, [annotationSurface?.revealed, selected, annotations.doc, session.parsedText, session.version, session.status, showRaw]);
 
+  const { open: openContextMenu } = useContextActions();
   const fileSurfaceRef = useRef<HTMLDivElement>(null);
   const fileContextActions = useContextSurface({
     surfaceRef: fileSurfaceRef,
@@ -850,6 +851,87 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                       notes={annotations.notes}
                       activeAnnotationId={activeAnnotationId}
                       onSelectAnnotation={setActiveAnnotationId}
+                      onContextMenu={({ selectedText, fromLine, toLine, clientX, clientY }) => {
+                        if (!selected) return false;
+                        const isPinned = pinned.includes(selected);
+                        const menuActions: ContextAction[] = [];
+                        if (selectedText) {
+                          menuActions.push({
+                            id: "copy-selection",
+                            label: "Copy selection",
+                            icon: <Copy className="h-4 w-4" />,
+                            group: "primary",
+                            run: () => navigator.clipboard.writeText(selectedText),
+                          });
+                          if (!isPinned) {
+                            menuActions.push({
+                              id: "add-lines",
+                              label: "Add selection to context",
+                              icon: <AddContextIcon className="h-4 w-4" />,
+                              group: "primary",
+                              run: () => {
+                                addContext(ctx.channelId, rangedFileContextItem(selected, fromLine, toLine));
+                                setStatus(`Added ${basename(selected)}:${fromLine}-${toLine} to context`);
+                              },
+                            });
+                          }
+                        }
+                        menuActions.push(
+                          {
+                            id: "preview",
+                            label: "Open preview",
+                            icon: <Eye className="h-4 w-4" />,
+                            group: "secondary",
+                            run: () => showRaw(selected, false),
+                          },
+                          {
+                            id: "add-context",
+                            label: isPinned ? "Already pinned" : "Add file to context",
+                            icon: <AddContextIcon className="h-4 w-4" />,
+                            disabled: isPinned,
+                            group: "secondary",
+                            run: () => addContext(ctx.channelId, {
+                              id: ctx.artifactId && selected === ctx.openTarget ? `artifact:${ctx.artifactId}` : `file:${selected}`,
+                              verb: ctx.artifactId && selected === ctx.openTarget ? "channel.artifacts.read" : "fs.read",
+                              params: ctx.artifactId && selected === ctx.openTarget ? { artifact_id: ctx.artifactId } : { path: selected },
+                              label: basename(selected),
+                              kind: "file",
+                            }),
+                          },
+                          {
+                            id: "pin",
+                            label: isPinned ? "Unpin from bot prompt" : "Pin to bot prompt",
+                            icon: isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
+                            group: "secondary",
+                            run: () => togglePin(selected),
+                          },
+                          {
+                            id: "copy-link",
+                            label: "Copy link",
+                            icon: <LinkIcon className="h-4 w-4" />,
+                            group: "secondary",
+                            run: () => {
+                              const uri = formatLocator(ctx.artifactId && selected === ctx.openTarget
+                                ? { kind: "artifact", artifactId: ctx.artifactId } : { kind: "desk", path: selected });
+                              void navigator.clipboard?.writeText(uri);
+                              setStatus(`Copied ${uri}`);
+                            },
+                          },
+                          {
+                            id: "download",
+                            label: "Download",
+                            icon: <Download className="h-4 w-4" />,
+                            group: "secondary",
+                            run: () => downloadText(selected, session.text),
+                          },
+                        );
+                        openContextMenu({
+                          actions: menuActions,
+                          anchor: pointRect(clientX, clientY),
+                          source: "pointer",
+                        });
+                        return true;
+                      }}
                       className="flex-1 min-h-0 overflow-hidden"
                     />
                   </Suspense>

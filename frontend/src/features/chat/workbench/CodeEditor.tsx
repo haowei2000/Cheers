@@ -243,6 +243,14 @@ function createAnnotationExtensions(
   return [gutterExt, lineHighlightExt];
 }
 
+export interface CodeEditorContextMenuInfo {
+  selectedText: string;
+  fromLine: number;
+  toLine: number;
+  clientX: number;
+  clientY: number;
+}
+
 function isProsePath(path: string): boolean {
   return /\.(md|markdown|mdx|txt)$/i.test(path.trim());
 }
@@ -253,7 +261,8 @@ function baseExtensions(
   dark: boolean,
   notes?: readonly WorkbenchAnnotation[],
   activeAnnotationId?: string | null,
-  onSelectAnnotation?: (id: string) => void
+  onSelectAnnotation?: (id: string) => void,
+  onContextMenu?: (info: CodeEditorContextMenuInfo) => boolean
 ): Extension[] {
   const showLineNumbers = !isProsePath(path);
   return [
@@ -278,6 +287,35 @@ function baseExtensions(
       if (u.transactions.some((tr) => tr.annotation(syncAnnotation))) return;
       onChange(u.state.doc.toString());
     }),
+    EditorView.domEventHandlers({
+      mousedown(event, view) {
+        // Keep CodeMirror's active selection intact on right-click (especially Safari/macOS).
+        if (event.button === 2 && !view.state.selection.main.empty) {
+          event.preventDefault();
+        }
+        return false;
+      },
+      contextmenu(event, view) {
+        if (!onContextMenu) return false;
+        const main = view.state.selection.main;
+        const selectedText = main.empty ? "" : view.state.sliceDoc(main.from, main.to);
+        const fromLine = view.state.doc.lineAt(main.from).number;
+        const toLine = view.state.doc.lineAt(main.to).number;
+        const handled = onContextMenu({
+          selectedText,
+          fromLine,
+          toLine,
+          clientX: event.clientX,
+          clientY: event.clientY,
+        });
+        if (handled) {
+          event.preventDefault();
+          event.stopPropagation();
+          return true;
+        }
+        return false;
+      },
+    }),
   ];
 }
 
@@ -293,6 +331,8 @@ interface CodeEditorProps {
   notes?: readonly WorkbenchAnnotation[];
   activeAnnotationId?: string | null;
   onSelectAnnotation?: (id: string) => void;
+  /** Optional custom right-click menu handler receiving CodeMirror's exact selection. */
+  onContextMenu?: (info: CodeEditorContextMenuInfo) => boolean;
 }
 
 // Uncontrolled-with-sync: CodeMirror owns the document, we push external changes in only
@@ -309,6 +349,7 @@ export function CodeEditor({
   notes,
   activeAnnotationId,
   onSelectAnnotation,
+  onContextMenu,
 }: CodeEditorProps) {
   const { resolvedTheme } = useTheme();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -317,6 +358,8 @@ export function CodeEditor({
   // and recreated on every render), yet always dispatches to the current onChange.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const onContextMenuRef = useRef(onContextMenu);
+  onContextMenuRef.current = onContextMenu;
   const pathRef = useRef(path);
 
   // Build the view once on mount.
@@ -331,7 +374,8 @@ export function CodeEditor({
           resolvedTheme === "dark",
           notes,
           activeAnnotationId,
-          onSelectAnnotation
+          onSelectAnnotation,
+          (info) => onContextMenuRef.current?.(info) ?? false
         ),
       }),
       parent: hostRef.current,
