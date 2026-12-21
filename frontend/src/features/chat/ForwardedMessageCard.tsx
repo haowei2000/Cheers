@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { CorrespondenceQuote, type CorrespondenceQuoteItem } from "@/components/ui/correspondence-quote";
 
@@ -125,6 +125,7 @@ function fmtShortTime(iso?: string): string {
 
 export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload }) {
   const navigate = useNavigate();
+  const { workspaceId } = useParams<{ workspaceId?: string }>();
 
   const sourceLabel =
     payload.source_channel_type === "dm"
@@ -135,9 +136,19 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
 
   function jumpToSource(msgId?: string) {
     if (!payload.source_channel_id) return;
-    const params = new URLSearchParams({ channel: payload.source_channel_id });
-    if (msgId && !msgId.startsWith("legacy-")) params.set("msg", msgId);
-    navigate(`/chat?${params.toString()}`);
+    if (msgId && !msgId.startsWith("legacy-")) {
+      const target = document.querySelector<HTMLElement>(
+        `[data-msg-id="${CSS.escape(msgId)}"]`,
+      );
+      if (target) {
+        target.scrollIntoView({ block: "center", behavior: "smooth" });
+        return;
+      }
+    }
+    const targetPath = workspaceId
+      ? `/chat/${workspaceId}/${payload.source_channel_id}`
+      : `/chat`;
+    navigate(targetPath);
   }
 
   const quoteItems: CorrespondenceQuoteItem[] = payload.items.map((item) => ({
