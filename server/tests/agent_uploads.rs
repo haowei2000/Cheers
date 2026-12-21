@@ -80,9 +80,12 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(&channel).bind(&bot).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,credential_hash) VALUES($1,$2,'uploads','active',$3)")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'uploads','active',$3 FROM bot_accounts WHERE bot_id = $2")
             .bind(&host).bind(&bot)
             .bind(server::infra::crypto::hash_host_credential(&credential))
+            .execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
+            .bind(Uuid::new_v4().to_string()).bind(&bot).bind(&host)
             .execute(db).await.unwrap();
 
         let metadata: Value = client

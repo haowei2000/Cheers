@@ -4239,9 +4239,10 @@ async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPo
     let first = Uuid::new_v4();
     let second = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO connector_hosts
-         (host_id, bot_id, device_name, credential_hash, credential_prefix, status)
-         VALUES ($1, $2, 'host-a', $3, 'agbi_first', 'active')",
+        "INSERT INTO hosts
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
+         SELECT $1, created_by, 'host-a', $3, 'agbi_first', 'active'
+         FROM bot_accounts WHERE bot_id = $2",
     )
     .bind(first.to_string())
     .bind(bot.to_string())
@@ -4249,26 +4250,22 @@ async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPo
     .execute(&db)
     .await
     .unwrap();
-
-    let duplicate_active = sqlx::query(
-        "INSERT INTO connector_hosts
-         (host_id, bot_id, device_name, credential_hash, credential_prefix, status)
-         VALUES ($1, $2, 'host-b', $3, 'agbi_second', 'active')",
+    sqlx::query(
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, status)
+         VALUES ($1, $2, $3, 'active')",
     )
-    .bind(second.to_string())
+    .bind(Uuid::new_v4().to_string())
     .bind(bot.to_string())
-    .bind("b".repeat(64))
+    .bind(first.to_string())
     .execute(&db)
-    .await;
-    assert!(
-        duplicate_active.is_err(),
-        "database must reject two active hosts"
-    );
+    .await
+    .unwrap();
 
     sqlx::query(
-        "INSERT INTO connector_hosts
-         (host_id, bot_id, device_name, credential_hash, credential_prefix, status)
-         VALUES ($1, $2, 'host-b', $3, 'agbi_second', 'standby')",
+        "INSERT INTO hosts
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
+         SELECT $1, created_by, 'host-b', $3, 'agbi_second', 'active'
+         FROM bot_accounts WHERE bot_id = $2",
     )
     .bind(second.to_string())
     .bind(bot.to_string())
@@ -4276,25 +4273,52 @@ async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPo
     .execute(&db)
     .await
     .unwrap();
+
+    let duplicate_active = sqlx::query(
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, status)
+         VALUES ($1, $2, $3, 'active')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(bot.to_string())
+    .bind(second.to_string())
+    .execute(&db)
+    .await;
+    assert!(
+        duplicate_active.is_err(),
+        "database must reject two active bindings for one bot"
+    );
+
     sqlx::query(
-        "UPDATE connector_hosts SET revoked_at = NOW()
-         WHERE host_id = $1",
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, status)
+         VALUES ($1, $2, $3, 'standby')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(bot.to_string())
+    .bind(second.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE bot_host_bindings SET revoked_at = NOW()
+         WHERE host_id = $1 AND bot_id = $2",
     )
     .bind(second.to_string())
+    .bind(bot.to_string())
     .execute(&db)
     .await
     .unwrap();
     let first_still_active: bool = sqlx::query_scalar(
         "SELECT status = 'active' AND revoked_at IS NULL
-         FROM connector_hosts WHERE host_id = $1",
+         FROM bot_host_bindings WHERE host_id = $1 AND bot_id = $2",
     )
     .bind(first.to_string())
+    .bind(bot.to_string())
     .fetch_one(&db)
     .await
     .unwrap();
     assert!(
         first_still_active,
-        "revoking standby must not alter active host"
+        "revoking standby must not alter active binding"
     );
 }
 

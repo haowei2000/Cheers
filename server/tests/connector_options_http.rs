@@ -93,9 +93,12 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,agent_type,credential_hash) VALUES($1,$2,'Options fixture','active','codex',$3)")
-            .bind(Uuid::new_v4().to_string()).bind(fixture.bot.to_string())
+        let host_id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Options fixture','active',$3 FROM bot_accounts WHERE bot_id = $2")
+            .bind(&host_id).bind(fixture.bot.to_string())
             .bind(server::infra::crypto::hash_host_credential(&fixture.credential)).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,agent_type,status) VALUES($1,$2,$3,'codex','active')")
+            .bind(Uuid::new_v4().to_string()).bind(fixture.bot.to_string()).bind(&host_id).execute(db).await.unwrap();
         fixture
     }
 

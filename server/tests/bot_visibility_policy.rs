@@ -135,9 +135,12 @@ impl Fixture {
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
         let credential = server::infra::crypto::generate_host_credential();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,credential_hash) VALUES($1,$2,'Visibility fixture','active',$3)")
-            .bind(Uuid::new_v4().to_string()).bind(bot.to_string())
+        let host_id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Visibility fixture','active',$3 FROM bot_accounts WHERE bot_id = $2")
+            .bind(&host_id).bind(bot.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential)).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
+            .bind(Uuid::new_v4().to_string()).bind(bot.to_string()).bind(&host_id).execute(db).await.unwrap();
         let card = Uuid::new_v4();
         sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,content_data,channel_seq) VALUES($1,$2,'bot',$3,'A private approval','permission',FALSE,$4,1)")
             .bind(card.to_string()).bind(channel.to_string()).bind(bot.to_string())

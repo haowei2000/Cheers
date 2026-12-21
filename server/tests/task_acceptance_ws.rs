@@ -144,9 +144,12 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(self.channel.to_string()).bind(id.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,credential_hash) VALUES($1,$2,'Receipt fixture','active',$3)")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Receipt fixture','active',$3 FROM bot_accounts WHERE bot_id = $2")
             .bind(host.to_string()).bind(id.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential))
+            .execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
+            .bind(Uuid::new_v4().to_string()).bind(id.to_string()).bind(host.to_string())
             .execute(db).await.unwrap();
         Bot {
             id,
@@ -2593,7 +2596,7 @@ async fn the_host_list_shows_how_the_agent_reaches_cheers_mcp(db: PgPool) {
     .await;
     assert_no_task_before_pong(&mut control).await;
     sqlx::query(
-        "UPDATE connector_hosts SET mcp_header_refresh = FALSE,
+        "UPDATE hosts SET mcp_header_refresh = FALSE,
              mcp_header_refresh_agent = 'codex-acp@2.2.2', mcp_header_refresh_at = NOW()
          WHERE host_id = $1",
     )
