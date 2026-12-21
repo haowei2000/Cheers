@@ -2900,10 +2900,6 @@ impl RuntimeContext {
                             "command": self.config.agent.command.clone(),
                             "cwd": effective_cwd,
                             "branch": git_branch,
-                            "workspace": {
-                                "cwd": effective_cwd,
-                                "branch": git_branch,
-                            },
                         })
                     }),
                 acp_capability: None,

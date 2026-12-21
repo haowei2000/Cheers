@@ -188,6 +188,15 @@ fn resolve_frame(resource: &str, params: &Value) -> Result<(String, Value), (Str
                 "a workspace locator cannot carry the browse root, the bot id, or the \
                  channel a workspace read needs — open it from the workspace browser"
             }
+            locator::Unresolvable::ChannelMismatch => {
+                "the locator targets a different channel than the scoped request channel"
+            }
+            locator::Unresolvable::FederatedInstallationUnsupported => {
+                "federated URIs with an explicit installation cannot be resolved locally"
+            }
+            locator::Unresolvable::UnsupportedCanonicalUri => {
+                "this canonical URI kind has no registered read resource handler"
+            }
         };
         resource_error("UNRESOLVABLE_LOCATOR", detail)
     })?;

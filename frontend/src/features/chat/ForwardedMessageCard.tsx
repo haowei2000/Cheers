@@ -13,6 +13,7 @@ export interface ForwardedMessageItem {
 }
 
 export interface ForwardedPayload {
+  source_workspace_id?: string;
   source_channel_id?: string;
   source_channel_name: string;
   source_channel_type?: string;
@@ -26,11 +27,20 @@ export function parseForwardPayload(data: unknown): ForwardedPayload | null {
     return null;
   }
   const items = raw.items.filter(
-    (item): item is ForwardedMessageItem =>
-      Boolean(item && typeof item === "object" && typeof (item as ForwardedMessageItem).msg_id === "string"),
+    (item): item is ForwardedMessageItem => {
+      if (!item || typeof item !== "object") return false;
+      const candidate = item as Record<string, unknown>;
+      return (
+        typeof candidate.msg_id === "string" &&
+        typeof candidate.sender_id === "string" &&
+        typeof candidate.sender_name === "string" &&
+        typeof candidate.content === "string"
+      );
+    },
   );
   if (items.length === 0) return null;
   return {
+    source_workspace_id: typeof raw.source_workspace_id === "string" ? raw.source_workspace_id : undefined,
     source_channel_id: raw.source_channel_id,
     source_channel_name:
       typeof raw.source_channel_name === "string" && raw.source_channel_name.trim()
@@ -112,7 +122,8 @@ export function parseLegacyForwardMarkdown(content: string): ForwardedPayload | 
 }
 
 function summarizeLine(content: string): string {
-  const clean = content.replace(/<#file:[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  const safe = typeof content === "string" ? content : "";
+  const clean = safe.replace(/<#file:[^>]+>/g, "").replace(/\s+/g, " ").trim();
   return clean || "(empty message)";
 }
 
@@ -145,8 +156,9 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
         return;
       }
     }
-    const targetPath = workspaceId
-      ? `/chat/${workspaceId}/${payload.source_channel_id}`
+    const resolvedWorkspaceId = payload.source_workspace_id || workspaceId;
+    const targetPath = resolvedWorkspaceId
+      ? `/chat/${resolvedWorkspaceId}/${payload.source_channel_id}`
       : `/chat`;
     navigate(targetPath);
   }

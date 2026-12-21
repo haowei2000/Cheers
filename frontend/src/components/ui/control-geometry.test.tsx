@@ -111,7 +111,7 @@ describe("shared control geometry", () => {
     );
     expect(markup).toContain('aria-haspopup="listbox"');
     expect(markup).toContain("bg-control/60");
-    expect(markup).toContain("ring-transparent");
+    expect(markup).not.toContain("ring-1");
     expect(markup).toContain("focus-visible:ring-2");
   });
 

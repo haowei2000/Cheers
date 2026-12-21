@@ -156,7 +156,7 @@ export function TagPickerDialog({
                     </Badge>
                   }
                   title={tag.description || tag.uri}
-                  metadata={
+                  actions={
                     <Button
                       action={attached ? "remove" : "add"}
                       variant={attached ? "ghost" : "secondary"}

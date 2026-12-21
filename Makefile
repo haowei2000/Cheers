@@ -116,7 +116,7 @@ dev-worktree-gateway: ## 通过 Infisical 启动当前 worktree 的 Gateway
 		S3_ACCESS_KEY="$$STORAGE_S3_ACCESS_KEY" \
 		S3_SECRET_KEY="$$STORAGE_S3_SECRET_KEY" \
 		CORS_ALLOWED_ORIGINS="$$CORS_ALLOWED_ORIGINS" PORT="$$GATEWAY_PORT" \
-		CHEERS_CONNECTOR_PUBLIC_BASE="http://127.0.0.1:$$GATEWAY_PORT" \
+		CHEERS_CONNECTOR_PUBLIC_BASE="ws://127.0.0.1:$$GATEWAY_PORT" \
 		cargo run --manifest-path server/Cargo.toml
 
 # Launch Vite on the worktree's generated port and proxy to its Gateway.

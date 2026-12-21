@@ -292,8 +292,10 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
     }): ContextAction[] => {
       if (!selected) return [];
       const isPinned = pinned.includes(selected);
-      const base = formatLocator(ctx.artifactId && selected === ctx.openTarget
-        ? { kind: "artifact", artifactId: ctx.artifactId } : { kind: "desk", path: selected });
+      const isArtifact = Boolean(ctx.artifactId && selected === ctx.openTarget);
+      const base = formatLocator(isArtifact
+        ? { kind: "artifact", artifactId: ctx.artifactId! } : { kind: "desk", path: selected });
+      const rangeBase = isArtifact ? formatLocator({ kind: "desk", path: selected }) : base;
 
       if (selectedText) {
         const hasRange = fromLine != null && toLine != null;
@@ -329,7 +331,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
               onAnnotate(
                 {
                   label: lineTag ? `${basename(selected)}:${lineTag}` : basename(selected),
-                  locator: lineTag ? `${base}#${lineTag}` : base,
+                  locator: lineTag ? `${rangeBase}#${lineTag}` : base,
                   sourceLine: fromLine,
                 },
                 anchor,
@@ -342,7 +344,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
             icon: <LinkIcon className="h-4 w-4" />,
             group: "secondary",
             run: () => {
-              const uri = lineTag ? `${base}#${lineTag}` : base;
+              const uri = lineTag ? `${rangeBase}#${lineTag}` : base;
               void navigator.clipboard?.writeText(uri);
               setStatus(`Copied ${uri}`);
             },

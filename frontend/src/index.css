@@ -470,7 +470,7 @@ textarea::selection,
   --surface-control: 44 45 49;
   --surface-control-hover: 58 60 66;
   --surface-control-active: 70 72 80;
-  --surface-glass: 38 40 45;
+  --surface-glass: 40 42 47;
 
   /* Floating material and window elevation. Dark mode reflects stone slate / carbon
      wash paper stacks with crisp edge definition and controlled elevation. */

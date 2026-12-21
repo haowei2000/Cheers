@@ -68,7 +68,7 @@ export function FleetHosts({
               My hosts
             </HelpLabel>
           </SectionHead>
-          <ItemList presentationLevel="medium" controlSize="regular">
+          <ItemList presentationLevel="max" controlSize="regular">
             {myHosts.map((host) => {
               const activeBindings = host.bindings.filter((b) => b.status === "active").length;
               const rootsCount = Array.isArray(host.allowed_roots) ? host.allowed_roots.length : 0;

@@ -8,20 +8,18 @@ use uuid::Uuid;
 
 use super::{db_err, resource_error, Principal, PrincipalType, ResourceResult};
 
-async fn resolve_acting_user_id(db: &PgPool, principal: &Principal) -> Result<String, (String, String)> {
+async fn resolve_acting_user_id(_db: &PgPool, principal: &Principal) -> Result<String, (String, String)> {
     match principal.principal_type {
         PrincipalType::User => Ok(principal.principal_id.to_string()),
         PrincipalType::Bot => {
-            let owner: Option<Option<String>> = sqlx::query_scalar(
-                "SELECT COALESCE(owner_user_id, created_by) FROM bots WHERE bot_id = $1",
-            )
-            .bind(principal.principal_id.to_string())
-            .fetch_optional(db)
-            .await
-            .map_err(db_err("tags: bot owner"))?;
-            owner
-                .flatten()
-                .ok_or_else(|| resource_error("PERMISSION_DENIED", "bot has no owner user for tags"))
+            if let Some(delegated_user) = principal.on_behalf_of {
+                Ok(delegated_user.to_string())
+            } else {
+                Err(resource_error(
+                    "PERMISSION_DENIED",
+                    "bot tag operations require an explicit delegated user (on_behalf_of)",
+                ))
+            }
         }
     }
 }
@@ -46,6 +44,24 @@ fn require_cheers_uri<'a>(params: &'a Value, key: &str) -> Result<&'a str, (Stri
     Ok(uri)
 }
 
+async fn ensure_workspace_member(db: &PgPool, workspace_id: &str, user_id: &str) -> Result<(), (String, String)> {
+    let is_member: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM workspace_memberships
+            WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'
+        )",
+    )
+    .bind(workspace_id)
+    .bind(user_id)
+    .fetch_one(db)
+    .await
+    .map_err(db_err("tags"))?;
+    if !is_member {
+        return Err(resource_error("PERMISSION_DENIED", "not an active member of this workspace"));
+    }
+    Ok(())
+}
+
 async fn ensure_tag_access(db: &PgPool, tag_id: &str, user_id: &str) -> Result<(), (String, String)> {
     let row: Option<(String, Option<String>)> =
         sqlx::query_as("SELECT owner_user_id, workspace_id FROM tags WHERE tag_id = $1")
@@ -56,24 +72,11 @@ async fn ensure_tag_access(db: &PgPool, tag_id: &str, user_id: &str) -> Result<(
     let Some((owner_user_id, workspace_id)) = row else {
         return Err(resource_error("NOT_FOUND", "tag not found"));
     };
+    if let Some(ws_id) = workspace_id {
+        return ensure_workspace_member(db, &ws_id, user_id).await;
+    }
     if owner_user_id == user_id {
         return Ok(());
-    }
-    if let Some(ws_id) = workspace_id {
-        let is_member: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM workspace_memberships
-                WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'
-            )",
-        )
-        .bind(&ws_id)
-        .bind(user_id)
-        .fetch_one(db)
-        .await
-        .map_err(db_err("tags"))?;
-        if is_member {
-            return Ok(());
-        }
     }
     Err(resource_error("PERMISSION_DENIED", "no access to this tag"))
 }
@@ -170,6 +173,9 @@ pub async fn handle_create(db: &PgPool, principal: &Principal, params: &Value) -
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    if let Some(ws_id) = workspace_id {
+        ensure_workspace_member(db, ws_id, &user_id).await?;
+    }
     let tag_id = Uuid::new_v4().to_string();
     let row = sqlx::query(
         "INSERT INTO tags (tag_id, owner_user_id, workspace_id, name, color, description)

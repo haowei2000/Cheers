@@ -182,12 +182,20 @@ pub async fn handle_resolve(db: &PgPool, principal: &Principal, params: &Value) 
         .ok_or_else(|| super::resource_error("INVALID_LOCATOR", "invalid artifact reference"))?;
     let artifact_id = match &locator {
         Locator::Artifact { artifact_id, .. } => Some(artifact_id.as_str()),
-        Locator::Canonical(full) => match &full.target {
-            cheers_interactive_core::cheers_uri::CheersUri::Artifact { id, .. } => {
-                Some(id.as_str())
+        Locator::Canonical(full) => {
+            if full.installation.is_some() {
+                return Err(super::resource_error(
+                    "INVALID_LOCATOR",
+                    "federated artifact URIs cannot be resolved locally",
+                ));
             }
-            _ => None,
-        },
+            match &full.target {
+                cheers_interactive_core::cheers_uri::CheersUri::Artifact { id, .. } => {
+                    Some(id.as_str())
+                }
+                _ => None,
+            }
+        }
         _ => None,
     };
     if let Some(artifact_id) = artifact_id {

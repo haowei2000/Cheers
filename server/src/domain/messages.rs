@@ -535,7 +535,8 @@ pub async fn create_message(
             "reply_to_msg_id": dto.reply_to_msg_id,
             "thread_root_msg_id": dto.thread_root_msg_id,
             "created_at": now,
-            // Context chips render live (and on reload via the DTO) without a refetch.
+            // Context chips and structured forward payloads ride the live frame too.
+            "content_data": dto.content_data,
             "context_bundle": dto.context_bundle,
         }),
     );

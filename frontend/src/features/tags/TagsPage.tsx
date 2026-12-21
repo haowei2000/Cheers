@@ -189,24 +189,29 @@ export default function TagsPage() {
                   <OperationsItem
                     key={tag.tag_id}
                     selected={tag.tag_id === selectedTagId}
-                    onClick={() => setSelectedTagId(tag.tag_id)}
                     leading={
                       <Badge tone={tagTone(tag.color)} indicator>
                         {tag.name}
                       </Badge>
                     }
                     title={tag.description || `${tag.link_count} linked item${tag.link_count === 1 ? "" : "s"}`}
-                    metadata={
-                      <Button
-                        action="delete"
-                        variant="ghost"
-                        controlSize="compact"
-                        label="Delete"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void handleDelete(tag);
-                        }}
-                      />
+                    actions={
+                      <>
+                        <Button
+                          action="open"
+                          variant={tag.tag_id === selectedTagId ? "secondary" : "ghost"}
+                          controlSize="compact"
+                          label={tag.tag_id === selectedTagId ? "Selected" : "View"}
+                          onClick={() => setSelectedTagId(tag.tag_id)}
+                        />
+                        <Button
+                          action="delete"
+                          variant="ghost"
+                          controlSize="compact"
+                          label="Delete"
+                          onClick={() => void handleDelete(tag)}
+                        />
+                      </>
                     }
                   />
                 ))}
@@ -234,18 +239,25 @@ export default function TagsPage() {
                         key={link.link_id}
                         title={link.target_uri}
                         subtitle={new Date(link.created_at).toLocaleString()}
-                        onClick={targetRoute ? () => navigate(targetRoute) : undefined}
-                        metadata={
-                          <Button
-                            action="remove"
-                            variant="ghost"
-                            controlSize="compact"
-                            label="Remove"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void handleDetach(link);
-                            }}
-                          />
+                        actions={
+                          <>
+                            {targetRoute && (
+                              <Button
+                                action="open"
+                                variant="ghost"
+                                controlSize="compact"
+                                label="Open"
+                                onClick={() => navigate(targetRoute)}
+                              />
+                            )}
+                            <Button
+                              action="remove"
+                              variant="ghost"
+                              controlSize="compact"
+                              label="Remove"
+                              onClick={() => void handleDetach(link)}
+                            />
+                          </>
                         }
                       />
                     );

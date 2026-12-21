@@ -132,6 +132,28 @@ pub struct RebindHostBotRequest {
 }
 
 /// POST /api/v1/me/hosts/:host_id/bindings — Bind or promote a bot onto one of
+async fn ensure_host_owner_or_admin(
+    state: &AppState,
+    claims: &Claims,
+    host_id: &str,
+) -> Result<(), AppError> {
+    if crate::api::bots::is_admin(claims) {
+        return Ok(());
+    }
+    let owner_user_id: Option<String> =
+        sqlx::query_scalar("SELECT owner_user_id FROM hosts WHERE host_id = $1")
+            .bind(host_id)
+            .fetch_optional(&state.db)
+            .await?;
+    let Some(owner_user_id) = owner_user_id else {
+        return Err(AppError::NotFound);
+    };
+    if owner_user_id != claims.sub {
+        return Err(AppError::Forbidden("host belongs to another user".into()));
+    }
+    Ok(())
+}
+
 /// the caller's own hosts. Demotes any other active binding for that bot to
 /// `standby` atomically (one active binding per bot).
 pub async fn rebind_host_bot(
@@ -141,12 +163,16 @@ pub async fn rebind_host_bot(
     Json(body): Json<RebindHostBotRequest>,
 ) -> Result<Json<Value>, AppError> {
     use sqlx::Row;
-
     let bot_id = body.bot_id.trim();
     if bot_id.is_empty() {
         return Err(AppError::BadRequest("bot_id is required".into()));
     }
-    ensure_bot_owner_or_admin(&state, &claims, bot_id).await?;
+    if body.root_scope.is_some() {
+        return Err(AppError::BadRequest(
+            "root_scope narrowing is not yet enforced".into(),
+        ));
+    }
+    ensure_recent_bot_owner_or_admin(&state, &claims, bot_id).await?;
     let admin = crate::api::bots::is_admin(&claims);
 
     let mut tx = state.db.begin().await?;
@@ -500,6 +526,14 @@ pub async fn rotate_host_credential(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_recent_bot_owner_or_admin(&state, &claims, &bot_id).await?;
+    ensure_host_owner_or_admin(&state, &claims, &host_id).await?;
+    let active_bot_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT bot_id FROM bot_host_bindings
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+    )
+    .bind(&host_id)
+    .fetch_all(&state.db)
+    .await?;
     let credential = generate_host_credential();
     let hash = hash_host_credential(&credential);
     let prefix = credential[..credential.len().min(13)].to_string();
@@ -524,11 +558,11 @@ pub async fn rotate_host_credential(
     .bind(&bot_id)
     .fetch_optional(&state.db)
     .await?;
-    let Some(status) = status else {
+    let Some(_status) = status else {
         return Err(AppError::NotFound);
     };
-    if status == "active" {
-        kick_bot(&state, &bot_id);
+    for affected_bot_id in active_bot_ids {
+        kick_bot(&state, &affected_bot_id);
     }
     crate::domain::bot_management_audit::record(
         &state.db,
@@ -597,6 +631,7 @@ pub async fn revoke_host(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
+    ensure_host_owner_or_admin(&state, &claims, &host_id).await?;
     let mut tx = state.db.begin().await?;
     let previous_status: Option<String> = sqlx::query_scalar(
         "SELECT CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END
@@ -623,14 +658,14 @@ pub async fn revoke_host(
         .execute(&mut *tx)
         .await?;
     }
-    sqlx::query(
+    let active_bot_ids: Vec<String> = sqlx::query_scalar(
         "UPDATE bot_host_bindings
          SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()
-         WHERE host_id = $1 AND bot_id = $2",
+         WHERE host_id = $1 AND revoked_at IS NULL
+         RETURNING bot_id",
     )
     .bind(&host_id)
-    .bind(&bot_id)
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
     let next_host_status = status_after_revoke(&previous_status);
     sqlx::query(
@@ -644,8 +679,8 @@ pub async fn revoke_host(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    if previous_status == "active" {
-        kick_bot(&state, &bot_id);
+    for affected_bot_id in active_bot_ids {
+        kick_bot(&state, &affected_bot_id);
     }
     crate::domain::bot_management_audit::record(
         &state.db,
@@ -668,6 +703,7 @@ pub async fn delete_host_record(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
+    ensure_host_owner_or_admin(&state, &claims, &host_id).await?;
     let mut tx = state.db.begin().await?;
 
     let revoked_at: Option<Option<chrono::DateTime<chrono::Utc>>> = sqlx::query_scalar(

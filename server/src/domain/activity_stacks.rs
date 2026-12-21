@@ -162,6 +162,7 @@ const VALID_NODE_KINDS: &[&str] = &[
     "discussion",
     "session",
     "note",
+    "stack",
 ];
 const VALID_ATTRIBUTION_SOURCES: &[&str] = &["manual", "ai_tool", "auto"];
 const MAX_SNAPSHOT_STACKS: i64 = 200;

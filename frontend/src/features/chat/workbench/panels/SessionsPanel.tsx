@@ -92,7 +92,8 @@ function SessionRowItem({
   const mode = s.session_config?.permission_mode ?? "";
   const cfgValues = s.session_config?.config_options ?? {};
   const canMode = !!controls?.can_set_mode && (controls?.allowed_modes.length ?? 0) > 0;
-  const canCfg = !!controls?.can_set_config_option && (controls?.config_options.length ?? 0) > 0;
+  const canEditRoots = !!controls?.can_set_config_option;
+  const canCfg = canEditRoots && (controls?.config_options.length ?? 0) > 0;
   const canClose = !!controls?.can_close_session && !s.is_primary;
   const canPromote = !!controls?.can_set_primary && !s.is_primary;
 
@@ -125,7 +126,6 @@ function SessionRowItem({
     <div>
       <OperationsItem
         selected={selected === s.session_id}
-        onClick={() => setOpen((v) => !v)}
         leading={
           cwd ? (
             <Folder className="size-4 text-content-muted" aria-hidden="true" />
@@ -139,7 +139,7 @@ function SessionRowItem({
             ? `${branch} · ${s.status} · ${fmtTime(s.created_at)}`
             : `${s.status} · ${fmtTime(s.created_at)}`
         }
-        metadata={
+        actions={
           <div className="flex items-center gap-1">
             {s.is_primary && <Badge tone="accent">Primary</Badge>}
             {canPromote && (
@@ -147,8 +147,7 @@ function SessionRowItem({
                 label="Make primary"
                 controlSize="compact"
                 disabled={busy}
-                onClick={(event) => {
-                  event.stopPropagation();
+                onClick={() => {
                   void run(() => setPrimaryChannelBotSession(channelId, s.bot_id, s.session_id));
                 }}
               >
@@ -159,8 +158,7 @@ function SessionRowItem({
               label={open ? "Hide session details" : "Show session details"}
               controlSize="compact"
               selected={open}
-              onClick={(event) => {
-                event.stopPropagation();
+              onClick={() => {
                 setOpen((v) => !v);
               }}
             >
@@ -172,8 +170,7 @@ function SessionRowItem({
                 tone="danger"
                 controlSize="compact"
                 disabled={busy}
-                onClick={(event) => {
-                  event.stopPropagation();
+                onClick={() => {
                   void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id));
                 }}
               >
@@ -271,7 +268,7 @@ function SessionRowItem({
               <span className="flex-1 break-all font-code">
                 {dirs.length ? dirs.join(", ") : "—"}
               </span>
-              {canCfg && (
+              {canEditRoots && (
                 <UiButton
                   action="join"
                   variant="ghost"

@@ -156,6 +156,24 @@ pub async fn claim_next(
     let types: Vec<String> = job_types.iter().map(|s| (*s).to_string()).collect();
     let locked_until = Utc::now() + Duration::seconds(lease_secs.max(5));
 
+    // Dead-letter expired running jobs that have already exhausted max_attempts
+    // so poison jobs that crash workers cannot be reclaimed forever.
+    sqlx::query(
+        "UPDATE background_jobs
+         SET status = 'dead',
+             locked_until = NULL,
+             locked_by = NULL,
+             last_error = COALESCE(last_error, 'worker lease expired after max attempts'),
+             updated_at = now()
+         WHERE job_type = ANY($1)
+           AND status = 'running'
+           AND locked_until < now()
+           AND attempts >= max_attempts",
+    )
+    .bind(&types)
+    .execute(pool)
+    .await?;
+
     sqlx::query_as::<_, BackgroundJob>(
         "WITH candidates AS (
             SELECT id
@@ -163,7 +181,7 @@ pub async fn claim_next(
             WHERE job_type = ANY($1)
               AND (
                 (status = 'pending' AND run_at <= now())
-                OR (status = 'running' AND locked_until < now())
+                OR (status = 'running' AND locked_until < now() AND attempts < max_attempts)
               )
             ORDER BY run_at ASC, created_at ASC
             LIMIT $2
@@ -189,72 +207,91 @@ pub async fn claim_next(
     .await
 }
 
-/// Mark a job as succeeded and clear its lease.
-pub async fn complete(pool: &PgPool, job_id: &str) -> Result<(), sqlx::Error> {
-    sqlx::query(
+/// Mark a job as succeeded and clear its lease, fenced by `worker_id` so a slow
+/// worker whose lease expired cannot overwrite a replacement worker's outcome.
+pub async fn complete(pool: &PgPool, job_id: &str, worker_id: &str) -> Result<bool, sqlx::Error> {
+    let res = sqlx::query(
         "UPDATE background_jobs
          SET status = 'succeeded',
              locked_until = NULL,
              locked_by = NULL,
              last_error = NULL,
              updated_at = now()
-         WHERE id = $1",
+         WHERE id = $1
+           AND status = 'running'
+           AND locked_by = $2",
     )
     .bind(job_id)
+    .bind(worker_id)
     .execute(pool)
     .await?;
-    Ok(())
+    Ok(res.rows_affected() > 0)
 }
 
-/// Record a job failure: either reschedule with exponential backoff + jitter, or
-/// transition to `dead` once `attempts >= max_attempts`.
-pub async fn fail(pool: &PgPool, job_id: &str, error: &str) -> Result<JobStatus, sqlx::Error> {
+/// Record a job failure fenced by `worker_id`: either reschedule with
+/// exponential backoff + jitter, or transition to `dead` once `attempts >= max_attempts`.
+/// Returns `Ok(None)` when the caller no longer owns the running lease.
+pub async fn fail(
+    pool: &PgPool,
+    job_id: &str,
+    worker_id: &str,
+    error: &str,
+) -> Result<Option<JobStatus>, sqlx::Error> {
     let err_text = truncate_error(error);
     let row: Option<(i32, i32)> = sqlx::query_as(
-        "SELECT attempts, max_attempts FROM background_jobs WHERE id = $1",
+        "SELECT attempts, max_attempts
+         FROM background_jobs
+         WHERE id = $1 AND status = 'running' AND locked_by = $2",
     )
     .bind(job_id)
+    .bind(worker_id)
     .fetch_optional(pool)
     .await?;
 
     let Some((attempts, max_attempts)) = row else {
-        return Ok(JobStatus::Dead);
+        return Ok(None);
     };
 
     if attempts >= max_attempts {
-        sqlx::query(
+        let res = sqlx::query(
             "UPDATE background_jobs
              SET status = 'dead',
                  locked_until = NULL,
                  locked_by = NULL,
-                 last_error = $2,
+                 last_error = $3,
                  updated_at = now()
-             WHERE id = $1",
+             WHERE id = $1
+               AND status = 'running'
+               AND locked_by = $2",
         )
         .bind(job_id)
+        .bind(worker_id)
         .bind(&err_text)
         .execute(pool)
         .await?;
-        Ok(JobStatus::Dead)
+        Ok((res.rows_affected() > 0).then_some(JobStatus::Dead))
     } else {
         let seed = Uuid::new_v4().as_u128() as u64;
         let run_at = Utc::now() + compute_backoff(attempts, seed);
-        sqlx::query(
+        let res = sqlx::query(
             "UPDATE background_jobs
              SET status = 'pending',
-                 run_at = $2,
+                 run_at = $3,
                  locked_until = NULL,
                  locked_by = NULL,
-                 last_error = $3,
+                 last_error = $4,
                  updated_at = now()
-             WHERE id = $1",
+             WHERE id = $1
+               AND status = 'running'
+               AND locked_by = $2",
         )
         .bind(job_id)
+        .bind(worker_id)
         .bind(run_at)
         .bind(&err_text)
         .execute(pool)
         .await?;
-        Ok(JobStatus::Pending)
+        Ok((res.rows_affected() > 0).then_some(JobStatus::Pending))
     }
 }
 

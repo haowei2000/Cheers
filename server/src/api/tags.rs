@@ -130,9 +130,6 @@ async fn ensure_tag_access(
     let Some((owner_user_id, workspace_id)) = row else {
         return Err(AppError::NotFound);
     };
-    if owner_user_id == user_id {
-        return Ok((owner_user_id, workspace_id));
-    }
     if let Some(ref ws_id) = workspace_id {
         let is_member: bool = sqlx::query_scalar(
             "SELECT EXISTS(
@@ -147,6 +144,10 @@ async fn ensure_tag_access(
         if is_member {
             return Ok((owner_user_id, workspace_id));
         }
+        return Err(AppError::Forbidden("you do not have access to this tag".into()));
+    }
+    if owner_user_id == user_id {
+        return Ok((owner_user_id, workspace_id));
     }
     Err(AppError::Forbidden("you do not have access to this tag".into()))
 }

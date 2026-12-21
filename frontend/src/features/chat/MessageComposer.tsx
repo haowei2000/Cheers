@@ -736,12 +736,18 @@ function MessageComposerImpl({
         ? attachments.map((a) => a.original_filename || "file").join(", ")
         : "");
     if ((!hasComposerBody(text, picked.map(p => p.label)) && !fileIds.length) || !content || sending || uploading || disabled) return;
+    // Normalize both dropdown-picked and uniquely matched manually typed mentions
+    // into one canonical list before voice recipient checks and submission.
+    const { candidates: survivors } = normalizeMentions(typed, picked, [...GROUP_MENTIONS, ...mentionables], channelId);
     // Pause the send when untranscribed voice is headed at a bot that can't
     // hear it (capability persisted from the connector handshake). Audio-capable
     // bots get native audio blocks, so no warning there.
     if (!skipVoiceCheck && untranscribedAudio().length > 0) {
-      const deafBots = mentionedBots
-        .filter((b) => b.canReceiveAudio !== true)
+      const normalizedBotIds = new Set(
+        survivors.filter((p) => p.type === "bot").map((p) => p.id),
+      );
+      const deafBots = mentionables
+        .filter((b) => b.type === "bot" && normalizedBotIds.has(b.id) && b.canReceiveAudio !== true)
         .map((b) => b.label);
       if (deafBots.length > 0) {
         setVoiceWarning({ deafBots });
@@ -749,9 +755,6 @@ function MessageComposerImpl({
       }
     }
     setVoiceWarning(null);
-    // Normalize both dropdown-picked and uniquely matched manually typed mentions
-    // into one canonical list before deriving legacy mention_ids/mention_names.
-    const { candidates: survivors } = normalizeMentions(typed, picked, [...GROUP_MENTIONS, ...mentionables], channelId);
     const ids = Array.from(
       new Set(survivors.filter((p) => p.type !== "group").map((p) => p.id))
     );
