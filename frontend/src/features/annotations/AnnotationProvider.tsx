@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight, Plus, Search, X } from "@/components/icons/actions/action-icons";
+import { ArrowUpRight, ChevronDown, ChevronRight, Pencil, Plus, Search, Send, Trash2, X } from "@/components/icons/actions/action-icons";
+import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AnnotationTarget, SavedAnnotation } from "@/api/annotations";
 import { ActionButton } from "@/components/icons";
@@ -352,128 +353,47 @@ export function AnnotationProvider({
                     className="py-4"
                   />
                 )}
-                {visible.map((item) => {
-                  const isOpen = active === item.id;
-                  return (
-                  <ItemGroup
+                {visible.map((item) => (
+                  <AnnotationRow
                     key={item.id}
-                    className={isOpen ? "rounded-sm bg-control/30" : undefined}
-                  >
-                    <WorkbenchItem
-                      leading={<EditorialIcon name="annotation" />}
-                      title={item.label}
-                      selected={isOpen}
-                      status={item.target.kind === "file" ? "File" : "Event"}
-                      trailing={
-                        isOpen
-                          ? <ChevronDown className="h-4 w-4 text-content-muted" aria-hidden="true" />
-                          : <ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />
-                      }
-                      onClick={() => {
-                        if (mode !== "browse") return;
-                        setActive(isOpen ? null : item.id);
-                      }}
-                    />
-                    {isOpen &&
-                      (mode === "edit" ? (
-                        editor(item)
-                      ) : mode === "delete" ? (
-                        <div className="p-3 space-y-2">
-                          <p className="text-regular">
-                            Delete this annotation?
-                          </p>
-                          <div className="flex gap-2">
-                            <ActionButton
-                              action="cancel"
-                              context="confirmation"
-                              disabled={store.pending}
-                              onClick={() => setMode("browse")}
-                            />
-                            <ActionButton
-                              action="delete"
-                              context="confirmation"
-                              disabled={store.pending}
-                              onClick={() =>
-                                void handle(() => store.remove(item))
-                              }
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-3 px-3 pb-3 pt-2">
-                          <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular text-content-primary">
-                            {item.note}
-                          </p>
-                          <p className="font-utility text-compact text-content-muted">
-                            {item.author_id === userId
-                              ? "You"
-                              : item.author_id
-                                ? "Channel member"
-                                : "Author unavailable"}{" "}
-                            · {new Date(item.created_at).toLocaleDateString()} ·{" "}
-                            <span className="font-code">
-                              {item.target.kind === "file"
-                                ? item.target.path
-                                : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
-                            </span>
-                          </p>
-                          <div className="flex items-center gap-2">
-                            <Button
-                              action="send"
-                              content="text"
-                              variant="primary"
-                              aria-label="Add annotation and source to message draft"
-                              title="Adds the note and its source to your message draft for review."
-                              onClick={() => {
-                                onCompose(annotationFeedback(item), item);
-                                setSelection(null);
-                              }}
-                            >
-                              Send
-                            </Button>
-                            <Button
-                              action="open"
-                              content="text"
-                              variant="secondary"
-                              aria-label="Locate annotation source"
-                              onClick={() => {
-                                setRevealed({ ...item });
-                                setSelection(null);
-                                void (
-                                  item.target.kind === "file" &&
-                                    selection.reveal
-                                    ? selection.reveal
-                                    : onReveal
-                                )(item);
-                              }}
-                            >
-                              Locate
-                            </Button>
-                            {editable(item) && (
-                              <div className="ml-auto flex items-center gap-1">
-                                <ActionButton
-                                  action="edit"
-                                  context="inlineEdit"
-                                  accessibleLabel="Edit annotation"
-                                  onClick={() => {
-                                    setDraft(item.note);
-                                    setMode("edit");
-                                  }}
-                                />
-                                <ActionButton
-                                  action="delete"
-                                  context="inlineEdit"
-                                  accessibleLabel="Delete annotation"
-                                  onClick={() => setMode("delete")}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ))}
-                  </ItemGroup>
-                  );
-                })}
+                    item={item}
+                    isOpen={active === item.id}
+                    mode={mode}
+                    userId={userId}
+                    canEdit={editable(item)}
+                    pending={store.pending}
+                    onToggle={() => {
+                      if (mode !== "browse") return;
+                      setActive(active === item.id ? null : item.id);
+                    }}
+                    onSend={() => {
+                      onCompose(annotationFeedback(item), item);
+                      setSelection(null);
+                    }}
+                    onLocate={() => {
+                      setRevealed({ ...item });
+                      setSelection(null);
+                      void (
+                        item.target.kind === "file" &&
+                          selection.reveal
+                          ? selection.reveal
+                          : onReveal
+                      )(item);
+                    }}
+                    onStartEdit={() => {
+                      setActive(item.id);
+                      setDraft(item.note);
+                      setMode("edit");
+                    }}
+                    onStartDelete={() => {
+                      setActive(item.id);
+                      setMode("delete");
+                    }}
+                    onCancelDelete={() => setMode("browse")}
+                    onConfirmDelete={() => void handle(() => store.remove(item))}
+                    editor={editor(item)}
+                  />
+                ))}
               </CollectionManager>
               {mode === "browse" && selected && (
                 <span className="sr-only" role="status">
@@ -500,6 +420,152 @@ export function AnnotationProvider({
       {children}
       {!externalHost && panel && createPortal(panel, document.body)}
     </Context.Provider>
+  );
+}
+
+function AnnotationRow({
+  item,
+  isOpen,
+  mode,
+  userId,
+  canEdit,
+  pending,
+  onToggle,
+  onSend,
+  onLocate,
+  onStartEdit,
+  onStartDelete,
+  onCancelDelete,
+  onConfirmDelete,
+  editor,
+}: {
+  item: SavedAnnotation;
+  isOpen: boolean;
+  mode: "browse" | "add" | "edit" | "delete";
+  userId?: string;
+  canEdit: boolean;
+  pending: boolean;
+  onToggle: () => void;
+  onSend: () => void;
+  onLocate: () => void;
+  onStartEdit: () => void;
+  onStartDelete: () => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: () => void;
+  editor: ReactNode;
+}) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const surface = useContextSurface({
+    surfaceRef: rowRef,
+    actions: (): ContextAction[] => [
+      {
+        id: "send",
+        label: "Send to draft",
+        icon: <Send className="h-4 w-4" />,
+        group: "primary",
+        run: onSend,
+      },
+      {
+        id: "locate",
+        label: "Locate source",
+        icon: <ArrowUpRight className="h-4 w-4" />,
+        group: "primary",
+        run: onLocate,
+      },
+      ...(canEdit
+        ? [
+            {
+              id: "edit",
+              label: "Edit",
+              icon: <Pencil className="h-4 w-4" />,
+              group: "secondary" as const,
+              run: onStartEdit,
+            },
+            {
+              id: "delete",
+              label: "Delete",
+              icon: <Trash2 className="h-4 w-4" />,
+              group: "danger" as const,
+              run: onStartDelete,
+            },
+          ]
+        : []),
+    ],
+  });
+
+  return (
+    <div ref={rowRef} {...surface}>
+      <ItemGroup className={isOpen ? "rounded-sm bg-control/30" : undefined}>
+        <WorkbenchItem
+          leading={<EditorialIcon name="annotation" />}
+          title={item.label}
+          selected={isOpen}
+          status={item.target.kind === "file" ? "File" : "Event"}
+          trailing={
+            isOpen
+              ? <ChevronDown className="h-4 w-4 text-content-muted" aria-hidden="true" />
+              : <ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />
+          }
+          onClick={onToggle}
+        />
+        {isOpen &&
+          (mode === "edit" ? (
+            editor
+          ) : mode === "delete" ? (
+            <div className="space-y-2 p-3">
+              <p className="font-utility text-regular text-content-primary">
+                Delete this annotation?
+              </p>
+              <div className="flex gap-2">
+                <ActionButton
+                  action="cancel"
+                  context="confirmation"
+                  disabled={pending}
+                  onClick={onCancelDelete}
+                />
+                <ActionButton
+                  action="delete"
+                  context="confirmation"
+                  disabled={pending}
+                  onClick={onConfirmDelete}
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2 px-3 pb-3 pt-2">
+              <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular text-content-primary">
+                {item.note}
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="min-w-0 truncate font-utility text-compact text-content-muted">
+                  {item.author_id === userId
+                    ? "You"
+                    : item.author_id
+                      ? "Channel member"
+                      : "Author unavailable"}{" "}
+                  · {new Date(item.created_at).toLocaleDateString()} ·{" "}
+                  <span className="font-code">
+                    {item.target.kind === "file"
+                      ? item.target.path
+                      : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
+                  </span>
+                </p>
+                <Button
+                  action="send"
+                  content="text"
+                  controlSize="compact"
+                  variant="primary"
+                  aria-label="Add annotation and source to message draft"
+                  title="Adds the note and its source to your message draft for review."
+                  onClick={onSend}
+                >
+                  Send
+                </Button>
+              </div>
+            </div>
+          ))}
+      </ItemGroup>
+    </div>
   );
 }
 
