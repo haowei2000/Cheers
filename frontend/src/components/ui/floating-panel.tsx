@@ -623,7 +623,6 @@ export function FloatingPanel({
           <div ref={setChromeElement} data-panel-toolbar="" className={cn("pointer-events-none absolute z-30 flex-nowrap items-center justify-between gap-2 overflow-hidden", docked ? "inset-x-0 top-0 flex border-b border-control/80 bg-panel px-2" : "left-2 right-2 top-2 hidden md:flex")}>
             <ButtonGroup
               label="Panel navigation and options"
-              floating={!docked}
               // The chrome band owns its density. Both islands sit on one row, so a
               // feature portaling navigation in must not pick its own control size:
               // the two sides then differ by 8px and the band reads as ragged.
@@ -701,7 +700,6 @@ export function FloatingPanel({
               {(desktopPanelActions.length > 0 || managed?.canExpand || managed?.canFloat) && (
                 <ButtonGroup
                   label="Panel actions"
-                  floating={!docked}
                   controlSize={FLOATING_CHROME_CONTROL_SIZE}
                   className="flex-nowrap"
                 >

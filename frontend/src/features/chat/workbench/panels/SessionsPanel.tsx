@@ -1,5 +1,4 @@
 import { Button as UiButton } from "@/components/ui/button";
-import { ActionButton } from "@/components/icons";
 import { Select as UiSelect } from "@/components/ui/select";
 import { Textarea as UiTextarea } from "@/components/ui/textarea";
 // Sessions inspector + controller — a ViewBoard grouped BY BOT: each bot is a
@@ -22,7 +21,7 @@ import { Textarea as UiTextarea } from "@/components/ui/textarea";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import toast from "react-hot-toast";
-import { Layers, CircleDot, X, Info, Folder, ArrowUp, Save } from "@/components/icons/actions/action-icons";
+import { Layers, CircleDot, X, Info, Folder, ArrowUp, Save, Plus } from "@/components/icons/actions/action-icons";
 import { BotIcon } from "@/components/icons";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -40,7 +39,7 @@ import { NewSessionDialog } from "@/features/chat/NewSessionDialog";
 import { statusColor } from "@/features/chat/sessionLabel";
 import { bustBotControls } from "@/features/chat/sessionControlsCache";
 import { cn } from "@/lib/cn";
-import { OperationsItem } from "@/components/ui/item";
+import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
 import { type PanelContext } from "@/features/chat/panels/registry";
 import { registerDataPanel } from "@/features/chat/panels/definePanel";
@@ -169,7 +168,7 @@ function SessionCard({
 
   // Working directory shown on the card face (the bot name lives in the group
   // header now). Left-truncated so the meaningful tail (project dir) stays visible.
-  const wdLabel = cwd || "default";
+  const wdLabel = cwd || "Default workspace";
 
   const showHot = dropTarget && dropHot; // pointer over the primary while dragging
 
@@ -192,7 +191,7 @@ function SessionCard({
       <OperationsItem
         presentationLevel="medium"
         selected={Boolean(isSelected)}
-        leading={<Folder className="h-3.5 w-3.5 text-content-muted" />}
+        leading={cwd ? <Folder className="h-3.5 w-3.5 text-content-muted" /> : <Layers className="h-3.5 w-3.5 text-content-muted" />}
         title={<span
           className="block truncate font-code text-compact"
           style={{ direction: "rtl" }}
@@ -515,24 +514,26 @@ function BotGroup({
           {sessions.length} session{sessions.length === 1 ? "" : "s"}
         </span>
       </div>
-      {sessions.map((s) => (
-        <SessionCard
-          key={s.session_id}
-          s={s}
-          selected={selected}
-          channelId={channelId}
-          controls={controls}
-          onChangeWorkdir={controls?.can_create_session ? () => onChangeWorkdir(s) : undefined}
-          refetch={refetch}
-          busy={promoting}
-          dragId={drag?.id ?? null}
-          dropHot={!!drag?.hot}
-          onDragPointerDown={(e) => startDrag(s.session_id, e)}
-          registerPrimary={(el) => {
-            primaryElRef.current = el;
-          }}
-        />
-      ))}
+      <ItemList presentationLevel="medium" controlSize="regular">
+        {sessions.map((s) => (
+          <SessionCard
+            key={s.session_id}
+            s={s}
+            selected={selected}
+            channelId={channelId}
+            controls={controls}
+            onChangeWorkdir={controls?.can_create_session ? () => onChangeWorkdir(s) : undefined}
+            refetch={refetch}
+            busy={promoting}
+            dragId={drag?.id ?? null}
+            dropHot={!!drag?.hot}
+            onDragPointerDown={(e) => startDrag(s.session_id, e)}
+            registerPrimary={(el) => {
+              primaryElRef.current = el;
+            }}
+          />
+        ))}
+      </ItemList>
     </div>
   );
 }
@@ -647,21 +648,28 @@ function SessionsBody({
 
   return (
     <div className="p-2 space-y-3">
-      <div className="flex items-center gap-2 px-1">
-        <span className="text-compact text-content-muted">
-          {sessions.length} session{sessions.length === 1 ? "" : "s"}
-        </span>
-        <div className="flex-1" />
-        {creatableBots.length > 0 && (
-          <ActionButton action="add" context="toolbar"
-            type="button"
-            onClick={() => setDialogOpen(true)}
-            accessibleLabel="New session"
-            controlSize="regular"
-            className="rounded-sm bg-control text-content-primary ring-1 ring-inset ring-control hover:bg-control-hover hover:text-content-strong active:bg-control-active"
-          />
-        )}
-      </div>
+      {(groups.length > 1 || creatableBots.length > 0) && (
+        <div className="flex items-center gap-2 px-1">
+          {groups.length > 1 && (
+            <span className="text-compact text-content-muted">
+              {sessions.length} session{sessions.length === 1 ? "" : "s"}
+            </span>
+          )}
+          <div className="flex-1" />
+          {creatableBots.length > 0 && (
+            <UiButton
+              action="add"
+              content="iconText"
+              variant="secondary"
+              controlSize="compact"
+              label="New session"
+              onClick={() => setDialogOpen(true)}
+            >
+              <Plus aria-hidden="true" />
+            </UiButton>
+          )}
+        </div>
+      )}
 
       {sessions.length === 0 ? (
         <EmptyState icon={Layers} title="No sessions yet" hint="Create a session to start work in this channel." className="py-6" />
