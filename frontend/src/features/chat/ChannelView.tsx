@@ -1827,7 +1827,7 @@ export function ChannelView({
       <VoiceToolbarHostProvider>
       <div className="flex flex-col h-full">
         <PanelWorkspace
-          header={() => (
+          header={(panelNavigation) => (
             <ChannelChrome
               channelId={channel.channel_id}
               title={channelTitle}
@@ -1836,6 +1836,7 @@ export function ChannelView({
               sidebarToggle={sidebarToggle}
               onBack={onBack}
               actions={channelToolbar}
+              panelNavigation={panelNavigation}
               isVoiceChannel={isVoiceChannel}
             />
           )}

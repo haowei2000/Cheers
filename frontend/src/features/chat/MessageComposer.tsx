@@ -735,10 +735,10 @@ function MessageComposerImpl({
       (fileIds.length
         ? attachments.map((a) => a.original_filename || "file").join(", ")
         : "");
-    if ((!hasComposerBody(text, picked.map(p => p.label)) && !fileIds.length) || !content || sending || uploading || disabled) return;
     // Normalize both dropdown-picked and uniquely matched manually typed mentions
-    // into one canonical list before voice recipient checks and submission.
+    // into one canonical list before body checks, voice recipient checks, and submission.
     const { candidates: survivors } = normalizeMentions(typed, picked, [...GROUP_MENTIONS, ...mentionables], channelId);
+    if ((!hasComposerBody(text, survivors.map(p => p.label)) && !fileIds.length) || !content || sending || uploading || disabled) return;
     // Pause the send when untranscribed voice is headed at a bot that can't
     // hear it (capability persisted from the connector handshake). Audio-capable
     // bots get native audio blocks, so no warning there.
@@ -878,7 +878,13 @@ function MessageComposerImpl({
   }
 
   const canSend =
-    (hasComposerBody(text, picked.map(p => p.label)) || attachments.length > 0) &&
+    (hasComposerBody(
+      text,
+      normalizeMentions(text, picked, [...GROUP_MENTIONS, ...mentionables], channelId).candidates.map(
+        (p) => p.label,
+      ),
+    ) ||
+      attachments.length > 0) &&
     unresolvedSlots.length === 0 &&
     !sending &&
     !uploading &&

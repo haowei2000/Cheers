@@ -317,7 +317,7 @@ fn infer_related_kind(target_id: &str) -> &'static str {
 pub async fn handle_export(db: &PgPool, principal: &Principal, params: &Value) -> ResourceResult {
     let channel_id: Uuid = super::channel_id_or_bad_request(params)?;
     authorize_channel_read(db, principal, channel_id).await?;
-    let snapshot = activity_stacks::list_snapshot(db, &channel_id.to_string())
+    let snapshot = activity_stacks::list_full_graph(db, &channel_id.to_string())
         .await
         .map_err(map_app_error)?;
 
@@ -458,7 +458,7 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
         .cloned()
         .unwrap_or_default();
 
-    let snapshot = activity_stacks::list_snapshot(db, &channel_id_str)
+    let snapshot = activity_stacks::list_full_graph(db, &channel_id_str)
         .await
         .map_err(map_app_error)?;
     let (actor_id, actor_type) = actor_identity(principal);

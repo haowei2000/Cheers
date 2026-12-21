@@ -248,6 +248,36 @@ pub async fn send_message(
 
     let mention_ids_for_push = body.mention_ids.clone();
     let content_data = if body.msg_type.as_deref() == Some("forward") {
+        let Some(ref data) = body.content_data else {
+            return Err(AppError::BadRequest(
+                "forward messages require content_data.forward".into(),
+            ));
+        };
+        let forward = data
+            .get("forward")
+            .and_then(|v| v.as_object())
+            .ok_or_else(|| AppError::BadRequest("content_data.forward must be an object".into()))?;
+        let valid_source = forward
+            .get("source_channel_id")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty());
+        let valid_items = forward
+            .get("items")
+            .and_then(|v| v.as_array())
+            .is_some_and(|arr| {
+                !arr.is_empty()
+                    && arr.iter().all(|item| {
+                        item.get("msg_id").and_then(|v| v.as_str()).is_some()
+                            && item.get("sender_id").and_then(|v| v.as_str()).is_some()
+                            && item.get("sender_name").and_then(|v| v.as_str()).is_some()
+                            && item.get("content").and_then(|v| v.as_str()).is_some()
+                    })
+            });
+        if !valid_source || !valid_items {
+            return Err(AppError::BadRequest(
+                "content_data.forward requires source_channel_id and valid items".into(),
+            ));
+        }
         body.content_data
     } else {
         None
