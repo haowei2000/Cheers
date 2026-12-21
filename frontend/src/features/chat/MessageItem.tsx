@@ -32,7 +32,11 @@ import { attachmentErrors, FileGrid } from "./fileView";
 import { PathOpenContext, ResolveRefContext } from "./workspaceLink";
 import { PermissionCard } from "./PermissionCard";
 import { AgentInteractionCard } from "./AgentInteractionCard";
-import { ForwardedMessageCard, parseForwardPayload } from "./ForwardedMessageCard";
+import {
+  ForwardedMessageCard,
+  parseForwardPayload,
+  parseLegacyForwardMarkdown,
+} from "./ForwardedMessageCard";
 import { TaskClaimConfirmationCard } from "./TaskClaimConfirmationCard";
 import { BotTracePanel } from "./BotTracePanel";
 import { stopTurn } from "./stopTurn";
@@ -1174,7 +1178,8 @@ function MessageBody({
     ? attachmentErrors(message.content_data)
     : [];
   const forwardPayload =
-    message.msg_type === "forward" ? parseForwardPayload(message.content_data) : null;
+    (message.msg_type === "forward" ? parseForwardPayload(message.content_data) : null) ??
+    (content ? parseLegacyForwardMarkdown(content) : null);
 
   if (forwardPayload) {
     return <ForwardedMessageCard payload={forwardPayload} />;

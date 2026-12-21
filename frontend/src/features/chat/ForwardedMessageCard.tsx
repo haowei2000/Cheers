@@ -20,7 +20,7 @@ export interface ForwardedMessageItem {
 }
 
 export interface ForwardedPayload {
-  source_channel_id: string;
+  source_channel_id?: string;
   source_channel_name: string;
   source_channel_type?: string;
   items: ForwardedMessageItem[];
@@ -48,6 +48,76 @@ export function parseForwardPayload(data: unknown): ForwardedPayload | null {
   };
 }
 
+/**
+ * Fallback parser for historical forwarded messages stored as markdown
+ * blockquotes before structured `content_data.forward` existed.
+ */
+export function parseLegacyForwardMarkdown(content: string): ForwardedPayload | null {
+  const normalized = content.replace(/\r\n/g, "\n").trim();
+  const lines = normalized.split("\n");
+  if (lines.length < 2) return null;
+
+  const headerMatch = lines[0].trim().match(/^\*{0,2}↪\s*Forwarded from\s+(.+?)\*{0,2}$/);
+  if (!headerMatch) return null;
+
+  const sourceRaw = headerMatch[1].trim();
+  const isDm = sourceRaw.toLowerCase() === "a direct message";
+  const source_channel_type = isDm ? "dm" : "channel";
+  const source_channel_name = isDm
+    ? "Direct Message"
+    : sourceRaw.startsWith("#")
+      ? sourceRaw.slice(1)
+      : sourceRaw;
+
+  const bodyLines = lines.slice(1);
+  if (!bodyLines.some((line) => line.trimStart().startsWith(">"))) return null;
+
+  const items: ForwardedMessageItem[] = [];
+  let currentSender: string | null = null;
+  let currentBody: string[] = [];
+
+  const flush = () => {
+    if (currentSender === null) return;
+    items.push({
+      msg_id: `legacy-${items.length}`,
+      sender_id: "",
+      sender_name: currentSender,
+      content: currentBody.join("\n").trim(),
+    });
+    currentSender = null;
+    currentBody = [];
+  };
+
+  for (const rawLine of bodyLines) {
+    const trimmed = rawLine.trimStart();
+    if (!trimmed.startsWith(">")) {
+      if (currentSender !== null) currentBody.push(rawLine);
+      continue;
+    }
+    const stripped = trimmed.slice(1).replace(/^ /, "");
+    const senderMatch = stripped.match(/^\*\*(.+?)\*\*:\s*(.*)$/);
+    if (senderMatch) {
+      flush();
+      currentSender = senderMatch[1].trim() || "Unknown";
+      if (senderMatch[2]) currentBody.push(senderMatch[2]);
+      continue;
+    }
+    if (stripped === "" && currentSender !== null && currentBody.length > 0) {
+      currentBody.push("");
+    } else if (currentSender !== null) {
+      currentBody.push(stripped);
+    }
+  }
+  flush();
+
+  if (items.length === 0) return null;
+  return {
+    source_channel_name,
+    source_channel_type,
+    items,
+  };
+}
+
 function summarizeLine(content: string): string {
   const clean = content.replace(/<#file:[^>]+>/g, "").replace(/\s+/g, " ").trim();
   return clean || "(empty message)";
@@ -68,13 +138,18 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
     payload.source_channel_type === "dm"
       ? payload.source_channel_name || "Direct Message"
       : `#${payload.source_channel_name}`;
+  const canJump = Boolean(payload.source_channel_id);
   const firstMsgId = payload.items[0]?.msg_id;
   const previewItems = payload.items.slice(0, 3);
   const overflow = payload.items.length - previewItems.length;
 
   function jumpToSource(msgId?: string) {
+    if (!payload.source_channel_id) {
+      setDetailOpen(true);
+      return;
+    }
     const params = new URLSearchParams({ channel: payload.source_channel_id });
-    if (msgId) params.set("msg", msgId);
+    if (msgId && !msgId.startsWith("legacy-")) params.set("msg", msgId);
     setDetailOpen(false);
     navigate(`/chat?${params.toString()}`);
   }
@@ -121,17 +196,19 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
           >
             <Maximize2 aria-hidden="true" />
           </Button>
-          <Button
-            action="open"
-            content="iconText"
-            controlWidth="content"
-            controlSize="compact"
-            variant="ghost"
-            label="Jump to source"
-            onClick={() => jumpToSource(firstMsgId)}
-          >
-            <ArrowUpRight aria-hidden="true" />
-          </Button>
+          {canJump && (
+            <Button
+              action="open"
+              content="iconText"
+              controlWidth="content"
+              controlSize="compact"
+              variant="ghost"
+              label="Jump to source"
+              onClick={() => jumpToSource(firstMsgId)}
+            >
+              <ArrowUpRight aria-hidden="true" />
+            </Button>
+          )}
         </div>
       </div>
 
@@ -160,13 +237,15 @@ export function ForwardedMessageCard({ payload }: { payload: ForwardedPayload })
                   </div>
                 }
                 metadata={
-                  <IconButton
-                    label="Jump to original message"
-                    controlSize="compact"
-                    onClick={() => jumpToSource(item.msg_id)}
-                  >
-                    <ArrowUpRight className="size-3.5" />
-                  </IconButton>
+                  canJump ? (
+                    <IconButton
+                      label="Jump to original message"
+                      controlSize="compact"
+                      onClick={() => jumpToSource(item.msg_id)}
+                    >
+                      <ArrowUpRight className="size-3.5" />
+                    </IconButton>
+                  ) : undefined
                 }
               />
             ))}
