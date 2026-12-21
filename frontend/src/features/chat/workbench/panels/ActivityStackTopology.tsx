@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { cn } from "@/lib/cn";
 import {
   AlertTriangle,
   Bot,
@@ -35,7 +36,11 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field, PropertyRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { InlineEditActions } from "@/components/ui/inline-edit-actions";
+import { SearchInput } from "@/components/ui/search-input";
 import { Textarea } from "@/components/ui/textarea";
+import { parseLocator } from "../../locator";
+import { contextItemLocator } from "../../context/contextPick";
+import { hasCheersDragData, readCheersDragItem } from "../../context/dragUri";
 import { Input } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import {
@@ -189,6 +194,8 @@ export function ActivityStackTopology({
   const [stackTab, setStackTab] = useState<"content" | "overview" | "steps" | "meta">("content");
   const [contentEditing, setContentEditing] = useState(false);
   const [contentDraft, setContentDraft] = useState("");
+  const [relatedQuery, setRelatedQuery] = useState("");
+  const [relatedDropActive, setRelatedDropActive] = useState(false);
   const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -699,93 +706,184 @@ export function ActivityStackTopology({
             </div>
           )}
 
-          {stackTab === "steps" && (
-            <div className="space-y-3">
-              {activeStackSteps.length === 0 ? (
-                <p className="text-compact text-content-muted">No related items yet.</p>
-              ) : (
-                <ItemList presentationLevel="minimal" controlSize="compact">
-                  {activeStackSteps.map((step, idx) => (
-                    <OperationsItem
-                      key={step.id}
-                      leading={
-                        <span className="font-code text-minimal text-content-muted">
-                          {String(idx + 1).padStart(2, "0")}
-                        </span>
-                      }
-                      title={step.title_override || step.target_id}
-                      trailing={
-                        <div className="flex items-center gap-2">
-                          <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
-                            {step.node_kind}
-                          </Badge>
-                          <IconButton
-                            label="Remove related item"
-                            controlSize="compact"
-                            disabled={busy}
-                            onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </IconButton>
-                        </div>
-                      }
-                    />
-                  ))}
-                </ItemList>
-              )}
+          {stackTab === "steps" && (() => {
+            const q = relatedQuery.trim().toLowerCase();
+            const filteredRelated = q
+              ? activeStackSteps.filter((step) =>
+                  `${step.title_override ?? ""} ${step.target_id} ${step.node_kind}`
+                    .toLowerCase()
+                    .includes(q),
+                )
+              : activeStackSteps;
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-control/50 pt-3">
-                <DropdownSelect
+            const inferFromInput = (raw: string): { node_kind: string; target_id: string; title_override?: string } => {
+              const trimmed = raw.trim();
+              if (trimmed.startsWith("cheers:")) {
+                const body = trimmed.slice("cheers:".length);
+                const [prefix, rest = ""] = body.split("/", 2);
+                const loc = parseLocator(trimmed);
+                if (loc?.kind === "artifact") {
+                  return { node_kind: "artifact", target_id: trimmed, title_override: stepTitle.trim() || undefined };
+                }
+                if (loc?.kind === "desk") {
+                  return { node_kind: "artifact", target_id: trimmed, title_override: stepTitle.trim() || loc.path };
+                }
+                if (loc?.kind === "msg") {
+                  return { node_kind: "message", target_id: trimmed, title_override: stepTitle.trim() || undefined };
+                }
+                if (prefix === "annotation" && rest) {
+                  return { node_kind: "note", target_id: trimmed, title_override: stepTitle.trim() || `annotation:${rest.slice(0, 8)}` };
+                }
+                if (prefix === "session" && rest) {
+                  return { node_kind: "session", target_id: trimmed, title_override: stepTitle.trim() || `session:${rest.slice(0, 8)}` };
+                }
+                if (prefix === "discussion" && rest) {
+                  return { node_kind: "discussion", target_id: trimmed, title_override: stepTitle.trim() || `discussion:${rest.slice(0, 8)}` };
+                }
+                return { node_kind: stepKind, target_id: trimmed, title_override: stepTitle.trim() || trimmed };
+              }
+              return {
+                node_kind: stepKind,
+                target_id: trimmed || `item-${Date.now()}`,
+                title_override: stepTitle.trim() || (trimmed || undefined),
+              };
+            };
+
+            const attachDropped = async (dataTransfer: DataTransfer) => {
+              const item = readCheersDragItem(dataTransfer);
+              if (!item) return;
+              const uri =
+                contextItemLocator(item) ??
+                (item.kind === "annotation" && typeof item.params.annotation_id === "string"
+                  ? `cheers:annotation/${item.params.annotation_id}`
+                  : item.id);
+              const kind =
+                item.kind === "file"
+                  ? "artifact"
+                  : item.kind === "message"
+                    ? "message"
+                    : item.kind === "sessions"
+                      ? "session"
+                      : "note";
+              await runBusy(() =>
+                onAttachNode(activeStack.id, {
+                  node_kind: kind,
+                  target_id: uri,
+                  title_override: item.label || undefined,
+                }),
+              );
+            };
+
+            return (
+              <div
+                className={cn(
+                  "space-y-3 rounded-sm transition-colors",
+                  relatedDropActive && "bg-selected/15 p-2 ring-1 ring-inset ring-accent-400/60",
+                )}
+                onDragOver={(e) => {
+                  if (!hasCheersDragData(e.dataTransfer)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "copy";
+                  if (!relatedDropActive) setRelatedDropActive(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  setRelatedDropActive(false);
+                }}
+                onDrop={(e) => {
+                  if (!hasCheersDragData(e.dataTransfer)) return;
+                  e.preventDefault();
+                  setRelatedDropActive(false);
+                  void attachDropped(e.dataTransfer);
+                }}
+              >
+                <SearchInput
                   controlSize="compact"
-                  controlWidth="content"
-                  ariaLabel="Related kind"
-                  label={STEP_KIND_OPTIONS.find((o) => o.value === stepKind)?.label ?? stepKind}
-                  value={stepKind}
-                  onSelect={setStepKind}
-                  options={STEP_KIND_OPTIONS}
+                  aria-label="Search related items"
+                  placeholder="Search related items…"
+                  value={relatedQuery}
+                  onChange={(e) => setRelatedQuery(e.target.value)}
                 />
-                <div className="w-28">
+
+                {filteredRelated.length === 0 ? (
+                  <p className="font-utility text-compact text-content-muted">
+                    {q
+                      ? "No matching related items."
+                      : "No related items yet. Paste a cheers: URI or drag any item here."}
+                  </p>
+                ) : (
+                  <ItemList presentationLevel="medium" controlSize="compact" aria-label="Related items">
+                    {filteredRelated.map((step, idx) => (
+                      <OperationsItem
+                        key={step.id}
+                        leading={
+                          <span className="font-code text-minimal text-content-muted">
+                            {String(idx + 1).padStart(2, "0")}
+                          </span>
+                        }
+                        title={step.title_override || step.target_id}
+                        trailing={
+                          <div className="flex items-center gap-2">
+                            <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
+                              {step.node_kind}
+                            </Badge>
+                            <IconButton
+                              label="Remove related item"
+                              controlSize="compact"
+                              disabled={busy}
+                              onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </IconButton>
+                          </div>
+                        }
+                      />
+                    ))}
+                  </ItemList>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 border-t border-control/50 pt-3">
                   <Input
                     controlSize="compact"
                     value={stepTarget}
                     onChange={(e) => setStepTarget(e.target.value)}
-                    placeholder="ID / slug"
+                    placeholder="Paste cheers: URI or note…"
+                    className="min-w-44 flex-1"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (stepTarget.trim() || stepTitle.trim()) && !busy) {
+                        e.preventDefault();
+                        const payload = inferFromInput(stepTarget);
+                        void runBusy(() => onAttachNode(activeStack.id, payload)).then((ok) => {
+                          if (ok) {
+                            setStepTarget("");
+                            setStepTitle("");
+                          }
+                        });
+                      }
+                    }}
                   />
+                  <UiButton
+                    type="button"
+                    action="add"
+                    variant="secondary"
+                    controlSize="compact"
+                    disabled={busy || (!stepTarget.trim() && !stepTitle.trim())}
+                    onClick={async () => {
+                      const payload = inferFromInput(stepTarget);
+                      const ok = await runBusy(() => onAttachNode(activeStack.id, payload));
+                      if (ok) {
+                        setStepTarget("");
+                        setStepTitle("");
+                      }
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </UiButton>
                 </div>
-                <Input
-                  controlSize="compact"
-                  value={stepTitle}
-                  onChange={(e) => setStepTitle(e.target.value)}
-                  placeholder="Label"
-                  className="min-w-28 flex-1"
-                />
-                <UiButton
-                  type="button"
-                  action="add"
-                  variant="secondary"
-                  controlSize="compact"
-                  disabled={busy || (!stepTarget.trim() && !stepTitle.trim())}
-                  onClick={async () => {
-                    const target = stepTarget.trim() || `item-${Date.now()}`;
-                    const ok = await runBusy(() =>
-                      onAttachNode(activeStack.id, {
-                        node_kind: stepKind,
-                        target_id: target,
-                        title_override: stepTitle.trim() || undefined,
-                      }),
-                    );
-                    if (ok) {
-                      setStepTarget("");
-                      setStepTitle("");
-                    }
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Related
-                </UiButton>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {stackTab === "meta" && (
             <div className="space-y-2">
