@@ -9,8 +9,11 @@ import { CollectionManager } from "@/components/ui/collection-manager";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { EditorialIcon } from "@/components/icons";
+import { Avatar } from "@/components/ui/avatar";
+import { FileGlyph } from "@/components/ui/file-icon";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { InlineEditActions } from "@/components/ui/inline-edit-actions";
+import { InlineEditableText } from "@/components/ui/inline-editable-text";
 import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -394,6 +397,9 @@ export function AnnotationProvider({
                     }}
                     onCancelDelete={() => setMode("browse")}
                     onConfirmDelete={() => void handle(() => store.remove(item))}
+                    onSaveInline={(next) => {
+                      void handle(() => store.edit({ item, note: next }));
+                    }}
                     editor={editor(item)}
                   />
                 ))}
@@ -440,6 +446,7 @@ function AnnotationRow({
   onStartDelete,
   onCancelDelete,
   onConfirmDelete,
+  onSaveInline,
   editor,
 }: {
   item: SavedAnnotation;
@@ -455,6 +462,7 @@ function AnnotationRow({
   onStartDelete: () => void;
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
+  onSaveInline: (next: string) => void;
   editor: ReactNode;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -500,7 +508,11 @@ function AnnotationRow({
     <div ref={rowRef} {...surface}>
       <ItemGroup className={isOpen ? "rounded-sm bg-control/30" : undefined}>
         <WorkbenchItem
-          leading={<EditorialIcon name="annotation" />}
+          leading={
+            item.target.kind === "file"
+              ? <FileGlyph name={item.target.path} size={16} />
+              : <EditorialIcon name="annotation" />
+          }
           title={item.label}
           selected={isOpen}
           status={item.target.kind === "file" ? "File" : "Event"}
@@ -535,31 +547,45 @@ function AnnotationRow({
               </div>
             </div>
           ) : (
-            <div className="space-y-2 px-3 pb-3 pt-2">
-              <p className="whitespace-pre-wrap wrap-break-word font-reading text-regular text-content-primary">
-                {item.note}
-              </p>
+            <div className="space-y-3 px-3 pb-3 pt-2">
+              <InlineEditableText
+                value={item.note}
+                label={item.label}
+                editable={canEdit}
+                saving={pending}
+                maxLength={16384}
+                onSave={onSaveInline}
+              />
               <div className="flex items-center justify-between gap-2">
-                <p className="min-w-0 truncate font-utility text-compact text-content-muted">
-                  {item.author_id === userId
-                    ? "You"
-                    : item.author_id
-                      ? "Channel member"
-                      : "Author unavailable"}{" "}
-                  · {new Date(item.created_at).toLocaleDateString()} ·{" "}
-                  <span className="font-code">
-                    {item.target.kind === "file"
-                      ? item.target.path
-                      : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
+                <div className="flex min-w-0 items-center gap-2 font-utility text-compact text-content-muted">
+                  <Avatar
+                    name={item.author_id === userId ? "You" : "Member"}
+                    id={item.author_id ?? item.id}
+                    size="small"
+                  />
+                  <span className="truncate">
+                    {new Date(item.created_at).toLocaleDateString()}
                   </span>
-                </p>
+                  <span className="inline-flex min-w-0 items-center gap-1 font-code">
+                    {item.target.kind === "file" ? (
+                      <>
+                        <FileGlyph name={item.target.path} size={14} />
+                        <span className="truncate">{item.target.path}</span>
+                      </>
+                    ) : (
+                      <span className="truncate">
+                        {item.target.snapshot.phase} · {item.target.event_id.slice(0, 8)}
+                      </span>
+                    )}
+                  </span>
+                </div>
                 <Button
                   action="send"
                   content="text"
                   controlSize="compact"
                   variant="primary"
                   aria-label="Add annotation and source to message draft"
-                  title="Adds the note and its source to your message draft for review."
+                  title="Adds the annotation chip and note to your message draft."
                   onClick={onSend}
                 >
                   Send

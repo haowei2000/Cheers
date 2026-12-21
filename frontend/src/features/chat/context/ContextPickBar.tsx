@@ -9,6 +9,7 @@ import {
   ListChecks,
   FileText,
   MessageSquare,
+  MessageSquareText,
   Activity,
   Boxes,
   DollarSign,
@@ -50,6 +51,7 @@ const KIND_ICON: Record<ContextItem["kind"], LucideIcon> = {
   activity: Activity,
   sessions: Boxes,
   cost: DollarSign,
+  annotation: MessageSquareText,
 };
 
 function iconFor(kind: string): LucideIcon {

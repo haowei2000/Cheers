@@ -1778,11 +1778,32 @@ export function ChannelView({
     <AnnotationProvider key={channel.channel_id} channelId={channel.channel_id} userId={user?.user_id} canWrite={channel.my_role !== "readonly"} canManage={channel.my_role === "owner" || channel.my_role === "admin"}
       externalHost
       onOpenChange={setAnnotationsOpen}
-      onCompose={(text, item) => {
+      onCompose={(_text, item) => {
         const target = item.target;
-        const source = target.kind === "file" ? workbenchFileContextItem(target.path) : messageContextItem({ msg_id: target.msg_id, channel_seq: target.snapshot.channel_seq ?? messagesRef.current.find(m => m.msg_id === target.msg_id)?.channel_seq });
-        if (source) useContextPickStore.getState().add(channel.channel_id, source);
-        composeMessage(text);
+        const source =
+          target.kind === "file"
+            ? workbenchFileContextItem(target.path)
+            : messageContextItem({
+                msg_id: target.msg_id,
+                channel_seq:
+                  target.snapshot.channel_seq ??
+                  messagesRef.current.find((m) => m.msg_id === target.msg_id)?.channel_seq,
+              });
+        const store = useContextPickStore.getState();
+        if (source) store.add(channel.channel_id, source);
+        store.add(channel.channel_id, {
+          id: `annotation:${item.id}`,
+          verb: "channel.annotations.read",
+          params: {
+            annotation_id: item.id,
+            label: item.label,
+            note: item.note,
+            target: item.target,
+          },
+          label: item.label,
+          kind: "annotation",
+        });
+        composeMessage(item.note);
       }}
       onReveal={async (item) => {
         if (item.target.kind === "file") {

@@ -20,7 +20,7 @@ export interface ContextItem {
   /** Human label shown on the chip. */
   label: string;
   /** Category — drives the chip icon. */
-  kind: "plan" | "file" | "message" | "activity" | "sessions" | "cost";
+  kind: "plan" | "file" | "message" | "activity" | "sessions" | "cost" | "annotation";
 }
 
 /** Render the canonical Cheers locator for references that have a lossless URI form. */
