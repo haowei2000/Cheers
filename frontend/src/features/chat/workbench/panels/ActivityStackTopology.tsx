@@ -27,12 +27,15 @@ import type {
   ActivityStackLink,
   ActivityStackType,
 } from "@/api/activityStacks";
+import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
 import { Dialog, TabbedDialog } from "@/components/ui/dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field, PropertyRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
+import { InlineEditActions } from "@/components/ui/inline-edit-actions";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import {
@@ -183,7 +186,9 @@ export function ActivityStackTopology({
   onDeleteLink,
 }: ActivityStackTopologyProps) {
   const [modal, setModal] = useState<ModalTarget>(null);
-  const [stackTab, setStackTab] = useState<"overview" | "steps" | "meta">("overview");
+  const [stackTab, setStackTab] = useState<"content" | "overview" | "steps" | "meta">("content");
+  const [contentEditing, setContentEditing] = useState(false);
+  const [contentDraft, setContentDraft] = useState("");
   const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -413,6 +418,7 @@ export function ActivityStackTopology({
         <TabbedDialog
           title={activeStack.title}
           tabs={[
+            { id: "content", label: "Content" },
             { id: "overview", label: "Overview" },
             { id: "steps", label: `Related (${activeStackSteps.length})` },
             { id: "meta", label: "Metadata" },
@@ -420,8 +426,86 @@ export function ActivityStackTopology({
           selectedTab={stackTab}
           onSelectTab={setStackTab}
           tabsAriaLabel="Node sections"
-          onClose={() => setModal(null)}
+          onClose={() => {
+            setContentEditing(false);
+            setModal(null);
+          }}
         >
+          {stackTab === "content" && (() => {
+            const rawContent =
+              typeof activeStack.meta?.content === "string"
+                ? activeStack.meta.content
+                : "";
+            const saveContent = async () => {
+              const ok = await runBusy(() =>
+                onUpdateStack(activeStack.id, {
+                  meta_patch: { content: contentDraft },
+                  expected_revision: activeStack.revision,
+                }),
+              );
+              if (ok) setContentEditing(false);
+            };
+            return (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-utility text-compact text-content-muted">
+                    {contentEditing ? "Editing Markdown" : "Markdown"}
+                  </span>
+                  <InlineEditActions
+                    label="content"
+                    editing={contentEditing}
+                    saving={busy}
+                    onEdit={() => {
+                      setContentDraft(rawContent);
+                      setContentEditing(true);
+                    }}
+                    onCancel={() => {
+                      setContentDraft(rawContent);
+                      setContentEditing(false);
+                    }}
+                    onSave={() => void saveContent()}
+                  />
+                </div>
+                {contentEditing ? (
+                  <Textarea
+                    value={contentDraft}
+                    onChange={(e) => setContentDraft(e.target.value)}
+                    rows={10}
+                    autoFocus
+                    disabled={busy}
+                    placeholder="Write Markdown content…"
+                    aria-label="Stack content"
+                    controlSize="regular"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        setContentDraft(rawContent);
+                        setContentEditing(false);
+                        return;
+                      }
+                      if (
+                        e.key === "Enter" &&
+                        (e.metaKey || e.ctrlKey) &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        void saveContent();
+                      }
+                    }}
+                  />
+                ) : rawContent.trim() ? (
+                  <div className="font-reading text-regular text-content-primary">
+                    <MarkdownRenderer content={rawContent} />
+                  </div>
+                ) : (
+                  <p className="font-utility text-compact text-content-muted">
+                    No content yet. Click Edit to write Markdown.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
           {stackTab === "overview" && (
             <div className="space-y-4">
               <div className="space-y-2">
