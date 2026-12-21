@@ -1336,6 +1336,7 @@ export function ChannelView({
 
   const buildForwardPayload = useCallback(
     (msgs: Message[]) => ({
+      source_workspace_id: channel?.workspace_id ?? undefined,
       source_channel_id: channel?.channel_id ?? "",
       source_channel_name:
         channel?.type === "dm"
@@ -1352,7 +1353,7 @@ export function ChannelView({
         created_at: m.created_at,
       })),
     }),
-    [channel?.channel_id, channel?.type, channel?.peer_name, channel?.name, displayName, memberById],
+    [channel?.workspace_id, channel?.channel_id, channel?.type, channel?.peer_name, channel?.name, displayName, memberById],
   );
 
   /** Markdown quote block with provenance — plain-text fallback for search. */

@@ -62,6 +62,8 @@ export interface TopologyEdge {
   id: string;
   sourceId: string;
   targetId: string;
+  sourceHandle?: string;
+  targetHandle?: string;
 }
 
 export interface TopologyCanvasProps {
@@ -81,7 +83,11 @@ export interface TopologyCanvasProps {
   onNodeResize?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>;
   onAutoLayout?: (positions: Record<string, { x: number; y: number }>) => void | Promise<void>;
   onEdgeClick?: (edgeId: string) => void;
-  onConnect?: (sourceId: string, targetId: string) => void | Promise<void>;
+  onConnect?: (
+    sourceId: string,
+    targetId: string,
+    handles?: { sourceHandle?: string | null; targetHandle?: string | null },
+  ) => void | Promise<void>;
   className?: string;
 }
 
@@ -430,6 +436,8 @@ function TopologyCanvasInner({
         id: edge.id,
         source: edge.sourceId,
         target: edge.targetId,
+        ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+        ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
         type: "smoothstep",
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -449,7 +457,10 @@ function TopologyCanvasInner({
     (connection: Connection) => {
       if (!onConnect || !connection.source || !connection.target) return;
       if (connection.source === connection.target) return;
-      void onConnect(connection.source, connection.target);
+      void onConnect(connection.source, connection.target, {
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
+      });
     },
     [onConnect],
   );

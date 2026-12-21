@@ -403,7 +403,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                   throw err;
                 }
               }}
-              onConnectStacks={async (sourceStackId, targetStackId) => {
+              onConnectStacks={async (sourceStackId, targetStackId, handles) => {
                 const itemStackMap = new Map(items.map((i) => [i.id, i.stack_id]));
                 const alreadyLinked = links.some(
                   (l) =>
@@ -435,10 +435,14 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                     });
                     targetItem = res.item;
                   }
+                  const linkMeta: Record<string, unknown> = {};
+                  if (handles?.sourceHandle) linkMeta.source_handle = handles.sourceHandle;
+                  if (handles?.targetHandle) linkMeta.target_handle = handles.targetHandle;
                   await linkActivityStackNodes(ctx.channelId, {
                     source_item_id: sourceItem.id,
                     target_item_id: targetItem.id,
                     relation: "references",
+                    ...(Object.keys(linkMeta).length > 0 ? { meta: linkMeta } : {}),
                   });
                   await load();
                 } catch (err) {

@@ -90,7 +90,11 @@ interface ActivityStackTopologyProps {
     input: { node_kind: string; target_id: string; title_override?: string },
   ) => Promise<void>;
   onDetachNode: (stackId: string, itemId: string) => Promise<void>;
-  onConnectStacks: (sourceStackId: string, targetStackId: string) => Promise<void>;
+  onConnectStacks: (
+    sourceStackId: string,
+    targetStackId: string,
+    handles?: { sourceHandle?: string | null; targetHandle?: string | null },
+  ) => Promise<void>;
   onDeleteLink: (linkId: string) => Promise<void>;
 }
 
@@ -318,7 +322,19 @@ export function ActivityStackTopology({
       const key = `${s}->${t}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ id: link.id, sourceId: s, targetId: t });
+      out.push({
+        id: link.id,
+        sourceId: s,
+        targetId: t,
+        sourceHandle:
+          typeof link.meta?.source_handle === "string"
+            ? link.meta.source_handle
+            : undefined,
+        targetHandle:
+          typeof link.meta?.target_handle === "string"
+            ? link.meta.target_handle
+            : undefined,
+      });
     }
     return out;
   }, [links, itemToStack]);
@@ -629,8 +645,8 @@ export function ActivityStackTopology({
           );
         }}
         onEdgeClick={(edgeId) => setModal({ kind: "link", id: edgeId })}
-        onConnect={async (sourceId, targetId) => {
-          await runBusy(() => onConnectStacks(sourceId, targetId));
+        onConnect={async (sourceId, targetId, handles) => {
+          await runBusy(() => onConnectStacks(sourceId, targetId, handles));
         }}
       />
 
