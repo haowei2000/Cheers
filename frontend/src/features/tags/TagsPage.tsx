@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { SectionHead } from "@/components/ui/field";
 import { Plus, Tag as TagIcon } from "@/components/icons/actions/action-icons";
+import { getChannel } from "@/api/channels";
 import { tagTone } from "./TagList";
 import {
   createTag,
@@ -20,23 +21,18 @@ import {
   type TagLink,
 } from "@/api/tags";
 
-function routeForTargetUri(uri: string): string | null {
+function parseTargetUri(uri: string): { kind: string; id: string } | null {
   const withoutScheme = uri.startsWith("cheers:") ? uri.slice("cheers:".length) : "";
   const [kind, rawId] = withoutScheme.split("/");
   const id = rawId?.split("?")[0]?.split("#")[0];
-  if (!id) return null;
-  switch (kind) {
-    case "channel":
-      return `/chat?channel=${encodeURIComponent(id)}`;
-    case "bot":
-      return "/fleet/bots";
-    case "host":
-      return "/fleet/hosts";
-    case "workspace":
-      return "/chat";
-    default:
-      return null;
-  }
+  if (!kind || !id) return null;
+  return { kind, id };
+}
+
+function canOpenTargetUri(uri: string): boolean {
+  const parsed = parseTargetUri(uri);
+  if (!parsed) return false;
+  return ["channel", "bot", "host", "workspace"].includes(parsed.kind);
 }
 
 export default function TagsPage() {
@@ -121,6 +117,36 @@ export default function TagsPage() {
       toast.success(`Deleted tag "${tag.name}"`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete tag");
+    }
+  }
+
+  async function openTargetUri(uri: string) {
+    const parsed = parseTargetUri(uri);
+    if (!parsed) return;
+    switch (parsed.kind) {
+      case "channel":
+        try {
+          const ch = await getChannel(parsed.id);
+          navigate(
+            ch.workspace_id
+              ? `/chat/${encodeURIComponent(ch.workspace_id)}/${encodeURIComponent(ch.channel_id)}`
+              : "/chat",
+          );
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Unable to open channel");
+        }
+        return;
+      case "workspace":
+        navigate(`/chat/${encodeURIComponent(parsed.id)}`);
+        return;
+      case "bot":
+        navigate("/fleet/bots");
+        return;
+      case "host":
+        navigate("/fleet/hosts");
+        return;
+      default:
+        return;
     }
   }
 
@@ -233,7 +259,7 @@ export default function TagsPage() {
               ) : (
                 <ItemList presentationLevel="medium" controlSize="regular">
                   {links.map((link) => {
-                    const targetRoute = routeForTargetUri(link.target_uri);
+                    const canOpen = canOpenTargetUri(link.target_uri);
                     return (
                       <OperationsItem
                         key={link.link_id}
@@ -241,13 +267,13 @@ export default function TagsPage() {
                         subtitle={new Date(link.created_at).toLocaleString()}
                         actions={
                           <>
-                            {targetRoute && (
+                            {canOpen && (
                               <Button
                                 action="open"
                                 variant="ghost"
                                 controlSize="compact"
                                 label="Open"
-                                onClick={() => navigate(targetRoute)}
+                                onClick={() => void openTargetUri(link.target_uri)}
                               />
                             )}
                             <Button

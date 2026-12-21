@@ -203,6 +203,42 @@ fn resolve_frame(resource: &str, params: &Value) -> Result<(String, Value), (Str
     Ok((resolved.to_string(), resolved_params))
 }
 
+async fn handle_annotation_read(
+    db: &PgPool,
+    principal: &Principal,
+    params: &Value,
+) -> ResourceResult {
+    let channel_id = channel_id_or_bad_request(params)?;
+    authorize_channel_read(db, principal, channel_id).await?;
+    let channel = channel_id.to_string();
+    let annotation_id = params
+        .get("annotation_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| resource_error("INVALID_PARAMS", "annotation_id is required"))?;
+    let row = sqlx::query!(
+        "SELECT id,channel_id,author_id,target,label,note,revision,created_at,updated_at FROM channel_annotations WHERE channel_id=$1 AND id=$2 AND deleted_at IS NULL",
+        channel,
+        annotation_id,
+    )
+    .fetch_optional(db)
+    .await
+    .map_err(db_err("annotations.read"))?
+    .ok_or_else(|| resource_error("NOT_FOUND", "annotation not found"))?;
+    Ok(json!({
+        "id": row.id,
+        "channel_id": row.channel_id,
+        "author_id": row.author_id,
+        "target": row.target,
+        "label": row.label,
+        "note": row.note,
+        "revision": row.revision,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }))
+}
+
 async fn resolve_resource(db: &PgPool, principal: &Principal, params: &Value) -> ResourceResult {
     let channel = uuid_param(params, "channel_id")?;
     crate::api::resources::resolve_descriptor(
@@ -268,6 +304,7 @@ pub async fn dispatch(
 
         // ── mesh step 6：新增读操作 ───────────────────────────────────────
         "channel.activity.read" => activity::handle_read(db, &principal, &params).await,
+        "channel.annotations.read" => handle_annotation_read(db, &principal, &params).await,
         "channel.stacks.list" => activity_stacks::handle_list(db, &principal, &params).await,
         "channel.stacks.get" => activity_stacks::handle_get(db, &principal, &params).await,
         "channel.stacks.create" => activity_stacks::handle_create(db, &principal, &params).await,
