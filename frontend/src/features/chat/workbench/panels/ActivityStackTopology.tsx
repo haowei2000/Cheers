@@ -73,7 +73,7 @@ interface ActivityStackTopologyProps {
     type_key: string;
     title: string;
     meta?: Record<string, unknown>;
-  }) => Promise<void>;
+  }) => Promise<ActivityStack | void>;
   onUpdateStack: (
     stackId: string,
     input: {
@@ -267,7 +267,7 @@ export function ActivityStackTopology({
     };
   }, [modal, stackTab, channelId, sendResourceReq]);
 
-  async function runBusy(fn: () => Promise<void>): Promise<boolean> {
+  async function runBusy(fn: () => Promise<unknown>): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     try {
@@ -387,6 +387,79 @@ export function ActivityStackTopology({
     [modal, edges],
   );
 
+  const handleGroupSelected = async (selectedIds: string[]) => {
+    const selectedSet = new Set(selectedIds);
+    // Keep only nodes whose parent is not also selected so inner nesting stays intact.
+    const candidates = selectedIds
+      .map((id) => stackPool.find((s) => s.id === id))
+      .filter((s): s is ActivityStack => Boolean(s))
+      .filter((s) => {
+        const pid = typeof s.meta?.parent_id === "string" ? s.meta.parent_id : null;
+        return !pid || !selectedSet.has(pid);
+      });
+    if (candidates.length < 2) return;
+
+    const parentIds = new Set(
+      candidates.map((s) => (typeof s.meta?.parent_id === "string" ? s.meta.parent_id : "")),
+    );
+    const commonParent = parentIds.size === 1 ? [...parentIds][0] || undefined : undefined;
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const boxes = candidates.map((s, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = typeof s.meta?.x === "number" ? s.meta.x : 28 + col * (196 + 72);
+      const y = typeof s.meta?.y === "number" ? s.meta.y : 28 + row * (38 + 56);
+      const w = typeof s.meta?.w === "number" ? s.meta.w : 196;
+      const h = typeof s.meta?.h === "number" ? s.meta.h : 38;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + w);
+      maxY = Math.max(maxY, y + h);
+      return { stack: s, x, y };
+    });
+
+    const padSide = 20;
+    const padTop = 44;
+    const padBottom = 20;
+    const groupX = Math.round(minX - padSide);
+    const groupY = Math.round(minY - padTop);
+    const groupW = Math.round(maxX - minX + padSide * 2);
+    const groupH = Math.round(maxY - minY + padTop + padBottom);
+
+    await runBusy(async () => {
+      const created = await onCreateStack({
+        type_key: candidates[0].type_key,
+        title: "Group",
+        meta: {
+          is_group: true,
+          x: groupX,
+          y: groupY,
+          w: groupW,
+          h: groupH,
+          ...(commonParent ? { parent_id: commonParent } : {}),
+        },
+      });
+      if (!created?.id) return;
+      await Promise.all(
+        boxes.map(({ stack, x, y }) =>
+          onUpdateStack(stack.id, {
+            meta_patch: {
+              parent_id: created.id,
+              x: Math.round(x - groupX),
+              y: Math.round(y - groupY),
+            },
+            expected_revision: stack.revision,
+          }),
+        ),
+      );
+      toast.success(`Grouped ${boxes.length} stacks`);
+    });
+  };
+
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       <TopologyCanvas
@@ -394,6 +467,7 @@ export function ActivityStackTopology({
         edges={edges}
         emptyTitle="No nodes on canvas yet"
         emptyHint="Click + New Stack to place your first node."
+        onGroupSelected={handleGroupSelected}
         onNodeDoubleClick={(stackId) => {
           setTitleDraft(null);
           setIconDraft(null);
@@ -401,14 +475,27 @@ export function ActivityStackTopology({
           setStackTab("overview");
           setModal({ kind: "stack", id: stackId });
         }}
-        onNodeContextMenu={(stackId, anchor) => {
+        onNodeContextMenu={(stackId, anchor, selectedIds) => {
           const stack = stackPool.find((s) => s.id === stackId);
           if (!stack) return;
           const uri = `cheers:stack/${stack.id}`;
+          const canGroupSelection =
+            selectedIds.length >= 2 && selectedIds.includes(stackId);
           openContextMenu({
             anchor: pointRect(anchor.x, anchor.y),
             source: "pointer",
             actions: [
+              ...(canGroupSelection
+                ? [
+                    {
+                      id: "group-selected-stacks",
+                      label: `Group ${selectedIds.length} selected`,
+                      icon: <Layers className="h-4 w-4" />,
+                      group: "primary" as const,
+                      run: () => void handleGroupSelected(selectedIds),
+                    },
+                  ]
+                : []),
               {
                 id: "open-stack",
                 label: "Open",

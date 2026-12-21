@@ -358,8 +358,9 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
               onCloseCreateStack={() => setCreatingStack(false)}
               onCreateStack={async (input) => {
                 try {
-                  await createActivityStack(ctx.channelId, input);
+                  const res = await createActivityStack(ctx.channelId, input);
                   await load();
+                  return res.stack;
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Failed to create stack");
                   throw err;

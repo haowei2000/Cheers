@@ -20,6 +20,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   GitBranch,
+  Layers,
   LayoutGrid,
   RotateCcw,
   ZoomIn,
@@ -28,6 +29,7 @@ import {
 } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import type { BadgeTone } from "./badge";
+import { Button } from "./button";
 import { EmptyState } from "./empty-state";
 import { IconButton } from "./icon-button";
 
@@ -65,7 +67,12 @@ export interface TopologyCanvasProps {
   emptyHint?: string;
   onNodeClick?: (nodeId: string) => void;
   onNodeDoubleClick?: (nodeId: string) => void;
-  onNodeContextMenu?: (nodeId: string, anchor: { x: number; y: number }) => void;
+  onNodeContextMenu?: (
+    nodeId: string,
+    anchor: { x: number; y: number },
+    selectedIds: string[],
+  ) => void;
+  onGroupSelected?: (nodeIds: string[]) => void | Promise<void>;
   onNodeMove?: (nodeId: string, pos: { x: number; y: number }) => void | Promise<void>;
   onNodeResize?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>;
   onAutoLayout?: (positions: Record<string, { x: number; y: number }>) => void | Promise<void>;
@@ -211,13 +218,29 @@ const NODE_TYPES = { cheersNode: CheersTopologyNode };
 function TopologyToolbar({
   onAutoLayout,
   nodeCount,
+  selectedCount,
+  onGroupSelected,
 }: {
   onAutoLayout?: () => void;
   nodeCount: number;
+  selectedCount: number;
+  onGroupSelected?: () => void;
 }) {
   const { zoomIn, zoomOut, fitView } = useReactFlow();
   return (
     <div className="flex items-center justify-end gap-1 px-2 py-1">
+      {onGroupSelected && selectedCount >= 2 && (
+        <Button
+          type="button"
+          action="add"
+          variant="secondary"
+          controlSize="compact"
+          onClick={onGroupSelected}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          Group ({selectedCount})
+        </Button>
+      )}
       {onAutoLayout && nodeCount > 1 && (
         <IconButton
           label="Auto layout"
@@ -343,6 +366,7 @@ function TopologyCanvasInner({
   onNodeClick,
   onNodeDoubleClick,
   onNodeContextMenu,
+  onGroupSelected,
   onNodeMove,
   onNodeResize,
   onAutoLayout,
@@ -428,6 +452,11 @@ function TopologyCanvasInner({
     requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 200 }));
   }, [nodes, onAutoLayout, setFlowNodes, fitView]);
 
+  const selectedIds = useMemo(
+    () => flowNodes.filter((n) => n.selected).map((n) => n.id),
+    [flowNodes],
+  );
+
   if (nodes.length === 0) {
     return (
       <div className={cn("flex min-h-0 flex-1 items-center justify-center rounded-sm bg-canvas", className)}>
@@ -440,6 +469,12 @@ function TopologyCanvasInner({
     <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm bg-canvas", className)}>
       <TopologyToolbar
         nodeCount={nodes.length}
+        selectedCount={selectedIds.length}
+        onGroupSelected={
+          onGroupSelected && selectedIds.length >= 2
+            ? () => void onGroupSelected(selectedIds)
+            : undefined
+        }
         onAutoLayout={onAutoLayout ? () => void handleAutoLayout() : undefined}
       />
       <div className="relative min-h-0 flex-1">
@@ -447,6 +482,7 @@ function TopologyCanvasInner({
           nodes={flowNodes}
           edges={flowEdges}
           nodeTypes={NODE_TYPES}
+          multiSelectionKeyCode={["Meta", "Control"]}
           connectionMode={ConnectionMode.Loose}
           connectionLineType={ConnectionLineType.SmoothStep}
           connectionLineStyle={{
@@ -464,7 +500,7 @@ function TopologyCanvasInner({
           onNodeContextMenu={(event: ReactMouseEvent, node: CheersFlowNode) => {
             if (!onNodeContextMenu) return;
             event.preventDefault();
-            onNodeContextMenu(node.id, { x: event.clientX, y: event.clientY });
+            onNodeContextMenu(node.id, { x: event.clientX, y: event.clientY }, selectedIds);
           }}
           onNodeDragStop={(_event, node) => {
             void onNodeMove?.(node.id, {
