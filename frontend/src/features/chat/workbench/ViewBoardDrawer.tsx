@@ -244,8 +244,8 @@ function ViewBoardDrawerImpl({
       bodyClassName="flex flex-col overflow-hidden p-0 space-y-0"
       primaryNavigation={{
         ariaLabel: "ViewBoard sections",
-        presentationOrder: ["icon", "collapsed"],
-        collapsedContent: "icon",
+        presentationOrder: ["collapsed"],
+        collapsedContent: "text",
         items: state.navigationItems,
       }}
       panelContext={
