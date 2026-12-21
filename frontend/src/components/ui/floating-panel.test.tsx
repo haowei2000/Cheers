@@ -291,7 +291,8 @@ describe("FloatingPanel window chrome", () => {
     expect(markup).toContain("Changes");
     expect(markup).toContain("History");
     expect(markup).toContain("Refresh");
-    expect(markup).toContain("Fit to content");
+    expect(markup).not.toContain("Fit to content");
+    expect(markup).not.toContain("Minimize panel");
     expect(markup).toContain("Close panel");
   });
 

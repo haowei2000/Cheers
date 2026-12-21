@@ -2,7 +2,7 @@ import { useManagedPanel } from "./managed-panel";
 import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Maximize2, Minimize2, PanelRightOpen, PanelRightClose, RotateCcw, type LucideIcon } from "@/components/icons/actions/action-icons";
+import { GripHorizontal, PanelRightOpen, PanelRightClose, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useWindowDrag } from "@/hooks/useWindowDrag";
@@ -472,20 +472,8 @@ export function FloatingPanel({
     () => [
       ...panelActions,
       ...Object.values(portalActions),
-      ...(!managed ? [{
-        id: "expand-panel",
-        label: expandedPreset ? "Restore panel size" : "Fit to content",
-        priority: "secondary" as const,
-        icon: expandedPreset ? RotateCcw : Maximize2,
-        selected: expandedPreset,
-        onSelect: () => {
-          if (collapsed) toggleCollapsed();
-          if (drag.size) drag.reset();
-          else setExpandedPreset((current) => !current);
-        },
-      }] : []),
     ],
-    [collapsed, drag, expandedPreset, managed, panelActions, portalActions, toggleCollapsed]
+    [panelActions, portalActions]
   );
   const desktopPanelActions = useMemo(
     () => docked || (panelWidth > 0 && panelWidth < 300)

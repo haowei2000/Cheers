@@ -321,12 +321,12 @@ for (const file of webFiles) {
 }
 
 // Enforce Web/macOS adaptive-sizing guardrails:
-// 1. FloatingPanel must expose expand-panel preset and autoFit content sizing.
+// 1. FloatingPanel must support autoFit content sizing and edge ResizeGrip (no toolbar size-button clutter).
 // 2. ContentPreview must export shared ExpandableText progressive-disclosure primitive.
 // 3. BotTracePanel detail views must not trap expanding outputs inside nested max-h-32/56/64 boxes.
 const floatingPanelSource = await readFile(path.join(root, "frontend/src/components/ui/floating-panel.tsx"), "utf8");
-if (!floatingPanelSource.includes('"expand-panel"') || !floatingPanelSource.includes("autoFit")) {
-  fail("frontend/src/components/ui/floating-panel.tsx must expose expand-panel and autoFit for growing content");
+if (!floatingPanelSource.includes("ResizeGrip") || !floatingPanelSource.includes("autoFit")) {
+  fail("frontend/src/components/ui/floating-panel.tsx must expose ResizeGrip and autoFit for growing content");
 }
 const contentPreviewSource = await readFile(path.join(root, "frontend/src/components/ui/content-preview.tsx"), "utf8");
 if (!contentPreviewSource.includes("export function ExpandableText")) {
