@@ -196,7 +196,7 @@ export function ConnectorConfigForm({
               placeholder="/opt/homebrew/bin/codex-acp"
             />
           </div>
-          <Button action="more" content="iconText" variant="plain"
+          <Button action="more" content="iconText" variant="ghost"
             type="button"
             title="Command arguments"
             onClick={() => setArgsOpen((o) => !o)}
@@ -227,7 +227,7 @@ export function ConnectorConfigForm({
             className="font-code text-compact"
             placeholder={"~/Projects\n~/.cheers/workspace"}
           />
-          <Button action="add" content="iconText" variant="plain"
+          <Button action="add" content="iconText" variant="ghost"
             type="button"
             className="mt-1  text-accent-400 hover:text-accent-300 flex items-center gap-1"
             onClick={() =>
@@ -261,7 +261,7 @@ export function ConnectorConfigForm({
             <p className="mt-1 text-compact text-warning-400">
               This directory is not under any workspace root — the connector will
               refuse to start.{" "}
-              <Button action="add" variant="plain"
+              <Button action="add" variant="ghost"
                 type="button"
                 className="underline hover:text-warning-300"
                 onClick={() => {
@@ -289,7 +289,7 @@ export function ConnectorConfigForm({
 
       {/* ── More ── */}
       <div>
-        <Button action="more" variant="plain"
+        <Button action="more" variant="ghost"
           type="button"
           className=" text-content-primary hover:text-content-strong"
           onClick={() => setMore((m) => !m)}

@@ -42,7 +42,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
         aria-label={label}
         content="icon"
         controlSize={controlSize}
-        variant="plain"
+        variant="ghost"
         selected={selected}
         className={cn(
           "shrink-0",

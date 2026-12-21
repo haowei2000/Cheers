@@ -664,7 +664,7 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
         <div className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex items-end gap-3 opacity-0 transition-opacity duration-150 group-hover/floating-panel:opacity-100 group-focus-within/floating-panel:opacity-100 max-md:opacity-100">
           <div className="floating-control-surface pointer-events-auto flex items-center gap-1 rounded-concentric p-1">
             <UiButton
-              variant="plain"
+              variant="ghost"
               type="button"
               onClick={undo}
               disabled={readOnly}
@@ -676,7 +676,7 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
               <Undo2 className="h-4 w-4" />
             </UiButton>
             <UiButton
-              variant="plain"
+              variant="ghost"
               type="button"
               onClick={removeSelected}
               disabled={readOnly || !selectedId}
@@ -688,7 +688,7 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
               <Trash2 className="h-4 w-4" />
             </UiButton>
             <UiButton
-              variant="plain"
+              variant="ghost"
               type="button"
               onClick={() => setConnectingFromId((current) => current ? null : selectedId)}
               disabled={readOnly || !selectedId}
@@ -701,7 +701,7 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
               <Link2 className="h-4 w-4" />
             </UiButton>
             <UiButton
-              variant="plain"
+              variant="ghost"
               type="button"
               onClick={() => {
                 const node = document_?.nodes.find((candidate) => candidate.id === selectedId);
@@ -719,17 +719,17 @@ export function CanvasLens({ data, onOps, requestContextPick, openLocator, artif
           </div>
           <div className="flex-1" />
           <div className="floating-control-surface pointer-events-auto flex items-center rounded-concentric p-1">
-            <UiButton variant="plain" type="button" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
+            <UiButton variant="ghost" type="button" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
               <Minus className="h-4 w-4" />
             </UiButton>
             <span className="w-12 text-center text-minimal tabular-nums text-content-muted">{Math.round(scale * 100)}%</span>
-            <UiButton variant="plain" type="button" onClick={() => zoom(1.2)} aria-label="Zoom in" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
+            <UiButton variant="ghost" type="button" onClick={() => zoom(1.2)} aria-label="Zoom in" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
               <Plus className="h-4 w-4" />
             </UiButton>
-            <UiButton variant="plain" type="button" onClick={() => { setScale(1); setOffset({ x: 24, y: 24 }); }} aria-label="Reset view" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
+            <UiButton variant="ghost" type="button" onClick={() => { setScale(1); setOffset({ x: 24, y: 24 }); }} aria-label="Reset view" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
               <RotateCcw className="h-4 w-4" />
             </UiButton>
-            <UiButton variant="plain" type="button" onClick={fitCanvas} aria-label="Fit canvas" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
+            <UiButton variant="ghost" type="button" onClick={fitCanvas} aria-label="Fit canvas" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong">
               <Maximize2 className="h-4 w-4" />
             </UiButton>
           </div>

@@ -125,10 +125,10 @@ export function ElicitationCard({ message, channelId, currentUserId }: Props) {
           {isMcpOAuth && <p className="mt-2 text-content-muted">Credentials stay in the Agent&apos;s OAuth store and are never returned through ACP or added to model context.</p>}
         </div>}
         {isInitiatingUser ? <div className="mt-3 flex flex-wrap gap-2">
-          <UiButton action="link" variant="plain" disabled={busy !== null} onClick={() => data.mode === "url" ? void openUrl() : void resolve("accept")} controlSize="regular" className="gap-2 rounded-sm bg-indigo-600 text-content-on-accent hover:bg-indigo-500">
+          <UiButton action="link" variant="ghost" disabled={busy !== null} onClick={() => data.mode === "url" ? void openUrl() : void resolve("accept")} controlSize="regular" className="gap-2 rounded-sm bg-indigo-600 text-content-on-accent hover:bg-indigo-500">
             {busy === "accept" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{data.mode === "url" ? <>{isMcpOAuth ? "Authorize Cheers MCP" : "Continue"} <ExternalLink className="h-3.5 w-3.5" /></> : "Submit"}
           </UiButton>
-          <UiButton action="cancel" variant="plain" disabled={busy !== null} onClick={() => void resolve("decline")} controlSize="regular" className="rounded-sm bg-zinc-800 hover:bg-zinc-700">Decline</UiButton>
+          <UiButton action="cancel" variant="ghost" disabled={busy !== null} onClick={() => void resolve("decline")} controlSize="regular" className="rounded-sm bg-zinc-800 hover:bg-zinc-700">Decline</UiButton>
         </div> : <p className="mt-3 text-compact text-content-muted">Waiting for the user who started this Agent request to respond.</p>}
       </div>
     </div>

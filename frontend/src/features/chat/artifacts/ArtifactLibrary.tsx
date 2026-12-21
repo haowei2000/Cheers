@@ -223,7 +223,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
             label: "Add artifact to context",
             priority: "secondary",
             control: (
-              <Button action="addContext" content="icon" variant="plain" controlSize="compact" aria-label="Add artifact to context" onClick={() => {
+              <Button action="addContext" content="icon" variant="ghost" controlSize="compact" aria-label="Add artifact to context" onClick={() => {
                 const item = locatorToContextItem(selected.uri, selected.title);
                 if (item) addContext(ctx.channelId, item);
               }} />
@@ -298,7 +298,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           <ButtonGroup label="Artifact actions" controlSize="compact">
             <ActionButton action="copy" context="security" accessibleLabel="Copy artifact link"
               onClick={() => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); }} />
-            <Button action="addContext" content="icon" variant="plain" aria-label="Add artifact to context" onClick={() => {
+            <Button action="addContext" content="icon" variant="ghost" aria-label="Add artifact to context" onClick={() => {
               const item = locatorToContextItem(selected.uri, selected.title);
               if (item) addContext(ctx.channelId, item);
             }} />

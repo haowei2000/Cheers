@@ -466,7 +466,7 @@ export function DiscussionView({
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
             <MessageCircle className="h-5 w-5 text-content-muted" />
             <div><p className="text-regular font-medium text-content-secondary"><HelpLabel help={<>Start a topic for the channel.</>}>No discussions yet</HelpLabel></p></div>
-            <UiButton action="start" variant="plain" type="button" onClick={startDiscussion} className="font-medium text-accent-300 hover:text-accent-200">Start the first discussion</UiButton>
+            <UiButton action="start" variant="ghost" type="button" onClick={startDiscussion} className="font-medium text-accent-300 hover:text-accent-200">Start the first discussion</UiButton>
           </div>
         ) : (
           <ItemList presentationLevel="medium" controlSize="regular">
@@ -482,7 +482,7 @@ export function DiscussionView({
               );
             })}
             {nextCursor && (
-              <UiButton action="more" controlWidth="fill" variant="plain" controlSize="regular" type="button" disabled={loadingMore} onClick={() => void loadMoreTopics()} className="mt-2 text-content-primary hover:bg-control hover:text-content-strong">
+              <UiButton action="more" controlWidth="fill" variant="ghost" controlSize="regular" type="button" disabled={loadingMore} onClick={() => void loadMoreTopics()} className="mt-2 text-content-primary hover:bg-control hover:text-content-strong">
                 {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Load more
               </UiButton>
             )}
@@ -499,7 +499,7 @@ export function DiscussionView({
   const detailPane = (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-zinc-950">
       {(selectedId || creating) && !isWide && (
-        <UiButton action="back" content="iconText" controlWidth="fill" variant="plain" controlSize="comfortable" type="button" onClick={backToTopics} className="justify-start border-b border-zinc-800 text-content-primary hover:bg-zinc-900 focus-visible:ring-inset">
+        <UiButton action="back" content="iconText" controlWidth="fill" variant="ghost" controlSize="comfortable" type="button" onClick={backToTopics} className="justify-start border-b border-zinc-800 text-content-primary hover:bg-zinc-900 focus-visible:ring-inset">
           <ArrowLeft className="h-4 w-4" />
         </UiButton>
       )}
@@ -543,7 +543,7 @@ export function DiscussionView({
           </header>
           <div className="flex min-h-0 flex-1 flex-col">
             {detail.meta.has_more_before && (
-              <UiButton action="more" variant="plain" controlSize="regular" type="button" disabled={loadingOlder} onClick={() => void loadOlderReplies()} className="mx-auto mt-2 text-content-primary hover:bg-zinc-900 hover:text-content-strong">
+              <UiButton action="more" variant="ghost" controlSize="regular" type="button" disabled={loadingOlder} onClick={() => void loadOlderReplies()} className="mx-auto mt-2 text-content-primary hover:bg-zinc-900 hover:text-content-strong">
                 {loadingOlder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Load older replies
               </UiButton>
             )}

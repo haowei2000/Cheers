@@ -168,7 +168,7 @@ export function ComposerVoiceWarning({
           <SendHorizontal className="h-3.5 w-3.5" />
         </Button>
         <Button
-          variant="plain"
+          variant="ghost"
           type="button"
           onClick={onCancel}
           disabled={transcribing}

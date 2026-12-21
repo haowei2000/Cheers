@@ -111,14 +111,14 @@ export function LocalOpen({
   return (
     <div className="relative shrink-0" ref={wrapRef}>
       <div className="flex items-center rounded-sm hover:bg-zinc-800">
-        <UiButton action="open" variant="plain"
+        <UiButton action="open" variant="ghost"
           onClick={() => void open(selected.key)}
           title={`Open in ${selected.label}${suffix}`}
           controlSize="compact" className="flex items-center justify-center rounded-l-sm"
         >
           <OpenerGlyph k={selected.key} />
         </UiButton>
-        <UiButton action="open" variant="plain"
+        <UiButton action="open" variant="ghost"
           onClick={() => setMenuOpen((o) => !o)}
           title="Open in another app"
           aria-label="Choose an app to open in"
@@ -132,7 +132,7 @@ export function LocalOpen({
 
           {/* design-system-exempt: menu-option — opener command menu. */}
           {openers.map((op) => (
-            <Tip key={op.key} className="w-full" content={hintLocal === false ? "Remote file — opens a downloaded copy" : undefined}><UiButton action="open" content="iconText" controlWidth="fill" variant="plain"
+            <Tip key={op.key} className="w-full" content={hintLocal === false ? "Remote file — opens a downloaded copy" : undefined}><UiButton action="open" content="iconText" controlWidth="fill" variant="ghost"
               onClick={() => void open(op.key)}
               controlSize="regular" className="flex items-center gap-2  text-content-primary hover:bg-zinc-800"
             >

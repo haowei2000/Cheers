@@ -18,7 +18,7 @@ export const TabOption = forwardRef<HTMLButtonElement, TabOptionProps>(
       <Button
         ref={ref}
         type={type}
-        variant="plain"
+        variant="ghost"
         content="text"
         controlWidth="content"
         controlSize={controlSize}

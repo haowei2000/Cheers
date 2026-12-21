@@ -522,7 +522,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       // and the pair is spaced gap-2 with padded hit areas, so a near-miss after
       // arming delete lands on Cancel, never on the irreversible Confirm.
       <span className="flex items-center gap-2">
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           aria-label={recursive ? "Confirm: delete entire folder" : "Confirm delete"}
@@ -532,7 +532,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         >
           <Check className="w-3.5 h-3.5 text-danger-400 hover:text-danger-300" />
         </UiButton>
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           aria-label="Cancel delete"
@@ -544,7 +544,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         </UiButton>
       </span>
     ) : (
-      <UiButton variant="plain"
+      <UiButton variant="ghost"
         type="button"
         content="icon" controlSize="compact"
         aria-label={recursive ? "Delete folder" : "Delete file"}
@@ -562,7 +562,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         const isCollapsed = collapsed.has(node.path);
         return (
           <div key={`d:${node.path}`}>
-            {/* Row is a real disclosure <UiButton variant="plain"> (keyboard-operable, aria-expanded);
+            {/* Row is a real disclosure <UiButton variant="ghost"> (keyboard-operable, aria-expanded);
                 the new-file/delete controls are sibling buttons, not nested, to keep
                 interactives un-nested. */}
             <FileTreeItem
@@ -576,7 +576,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                   <ChevronDown className="w-3.5 h-3.5 shrink-0 text-content-muted" />
                 )}
                 leading={<Folder className="w-3.5 h-3.5 shrink-0 text-accent-400/70" />}
-                actions={<><UiButton variant="plain"
+                actions={<><UiButton variant="ghost"
                 type="button"
                 content="icon" controlSize="compact"
                 aria-label="New file in this folder"
@@ -633,7 +633,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
           className="rounded-sm"
         />
         <div className="flex-1" />
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           onClick={() => void refresh()}
@@ -643,7 +643,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         >
           <RefreshCw className="w-3.5 h-3.5 text-content-muted hover:text-content-secondary" />
         </UiButton>
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           onClick={() => setTreeOpenUser(false)}
@@ -670,7 +670,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       {showTree && (treeOpen ? (
         treeColumn
       ) : (
-        <UiButton action="expand" content="icon" variant="plain"
+        <UiButton action="expand" content="icon" variant="ghost"
           type="button"
           onClick={() => setTreeOpenUser(true)}
           aria-label="Show file tree"
@@ -682,7 +682,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       ))}
       {/* Compact overlay scrim — tap outside the tree to return to the file. */}
       {showTree && compact && treeOpen && (
-        <UiButton action="close" variant="plain"
+        <UiButton action="close" variant="ghost"
           type="button"
           aria-label="Close file tree"
           onClick={() => setTreeOpenUser(false)}

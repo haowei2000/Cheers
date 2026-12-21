@@ -277,10 +277,10 @@ function KanbanLens({ data, onChange, readOnly, requestContextPick }: LensProps)
                   presentationLevel="minimal"
                   title={it}
                   actions={readOnly ? undefined : <>
-                  <UiButton content="icon" variant="plain" controlSize={workbenchControlSize.rowAction} aria-label="Move left" onClick={() => moveItem(ci, ii, -1)} disabled={ci === 0} title="Move left" className="disabled:opacity-50">
+                  <UiButton content="icon" variant="ghost" controlSize={workbenchControlSize.rowAction} aria-label="Move left" onClick={() => moveItem(ci, ii, -1)} disabled={ci === 0} title="Move left" className="disabled:opacity-50">
                   <ChevronLeft className="w-3.5 h-3.5 text-content-muted hover:text-content-secondary" />
                 </UiButton>
-                <UiButton content="icon" variant="plain" controlSize={workbenchControlSize.rowAction} aria-label="Move right" onClick={() => moveItem(ci, ii, 1)} disabled={ci === cols.length - 1} title="Move right" className="disabled:opacity-50">
+                <UiButton content="icon" variant="ghost" controlSize={workbenchControlSize.rowAction} aria-label="Move right" onClick={() => moveItem(ci, ii, 1)} disabled={ci === cols.length - 1} title="Move right" className="disabled:opacity-50">
                   <ChevronRight className="w-3.5 h-3.5 text-content-muted hover:text-content-secondary" />
                 </UiButton>
                 <ActionButton
@@ -761,7 +761,7 @@ function CodemapInspector({ node, onClose }: { node: CodemapNode; onClose?: () =
       <div className="flex items-start gap-3">
         {onClose && (
           <UiButton
-            variant="plain"
+            variant="ghost"
             type="button"
             onClick={onClose}
             aria-label="Close node details"
@@ -914,7 +914,7 @@ function CodemapLens({ data, requestContextPick }: LensProps) {
             const focused = document.focus.has(node.id);
             const selectedNode = selectedId === node.id;
             return (
-              <UiButton variant="plain" role="option" aria-selected={selectedNode} selected={selectedNode}
+              <UiButton variant="ghost" role="option" aria-selected={selectedNode} selected={selectedNode}
                 key={node.id}
                 data-workbench-context-target="codemap-node"
                 data-workbench-anchor={sourcePathKey(["nodes", node.id])}
@@ -947,11 +947,11 @@ function CodemapLens({ data, requestContextPick }: LensProps) {
           </div>
           <div className="flex-1" />
           <div className="floating-control-surface pointer-events-auto flex items-center rounded-concentric p-1">
-            <UiButton variant="plain" type="button" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Minus className="h-4 w-4" /></UiButton>
+            <UiButton variant="ghost" type="button" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Minus className="h-4 w-4" /></UiButton>
             <span className="w-12 text-center text-minimal tabular-nums text-content-muted">{Math.round(scale * 100)}%</span>
-            <UiButton variant="plain" type="button" onClick={() => zoom(1.2)} aria-label="Zoom in" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Plus className="h-4 w-4" /></UiButton>
-            <UiButton variant="plain" type="button" onClick={() => { setScale(1); setOffset({ x: 0, y: 0 }); }} aria-label="Reset graph" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><RotateCcw className="h-4 w-4" /></UiButton>
-            <UiButton variant="plain" type="button" onClick={() => { setScale(1); setOffset({ x: 20, y: 20 }); }} aria-label="Fit graph" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Maximize2 className="h-4 w-4" /></UiButton>
+            <UiButton variant="ghost" type="button" onClick={() => zoom(1.2)} aria-label="Zoom in" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Plus className="h-4 w-4" /></UiButton>
+            <UiButton variant="ghost" type="button" onClick={() => { setScale(1); setOffset({ x: 0, y: 0 }); }} aria-label="Reset graph" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><RotateCcw className="h-4 w-4" /></UiButton>
+            <UiButton variant="ghost" type="button" onClick={() => { setScale(1); setOffset({ x: 20, y: 20 }); }} aria-label="Fit graph" content="icon" controlSize={FLOATING_CHROME_CONTROL_SIZE} className="flex items-center justify-center rounded-sm text-content-primary hover:bg-control hover:text-content-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Maximize2 className="h-4 w-4" /></UiButton>
           </div>
         </div>
       </div>

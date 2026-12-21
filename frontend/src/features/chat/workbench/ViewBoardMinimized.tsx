@@ -166,7 +166,7 @@ const ApprovalsGlance = memo(function ApprovalsGlance({
                   key={m.msg_id}
                   className="rounded-sm  border-control/80 bg-panel/60 p-2"
                 >
-                  <UiButton controlWidth="fill" variant="plain" role="option"
+                  <UiButton controlWidth="fill" variant="ghost" role="option"
                     type="button"
                     onClick={() => jumpTo(m)}
                     className="mb-2 block truncate text-left  text-content-primary hover:text-accent-300"
@@ -182,7 +182,7 @@ const ApprovalsGlance = memo(function ApprovalsGlance({
                     onResolved={close}
                   />
                   {data?.request_id && (
-                    <UiButton action="open" variant="plain"
+                    <UiButton action="open" variant="ghost"
                       type="button"
                       onClick={() => jumpTo(m)}
                       className="mt-1  text-content-primary hover:text-content-strong"
@@ -194,7 +194,7 @@ const ApprovalsGlance = memo(function ApprovalsGlance({
               );
             })}
           </ul>
-          <UiButton action="open" controlWidth="fill" variant="plain"
+          <UiButton action="open" controlWidth="fill" variant="ghost"
             type="button"
             onClick={() => {
               setOpen(false);

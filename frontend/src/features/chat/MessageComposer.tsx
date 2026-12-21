@@ -1008,7 +1008,7 @@ function MessageComposerImpl({
         {unresolvedSlots.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 pt-2" aria-label="Fill question references">
             {unresolvedSlots.map((slot) => (
-              <UiButton key={`${slot[1]}:${slot[2]}`} action="choose" content="text" variant="plain"
+              <UiButton key={`${slot[1]}:${slot[2]}`} action="choose" content="text" variant="ghost"
                 controlSize="regular" onClick={() => chooseSuggestionSlot(slot[1] as "mention" | "file" | "panel", slot[2])}
                 className="text-content-primary hover:bg-control">
                 Choose {slot[1]}
@@ -1017,7 +1017,7 @@ function MessageComposerImpl({
             {panelSlotKey && (
               <div className="flex flex-wrap gap-1" role="group" aria-label="Choose panel context">
                 {panelContexts.map((item) => (
-                  <UiButton key={item.id} action="choose" content="text" variant="plain" controlSize="regular"
+                  <UiButton key={item.id} action="choose" content="text" variant="ghost" controlSize="regular"
                     onClick={() => { replaceSuggestionSlot(panelSlotKey, "panel", item.label, item); setPanelSlotKey(null); }}>
                     {item.label}
                   </UiButton>

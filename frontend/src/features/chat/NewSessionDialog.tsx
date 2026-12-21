@@ -154,7 +154,7 @@ export function NewSessionDialog({
                     role="option"
                     aria-selected={isSelected}
                     selected={isSelected}
-                    variant="plain"
+                    variant="ghost"
                     controlSize="compact"
                     controlWidth="fill"
                     type="button"

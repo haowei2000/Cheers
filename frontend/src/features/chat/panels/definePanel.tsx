@@ -120,7 +120,7 @@ function PanelRefreshAction({
           action="refresh"
           content="icon"
           controlSize="compact"
-          variant="plain"
+          variant="ghost"
           aria-label={`Refresh ${title}`}
           title="Refresh"
           disabled={loading}

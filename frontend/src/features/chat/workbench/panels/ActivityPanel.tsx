@@ -324,7 +324,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                   <UiButton
                     type="button"
                     action="clear"
-                    variant="plain"
+                    variant="ghost"
                     controlSize="compact"
                     onClick={() => {
                       setTypeFilter("all");

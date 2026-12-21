@@ -190,7 +190,7 @@ export function AgentPicker({
             <div className="pt-1">
               <Button
                 action={showAvailable ? "collapse" : "expand"}
-                variant="plain"
+                variant="ghost"
                 type="button"
                 className="flex items-center gap-2 text-content-primary hover:text-content-strong"
                 onClick={() => setShowAvailable((open) => !open)}

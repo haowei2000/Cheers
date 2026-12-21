@@ -216,7 +216,7 @@ function SessionCard({
           {fmtTime(s.created_at)}
         </span>}
         actions={<>
-        <UiButton action={open ? "collapse" : "expand"} content="icon" aria-label={open ? "Hide session details" : "Show session details"} variant="plain"
+        <UiButton action={open ? "collapse" : "expand"} content="icon" aria-label={open ? "Hide session details" : "Show session details"} variant="ghost"
           type="button"
           title={open ? "Hide details" : "Session details"}
           onClick={() => setOpen((v) => !v)}
@@ -227,7 +227,7 @@ function SessionCard({
           <Info className="w-3.5 h-3.5" />
         </UiButton>
         {canClose && (
-          <UiButton action="close" content="icon" aria-label="Close session" variant="plain"
+          <UiButton action="close" content="icon" aria-label="Close session" variant="ghost"
             type="button"
             disabled={actionBusy}
             title="Close this session"
@@ -333,7 +333,7 @@ function SessionCard({
               </span>
               {cwd && <span>· fixed for this session</span>}
               {!!onChangeWorkdir && (
-                <UiButton action="add" variant="plain"
+                <UiButton action="add" variant="ghost"
                   type="button"
                   disabled={actionBusy}
                   onClick={onChangeWorkdir}
@@ -355,7 +355,7 @@ function SessionCard({
                   {dirs.length ? dirs.join(", ") : "—"}
                 </span>
                 {canEditRoots && (
-                  <UiButton action="join" variant="plain"
+                  <UiButton action="join" variant="ghost"
                     type="button"
                     disabled={actionBusy}
                     onClick={() => setDirsDraft(dirs.join("\n"))}

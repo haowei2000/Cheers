@@ -120,7 +120,7 @@ export function StepUpDialog() {
       {flow && !method && (
         <div className="space-y-2">
           {methods.includes("passkey") && (
-            <Button action="usePasskey" variant="emphasis" controlWidth="fill" content="iconText" onClick={usePasskey} loading={busy}>
+            <Button action="usePasskey" variant="primary" controlWidth="fill" content="iconText" onClick={usePasskey} loading={busy}>
               <Fingerprint className="h-4 w-4" />
             </Button>
           )}
@@ -153,10 +153,10 @@ export function StepUpDialog() {
                   disabled={busy}
                 />
               </Field>
-              <Button action="continue" type="submit" variant="emphasis" controlWidth="fill" disabled={!value.trim()} loading={busy} />
+              <Button action="continue" type="submit" variant="primary" controlWidth="fill" disabled={!value.trim()} loading={busy} />
             </>
           )}
-          <Button action="anotherMethod" type="button" variant="plain" controlWidth="fill" onClick={() => { setMethod(null); setValue(""); setEmailSent(false); setError(""); }} />
+          <Button action="anotherMethod" type="button" variant="ghost" controlWidth="fill" onClick={() => { setMethod(null); setValue(""); setEmailSent(false); setError(""); }} />
         </form>
       )}
 

@@ -15,7 +15,7 @@ import { selectedClasses, tabClasses, type TabOrientation } from "./selection";
 // types (same shape as lib/serverConfig.ts).
 const DEV = (import.meta as { env?: { DEV?: boolean } }).env?.DEV ?? false;
 
-type Variant = "primary" | "emphasis" | "ghost" | "danger" | "destructive" | "secondary" | "plain";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "destructive";
 export type ControlWidth = "slot" | "fill" | "content";
 export type ButtonContent = "icon" | "text" | "iconText";
 
@@ -40,8 +40,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
 const variantCls: Record<Variant, string> = {
   primary:
     "bg-content-strong text-content-on-light hover:opacity-90 active:opacity-80",
-  emphasis:
-    "bg-emphasis text-content-on-accent hover:bg-emphasis-hover active:bg-emphasis-active",
+  secondary:
+    "bg-control text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
   ghost:
     "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
   danger:
@@ -51,10 +51,6 @@ const variantCls: Record<Variant, string> = {
   // neutral secondary beside it; repeated per-row actions stay `danger`.
   destructive:
     "bg-transparent text-danger-400 ring-1 ring-inset ring-danger-400/60 hover:bg-red-950 hover:text-danger-300 active:bg-red-900",
-  secondary:
-    "bg-control text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
-  plain:
-    "bg-transparent text-inherit hover:bg-control-hover hover:text-content-strong active:bg-control-active",
 };
 
 function LoadingIndicator() {

@@ -170,7 +170,7 @@ export function AttachContextButton({
     (s.byChannel[channelId] ?? []).some((i) => i.id === item.id)
   );
   return (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       type="button"
       content="icon"
       controlSize="compact"
@@ -327,7 +327,7 @@ export function ContextPickerButton({
       <UiButton
         action="addContext"
         content="icon"
-        variant="plain"
+        variant="ghost"
         type="button"
         aria-label={ADD_CONTEXT_MENU}
         aria-haspopup="menu"

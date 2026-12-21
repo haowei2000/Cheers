@@ -254,7 +254,7 @@ export function WorkspaceEntryRow({
       ref={surfaceRef}
       content="iconText"
       controlWidth="fill"
-      variant="plain"
+      variant="ghost"
       role="option"
       aria-selected={selected}
       selected={selected}
@@ -302,7 +302,7 @@ export function GitFileRow({
   return (
     <UiButton
       controlWidth="fill"
-      variant="plain"
+      variant="ghost"
       role="option"
       aria-selected={selected}
       selected={selected}
@@ -1665,7 +1665,7 @@ export function RemoteWorkspaceDialog({
                           <span className="flex-1 truncate">
                             {text} <span className="tabular-nums">{items.length}</span>
                           </span>
-                          <UiButton action={isStaged ? "diffStaged" : "diffWorking"} content="icon" variant="plain"
+                          <UiButton action={isStaged ? "diffStaged" : "diffWorking"} content="icon" variant="ghost"
                             onClick={() => openDiff("", isStaged)}
                             selected={diff?.kind === "file" && diff.path === "" && diff.staged === isStaged}
                             title={isStaged ? "Diff everything staged (git diff --staged)" : "Diff the whole working tree (unstaged)"}
@@ -1696,7 +1696,7 @@ export function RemoteWorkspaceDialog({
                   {/* Commit detail: what changed in this commit, in the same rows as
                       the working-tree Changes list. Back returns to the log. */}
                   <div className="flex items-start gap-1 px-1 pb-2 border-b border-control/80 mb-1">
-                    <UiButton action="back" content="icon" variant="plain"
+                    <UiButton action="back" content="icon" variant="ghost"
                       onClick={() => setDiff(null)}
                       title="Back to history"
                       aria-label="Back to history"
@@ -1717,7 +1717,7 @@ export function RemoteWorkspaceDialog({
                     </div>
                   </div>
                   <div role="listbox" aria-label="Files in this commit">
-                    <UiButton controlWidth="fill" variant="plain" role="option"
+                    <UiButton controlWidth="fill" variant="ghost" role="option"
                       aria-selected={diff.path === null}
                       selected={diff.path === null}
                       onClick={() => void openCommit(diff.commit, null)}
@@ -1749,7 +1749,7 @@ export function RemoteWorkspaceDialog({
                   {log?.map((c) => {
                     const active = diff?.kind === "commit" && diff.commit.hash === c.hash;
                     return (
-                      <UiButton controlWidth="fill" variant="plain" role="option"
+                      <UiButton controlWidth="fill" variant="ghost" role="option"
                         key={c.hash}
                         onClick={() => openCommit(c)}
                         title={`${c.hash.slice(0, 7)} · ${c.author} · ${formatCommitDate(c.date)}\n${c.subject}`}
@@ -1772,7 +1772,7 @@ export function RemoteWorkspaceDialog({
                     <div className="px-2 py-3 font-utility text-compact text-content-muted">Loading…</div>
                   )}
                   {log !== null && log.length > 0 && !logDone && (
-                    <UiButton action="more" controlWidth="fill" variant="plain"
+                    <UiButton action="more" controlWidth="fill" variant="ghost"
                       onClick={() => void loadMoreLog()}
                       disabled={logBusy}
                       controlSize="compact" className="text-content-primary hover:text-content-strong hover:bg-control disabled:opacity-50"
@@ -1784,7 +1784,7 @@ export function RemoteWorkspaceDialog({
             ) : (
               <>
                 <div className="flex h-9 shrink-0 items-center gap-1 px-2 border-b border-control/80 font-utility text-compact text-content-muted">
-                  <UiButton variant="plain"
+                  <UiButton variant="ghost"
                     onClick={() => parent !== null && loadDir(parent)}
                     disabled={!cwd}
                     title="Go up one level"
@@ -1796,7 +1796,7 @@ export function RemoteWorkspaceDialog({
                   </UiButton>
                   <WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} />
                   {git && !!cwd && (
-                    <UiButton variant="plain"
+                    <UiButton variant="ghost"
                       onClick={() => openDiff(cwd, false)}
                       title="Diff this directory (working tree)"
                       aria-label="Diff this directory (working tree)"
@@ -1807,7 +1807,7 @@ export function RemoteWorkspaceDialog({
                     </UiButton>
                   )}
                   {canCreateSession && botId && cwd && (
-                    <UiButton action="add" variant="plain" content="icon"
+                    <UiButton action="add" variant="ghost" content="icon"
                       type="button"
                       aria-label="Create a new session in this directory"
                       title="Create a new session in this directory"
@@ -1889,7 +1889,7 @@ export function RemoteWorkspaceDialog({
                     </>
                   )}
                   {diffBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-content-muted" />}
-                  <UiButton action="close" content="icon" variant="plain"
+                  <UiButton action="close" content="icon" variant="ghost"
                     onClick={() => setDiff(null)}
                     title="Close diff and return to the file view"
                     aria-label="Close diff and return to the file view"
@@ -1925,7 +1925,7 @@ export function RemoteWorkspaceDialog({
                   {file.is_text &&
                     (canWrite ? (
                       dirty && (
-                        <UiButton variant="emphasis"
+                        <UiButton variant="primary"
                           onClick={() => doSave(etag ?? undefined)}
                           disabled={busy}
                           title="Save changes back to the bot's machine"
@@ -1945,7 +1945,7 @@ export function RemoteWorkspaceDialog({
                         <Lock className="w-3.5 h-3.5" />
                       </span>
                     ))}
-                  <UiButton variant="plain"
+                  <UiButton variant="ghost"
                     onClick={() => downloadWorkspaceFile(file)}
                     title="Download this file"
                     content="icon" controlSize="compact" className="shrink-0 flex items-center justify-center rounded-sm hover:bg-control text-content-primary"

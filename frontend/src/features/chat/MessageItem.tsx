@@ -249,7 +249,7 @@ function SendStatus({
       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
       <span>Failed to send</span>
       {onRetry && (
-        <UiButton action="retry" content="iconText" variant="plain"
+        <UiButton action="retry" content="iconText" variant="ghost"
           type="button"
           onClick={() => onRetry(message)}
           className="inline-flex items-center gap-1 font-medium text-danger-300 underline underline-offset-2 hover:text-danger-200"
@@ -670,7 +670,7 @@ function RegularMessageItem({
         nameIsVisible ? identityRailWidthClasses.regular : "w-fit",
       )}
     >
-      <UiButton variant="plain"
+      <UiButton variant="ghost"
         type="button"
         {...avatarInteractionProps}
         content="icon"
@@ -725,7 +725,7 @@ function RegularMessageItem({
       role="menu"
       className="w-56 overflow-hidden rounded-sm bg-zinc-900 p-2 shadow-xl shadow-black/40"
     >
-      <UiButton controlWidth="fill" variant="plain"
+      <UiButton controlWidth="fill" variant="ghost"
         type="button"
         role="menuitem"
         onClick={mentionSender}
@@ -734,7 +734,7 @@ function RegularMessageItem({
         <AtSign className="h-4 w-4" />
         <span className="min-w-0 truncate">Mention @{name}</span>
       </UiButton>
-      <UiButton content="iconText" controlWidth="fill" variant="plain"
+      <UiButton content="iconText" controlWidth="fill" variant="ghost"
         type="button"
         role="menuitem"
         onClick={() => {
@@ -774,7 +774,7 @@ function RegularMessageItem({
   ].filter(Boolean).join(" · ");
   const hasOperationalDetails = showRunOverview || keepTraceInline;
   const folio = detailsMeta.hasDetails && !hasOperationalDetails ? (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       type="button"
       onClick={(event) => openInspector(event.currentTarget)}
       aria-label={`Open message record${detailsSummary ? `, ${detailsSummary}` : ""}`}

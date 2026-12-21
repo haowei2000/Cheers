@@ -139,7 +139,7 @@ function HealthRow({
         {h.cpu_pct.toFixed(0)}% CPU · {fmtMem(h.mem_bytes)}
       </span>
       {reason && (
-        <Button action="restart" variant="plain"
+        <Button action="restart" variant="ghost"
           type="button"
           onClick={onRestart}
           disabled={busy}
@@ -169,7 +169,7 @@ function IconBtn({
   danger?: boolean;
 }) {
   return (
-    <Button variant="plain"
+    <Button variant="ghost"
       type="button"
       title={label}
       aria-label={label}
@@ -474,7 +474,7 @@ export function ConnectorManager() {
             <Button action="setup" content="iconText" variant="secondary" controlSize="compact" onClick={() => setModal({ kind: "onboard" })}>
               <Plus className="h-4 w-4" />
             </Button>
-            <Button action="setup" content="icon" variant="plain" controlSize="compact" aria-label="Use pairing code" title="Use pairing code" onClick={() => setModal({ kind: "redeem" })}>
+            <Button action="setup" content="icon" variant="ghost" controlSize="compact" aria-label="Use pairing code" title="Use pairing code" onClick={() => setModal({ kind: "redeem" })}>
               <Ticket className="h-4 w-4" />
             </Button>
           </div>
@@ -701,7 +701,7 @@ export function ConnectorManager() {
       {modal?.kind === "logs" && (
         <Dialog title={`Logs — ${modal.inst.name}`} onClose={() => setModal(null)} maxWidth="max-w-2xl">
           <div className="flex justify-end mb-1">
-            <Button action="refresh" variant="plain"
+            <Button action="refresh" variant="ghost"
               type="button"
               className=" text-content-primary hover:text-content-strong"
               onClick={() => void openLogs(modal.inst)}
@@ -749,7 +749,7 @@ export function ConnectorManager() {
                   <div className="flex flex-wrap gap-2 pl-5">
                     {/* design-system-exempt: menu-option — opener command menu. */}
                     {openers.map((op) => (
-                      <Button variant="plain" role="menuitem"
+                      <Button variant="ghost" role="menuitem"
                         key={op.key}
                         type="button"
                         controlSize="regular" className=" rounded-sm bg-zinc-800 hover:bg-zinc-700 text-content-primary transition-colors"
@@ -888,7 +888,7 @@ function AuditTimeline({
       <div className="flex flex-wrap items-center gap-2 mb-3">
         {/* design-system-exempt: menu-option — audit kind filters. */}
         {kinds.map((k) => (
-          <Button action="switch" content="iconText" variant="plain"
+          <Button action="switch" content="iconText" variant="ghost"
             key={k}
             type="button"
             onClick={() => toggle(k)}
@@ -900,7 +900,7 @@ function AuditTimeline({
             {AUDIT_META[k].label}
           </Button>
         ))}
-        <Button action="refresh" variant="plain"
+        <Button action="refresh" variant="ghost"
           type="button"
           onClick={onRefresh}
           className=" text-content-primary hover:text-content-strong ml-auto"
@@ -966,7 +966,7 @@ function OnboardForm(props: {
       <LocalHostSetup bots={p.bots} initialBotId={p.existingBotId} initialAgent={p.agentType} onDone={p.onDone} />
 
       <div>
-        <Button action={p.advancedOpen ? "collapse" : "expand"} variant="plain"
+        <Button action={p.advancedOpen ? "collapse" : "expand"} variant="ghost"
           type="button"
           className=" text-content-primary hover:text-content-strong"
           onClick={() => p.setAdvancedOpen(!p.advancedOpen)}

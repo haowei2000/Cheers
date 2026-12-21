@@ -59,7 +59,7 @@ export function SuggestedQuestionsComposerBanner({
         </div>
         <UiButton
           action="dismiss"
-          variant="plain"
+          variant="ghost"
           type="button"
           onClick={onDismiss}
           content="icon"

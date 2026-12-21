@@ -113,7 +113,7 @@ export function VoiceRoomToolbar(props: VoiceRoomToolbarProps) {
   const actions = getVoiceToolbarActionState(props);
   return (
     <div ref={rootRef} className="relative flex shrink-0 items-center" role="group" aria-label="Voice controls">
-        <Button ref={triggerRef} action="more" content="icon" variant="plain" controlSize="compact" title="Voice controls" aria-label={props.connected ? `Voice controls, ${props.participantCount} participants` : "Voice controls"} aria-haspopup="menu" aria-expanded={open} selected={open} onClick={() => setOpen((value) => !value)} onMouseEnter={(event) => whenPointerMeans(event.currentTarget, () => setOpen(true))}>
+        <Button ref={triggerRef} action="more" content="icon" variant="ghost" controlSize="compact" title="Voice controls" aria-label={props.connected ? `Voice controls, ${props.participantCount} participants` : "Voice controls"} aria-haspopup="menu" aria-expanded={open} selected={open} onClick={() => setOpen((value) => !value)} onMouseEnter={(event) => whenPointerMeans(event.currentTarget, () => setOpen(true))}>
           <Phone className="h-4 w-4" />
         </Button>
       {open && <PopoverPanel placement="down" align="end" className="w-56 p-1">

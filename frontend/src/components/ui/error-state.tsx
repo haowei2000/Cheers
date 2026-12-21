@@ -54,7 +54,7 @@ export function ErrorState({
           )}
           {secondaryAction && (
             <Button
-              variant="plain"
+              variant="ghost"
               controlSize="compact"
               onClick={secondaryAction.onClick}
               className="text-label-primary hover:text-content-strong hover:underline"

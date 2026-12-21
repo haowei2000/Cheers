@@ -264,7 +264,7 @@ export function ChannelToolbar(props: Props) {
       <div className="relative" ref={panelsRootRef}>
         <Button
           ref={panelsButtonRef}
-          variant="plain"
+          variant="ghost"
           onClick={() => setPanelsOpen((open) => !open)}
           onContextMenu={panelContextSurface.onContextMenu}
           onKeyDown={panelContextSurface.onKeyDown}

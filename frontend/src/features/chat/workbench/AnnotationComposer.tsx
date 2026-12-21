@@ -221,7 +221,7 @@ export function AnnotationComposer({
       <div className="flex items-center justify-end gap-2">
         <UiButton
           action="cancel"
-          variant="plain"
+          variant="ghost"
           onClick={onCancel}
           disabled={saving}
           controlSize="regular"

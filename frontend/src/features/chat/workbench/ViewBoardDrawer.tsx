@@ -125,7 +125,7 @@ export const ViewBoardContextAction = memo(function ViewBoardContextAction({
 }: ViewBoardContextActionProps) {
   return (
     <UiButton
-      variant="plain"
+      variant="ghost"
       content="icon"
       controlSize="compact"
       onClick={onAdd}

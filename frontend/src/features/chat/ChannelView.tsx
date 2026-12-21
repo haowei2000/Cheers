@@ -1592,7 +1592,7 @@ export function ChannelView({
   const isMac = usesMacKeyboardShortcuts();
   const chromePlacement = useWindowChromePlacement();
   const sidebarToggle = onToggleSidebar && chromePlacement === "inline" ? (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       onClick={onToggleSidebar}
       title={`${sidebarOpen ? "Hide" : "Show"} sidebar (${isMac ? "⌘B" : "Ctrl+B"})`}
       aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
@@ -1981,7 +1981,7 @@ export function ChannelView({
                     · click messages to toggle
                   </span>
                   <div className="flex-1" />
-                  <UiButton action="copy" content="iconText" variant="plain"
+                  <UiButton action="copy" content="iconText" variant="ghost"
                     type="button"
                     disabled={selectedIds.size === 0}
                     onClick={() => void copySelected()}
@@ -1989,7 +1989,7 @@ export function ChannelView({
                   >
                     <Copy className="w-3.5 h-3.5" />
                   </UiButton>
-                  <UiButton action="forward" content="iconText" variant="plain"
+                  <UiButton action="forward" content="iconText" variant="ghost"
                     type="button"
                     disabled={selectedIds.size === 0}
                     onClick={() =>
@@ -2002,7 +2002,7 @@ export function ChannelView({
                   >
                     <Forward className="w-3.5 h-3.5" />
                   </UiButton>
-                  <UiButton action="cancel" content="iconText" variant="plain"
+                  <UiButton action="cancel" content="iconText" variant="ghost"
                     type="button"
                     onClick={clearSelection}
                     controlSize="regular" className="inline-flex items-center gap-2 rounded-sm text-content-primary hover:text-content-strong"

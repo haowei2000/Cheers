@@ -63,7 +63,7 @@ function CopyBtn({
   return (
     <Button
       action="copy"
-      variant="plain"
+      variant="ghost"
       content="icon"
       controlSize="compact"
       type="button"
@@ -397,7 +397,7 @@ export function CreateHostWizard({
         onDone={onDone}
         footerLeading={
           <Tip content={<>To run the agent on another computer, use a pairing code.</>}>
-            <Button action="switch" variant="plain" onClick={() => setLocalMode(false)} aria-label="Set up on another computer" />
+            <Button action="switch" variant="ghost" onClick={() => setLocalMode(false)} aria-label="Set up on another computer" />
           </Tip>
         }
       />
@@ -645,7 +645,7 @@ export function CreateHostWizard({
               <Button
                 action="back"
                 content="iconText"
-                variant="plain"
+                variant="ghost"
                 type="button"
                 onClick={() => setStep(0)}
               >

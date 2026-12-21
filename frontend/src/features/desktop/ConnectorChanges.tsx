@@ -193,7 +193,7 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
                 >
                   {f.status.trim() || "?"}
                 </span>}
-                actions={<><Button action="preview" variant="plain"
+                actions={<><Button action="preview" variant="ghost"
                   type="button"
                   onClick={() => void toggleDiff(f.path)}
                   className="text-content-primary hover:text-content-strong"
@@ -202,7 +202,7 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
                   View diff
                 </Button>
                 {primaryOpener && (
-                  <Button action="open" variant="plain"
+                  <Button action="open" variant="ghost"
                     type="button"
                     title={`Open in ${primaryOpener.label}`}
                     aria-label={`Open in ${primaryOpener.label}`}
@@ -220,7 +220,7 @@ export function ConnectorChanges({ name, openers }: { name: string; openers: Ope
                     <FileText className="w-3.5 h-3.5" />
                   </Button>
                 )}
-                <Button action="discard" variant="plain"
+                <Button action="discard" variant="ghost"
                   type="button"
                   title="Discard changes (revert)"
                   aria-label="Discard changes"

@@ -284,10 +284,9 @@ export function UiPyramidGallery() {
                 <div className="flex flex-wrap items-center gap-3">
                   <Button action="save" variant="primary" content="text">Primary</Button>
                   <Button action="cancel" variant="secondary" content="text">Secondary</Button>
-                  <Button action="create" variant="emphasis" content="text">Emphasis</Button>
-                  <Button action="delete" variant="danger" content="text">Danger</Button>
                   <Button action="refresh" variant="ghost" content="text">Ghost</Button>
-                  <Button action="dismiss" variant="plain" content="text">Plain</Button>
+                  <Button action="delete" variant="danger" content="text">Danger</Button>
+                  <Button action="delete" variant="destructive" content="text">Destructive</Button>
                   <Button action="save" variant="secondary" content="text" disabled>Disabled</Button>
                   <Button action="save" variant="primary" content="text" loading>Loading</Button>
                 </div>
@@ -295,7 +294,7 @@ export function UiPyramidGallery() {
                   Button Content Modes (iconText · 128px / icon · square)
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button action="create" variant="emphasis" content="iconText" label="Create item">
+                  <Button action="create" variant="primary" content="iconText" label="Create item">
                     <Plus aria-hidden="true" />
                   </Button>
                   <Button action="add" variant="secondary" content="iconText" label="Add entry">

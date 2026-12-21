@@ -327,7 +327,7 @@ export default function LoginPage() {
             <Button
               action="switch"
               type="button"
-              variant="plain"
+              variant="ghost"
               controlSize="compact"
               controlWidth="content"
               disabled={loading}
@@ -382,7 +382,7 @@ export default function LoginPage() {
                   }
                   controlWidth="fill"
                   type="button"
-                  variant="plain"
+                  variant="ghost"
                   disabled={loading}
                   onClick={() => {
                     setCodeSource(family);
@@ -428,7 +428,7 @@ export default function LoginPage() {
               Use Passkey
             </Button>
           )}
-          <Button action="signIn" controlWidth="fill" variant="plain"
+          <Button action="signIn" controlWidth="fill" variant="ghost"
             type="button"
             className={` ${publicLinkClass}`}
             onClick={() => {
@@ -498,7 +498,7 @@ export default function LoginPage() {
           {capabilities?.passkey && (
             <Button action="usePasskey" content="iconText" controlWidth="fill"
               type="button"
-              variant="emphasis"
+              variant="primary"
               disabled={loading || !form.login.trim()}
               onClick={() => void handlePrimaryPasskey()}
             >

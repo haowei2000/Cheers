@@ -54,7 +54,7 @@ export function AgentUpdates() {
         <p className="text-compact font-medium text-content-secondary">
           {outdated.length} adapter update{outdated.length > 1 ? "s" : ""} available
         </p>
-        <Button action="refresh" variant="plain"
+        <Button action="refresh" variant="ghost"
           type="button"
           className=" text-content-primary hover:text-content-strong ml-auto"
           onClick={() => void check()}

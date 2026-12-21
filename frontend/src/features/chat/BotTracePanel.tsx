@@ -235,7 +235,7 @@ function FileEditInspector({ diffs }: { diffs: FileDiff[] }) {
             const stats = diffStats(diff);
             const active = diff.path === selected.path;
             return (
-              <UiButton controlWidth="fill" variant="plain" role="tab" tabOrientation="vertical" aria-selected={active} selected={active}
+              <UiButton controlWidth="fill" variant="ghost" role="tab" tabOrientation="vertical" aria-selected={active} selected={active}
                 key={diff.path}
                 type="button"
                 onClick={() => setSelectedPath(diff.path)}
@@ -1011,7 +1011,7 @@ export function BotTracePanel({
       {expanded && error && !loading && (
         <div className="mt-1 px-3 flex items-center gap-2 text-compact text-danger-400">
           <span>Failed to load steps.</span>
-          <UiButton action="retry" variant="plain"
+          <UiButton action="retry" variant="ghost"
             type="button"
             onClick={() => void load()}
             className="text-content-primary hover:text-content-strong underline underline-offset-2"

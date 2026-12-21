@@ -383,7 +383,7 @@ export function MessageList({
             <UiButton
               action={isExpanded ? "collapse" : "expand"}
               content="icon"
-              variant="plain"
+              variant="ghost"
               controlSize="compact"
               type="button"
               onClick={() => toggleSubthread(parentMsg.msg_id)}

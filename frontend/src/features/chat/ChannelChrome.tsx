@@ -38,7 +38,7 @@ export function ChannelChrome({
       {sidebarToggle && <div className="-ml-1 mr-1">{sidebarToggle}</div>}
       {onBack && (
         <UiButton
-          variant="plain"
+          variant="ghost"
           onClick={onBack}
           title="Back to channels"
           aria-label="Back to channels"
