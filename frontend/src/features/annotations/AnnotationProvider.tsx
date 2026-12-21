@@ -9,6 +9,7 @@ import { CollectionManager } from "@/components/ui/collection-manager";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { EditorialIcon } from "@/components/icons";
+import { ActionTargetChip } from "@/components/ui/action-target-chip";
 import { Avatar } from "@/components/ui/avatar";
 import { FileGlyph } from "@/components/ui/file-icon";
 import { ControlTrigger } from "@/components/ui/control-trigger";
@@ -566,18 +567,20 @@ function AnnotationRow({
                   <span className="truncate">
                     {new Date(item.created_at).toLocaleDateString()}
                   </span>
-                  <span className="inline-flex min-w-0 items-center gap-1 font-code">
-                    {item.target.kind === "file" ? (
-                      <>
-                        <FileGlyph name={item.target.path} size={14} />
-                        <span className="truncate">{item.target.path}</span>
-                      </>
-                    ) : (
-                      <span className="truncate">
-                        {item.target.snapshot.phase} · {item.target.event_id.slice(0, 8)}
-                      </span>
-                    )}
-                  </span>
+                  <ActionTargetChip
+                    icon={ArrowUpRight}
+                    actionLabel={`Locate ${item.label}`}
+                    targetLeading={
+                      item.target.kind === "file"
+                        ? <FileGlyph name={item.target.path} size={14} />
+                        : undefined
+                    }
+                    onClick={onLocate}
+                  >
+                    {item.target.kind === "file"
+                      ? item.target.path
+                      : `${item.target.snapshot.phase} · ${item.target.event_id.slice(0, 8)}`}
+                  </ActionTargetChip>
                 </div>
                 <Button
                   action="send"
