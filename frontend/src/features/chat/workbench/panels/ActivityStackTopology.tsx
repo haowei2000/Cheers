@@ -44,7 +44,7 @@ import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { SearchInput } from "@/components/ui/search-input";
 import { Textarea } from "@/components/ui/textarea";
 import { parseLocator } from "../../locator";
-import { contextItemLocator } from "../../context/contextPick";
+import { contextItemLocator, locatorToContextItem, useContextPickStore } from "../../context/contextPick";
 import { hasCheersDragData, readCheersDragItem } from "../../context/dragUri";
 import { makeArtifactClient, type Artifact } from "../../artifacts/client";
 import type { SendResourceReq } from "../fsClient";
@@ -405,6 +405,26 @@ export function ActivityStackTopology({
                   setModal({ kind: "stack", id: stack.id });
                 },
               },
+              ...(channelId
+                ? [
+                    {
+                      id: "add-stack-to-context",
+                      label: "Add to context",
+                      icon: <Plus className="h-4 w-4" />,
+                      group: "primary" as const,
+                      run: () => {
+                        useContextPickStore.getState().add(channelId, {
+                          id: `stack:${stack.id}`,
+                          verb: "channel.stacks.get",
+                          params: { channel_id: channelId, stack_id: stack.id },
+                          label: stack.title,
+                          kind: "activity",
+                        });
+                        toast.success(`Added "${stack.title}" to context`);
+                      },
+                    },
+                  ]
+                : []),
               {
                 id: "copy-stack-link",
                 label: "Copy link",
@@ -1091,10 +1111,28 @@ export function ActivityStackTopology({
                         onContextMenu={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
+                          const contextItem = locatorToContextItem(
+                            step.target_id,
+                            step.title_override || undefined,
+                          );
                           openContextMenu({
                             anchor: pointRect(event.clientX, event.clientY),
                             source: "pointer",
                             actions: [
+                              ...(channelId && contextItem
+                                ? [
+                                    {
+                                      id: "add-related-to-context",
+                                      label: "Add to context",
+                                      icon: <Plus className="h-4 w-4" />,
+                                      group: "primary" as const,
+                                      run: () => {
+                                        useContextPickStore.getState().add(channelId, contextItem);
+                                        toast.success(`Added "${contextItem.label}" to context`);
+                                      },
+                                    },
+                                  ]
+                                : []),
                               {
                                 id: "copy-related-link",
                                 label: "Copy link",
