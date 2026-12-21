@@ -45,7 +45,20 @@ interface SessionRow {
     permission_mode?: string;
     config_options?: Record<string, string>;
   } & Record<string, unknown>;
-  workspace?: { cwd?: string; additional_dirs?: string[] } & Record<string, unknown>;
+  workspace?: {
+    cwd?: string;
+    additional_dirs?: string[];
+    branch?: string;
+    git_branch?: string;
+  } & Record<string, unknown>;
+}
+
+function shortWorkspaceName(cwd: string | null): string {
+  if (!cwd) return "Default workspace";
+  const trimmed = cwd.replace(/[\\/]+$/, "");
+  if (!trimmed) return cwd;
+  const parts = trimmed.split(/[\\/]/);
+  return parts[parts.length - 1] || trimmed;
 }
 
 interface SessionsRead {
@@ -73,6 +86,8 @@ function SessionRowItem({
   const [dirsDraft, setDirsDraft] = useState<string | null>(null);
 
   const cwd = s.workspace?.cwd || null;
+  const branch = s.workspace?.branch || s.workspace?.git_branch || null;
+  const wdTitle = shortWorkspaceName(cwd);
   const dirs = s.workspace?.additional_dirs ?? [];
   const mode = s.session_config?.permission_mode ?? "";
   const cfgValues = s.session_config?.config_options ?? {};
@@ -118,8 +133,12 @@ function SessionRowItem({
             <Layers className="size-4 text-content-muted" aria-hidden="true" />
           )
         }
-        title={cwd || "Default workspace"}
-        subtitle={`${s.status} · ${fmtTime(s.created_at)}`}
+        title={<span title={cwd || "Default workspace"}>{wdTitle}</span>}
+        subtitle={
+          branch
+            ? `${branch} · ${s.status} · ${fmtTime(s.created_at)}`
+            : `${s.status} · ${fmtTime(s.created_at)}`
+        }
         metadata={
           <div className="flex items-center gap-1">
             {s.is_primary && <Badge tone="accent">Primary</Badge>}
