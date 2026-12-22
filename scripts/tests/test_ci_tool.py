@@ -75,6 +75,7 @@ class PlanTests(unittest.TestCase):
                 "gateway", "frontend", "plugin"
             },
             "fixtures/locator/corpus.json": {"gateway", "plugin"},
+            "shared/cheers-uri-vectors.json": {"gateway", "plugin"},
         }
         for path, selected in cases.items():
             with self.subTest(path=path):
