@@ -112,14 +112,7 @@ pub async fn resolve_session(
     };
     let reference = live_reference(&req.reference, hint)?;
 
-    let rows: Vec<(
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT b.bot_id, b.username, b.display_name, uh.device_name, uh.host_id
+    let rows = sqlx::query!("SELECT b.bot_id, b.username, b.display_name, uh.device_name AS \"device_name?\", uh.host_id AS \"host_id?\"
              FROM channel_memberships m
              JOIN bots b ON b.bot_id = m.member_id
              LEFT JOIN bot_host_bindings bhb
@@ -131,16 +124,21 @@ pub async fn resolve_session(
                    AND uh.status = 'active'
                    AND uh.revoked_at IS NULL
              WHERE m.channel_id = $1 AND m.member_type = 'bot'
-             ORDER BY b.username",
-    )
-    .bind(channel_id.to_string())
+             ORDER BY b.username", channel_id.to_string())
     .fetch_all(&state.db)
     .await
     .map_err(AppError::Db)?;
 
     let mut checked = 0usize;
     let mut matches = Vec::new();
-    for (bot_id, username, display_name, device_name, host_id) in rows {
+    for row in rows {
+        let (bot_id, username, display_name, device_name, host_id) = (
+            row.bot_id,
+            row.username,
+            row.display_name,
+            row.device_name,
+            row.host_id,
+        );
         let Ok(parsed) = Uuid::parse_str(&bot_id) else {
             continue;
         };

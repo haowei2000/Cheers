@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\"\n         FROM hosts h\n         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n         WHERE h.host_id = $1 AND bhb.bot_id = $2\n         FOR UPDATE OF h, bhb",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "381062748c2f0f37ef1bb9944366cb6f30718d39c1d253fb01f6324d7aa784b6"
+}

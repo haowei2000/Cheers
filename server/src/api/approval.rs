@@ -982,14 +982,14 @@ pub async fn resolve_elicitation(
             } else {
                 "unconfigured"
             };
-            sqlx::query(
+            sqlx::query!(
                 "UPDATE hosts
                  SET mcp_connection_state = $1, mcp_state_updated_at = NOW(), updated_at = NOW()
                  WHERE host_id = $2 AND revoked_at IS NULL
                    AND mcp_connection_state <> 'connected'",
+                next_state,
+                host_id
             )
-            .bind(next_state)
-            .bind(host_id)
             .execute(&state.db)
             .await?;
         }

@@ -10,7 +10,6 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::Row;
 use uuid::Uuid;
 
 use crate::{api::middleware::Claims, app_state::AppState, errors::AppError};
@@ -100,44 +99,30 @@ fn validate_target_uri(raw: &str) -> Result<String, AppError> {
     Ok(uri.to_string())
 }
 
-fn row_to_tag(row: &sqlx::postgres::PgRow) -> Result<TagDto, sqlx::Error> {
-    let tag_id: String = row.try_get("tag_id")?;
-    Ok(TagDto {
-        uri: format!("cheers:tag/{tag_id}"),
-        tag_id,
-        owner_user_id: row.try_get("owner_user_id")?,
-        workspace_id: row.try_get("workspace_id")?,
-        name: row.try_get("name")?,
-        color: row.try_get("color")?,
-        description: row.try_get("description")?,
-        link_count: row.try_get("link_count")?,
-        created_at: row.try_get("created_at")?,
-        updated_at: row.try_get("updated_at")?,
-    })
-}
-
 async fn ensure_tag_access(
     db: &sqlx::PgPool,
     tag_id: &str,
     user_id: &str,
 ) -> Result<(String, Option<String>), AppError> {
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT owner_user_id, workspace_id FROM tags WHERE tag_id = $1")
-            .bind(tag_id)
-            .fetch_optional(db)
-            .await?;
-    let Some((owner_user_id, workspace_id)) = row else {
+    let row = sqlx::query!(
+        "SELECT owner_user_id, workspace_id FROM tags WHERE tag_id = $1",
+        tag_id
+    )
+    .fetch_optional(db)
+    .await?;
+    let Some(row) = row else {
         return Err(AppError::NotFound);
     };
+    let (owner_user_id, workspace_id) = (row.owner_user_id, row.workspace_id);
     if let Some(ref ws_id) = workspace_id {
-        let is_member: bool = sqlx::query_scalar(
+        let is_member: bool = sqlx::query_scalar!(
             "SELECT EXISTS(
                 SELECT 1 FROM workspace_memberships
                 WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'
-            )",
+            ) AS \"exists!\"",
+            ws_id,
+            user_id
         )
-        .bind(ws_id)
-        .bind(user_id)
         .fetch_one(db)
         .await?;
         if is_member {
@@ -167,10 +152,9 @@ pub async fn list_tags(
         .filter(|s| !s.trim().is_empty())
     {
         Some(ws_id) => {
-            sqlx::query(
-                "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
+            sqlx::query_as!(TagDto, "SELECT t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\", t.owner_user_id, t.workspace_id, t.name, t.color,
                         t.description, t.created_at, t.updated_at,
-                        COUNT(tl.link_id)::bigint AS link_count
+                        COUNT(tl.link_id)::bigint AS \"link_count!\"
                  FROM tags t
                  LEFT JOIN tag_links tl ON tl.tag_id = t.tag_id
                  WHERE t.workspace_id = $1
@@ -180,18 +164,14 @@ pub async fn list_tags(
                           AND wm.user_id = $2 AND wm.status = 'active'
                    )
                  GROUP BY t.tag_id
-                 ORDER BY LOWER(t.name) ASC",
-            )
-            .bind(ws_id.trim())
-            .bind(&claims.sub)
+                 ORDER BY LOWER(t.name) ASC", ws_id.trim(), &claims.sub)
             .fetch_all(&state.db)
             .await?
         }
         None => {
-            sqlx::query(
-                "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
+            sqlx::query_as!(TagDto, "SELECT t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\", t.owner_user_id, t.workspace_id, t.name, t.color,
                         t.description, t.created_at, t.updated_at,
-                        COUNT(tl.link_id)::bigint AS link_count
+                        COUNT(tl.link_id)::bigint AS \"link_count!\"
                  FROM tags t
                  LEFT JOIN tag_links tl ON tl.tag_id = t.tag_id
                  WHERE (t.workspace_id IS NULL AND t.owner_user_id = $1)
@@ -201,15 +181,12 @@ pub async fn list_tags(
                           AND wm.user_id = $1 AND wm.status = 'active'
                     ))
                  GROUP BY t.tag_id
-                 ORDER BY LOWER(t.name) ASC",
-            )
-            .bind(&claims.sub)
+                 ORDER BY LOWER(t.name) ASC", &claims.sub)
             .fetch_all(&state.db)
             .await?
         }
     };
-    let tags = rows.iter().map(row_to_tag).collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(json!({ "tags": tags })))
+    Ok(Json(json!({ "tags": rows })))
 }
 
 /// POST /api/v1/tags
@@ -233,14 +210,14 @@ pub async fn create_tag(
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     if let Some(ref ws_id) = workspace_id {
-        let is_member: bool = sqlx::query_scalar(
+        let is_member: bool = sqlx::query_scalar!(
             "SELECT EXISTS(
                 SELECT 1 FROM workspace_memberships
                 WHERE workspace_id = $1 AND user_id = $2 AND status = 'active'
-            )",
+            ) AS \"exists!\"",
+            ws_id,
+            &claims.sub
         )
-        .bind(ws_id)
-        .bind(&claims.sub)
         .fetch_one(&state.db)
         .await?;
         if !is_member {
@@ -250,18 +227,10 @@ pub async fn create_tag(
         }
     }
     let tag_id = Uuid::new_v4().to_string();
-    let row = sqlx::query(
-        "INSERT INTO tags (tag_id, owner_user_id, workspace_id, name, color, description)
+    let row = sqlx::query_as!(TagDto, "INSERT INTO tags (tag_id, owner_user_id, workspace_id, name, color, description)
          VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING tag_id, owner_user_id, workspace_id, name, color, description,
-                   created_at, updated_at, 0::bigint AS link_count",
-    )
-    .bind(&tag_id)
-    .bind(&claims.sub)
-    .bind(&workspace_id)
-    .bind(&name)
-    .bind(&color)
-    .bind(body.description.as_deref())
+         RETURNING tag_id, 'cheers:tag/' || tag_id AS \"uri!\", owner_user_id, workspace_id, name, color, description,
+                   created_at, updated_at, 0::bigint AS \"link_count!\"", &tag_id, &claims.sub, workspace_id.as_deref(), &name, &color, body.description.as_deref())
     .fetch_one(&state.db)
     .await
     .map_err(|err| {
@@ -272,7 +241,7 @@ pub async fn create_tag(
         }
         AppError::Db(err)
     })?;
-    Ok(Json(row_to_tag(&row)?))
+    Ok(Json(row))
 }
 
 /// PATCH /api/v1/tags/:tag_id
@@ -296,24 +265,18 @@ pub async fn update_tag(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
-    let row = sqlx::query(
-        "UPDATE tags t
+    let row = sqlx::query_as!(TagDto, "UPDATE tags t
          SET name = COALESCE($2, t.name),
              color = COALESCE($3, t.color),
              description = COALESCE($4, t.description),
              updated_at = NOW()
          WHERE t.tag_id = $1
-         RETURNING t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
+         RETURNING t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\", t.owner_user_id, t.workspace_id, t.name, t.color,
                    t.description, t.created_at, t.updated_at,
-                   (SELECT COUNT(*)::bigint FROM tag_links tl WHERE tl.tag_id = t.tag_id) AS link_count",
-    )
-    .bind(&tag_id)
-    .bind(name)
-    .bind(color)
-    .bind(body.description)
+                   (SELECT COUNT(*)::bigint FROM tag_links tl WHERE tl.tag_id = t.tag_id) AS \"link_count!\"", &tag_id, name, color, body.description)
     .fetch_one(&state.db)
     .await?;
-    Ok(Json(row_to_tag(&row)?))
+    Ok(Json(row))
 }
 
 /// DELETE /api/v1/tags/:tag_id
@@ -328,8 +291,7 @@ pub async fn delete_tag(
             "only the tag owner can delete it".into(),
         ));
     }
-    sqlx::query("DELETE FROM tags WHERE tag_id = $1")
-        .bind(&tag_id)
+    sqlx::query!("DELETE FROM tags WHERE tag_id = $1", &tag_id)
         .execute(&state.db)
         .await?;
     Ok(Json(json!({ "tag_id": tag_id, "deleted": true })))
@@ -342,28 +304,17 @@ pub async fn list_tag_links(
     Path(tag_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     ensure_tag_access(&state.db, &tag_id, &claims.sub).await?;
-    let rows = sqlx::query(
+    let rows = sqlx::query_as!(
+        TagLinkDto,
         "SELECT link_id, tag_id, target_uri, created_by, created_at
          FROM tag_links
          WHERE tag_id = $1
          ORDER BY created_at DESC",
+        &tag_id
     )
-    .bind(&tag_id)
     .fetch_all(&state.db)
     .await?;
-    let links: Vec<TagLinkDto> = rows
-        .into_iter()
-        .map(|row| -> Result<TagLinkDto, sqlx::Error> {
-            Ok(TagLinkDto {
-                link_id: row.try_get("link_id")?,
-                tag_id: row.try_get("tag_id")?,
-                target_uri: row.try_get("target_uri")?,
-                created_by: row.try_get("created_by")?,
-                created_at: row.try_get("created_at")?,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(json!({ "tag_id": tag_id, "links": links })))
+    Ok(Json(json!({ "tag_id": tag_id, "links": rows })))
 }
 
 /// POST /api/v1/tags/:tag_id/links — idempotently attach a CheersUri to a tag.
@@ -376,25 +327,20 @@ pub async fn attach_tag(
     ensure_tag_access(&state.db, &tag_id, &claims.sub).await?;
     let target_uri = validate_target_uri(&body.target_uri)?;
     let link_id = Uuid::new_v4().to_string();
-    let row = sqlx::query(
+    let row = sqlx::query_as!(
+        TagLinkDto,
         "INSERT INTO tag_links (link_id, tag_id, target_uri, created_by)
          VALUES ($1, $2, $3, $4)
          ON CONFLICT (tag_id, target_uri) DO UPDATE SET target_uri = EXCLUDED.target_uri
          RETURNING link_id, tag_id, target_uri, created_by, created_at",
+        &link_id,
+        &tag_id,
+        &target_uri,
+        &claims.sub
     )
-    .bind(&link_id)
-    .bind(&tag_id)
-    .bind(&target_uri)
-    .bind(&claims.sub)
     .fetch_one(&state.db)
     .await?;
-    Ok(Json(TagLinkDto {
-        link_id: row.try_get("link_id")?,
-        tag_id: row.try_get("tag_id")?,
-        target_uri: row.try_get("target_uri")?,
-        created_by: row.try_get("created_by")?,
-        created_at: row.try_get("created_at")?,
-    }))
+    Ok(Json(row))
 }
 
 /// DELETE /api/v1/tags/:tag_id/links?target_uri=...
@@ -406,11 +352,13 @@ pub async fn detach_tag(
 ) -> Result<Json<Value>, AppError> {
     ensure_tag_access(&state.db, &tag_id, &claims.sub).await?;
     let target_uri = validate_target_uri(&query.target_uri)?;
-    let result = sqlx::query("DELETE FROM tag_links WHERE tag_id = $1 AND target_uri = $2")
-        .bind(&tag_id)
-        .bind(&target_uri)
-        .execute(&state.db)
-        .await?;
+    let result = sqlx::query!(
+        "DELETE FROM tag_links WHERE tag_id = $1 AND target_uri = $2",
+        &tag_id,
+        &target_uri
+    )
+    .execute(&state.db)
+    .await?;
     Ok(Json(json!({
         "tag_id": tag_id,
         "target_uri": target_uri,
@@ -425,10 +373,9 @@ pub async fn list_tags_by_target(
     Query(query): Query<TargetQuery>,
 ) -> Result<Json<Value>, AppError> {
     let target_uri = validate_target_uri(&query.target_uri)?;
-    let rows = sqlx::query(
-        "SELECT t.tag_id, t.owner_user_id, t.workspace_id, t.name, t.color,
+    let rows = sqlx::query_as!(TagDto, "SELECT t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\", t.owner_user_id, t.workspace_id, t.name, t.color,
                 t.description, t.created_at, t.updated_at,
-                (SELECT COUNT(*)::bigint FROM tag_links tl2 WHERE tl2.tag_id = t.tag_id) AS link_count
+                (SELECT COUNT(*)::bigint FROM tag_links tl2 WHERE tl2.tag_id = t.tag_id) AS \"link_count!\"
          FROM tags t
          JOIN tag_links tl ON tl.tag_id = t.tag_id
          WHERE tl.target_uri = $1
@@ -438,12 +385,8 @@ pub async fn list_tags_by_target(
                     WHERE wm.workspace_id = t.workspace_id
                       AND wm.user_id = $2 AND wm.status = 'active'
                 )))
-         ORDER BY LOWER(t.name) ASC",
-    )
-    .bind(&target_uri)
-    .bind(&claims.sub)
+         ORDER BY LOWER(t.name) ASC", &target_uri, &claims.sub)
     .fetch_all(&state.db)
     .await?;
-    let tags = rows.iter().map(row_to_tag).collect::<Result<Vec<_>, _>>()?;
-    Ok(Json(json!({ "target_uri": target_uri, "tags": tags })))
+    Ok(Json(json!({ "target_uri": target_uri, "tags": rows })))
 }

@@ -52,53 +52,31 @@ pub struct NotificationDto {
     pub read_at: Option<String>,
 }
 
-fn target_uri_for(item: &NotificationDto) -> String {
-    match item.kind.as_str() {
-        "friend_request" => item
-            .requester_user_id
-            .as_deref()
-            .map(|id| format!("cheers:user/{id}"))
-            .unwrap_or_else(|| format!("cheers:notification/{}", item.id)),
-        "workspace_invite" => item
-            .workspace_id
-            .as_deref()
-            .map(|id| format!("cheers:workspace/{id}"))
-            .unwrap_or_else(|| format!("cheers:notification/{}", item.id)),
-        "channel_invite" => item
-            .channel_id
-            .as_deref()
-            .map(|id| format!("cheers:channel/{id}"))
-            .unwrap_or_else(|| format!("cheers:notification/{}", item.id)),
-        "bot_channel_invite" => match (item.channel_id.as_deref(), item.bot_id.as_deref()) {
-            (Some(ch), Some(bot)) => format!("cheers:channel/{ch}?bot={bot}"),
-            (Some(ch), None) => format!("cheers:channel/{ch}"),
-            _ => format!("cheers:notification/{}", item.id),
-        },
-        _ => format!("cheers:notification/{}", item.id),
-    }
-}
-
-async fn upsert_notification_index(db: &sqlx::PgPool, user_id: &str, item: &NotificationDto) {
-    let target_uri = target_uri_for(item);
-    let actor_uri = item
-        .actor_id
-        .as_deref()
-        .map(|id| format!("cheers:user/{id}"));
-    if let Err(err) = sqlx::query(
-        "INSERT INTO notifications (notification_id, user_id, kind, target_uri, actor_uri)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (notification_id) DO NOTHING",
+// Index visible invitations on delivery, and repair a missed delivery on a
+// read action (for instance after a crash between business commit and push).
+async fn index_invitations(
+    db: &sqlx::PgPool,
+    user_id: &str,
+    notification_id: Option<&str>,
+    mark_read: bool,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query!(
+        "INSERT INTO notifications
+         (user_id, notification_id, kind, target_uri, actor_uri, invitation_at, created_at, read_at)
+         SELECT user_id, notification_id, kind, target_uri, actor_uri, invitation_at, invitation_at,
+                CASE WHEN $3 THEN NOW() END
+         FROM pending_notification_deliveries
+         WHERE user_id = $1 AND ($2::text IS NULL OR notification_id = $2)
+         ON CONFLICT (user_id, notification_id, invitation_at)
+         DO UPDATE SET read_at = EXCLUDED.read_at
+         WHERE notifications.read_at IS NULL AND EXCLUDED.read_at IS NOT NULL",
+        user_id,
+        notification_id,
+        mark_read,
     )
-    .bind(&item.id)
-    .bind(user_id)
-    .bind(&item.kind)
-    .bind(&target_uri)
-    .bind(actor_uri)
     .execute(db)
-    .await
-    {
-        tracing::warn!(error = %err, notification_id = %item.id, "failed to index notification");
-    }
+    .await?;
+    Ok(result.rows_affected())
 }
 
 /// User-scoped WS only.  Mentions and permission nudges call this helper and
@@ -155,7 +133,9 @@ fn activity_push_copy(item: &NotificationDto) -> (&'static str, String) {
 
 /// Deliver one already-durable notification item over all configured transports.
 pub async fn deliver_activity(state: &AppState, user_id: &str, item: &NotificationDto) {
-    upsert_notification_index(&state.db, user_id, item).await;
+    if let Err(err) = index_invitations(&state.db, user_id, Some(&item.id), false).await {
+        tracing::warn!(error = %err, notification_id = %item.id, "failed to index notification");
+    }
     let Ok(uid) = Uuid::parse_str(user_id) else {
         return;
     };
@@ -192,13 +172,16 @@ pub async fn deliver_activity(state: &AppState, user_id: &str, item: &Notificati
 }
 
 pub async fn resolve_notification(state: &AppState, user_id: &str, notification_id: &str) {
-    if let Err(err) = sqlx::query(
+    if let Err(err) = sqlx::query!(
         "UPDATE notifications
          SET read_at = COALESCE(read_at, NOW())
-         WHERE notification_id = $1 AND user_id = $2",
+         WHERE notification_id = $1 AND user_id = $2 AND read_at IS NULL
+           AND NOT EXISTS (SELECT FROM pending_notification_deliveries d
+                           WHERE d.user_id = $2 AND d.notification_id = $1
+                             AND d.invitation_at = notifications.invitation_at)",
+        notification_id,
+        user_id
     )
-    .bind(notification_id)
-    .bind(user_id)
     .execute(&state.db)
     .await
     {
@@ -435,16 +418,20 @@ pub async fn load_notifications(
     }
     if !items.is_empty() {
         let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
-        let read_rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT notification_id, read_at::text
-             FROM notifications
-             WHERE user_id = $1 AND notification_id = ANY($2)",
+        let read_rows = sqlx::query!(
+            "SELECT n.notification_id, n.read_at::text AS read_at
+             FROM notifications n
+             JOIN pending_notification_deliveries d USING (user_id, notification_id, invitation_at)
+             WHERE n.user_id = $1 AND n.notification_id = ANY($2)",
+            user_id,
+            &ids
         )
-        .bind(user_id)
-        .bind(&ids)
         .fetch_all(db)
         .await?;
-        let read_map: HashMap<String, Option<String>> = read_rows.into_iter().collect();
+        let read_map: HashMap<String, Option<String>> = read_rows
+            .into_iter()
+            .map(|row| (row.notification_id, row.read_at))
+            .collect();
         for item in &mut items {
             if let Some(read_at) = read_map.get(&item.id) {
                 item.read_at = read_at.clone();
@@ -468,15 +455,7 @@ pub async fn mark_notification_read(
     Extension(claims): Extension<Claims>,
     Path(notification_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    sqlx::query(
-        "UPDATE notifications
-         SET read_at = COALESCE(read_at, NOW())
-         WHERE notification_id = $1 AND user_id = $2",
-    )
-    .bind(&notification_id)
-    .bind(&claims.sub)
-    .execute(&state.db)
-    .await?;
+    index_invitations(&state.db, &claims.sub, Some(&notification_id), true).await?;
     Ok(Json(json!({ "id": notification_id, "read": true })))
 }
 
@@ -485,13 +464,6 @@ pub async fn mark_all_notifications_read(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Value>, AppError> {
-    let result = sqlx::query(
-        "UPDATE notifications
-         SET read_at = NOW()
-         WHERE user_id = $1 AND read_at IS NULL",
-    )
-    .bind(&claims.sub)
-    .execute(&state.db)
-    .await?;
-    Ok(Json(json!({ "updated": result.rows_affected() })))
+    let updated = index_invitations(&state.db, &claims.sub, None, true).await?;
+    Ok(Json(json!({ "updated": updated })))
 }

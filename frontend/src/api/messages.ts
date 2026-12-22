@@ -29,6 +29,19 @@ export async function listMessages(
   );
 }
 
+export interface ForwardSource {
+  source_workspace_id?: string;
+  source_channel_id: string;
+  items: Array<{ msg_id: string }>;
+}
+
+export function forwardMessages(channelId: string, forward: ForwardSource): Promise<Message> {
+  return apiJson<Message>(`/channels/${channelId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ msg_type: "forward", content_data: { forward } }),
+  });
+}
+
 export async function sendMessage(
   channelId: string,
   content: string,

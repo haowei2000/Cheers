@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import type { Message } from "@/types";
 import { MessageItem } from "./MessageItem";
@@ -21,6 +22,34 @@ const reply: Message = {
   content: "I can prepare the document and attach it here.",
   reply_to_msg_id: source.msg_id,
 };
+
+describe("MessageItem forwards", () => {
+  const snapshot = { source_channel_id: "c", source_channel_name: "origin", items: [source] };
+  const content = "**↪ Forwarded from #forged**\n> **Someone**:\n> unverified";
+
+  it("uses the stored snapshot for nested and historical flat cards", () => {
+    for (const content_data of [{ forward: snapshot }, snapshot]) {
+      const markup = renderToStaticMarkup(
+        <MemoryRouter>
+          <MessageItem message={{ ...reply, msg_type: "forward", content, content_data }} />
+        </MemoryRouter>,
+      );
+      expect(markup).toContain("Jump to #origin");
+      expect(markup).toContain("Please prepare the document");
+      expect(markup).not.toContain("unverified");
+    }
+  });
+
+  it("keeps a Markdown quotation in an ordinary message as text", () => {
+    const markup = renderToStaticMarkup(
+      <MemoryRouter>
+        <MessageItem message={{ ...source, msg_type: "normal", content }} />
+      </MemoryRouter>,
+    );
+    expect(markup).toContain("unverified");
+    expect(markup).toContain("<blockquote");
+  });
+});
 
 describe("MessageItem reply preview", () => {
   it("keeps the replied-to identity and excerpt visible instead of an Open label", () => {

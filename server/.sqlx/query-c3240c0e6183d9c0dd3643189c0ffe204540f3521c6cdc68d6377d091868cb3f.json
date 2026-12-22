@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2, updated_at = NOW()\n         WHERE host_id = $1 AND revoked_at IS NULL\n           AND (mcp_rejected_at IS NULL\n                OR mcp_rejected_at < NOW() - INTERVAL '30 seconds'\n                OR mcp_rejection IS DISTINCT FROM $2\n                OR mcp_rejected_at < mcp_last_seen_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c3240c0e6183d9c0dd3643189c0ffe204540f3521c6cdc68d6377d091868cb3f"
+}

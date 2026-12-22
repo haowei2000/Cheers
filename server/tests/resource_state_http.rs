@@ -225,7 +225,7 @@ async fn execution_validates_source_and_keeps_one_private_receipt(db: PgPool) {
         .await
         .unwrap();
     sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')").bind(channel).bind(bot.to_string()).execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status) SELECT $1,created_by,'test-host','active' FROM bot_accounts WHERE bot_id = $2").bind(host.to_string()).bind(bot.to_string()).execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status) VALUES ($1,$2,'test-host','active')").bind(host.to_string()).bind(user.to_string()).execute(&db).await.unwrap();
     sqlx::query(
         "INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')",
     )

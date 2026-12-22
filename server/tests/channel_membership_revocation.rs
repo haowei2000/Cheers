@@ -446,6 +446,115 @@ async fn deferred_commit_failure_keeps_every_authority_row_and_does_not_unsubscr
     f.delivery(&mut socket, false).await;
 }
 
+#[sqlx::test]
+async fn forward_stores_server_snapshot_and_rechecks_source_access(db: PgPool) {
+    let f = Fixture::start(&db).await;
+    let source = f.post(f.channel).await;
+    let path = format!("/channels/{}/messages", f.other_channel);
+    let request = json!({
+        "msg_type": "forward",
+        "content_data": {"forward": {
+            "source_channel_id": f.channel, "source_workspace_id": f.workspace,
+            "items": [{"msg_id": source, "sender_id": f.member.id, "content": "forged"}]
+        }}
+    });
+    let posted = f
+        .ok(&f.member.token, Method::POST, &path, Some(request.clone()))
+        .await;
+    let snapshot = &posted["content_data"]["forward"]["items"][0];
+    assert_eq!(snapshot["sender_id"], f.admin.id.to_string());
+    assert!(snapshot["content"]
+        .as_str()
+        .unwrap()
+        .starts_with("Detach barrier "));
+    assert!(posted["content"]
+        .as_str()
+        .unwrap()
+        .contains(snapshot["content"].as_str().unwrap()));
+    let stored: Value = sqlx::query_scalar("SELECT content_data FROM messages WHERE msg_id = $1")
+        .bind(posted["msg_id"].as_str().unwrap())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, posted["content_data"]);
+
+    let (status, _) = f.detach(false).await;
+    assert!(status.is_success());
+    let (status, _) = f
+        .call(&f.member.token, Method::POST, &path, Some(request))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn read_receipts_are_scoped_to_the_recipient_and_current_invitation(db: PgPool) {
+    let f = Fixture::start(&db).await;
+    let workspace = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO workspaces(workspace_id, name) VALUES($1,'Invites')")
+        .bind(&workspace)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO workspace_memberships(workspace_id,user_id,role,status,invited_at)
+                 VALUES ($1,$2,'member','pending',NOW()), ($1,$3,'member','pending',NOW())",
+    )
+    .bind(&workspace)
+    .bind(f.admin.id.to_string())
+    .bind(f.member.id.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    let id = format!("workspace:{workspace}");
+    let receipt = async |user: &User| {
+        let items = f.ok(&user.token, Method::GET, "/notifications", None).await;
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == id)
+            .unwrap()["read_at"]
+            .clone()
+    };
+    let path = format!("/notifications/{id}/read");
+    f.ok(&f.admin.token, Method::POST, &path, None).await;
+    let read = receipt(&f.admin).await;
+    assert!(read.is_string());
+    assert!(receipt(&f.member).await.is_null());
+    for updated in [1, 0] {
+        let result = f
+            .ok(
+                &f.member.token,
+                Method::POST,
+                "/notifications/read-all",
+                None,
+            )
+            .await;
+        assert_eq!(result["updated"], updated);
+    }
+    assert!(receipt(&f.member).await.is_string());
+    assert_eq!(receipt(&f.admin).await, read);
+    sqlx::query(
+        "UPDATE workspace_memberships SET invited_at = NOW() WHERE workspace_id=$1 AND user_id=$2",
+    )
+    .bind(&workspace)
+    .bind(f.admin.id.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    assert!(receipt(&f.admin).await.is_null());
+    f.ok(&f.admin.token, Method::POST, &path, None).await;
+    assert!(receipt(&f.admin).await.is_string());
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE notification_id=$1 AND read_at IS NOT NULL",
+    )
+    .bind(&id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(count, 3);
+}
+
 async fn resolved_until(socket: &mut Socket, sentinel: Uuid) -> Vec<String> {
     let mut resolved = Vec::new();
     loop {

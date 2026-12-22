@@ -4234,15 +4234,16 @@ async fn bot_grants_workspace_read_deny_then_delete_restores_default(db: PgPool)
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
-    let bot = seed_bot(&db).await;
+async fn hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
+    let owner = seed_user(&db).await;
+    let bot = seed_named_bot(&db, "host-bot", "Host bot", Some(owner)).await;
     let first = Uuid::new_v4();
     let second = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO hosts
          (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
          SELECT $1, created_by, 'host-a', $3, 'agbi_first', 'active'
-         FROM bot_accounts WHERE bot_id = $2",
+         FROM bots WHERE bot_id = $2",
     )
     .bind(first.to_string())
     .bind(bot.to_string())
@@ -4265,7 +4266,7 @@ async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPo
         "INSERT INTO hosts
          (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
          SELECT $1, created_by, 'host-b', $3, 'agbi_second', 'active'
-         FROM bot_accounts WHERE bot_id = $2",
+         FROM bots WHERE bot_id = $2",
     )
     .bind(second.to_string())
     .bind(bot.to_string())
@@ -4768,5 +4769,56 @@ async fn typed_message_reads_preserve_depth_and_nullable_sender(db: PgPool) {
         assert_eq!(message.sender_id.as_deref(), Some(bot_id.as_str()));
         assert!(message.sender_name.is_none());
         assert!(message.file_ids.is_empty());
+    }
+}
+
+#[sqlx::test]
+async fn forward_snapshot_uses_only_visible_moderated_source_rows(db: PgPool) {
+    use serde_json::json;
+    use server::api::messages::resolve_forward;
+    let ws = seed_workspace(&db).await;
+    let channel = seed_channel(&db, ws).await;
+    let sender = seed_user(&db).await;
+    let reader = seed_user(&db).await;
+    add_member(&db, channel, reader, "user").await;
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content,channel_seq)
+                 VALUES ($1,$3,$4,'user','First',1),($2,$3,$4,'user','Second <#file:private>',2)",
+    )
+    .bind(first.to_string())
+    .bind(second.to_string())
+    .bind(channel.to_string())
+    .bind(sender.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    let request = json!({"forward": {
+        "source_channel_id": channel, "source_workspace_id": ws, "source_channel_name": "forged",
+        "items": [{"msg_id":second, "content":"forged", "sender_name":"forged"}, {"msg_id":first}]
+    }});
+    let (text, data) = resolve_forward(&db, reader, &request).await.unwrap();
+    assert_eq!(data["forward"]["items"][0]["content"], "Second");
+    assert_eq!(data["forward"]["items"][0]["sender_id"], sender.to_string());
+    assert_eq!(data["forward"]["source_channel_name"], "general");
+    assert!(!text.contains("forged") && !text.contains("private"));
+    assert!(text.find("Second").unwrap() < text.find("First").unwrap());
+    assert!(resolve_forward(&db, sender, &request).await.is_err());
+    let mut invalid = request.clone();
+    invalid["forward"]["source_workspace_id"] = json!(Uuid::new_v4());
+    assert!(resolve_forward(&db, reader, &invalid).await.is_err());
+    for statement in [
+        "UPDATE messages SET is_secret=true WHERE msg_id=$1",
+        "UPDATE messages SET is_secret=false, is_deleted=true WHERE msg_id=$1",
+        "UPDATE messages SET is_deleted=false, is_partial=true WHERE msg_id=$1",
+        "UPDATE messages SET is_partial=false, content='kill yourself' WHERE msg_id=$1",
+    ] {
+        sqlx::query(statement)
+            .bind(first.to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(resolve_forward(&db, reader, &request).await.is_err());
     }
 }

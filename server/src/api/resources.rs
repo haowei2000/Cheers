@@ -52,8 +52,8 @@ pub struct DeskResource {
 }
 
 pub async fn service_id(db: &PgPool) -> Result<String, AppError> {
-    Ok(sqlx::query_scalar::<_, String>(
-        "SELECT service_id FROM resource_service_identities WHERE singleton = TRUE",
+    Ok(sqlx::query_scalar!(
+        "SELECT service_id FROM resource_service_identities WHERE singleton = TRUE"
     )
     .fetch_one(db)
     .await?)

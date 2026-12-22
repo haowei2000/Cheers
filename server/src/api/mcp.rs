@@ -1,13 +1,3 @@
-#[derive(Debug, sqlx::FromRow)]
-struct ConsentHostRow {
-    host_id: String,
-    device_name: String,
-    bot_id: String,
-    display_name: Option<String>,
-    username: String,
-    channel_id: Option<String>,
-    channel_name: Option<String>,
-}
 use axum::{
     body::{Body, Bytes},
     extract::{Query, State},
@@ -144,6 +134,9 @@ pub struct McpAuthorizeRequest {
     code_challenge: String,
     code_challenge_method: String,
     resource: String,
+    /// When supplied by a client, show only this binding at consent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    binding_id: Option<String>,
     /// Optional consent-time channel narrowing selected by the resource owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cheers_channel: Option<String>,
@@ -203,53 +196,41 @@ pub async fn authorize_inspect(
         .await
         .map_err(AppError::BadRequest)?;
     validate_client_redirect(&client, &request).map_err(AppError::BadRequest)?;
-    let rows: Vec<ConsentHostRow> = if crate::api::bots::is_admin(&claims) {
-        sqlx::query_as(
-            "SELECT h.host_id, h.device_name, b.bot_id, b.display_name, b.username,
-                    c.channel_id, c.name AS channel_name
-             FROM hosts h
-             JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-             JOIN bots b ON b.bot_id = bhb.bot_id
-             LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
-             LEFT JOIN channels c ON c.channel_id=bm.channel_id
-             WHERE h.status = 'active' AND h.revoked_at IS NULL
-               AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-               AND b.is_disabled = FALSE
-             ORDER BY b.username, h.device_name, c.name",
-        )
-        .fetch_all(&state.db)
-        .await?
-    } else {
-        sqlx::query_as(
-            "SELECT h.host_id, h.device_name, b.bot_id, b.display_name, b.username,
-                    c.channel_id, c.name AS channel_name
-             FROM hosts h
-             JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-             JOIN bots b ON b.bot_id = bhb.bot_id
-             LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
-             LEFT JOIN channels c ON c.channel_id=bm.channel_id
-             WHERE h.status = 'active' AND h.revoked_at IS NULL
-               AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-               AND b.is_disabled = FALSE
-               AND (h.owner_user_id = $1 OR b.created_by = $1)
-               AND (c.channel_id IS NULL OR EXISTS (
-                   SELECT 1 AS present FROM channel_memberships um
-                   WHERE um.member_id=$1 AND um.member_type='user' AND um.channel_id=c.channel_id
-               ))
-             ORDER BY b.username, h.device_name, c.name",
-        )
-        .bind(&claims.sub)
-        .fetch_all(&state.db)
-        .await?
-    };
+    let rows = sqlx::query!(
+        r#"SELECT h.host_id, bhb.binding_id, h.device_name, b.bot_id, b.display_name, b.username,
+                  c.channel_id AS "channel_id?", c.name AS "channel_name?"
+           FROM hosts h
+           JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+           JOIN bots b ON b.bot_id = bhb.bot_id
+           LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
+           LEFT JOIN channels c ON c.channel_id=bm.channel_id
+           WHERE h.status = 'active' AND h.revoked_at IS NULL
+             AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled
+             AND ($3::text IS NULL OR bhb.binding_id = $3)
+             AND ($2 OR h.owner_user_id = $1 OR COALESCE(b.owner_user_id, b.created_by) = $1)
+             AND ($2 OR c.channel_id IS NULL OR EXISTS (
+                 SELECT FROM channel_memberships um
+                 WHERE um.member_id=$1 AND um.member_type='user' AND um.channel_id=c.channel_id
+             ))
+           ORDER BY b.username, h.device_name, c.name"#,
+        &claims.sub,
+        crate::api::bots::is_admin(&claims),
+        request.binding_id.as_deref(),
+    )
+    .fetch_all(&state.db)
+    .await?;
     let mut hosts: Vec<Value> = Vec::new();
     for row in rows {
         let host_id = row.host_id.clone();
-        let index = match hosts.iter().position(|host| host["host_id"] == host_id) {
+        let index = match hosts
+            .iter()
+            .position(|host| host["binding_id"] == row.binding_id)
+        {
             Some(index) => index,
             None => {
                 hosts.push(json!({
                     "host_id": host_id,
+                    "binding_id": row.binding_id,
                     "device_name": row.device_name.clone(),
                     "bot_id": row.bot_id.clone(),
                     "bot_name": row.display_name.clone()
@@ -296,96 +277,49 @@ pub async fn authorize_approve(
     }
     let host = Uuid::parse_str(&approval.host_id)
         .map_err(|_| AppError::BadRequest("invalid host_id".into()))?;
-    let allowed: bool = if crate::api::bots::is_admin(&claims) {
-        sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM hosts h
-                JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-                JOIN bots b ON b.bot_id = bhb.bot_id
-                WHERE h.host_id = $1 AND h.status = 'active' AND h.revoked_at IS NULL
-                  AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                  AND b.is_disabled = FALSE
-            )",
-        )
-        .bind(host.to_string())
-        .fetch_one(&state.db)
-        .await?
-    } else {
-        sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM hosts h
-                JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-                JOIN bots b ON b.bot_id = bhb.bot_id
-                WHERE h.host_id = $1 AND h.status = 'active' AND h.revoked_at IS NULL
-                  AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                  AND b.is_disabled = FALSE
-                  AND (h.owner_user_id = $2 OR b.created_by = $2)
-            )",
-        )
-        .bind(host.to_string())
-        .bind(&claims.sub)
-        .fetch_one(&state.db)
-        .await?
-    };
+    let binding_id = request
+        .binding_id
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("choose a binding_id".into()))?;
+    let channel_id = request
+        .cheers_channel
+        .as_deref()
+        .and_then(|id| Uuid::parse_str(id).ok())
+        .ok_or_else(|| AppError::BadRequest("choose a valid cheers_channel".into()))?
+        .to_string();
+    // Check ownership and both memberships against the SAME binding.
+    let allowed = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+            SELECT FROM hosts h
+            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+            JOIN bots b ON b.bot_id = bhb.bot_id
+            JOIN channel_memberships bm ON bm.member_id = b.bot_id AND bm.member_type = 'bot'
+            WHERE h.host_id = $1 AND bhb.binding_id = $2 AND bm.channel_id = $3
+              AND h.status = 'active' AND h.revoked_at IS NULL
+              AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled
+              AND ($5 OR ((h.owner_user_id = $4 OR COALESCE(b.owner_user_id,b.created_by) = $4)
+                  AND EXISTS (SELECT FROM channel_memberships um WHERE um.channel_id = bm.channel_id
+                              AND um.member_id = $4 AND um.member_type = 'user')))
+        ) AS "allowed!""#,
+        host.to_string(),
+        binding_id,
+        &channel_id,
+        &claims.sub,
+        crate::api::bots::is_admin(&claims),
+    )
+    .fetch_one(&state.db)
+    .await?;
     if !allowed {
-        return Err(AppError::Forbidden("host is unavailable".into()));
+        return Err(AppError::Forbidden(
+            "binding or channel is unavailable".into(),
+        ));
     }
-
-    let channel_id = match request.cheers_channel.as_deref() {
-        Some(raw) => {
-            let channel_id = Uuid::parse_str(raw)
-                .map_err(|_| AppError::BadRequest("invalid cheers_channel".into()))?;
-            let channel_allowed: bool = if crate::api::bots::is_admin(&claims) {
-                sqlx::query_scalar(
-                    "SELECT EXISTS(
-                        SELECT 1 FROM hosts h
-                        JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-                        JOIN channel_memberships bm ON bm.member_id = bhb.bot_id AND bm.member_type = 'bot'
-                        WHERE h.host_id = $1 AND bm.channel_id = $2
-                          AND h.status = 'active' AND h.revoked_at IS NULL
-                          AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                    )",
-                )
-                .bind(host.to_string())
-                .bind(channel_id.to_string())
-                .fetch_one(&state.db)
-                .await?
-            } else {
-                sqlx::query_scalar(
-                    "SELECT EXISTS(
-                        SELECT 1 FROM hosts h
-                        JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-                        JOIN channel_memberships bm ON bm.member_id = bhb.bot_id AND bm.member_type = 'bot'
-                        JOIN channel_memberships um ON um.channel_id = bm.channel_id
-                          AND um.member_id = $3 AND um.member_type = 'user'
-                        WHERE h.host_id = $1 AND bm.channel_id = $2
-                          AND h.status = 'active' AND h.revoked_at IS NULL
-                          AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                    )",
-                )
-                .bind(host.to_string())
-                .bind(channel_id.to_string())
-                .bind(&claims.sub)
-                .fetch_one(&state.db)
-                .await?
-            };
-            if !channel_allowed {
-                return Err(AppError::Forbidden("channel is unavailable".into()));
-            }
-            Some(channel_id.to_string())
-        }
-        None => {
-            return Err(AppError::BadRequest(
-                "choose a channel to bind this MCP authorization".into(),
-            ));
-        }
-    };
 
     let code = random_url_secret()?;
     sqlx::query!(
         "INSERT INTO mcp_oauth_authorization_codes
-         (code_id,code_hash,host_id,client_id,redirect_uri,scope,resource,code_challenge,created_by,expires_at,channel_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+         (code_id,code_hash,host_id,client_id,redirect_uri,scope,resource,code_challenge,created_by,expires_at,channel_id,binding_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         Uuid::new_v4().to_string(),
         hash_oauth_secret(&code),
         host.to_string(),
@@ -396,7 +330,7 @@ pub async fn authorize_approve(
         &request.code_challenge,
         &claims.sub,
         Utc::now() + Duration::minutes(MCP_AUTH_CODE_TTL_MINUTES),
-        channel_id,
+        channel_id, binding_id,
     )
     .execute(&state.db).await?;
     let redirect_uri = authorization_redirect(
@@ -650,6 +584,7 @@ fn hash_oauth_secret(secret: &str) -> String {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct McpAccessClaims {
+    binding_id: String,
     sub: String,
     host_id: String,
     credential_hash: String,
@@ -691,6 +626,7 @@ struct McpTokenResponse {
 
 #[derive(Default, Deserialize)]
 struct McpTokenRequest {
+    binding_id: Option<String>,
     grant_type: Option<String>,
     client_id: Option<String>,
     client_secret: Option<String>,
@@ -775,20 +711,12 @@ pub async fn issue_mcp_access_token(
         );
     };
     let credential_hash = hash_host_credential(host_credential);
-    let row: (String, String, bool) = match sqlx::query_as(
-        "SELECT h.host_id, bhb.bot_id, b.is_disabled
-         FROM hosts h
-         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         JOIN bots b ON b.bot_id = bhb.bot_id
-         WHERE h.host_id = $1 AND h.credential_hash = $2
-           AND h.status = 'active' AND h.revoked_at IS NULL
-           AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-         ORDER BY bhb.updated_at DESC
-         LIMIT 1",
+    let row = match crate::domain::host_bindings::authenticate(
+        &state.db,
+        &credential_hash,
+        Some(client_id),
+        request.binding_id.as_deref(),
     )
-    .bind(client_id)
-    .bind(&credential_hash)
-    .fetch_optional(&state.db)
     .await
     {
         Ok(Some(row)) => row,
@@ -798,10 +726,7 @@ pub async fn issue_mcp_access_token(
             return mcp_http_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
         }
     };
-    let (host_id, bot_id, is_disabled) = row;
-    if is_disabled {
-        return unauthorized_response();
-    }
+    let (host_id, bot_id) = (row.host_id, row.bot_id);
     debug_assert_eq!(client_id, host_id);
     if Uuid::parse_str(&bot_id).is_err() {
         tracing::error!("MCP token exchange found invalid bot UUID");
@@ -884,6 +809,7 @@ pub async fn issue_mcp_access_token(
         credential_hash,
         scope,
         TokenBinding {
+            binding_id: row.binding_id,
             channel,
             task,
             on_behalf_of,
@@ -973,14 +899,16 @@ async fn bot_is_channel_member(
 /// What a token is narrowed to: its channel, and on a task, the execution and
 /// the human it acts for.
 struct TokenBinding {
+    binding_id: String,
     channel: Option<String>,
     task: Option<String>,
     on_behalf_of: Option<String>,
 }
 
 impl TokenBinding {
-    fn channel(channel: Option<String>) -> Self {
+    fn channel(binding_id: String, channel: Option<String>) -> Self {
         Self {
+            binding_id,
             channel,
             task: None,
             on_behalf_of: None,
@@ -998,9 +926,9 @@ fn mint_mcp_access_token(
     refresh_token: Option<String>,
 ) -> Response {
     let now = chrono::Utc::now().timestamp().max(0) as u64;
-    let ttl_secs = match Uuid::parse_str(&host_id)
+    let ttl_secs = match Uuid::parse_str(&binding.binding_id)
         .ok()
-        .and_then(|host| state.mcp_delivery.mode(host))
+        .and_then(|id| state.mcp_delivery.mode(id))
     {
         // The connector holds and renews these; nothing waits on them mid-turn.
         Some(
@@ -1010,6 +938,7 @@ fn mint_mcp_access_token(
         _ => state.config.mcp_access_token_ttl_secs,
     };
     let claims = McpAccessClaims {
+        binding_id: binding.binding_id,
         sub: bot_id,
         host_id,
         credential_hash,
@@ -1039,8 +968,8 @@ fn mint_mcp_access_token(
             return mcp_http_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
         }
     };
-    if let (Ok(host), Some(channel)) = (
-        Uuid::parse_str(&claims.host_id),
+    if let (Ok(binding), Some(channel)) = (
+        Uuid::parse_str(&claims.binding_id),
         claims
             .chan
             .as_deref()
@@ -1048,7 +977,7 @@ fn mint_mcp_access_token(
     ) {
         state
             .mcp_delivery
-            .record_mint(host, channel, claims.iat, std::time::Instant::now());
+            .record_mint(binding, channel, claims.iat, std::time::Instant::now());
     }
     private_json_response(
         StatusCode::OK,
@@ -1092,7 +1021,7 @@ async fn exchange_authorization_code(state: &AppState, request: McpTokenRequest)
         "UPDATE mcp_oauth_authorization_codes SET used_at=NOW()
          WHERE code_hash=$1 AND used_at IS NULL AND expires_at>NOW()
            AND client_id=$2 AND redirect_uri=$3 AND resource=$4 AND code_challenge=$5
-         RETURNING host_id, scope, channel_id",
+         RETURNING host_id, scope, channel_id, binding_id",
         hash_oauth_secret(code),
         client_id,
         redirect_uri,
@@ -1114,7 +1043,14 @@ async fn exchange_authorization_code(state: &AppState, request: McpTokenRequest)
     let host_id: String = row.host_id.clone();
     let scope: String = row.scope.clone();
     let channel_id: Option<String> = row.channel_id.clone();
-    let host = match active_host(&mut tx, &host_id).await {
+    if request
+        .binding_id
+        .as_ref()
+        .is_some_and(|id| id != &row.binding_id)
+    {
+        return oauth_token_error("invalid_grant", "binding mismatch");
+    }
+    let host = match active_host(&mut tx, &host_id, &row.binding_id).await {
         Ok(Some(value)) => value,
         Ok(None) => return oauth_token_error("invalid_grant", "host is no longer active"),
         Err(error) => {
@@ -1129,8 +1065,8 @@ async fn exchange_authorization_code(state: &AppState, request: McpTokenRequest)
     let refresh_token_id = Uuid::new_v4().to_string();
     if let Err(error) = sqlx::query!(
         "INSERT INTO mcp_oauth_refresh_tokens
-         (refresh_token_id,family_id,token_hash,host_id,credential_hash,client_id,scope,resource,expires_at,channel_id)
-         VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9)",
+         (refresh_token_id,family_id,token_hash,host_id,credential_hash,client_id,scope,resource,expires_at,channel_id,binding_id)
+         VALUES ($1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         refresh_token_id,
         hash_oauth_secret(&refresh_token),
         &host_id,
@@ -1140,6 +1076,7 @@ async fn exchange_authorization_code(state: &AppState, request: McpTokenRequest)
         state.config.mcp_resource_url(),
         Utc::now() + Duration::days(MCP_REFRESH_TOKEN_TTL_DAYS),
         channel_id.as_deref(),
+        &row.binding_id,
     )
     .execute(&mut *tx)
     .await
@@ -1157,7 +1094,7 @@ async fn exchange_authorization_code(state: &AppState, request: McpTokenRequest)
         host_id,
         host.1,
         scope,
-        TokenBinding::channel(channel_id),
+        TokenBinding::channel(row.binding_id, channel_id),
         Some(refresh_token),
     )
 }
@@ -1188,7 +1125,7 @@ async fn exchange_refresh_token(state: &AppState, request: McpTokenRequest) -> R
         Err(_) => return mcp_http_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
     };
     let row = match sqlx::query!(
-        "SELECT refresh_token_id, family_id, host_id, credential_hash, scope, channel_id
+        "SELECT refresh_token_id, family_id, host_id, credential_hash, scope, channel_id, binding_id
          FROM mcp_oauth_refresh_tokens
          WHERE token_hash=$1 AND client_id=$2 AND resource=$3
            AND rotated_at IS NULL AND revoked_at IS NULL AND expires_at>NOW()
@@ -1265,7 +1202,14 @@ async fn exchange_refresh_token(state: &AppState, request: McpTokenRequest) -> R
             Err(message) => return oauth_token_error("invalid_scope", &message),
         },
     };
-    let host = match active_host(&mut tx, &host_id).await {
+    if request
+        .binding_id
+        .as_ref()
+        .is_some_and(|id| id != &row.binding_id)
+    {
+        return oauth_token_error("invalid_grant", "binding mismatch");
+    }
+    let host = match active_host(&mut tx, &host_id, &row.binding_id).await {
         Ok(Some(value)) => value,
         Ok(None) => return oauth_token_error("invalid_grant", "host is no longer active"),
         Err(error) => {
@@ -1295,8 +1239,8 @@ async fn exchange_refresh_token(state: &AppState, request: McpTokenRequest) -> R
     }
     if let Err(error) = sqlx::query!(
         "INSERT INTO mcp_oauth_refresh_tokens
-         (refresh_token_id,family_id,token_hash,host_id,credential_hash,client_id,scope,resource,expires_at,channel_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+         (refresh_token_id,family_id,token_hash,host_id,credential_hash,client_id,scope,resource,expires_at,channel_id,binding_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
         &replacement_id,
         &family_id,
         hash_oauth_secret(&replacement),
@@ -1307,6 +1251,7 @@ async fn exchange_refresh_token(state: &AppState, request: McpTokenRequest) -> R
         state.config.mcp_resource_url(),
         Utc::now() + Duration::days(MCP_REFRESH_TOKEN_TTL_DAYS),
         original_channel_id.as_deref(),
+        &row.binding_id,
     )
     .execute(&mut *tx)
     .await
@@ -1346,7 +1291,7 @@ async fn exchange_refresh_token(state: &AppState, request: McpTokenRequest) -> R
         host_id,
         host.1,
         scope,
-        TokenBinding::channel(original_channel_id),
+        TokenBinding::channel(row.binding_id, original_channel_id),
         Some(replacement),
     )
 }
@@ -1354,23 +1299,24 @@ async fn exchange_refresh_token(state: &AppState, request: McpTokenRequest) -> R
 async fn active_host(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     host_id: &str,
+    binding_id: &str,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
-    let row: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT bhb.bot_id, h.credential_hash
-         FROM hosts h
-         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         JOIN bots b ON b.bot_id = bhb.bot_id
-         WHERE h.host_id = $1
-           AND h.status = 'active' AND h.revoked_at IS NULL
-           AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-           AND h.credential_hash IS NOT NULL AND b.is_disabled = FALSE
-         ORDER BY bhb.updated_at DESC
-         LIMIT 1",
+    let row = sqlx::query!(
+        r#"SELECT bhb.bot_id, h.credential_hash AS "credential_hash!"
+           FROM hosts h
+           JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
+           JOIN bots b ON b.bot_id = bhb.bot_id
+           WHERE h.host_id = $1 AND bhb.binding_id = $2
+             AND h.status = 'active' AND h.revoked_at IS NULL
+             AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+             AND h.credential_hash IS NOT NULL AND NOT b.is_disabled
+           FOR SHARE OF h, bhb, b"#,
+        host_id,
+        binding_id,
     )
-    .bind(host_id)
     .fetch_optional(&mut **tx)
     .await?;
-    Ok(row.and_then(|(bot_id, hash)| Some((bot_id, hash?))))
+    Ok(row.map(|row| (row.bot_id, row.credential_hash)))
 }
 
 fn narrowed_scope(original: &str, requested: &str) -> Result<String, String> {
@@ -1844,7 +1790,7 @@ async fn refuse_ended_task(state: &AppState, identity: &McpIdentity) -> Option<R
 /// path: neither write delays the call.
 fn observe_mcp_delivery(state: &AppState, identity: &McpIdentity) {
     let Some(seen) = state.mcp_delivery.observe(
-        identity.host_id,
+        identity.binding_id,
         identity.channel_scope,
         identity.issued_at,
         std::time::Instant::now(),
@@ -1857,15 +1803,15 @@ fn observe_mcp_delivery(state: &AppState, identity: &McpIdentity) {
         let refreshes = seen.refresh == crate::gateway::mcp_delivery::HeaderRefresh::Refreshes;
         tracing::info!(%host_id, agent = %seen.agent, refreshes, "MCP direct delivery judged");
         let agent = truncated(&seen.agent, 160);
-        if let Err(error) = sqlx::query(
+        if let Err(error) = sqlx::query!(
             "UPDATE hosts
              SET mcp_header_refresh = $2, mcp_header_refresh_agent = $3,
                  mcp_header_refresh_at = NOW(), updated_at = NOW()
              WHERE host_id = $1",
+            host_id.to_string(),
+            refreshes,
+            agent
         )
-        .bind(host_id.to_string())
-        .bind(refreshes)
-        .bind(agent)
         .execute(&state.db)
         .await
         {
@@ -1942,7 +1888,7 @@ async fn mark_mcp_connected(
     let client_name = seen.client_name.map(|name| truncated(name, 128));
     let client_version = seen.client_version.map(|version| truncated(version, 64));
     let host_id_s = host_id.to_string();
-    sqlx::query(
+    sqlx::query!(
         "UPDATE hosts
          SET mcp_connection_state = $2,
              mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
@@ -1961,12 +1907,12 @@ async fn mark_mcp_connected(
                 OR mcp_protocol_version IS DISTINCT FROM $3
                 OR ($4::TEXT IS NOT NULL AND mcp_client_name IS DISTINCT FROM $4)
                 OR ($5::TEXT IS NOT NULL AND mcp_client_version IS DISTINCT FROM $5))",
+        &host_id_s,
+        state_value,
+        &protocol_version,
+        client_name.as_deref(),
+        client_version.as_deref()
     )
-    .bind(&host_id_s)
-    .bind(state_value)
-    .bind(&protocol_version)
-    .bind(&client_name)
-    .bind(&client_version)
     .execute(&state.db)
     .await?;
     Ok(())
@@ -1976,7 +1922,7 @@ async fn mark_mcp_connected(
 /// stamps when the host last received a token for the MCP check to report.
 async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sqlx::Error> {
     let state_value = mcp_state_for_evidence(McpConnectionEvidence::TokenIssued);
-    sqlx::query(
+    sqlx::query!(
         "UPDATE hosts
          SET mcp_token_issued_at = NOW(),
              mcp_connection_state = CASE WHEN mcp_connection_state = 'connected'
@@ -1985,9 +1931,9 @@ async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sql
                                          THEN mcp_state_updated_at ELSE NOW() END,
              updated_at = NOW()
          WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+        host_id,
+        state_value
     )
-    .bind(host_id)
-    .bind(state_value)
     .execute(&state.db)
     .await?;
     Ok(())
@@ -2013,16 +1959,16 @@ async fn record_mcp_rejection(
     };
     let reason_trunc = truncated(&reason, 255);
     let host_id_s = host_id.to_string();
-    let recorded = sqlx::query(
+    let recorded = sqlx::query!(
         "UPDATE hosts SET mcp_rejected_at = NOW(), mcp_rejection = $2, updated_at = NOW()
          WHERE host_id = $1 AND revoked_at IS NULL
            AND (mcp_rejected_at IS NULL
                 OR mcp_rejected_at < NOW() - INTERVAL '30 seconds'
                 OR mcp_rejection IS DISTINCT FROM $2
                 OR mcp_rejected_at < mcp_last_seen_at)",
+        &host_id_s,
+        &reason_trunc
     )
-    .bind(&host_id_s)
-    .bind(&reason_trunc)
     .execute(&state.db)
     .await;
     if let Err(error) = recorded {
@@ -2047,13 +1993,13 @@ async fn reject_request(
 /// Records a known host's rejected refresh token.
 async fn mark_mcp_refresh_failed(state: &AppState, host_id: &str) -> Result<(), sqlx::Error> {
     let state_value = mcp_state_for_evidence(McpConnectionEvidence::RefreshFailed);
-    sqlx::query(
+    sqlx::query!(
         "UPDATE hosts
          SET mcp_connection_state = $2, mcp_state_updated_at = NOW(), updated_at = NOW()
          WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+        host_id,
+        state_value
     )
-    .bind(host_id)
-    .bind(state_value)
     .execute(&state.db)
     .await?;
     Ok(())
@@ -2845,6 +2791,7 @@ enum AuthMcpError {
 }
 
 struct McpIdentity {
+    binding_id: Uuid,
     bot_id: Uuid,
     host_id: Uuid,
     scopes: HashSet<String>,
@@ -2933,19 +2880,20 @@ async fn authenticate_mcp(
         None => None,
         Some(value) => Some(Uuid::parse_str(value).map_err(|_| AuthMcpError::Unauthorized)?),
     };
-    let row: Option<bool> = sqlx::query_scalar(
+    let row: Option<bool> = sqlx::query_scalar!(
         "SELECT b.is_disabled
          FROM hosts h
          JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
          JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE h.host_id = $1 AND bhb.bot_id = $2
-           AND h.credential_hash = $3
+           AND h.credential_hash = $3 AND bhb.binding_id = $4
            AND h.status = 'active' AND h.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
+        host_id.to_string(),
+        bot_id.to_string(),
+        &claims.credential_hash,
+        &claims.binding_id
     )
-    .bind(host_id.to_string())
-    .bind(bot_id.to_string())
-    .bind(&claims.credential_hash)
     .fetch_optional(&state.db)
     .await
     .map_err(|error| {
@@ -2954,6 +2902,8 @@ async fn authenticate_mcp(
     })?;
     match row {
         Some(false) => Ok(McpIdentity {
+            binding_id: Uuid::parse_str(&claims.binding_id)
+                .map_err(|_| AuthMcpError::Unauthorized)?,
             bot_id,
             host_id,
             scopes: scopes.into_iter().map(str::to_string).collect(),
@@ -4460,7 +4410,7 @@ mod tests {
     #[test]
     fn task_claim_is_optional_on_the_wire() {
         let legacy: McpAccessClaims = serde_json::from_value(json!({
-            "sub": "b", "host_id": "h", "credential_hash": "c", "scope": "s",
+            "sub": "b", "host_id": "h", "binding_id": "binding", "credential_hash": "c", "scope": "s",
             "chan": "11111111-2222-4333-8444-555555555555",
             "aud": "a", "iss": "i", "token_use": MCP_TOKEN_USE,
             "exp": 2, "iat": 1, "nbf": 1

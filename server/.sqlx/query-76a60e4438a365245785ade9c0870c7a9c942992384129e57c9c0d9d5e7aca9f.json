@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO notifications\n         (user_id, notification_id, kind, target_uri, actor_uri, invitation_at, created_at, read_at)\n         SELECT user_id, notification_id, kind, target_uri, actor_uri, invitation_at, invitation_at,\n                CASE WHEN $3 THEN NOW() END\n         FROM pending_notification_deliveries\n         WHERE user_id = $1 AND ($2::text IS NULL OR notification_id = $2)\n         ON CONFLICT (user_id, notification_id, invitation_at)\n         DO UPDATE SET read_at = EXCLUDED.read_at\n         WHERE notifications.read_at IS NULL AND EXCLUDED.read_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "76a60e4438a365245785ade9c0870c7a9c942992384129e57c9c0d9d5e7aca9f"
+}

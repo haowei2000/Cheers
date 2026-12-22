@@ -16,7 +16,6 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sqlx::Row;
 
 use uuid::Uuid;
 
@@ -180,12 +179,12 @@ pub async fn list_hosts_all(
     // clears it with its code (up to a day). Listing it as a device is noise, and
     // replacing a code in the setup wizard leaves one behind every time. The
     // management audit log keeps the trail.
-    let rows = sqlx::query(
+    let rows = sqlx::query!(
         "SELECT uh.host_id, bhb.bot_id,
                 COALESCE(b.display_name, b.username) AS bot_name,
                 b.username AS bot_username, uh.device_name, bhb.agent_type,
                 uh.credential_prefix,
-                CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
+                CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
                 uh.connector_version,
                 uh.last_seen_at, uh.connected_at, uh.created_at,
                 COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
@@ -197,34 +196,31 @@ pub async fn list_hosts_all(
          WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)
            AND NOT (uh.status = 'pending' AND COALESCE(bhb.revoked_at, uh.revoked_at) IS NOT NULL)
          ORDER BY uh.created_at DESC",
+        admin,
+        &claims.sub
     )
-    .bind(admin)
-    .bind(&claims.sub)
     .fetch_all(&state.db)
     .await?;
 
     let mut hosts = Vec::with_capacity(rows.len());
     for row in rows {
-        let host_id: String = row.try_get("host_id")?;
-        let bot_id: String = row.try_get("bot_id")?;
-        let bot_name: Option<String> = row.try_get("bot_name")?;
-        let bot_username: String = row.try_get("bot_username")?;
-        let device_name: String = row.try_get("device_name")?;
-        let agent_type: String = row.try_get("agent_type")?;
-        let credential_prefix: Option<String> = row.try_get("credential_prefix")?;
-        let status: String = row.try_get("status")?;
-        let connector_version: Option<String> = row.try_get("connector_version")?;
-        let last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("last_seen_at")?;
-        let connected_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("connected_at")?;
-        let created_at: chrono::DateTime<chrono::Utc> = row.try_get("created_at")?;
-        let revoked_at: Option<chrono::DateTime<chrono::Utc>> = row.try_get("revoked_at")?;
-        let mcp_connection_state: String = row.try_get("mcp_connection_state")?;
-        let mcp_state_updated_at: chrono::DateTime<chrono::Utc> =
-            row.try_get("mcp_state_updated_at")?;
-        let mcp_connected_at: Option<chrono::DateTime<chrono::Utc>> =
-            row.try_get("mcp_connected_at")?;
-        let mcp_last_seen_at: Option<chrono::DateTime<chrono::Utc>> =
-            row.try_get("mcp_last_seen_at")?;
+        let host_id: String = row.host_id;
+        let bot_id: String = row.bot_id;
+        let bot_name: Option<String> = row.bot_name;
+        let bot_username: String = row.bot_username;
+        let device_name: String = row.device_name;
+        let agent_type: String = row.agent_type;
+        let credential_prefix: Option<String> = row.credential_prefix;
+        let status: String = row.status;
+        let connector_version: Option<String> = row.connector_version;
+        let last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.last_seen_at;
+        let connected_at: Option<chrono::DateTime<chrono::Utc>> = row.connected_at;
+        let created_at: chrono::DateTime<chrono::Utc> = row.created_at;
+        let revoked_at: Option<chrono::DateTime<chrono::Utc>> = row.revoked_at;
+        let mcp_connection_state: String = row.mcp_connection_state;
+        let mcp_state_updated_at: chrono::DateTime<chrono::Utc> = row.mcp_state_updated_at;
+        let mcp_connected_at: Option<chrono::DateTime<chrono::Utc>> = row.mcp_connected_at;
+        let mcp_last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.mcp_last_seen_at;
         let online = match Uuid::parse_str(&bot_id) {
             Ok(id) => state.bot_locator.is_online(id).await,
             Err(_) => false,
@@ -449,24 +445,16 @@ async fn build_fleet(
         )
         .fetch_all(&state.db)
         .await?;
-        let host_counts: HashMap<String, i64> = sqlx::query(
-            "SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS count
+        let host_counts: HashMap<String, i64> = sqlx::query!("SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS \"count!\"
              FROM bot_host_bindings bhb
              JOIN hosts uh ON uh.host_id = bhb.host_id
              JOIN bots b ON b.bot_id = bhb.bot_id
              WHERE $2 OR uh.owner_user_id = $1 OR b.created_by = $1
-             GROUP BY bhb.bot_id",
-        )
-        .bind(uid.to_string())
-        .bind(admin)
+             GROUP BY bhb.bot_id", uid.to_string(), admin)
         .fetch_all(&state.db)
         .await?
         .into_iter()
-        .filter_map(|row| {
-            let bot_id: String = row.try_get("bot_id").ok()?;
-            let count: i64 = row.try_get("count").ok()?;
-            Some((bot_id, count))
-        })
+        .map(|row| (row.bot_id, row.count))
         .collect();
 
         let mut bot_rows: HashMap<Uuid, Vec<&crate::domain::fleet::FleetBotRow>> = HashMap::new();

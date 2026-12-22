@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bhb.bot_id, h.credential_hash AS \"credential_hash!\"\n           FROM hosts h\n           JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n           JOIN bots b ON b.bot_id = bhb.bot_id\n           WHERE h.host_id = $1 AND bhb.binding_id = $2\n             AND h.status = 'active' AND h.revoked_at IS NULL\n             AND bhb.status = 'active' AND bhb.revoked_at IS NULL\n             AND h.credential_hash IS NOT NULL AND NOT b.is_disabled\n           FOR SHARE OF h, bhb, b",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "credential_hash!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "37c208ff38d2b88d790cf6933c3d7f6b941436853b5f70b66bffc5af901253ed"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n                SELECT 1\n                  FROM bot_host_bindings bhb\n                  JOIN hosts uh ON uh.host_id = bhb.host_id\n                 WHERE bhb.host_id = $1 AND bhb.bot_id = $2\n                   AND bhb.status = 'active' AND bhb.revoked_at IS NULL\n                   AND uh.status = 'active' AND uh.revoked_at IS NULL\n             ) AS \"exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e6b95ebe270b4f8cd306f7861d6770c945914039d6db57e6996b75ae7fdefbf6"
+}

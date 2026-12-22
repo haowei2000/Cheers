@@ -5,30 +5,19 @@ import toast from "react-hot-toast";
 import { Dialog } from "@/components/ui/dialog";
 import { NavigationItem } from "@/components/ui/item";
 import { listChannels, listDms } from "@/api/channels";
-import { sendMessage } from "@/api/messages";
+import { forwardMessages, type ForwardSource } from "@/api/messages";
 import type { Channel } from "@/types";
 
-/**
- * Forward picker: choose a channel or DM, then send the pre-built forwarded
- * content there as a normal message (quote block with provenance header built
- * by the caller). Client-side compose — no dedicated backend forward endpoint.
- */
+/** The gateway builds both the quote and card from these message IDs. */
 export function ForwardDialog({
-  content,
-  forwardData,
-  sourceChannelId,
-  messageCount,
+  source,
   onClose,
 }: {
-  /** The already-formatted forward payload (markdown quote block). */
-  content: string;
-  /** Optional structured forward payload stored in `content_data`. */
-  forwardData?: unknown;
-  /** Origin channel — excluded from the target list (forwarding in place is a no-op). */
-  sourceChannelId: string;
-  messageCount: number;
+  source: ForwardSource;
   onClose: () => void;
 }) {
+  const sourceChannelId = source.source_channel_id;
+  const messageCount = source.items.length;
   const [targets, setTargets] = useState<Channel[] | null>(null);
   const [q, setQ] = useState("");
   const [sending, setSending] = useState<string | null>(null);
@@ -68,11 +57,7 @@ export function ForwardDialog({
     if (sending) return;
     setSending(target.channel_id);
     try {
-      await sendMessage(
-        target.channel_id,
-        content,
-        forwardData ? { msg_type: "forward", content_data: forwardData } : {},
-      );
+      await forwardMessages(target.channel_id, source);
       toast.success(
         `Forwarded ${messageCount > 1 ? `${messageCount} messages` : "message"} to ${
           target.type === "dm" ? labelOf(target) : `#${labelOf(target)}`

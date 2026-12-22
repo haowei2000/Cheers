@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()\n         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ab1ef9df4fe9a11709708abbf77d121b5dc521ecd156ddeb3c13b8339e015d13"
+}

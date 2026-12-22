@@ -199,7 +199,7 @@ mod suggestion_tests {
 
 #[derive(Deserialize)]
 pub struct SendMessageRequest {
-    pub content: String,
+    pub content: Option<String>,
     pub msg_type: Option<String>,
     pub reply_to_msg_id: Option<Uuid>,
     #[serde(default)]
@@ -224,6 +224,116 @@ pub struct SendMessageRequest {
     pub content_data: Option<serde_json::Value>,
 }
 
+#[derive(Deserialize)]
+struct ForwardRequest {
+    source_channel_id: Uuid,
+    source_workspace_id: Option<Uuid>,
+    items: Vec<ForwardItem>,
+}
+
+#[derive(Deserialize)]
+struct ForwardItem {
+    msg_id: Uuid,
+}
+
+/// Only IDs cross the trust boundary. Resolve all requested messages under
+/// the same membership snapshot, in caller order, without copying private
+/// metadata, attachment references or interactive payloads.
+pub async fn resolve_forward(
+    db: &sqlx::PgPool,
+    user_id: Uuid,
+    data: &serde_json::Value,
+) -> Result<(String, serde_json::Value), AppError> {
+    let request = ForwardRequest::deserialize(&data["forward"])
+        .map_err(|_| AppError::BadRequest("invalid content_data.forward".into()))?;
+    let ids: Vec<_> = request
+        .items
+        .iter()
+        .map(|item| item.msg_id.to_string())
+        .collect();
+    if ids.is_empty()
+        || ids.len() > 100
+        || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len()
+    {
+        return Err(AppError::BadRequest(
+            "forward 1 to 100 distinct messages".into(),
+        ));
+    }
+    let source = request.source_channel_id.to_string();
+    let rows = sqlx::query!(
+        r#"SELECT c.workspace_id, c.name, c.type AS channel_type,
+                  m.msg_id, m.sender_id, m.sender_type, m.created_at,
+                  COALESCE(u.display_name, u.username, b.display_name, b.username, m.sender_id) AS "sender_name!",
+                  COALESCE(u.avatar_url, b.avatar_url) AS avatar_url,
+                  regexp_replace(m.content, '<#file:[^>]+>', '', 'g') AS "body!"
+           FROM unnest($1::text[]) WITH ORDINALITY AS wanted(id, position)
+           JOIN messages m ON m.msg_id = wanted.id AND m.channel_id = $2
+           JOIN channels c ON c.channel_id = m.channel_id
+           JOIN channel_memberships cm ON cm.channel_id = c.channel_id
+                AND cm.member_id = $3 AND cm.member_type = 'user'
+           LEFT JOIN users u ON m.sender_type = 'user' AND u.user_id = m.sender_id
+           LEFT JOIN bots b ON m.sender_type = 'bot' AND b.bot_id = m.sender_id
+           WHERE NOT m.is_deleted AND NOT m.is_partial AND NOT m.is_secret
+           ORDER BY wanted.position"#,
+        &ids, &source, user_id.to_string(),
+    ).fetch_all(db).await?;
+    // Give no indication which inaccessible message or channel exists.
+    let first = rows.first().ok_or(AppError::NotFound)?;
+    if rows.len() != ids.len()
+        || request
+            .source_workspace_id
+            .is_some_and(|id| id.to_string() != first.workspace_id)
+    {
+        return Err(AppError::NotFound);
+    }
+    let dm = first.channel_type == "dm";
+    let name = if dm {
+        "Direct Message"
+    } else {
+        first.name.as_str()
+    };
+    let label = if dm {
+        "a direct message".to_string()
+    } else {
+        format!("#{name}")
+    };
+    let mut text = format!("**↪ Forwarded from {label}**");
+    let mut items = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let body = row.body.trim();
+        if crate::domain::content_moderation::classify_text(body).is_some() {
+            return Err(AppError::BadRequest(
+                crate::domain::content_moderation::user_message().into(),
+            ));
+        }
+        let quote = if body.is_empty() {
+            "(empty message)"
+        } else {
+            body
+        };
+        if !items.is_empty() {
+            text.push_str("\n>");
+        }
+        text.push_str(&format!(
+            "\n> **{}**:\n> {}",
+            row.sender_name,
+            quote.replace('\n', "\n> ")
+        ));
+        items.push(serde_json::json!({
+            "msg_id": row.msg_id, "sender_id": row.sender_id, "sender_name": row.sender_name,
+            "sender_type": row.sender_type, "avatar_url": row.avatar_url,
+            "content": body, "created_at": row.created_at,
+        }));
+    }
+    Ok((
+        text,
+        serde_json::json!({"forward": {
+            "source_workspace_id": first.workspace_id, "source_channel_id": source,
+            "source_channel_name": name, "source_channel_type": first.channel_type, "items": items
+        }}),
+    ))
+}
+
 pub async fn send_message(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -242,50 +352,28 @@ pub async fn send_message(
         msg_type = body.msg_type.as_deref().unwrap_or("text"),
         has_reply_to = body.reply_to_msg_id.is_some(),
         attachment_file_count = body.file_ids.len(),
-        content_len = body.content.len(),
+        content_len = body.content.as_ref().map_or(0, String::len),
         "send_message request validated"
     );
 
     let mention_ids_for_push = body.mention_ids.clone();
-    let content_data = if body.msg_type.as_deref() == Some("forward") {
-        let Some(ref data) = body.content_data else {
-            return Err(AppError::BadRequest(
-                "forward messages require content_data.forward".into(),
-            ));
-        };
-        let forward = data
-            .get("forward")
-            .and_then(|v| v.as_object())
-            .ok_or_else(|| AppError::BadRequest("content_data.forward must be an object".into()))?;
-        let valid_source = forward
-            .get("source_channel_id")
-            .and_then(|v| v.as_str())
-            .is_some_and(|s| !s.trim().is_empty());
-        let valid_items = forward
-            .get("items")
-            .and_then(|v| v.as_array())
-            .is_some_and(|arr| {
-                !arr.is_empty()
-                    && arr.iter().all(|item| {
-                        item.get("msg_id").and_then(|v| v.as_str()).is_some()
-                            && item.get("sender_id").and_then(|v| v.as_str()).is_some()
-                            && item.get("sender_name").and_then(|v| v.as_str()).is_some()
-                            && item.get("content").and_then(|v| v.as_str()).is_some()
-                    })
-            });
-        if !valid_source || !valid_items {
-            return Err(AppError::BadRequest(
-                "content_data.forward requires source_channel_id and valid items".into(),
-            ));
-        }
-        body.content_data
+    let (content, content_data) = if body.msg_type.as_deref() == Some("forward") {
+        let data = body.content_data.as_ref().ok_or_else(|| {
+            AppError::BadRequest("forward messages require content_data.forward".into())
+        })?;
+        let (text, snapshot) = resolve_forward(&state.db, user_id, data).await?;
+        (text, Some(snapshot))
     } else {
-        None
+        (
+            body.content
+                .ok_or_else(|| AppError::BadRequest("content is required".into()))?,
+            None,
+        )
     };
     let params = CreateMessageParams {
         user_id,
         channel_id,
-        content: body.content,
+        content,
         msg_type: body.msg_type,
         reply_to_msg_id: body.reply_to_msg_id,
         file_ids: body.file_ids,

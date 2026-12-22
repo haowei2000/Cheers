@@ -109,32 +109,24 @@ where
     let run_at = req.run_at.unwrap_or_else(Utc::now);
 
     if let Some(key) = req.idempotency_key {
-        let row: (String,) = sqlx::query_as(
-            "INSERT INTO background_jobs (id, job_type, payload, idempotency_key, max_attempts, run_at)
+        let row = sqlx::query_scalar!("INSERT INTO background_jobs (id, job_type, payload, idempotency_key, max_attempts, run_at)
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (idempotency_key) DO UPDATE
                SET idempotency_key = EXCLUDED.idempotency_key
-             RETURNING id",
-        )
-        .bind(&id)
-        .bind(req.job_type)
-        .bind(&req.payload)
-        .bind(key)
-        .bind(max_attempts)
-        .bind(run_at)
+             RETURNING id", &id, req.job_type, &req.payload, key, max_attempts, run_at)
         .fetch_one(executor)
         .await?;
-        Ok(row.0)
+        Ok(row)
     } else {
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO background_jobs (id, job_type, payload, max_attempts, run_at)
              VALUES ($1, $2, $3, $4, $5)",
+            &id,
+            req.job_type,
+            &req.payload,
+            max_attempts,
+            run_at
         )
-        .bind(&id)
-        .bind(req.job_type)
-        .bind(&req.payload)
-        .bind(max_attempts)
-        .bind(run_at)
         .execute(executor)
         .await?;
         Ok(id)
@@ -158,7 +150,7 @@ pub async fn claim_next(
 
     // Dead-letter expired running jobs that have already exhausted max_attempts
     // so poison jobs that crash workers cannot be reclaimed forever.
-    sqlx::query(
+    sqlx::query!(
         "UPDATE background_jobs
          SET status = 'dead',
              locked_until = NULL,
@@ -169,12 +161,13 @@ pub async fn claim_next(
            AND status = 'running'
            AND locked_until < now()
            AND attempts >= max_attempts",
+        &types
     )
-    .bind(&types)
     .execute(pool)
     .await?;
 
-    sqlx::query_as::<_, BackgroundJob>(
+    sqlx::query_as!(
+        BackgroundJob,
         "WITH candidates AS (
             SELECT id
             FROM background_jobs
@@ -198,11 +191,11 @@ pub async fn claim_next(
         RETURNING j.id, j.job_type, j.payload, j.idempotency_key, j.status,
                   j.attempts, j.max_attempts, j.run_at, j.locked_until,
                   j.locked_by, j.last_error, j.created_at, j.updated_at",
+        &types,
+        limit,
+        locked_until,
+        worker_id
     )
-    .bind(&types)
-    .bind(limit)
-    .bind(locked_until)
-    .bind(worker_id)
     .fetch_all(pool)
     .await
 }
@@ -216,7 +209,7 @@ pub async fn complete(
     worker_id: &str,
     claim_attempt: i32,
 ) -> Result<bool, sqlx::Error> {
-    let res = sqlx::query(
+    let res = sqlx::query!(
         "UPDATE background_jobs
          SET status = 'succeeded',
              locked_until = NULL,
@@ -227,10 +220,10 @@ pub async fn complete(
            AND status = 'running'
            AND locked_by = $2
            AND attempts = $3",
+        job_id,
+        worker_id,
+        claim_attempt
     )
-    .bind(job_id)
-    .bind(worker_id)
-    .bind(claim_attempt)
     .execute(pool)
     .await?;
     Ok(res.rows_affected() > 0)
@@ -247,23 +240,24 @@ pub async fn fail(
     error: &str,
 ) -> Result<Option<JobStatus>, sqlx::Error> {
     let err_text = truncate_error(error);
-    let row: Option<(i32, i32)> = sqlx::query_as(
+    let row = sqlx::query!(
         "SELECT attempts, max_attempts
          FROM background_jobs
          WHERE id = $1 AND status = 'running' AND locked_by = $2 AND attempts = $3",
+        job_id,
+        worker_id,
+        claim_attempt
     )
-    .bind(job_id)
-    .bind(worker_id)
-    .bind(claim_attempt)
     .fetch_optional(pool)
     .await?;
 
-    let Some((attempts, max_attempts)) = row else {
+    let Some(row) = row else {
         return Ok(None);
     };
 
+    let (attempts, max_attempts) = (row.attempts, row.max_attempts);
     if attempts >= max_attempts {
-        let res = sqlx::query(
+        let res = sqlx::query!(
             "UPDATE background_jobs
              SET status = 'dead',
                  locked_until = NULL,
@@ -274,18 +268,18 @@ pub async fn fail(
                AND status = 'running'
                AND locked_by = $2
                AND attempts = $3",
+            job_id,
+            worker_id,
+            claim_attempt,
+            &err_text
         )
-        .bind(job_id)
-        .bind(worker_id)
-        .bind(claim_attempt)
-        .bind(&err_text)
         .execute(pool)
         .await?;
         Ok((res.rows_affected() > 0).then_some(JobStatus::Dead))
     } else {
         let seed = Uuid::new_v4().as_u128() as u64;
         let run_at = Utc::now() + compute_backoff(attempts, seed);
-        let res = sqlx::query(
+        let res = sqlx::query!(
             "UPDATE background_jobs
              SET status = 'pending',
                  run_at = $4,
@@ -297,12 +291,12 @@ pub async fn fail(
                AND status = 'running'
                AND locked_by = $2
                AND attempts = $3",
+            job_id,
+            worker_id,
+            claim_attempt,
+            run_at,
+            &err_text
         )
-        .bind(job_id)
-        .bind(worker_id)
-        .bind(claim_attempt)
-        .bind(run_at)
-        .bind(&err_text)
         .execute(pool)
         .await?;
         Ok((res.rows_affected() > 0).then_some(JobStatus::Pending))
@@ -311,7 +305,7 @@ pub async fn fail(
 
 /// Manually replay a dead job from admin/operations tooling.
 pub async fn requeue_dead(pool: &PgPool, job_id: &str) -> Result<bool, sqlx::Error> {
-    let res = sqlx::query(
+    let res = sqlx::query!(
         "UPDATE background_jobs
          SET status = 'pending',
              attempts = 0,
@@ -320,8 +314,8 @@ pub async fn requeue_dead(pool: &PgPool, job_id: &str) -> Result<bool, sqlx::Err
              locked_by = NULL,
              updated_at = now()
          WHERE id = $1 AND status = 'dead'",
+        job_id
     )
-    .bind(job_id)
     .execute(pool)
     .await?;
     Ok(res.rows_affected() > 0)
@@ -329,13 +323,15 @@ pub async fn requeue_dead(pool: &PgPool, job_id: &str) -> Result<bool, sqlx::Err
 
 /// Snapshot queue counts by status for observability endpoints.
 pub async fn stats(pool: &PgPool) -> Result<JobQueueStats, sqlx::Error> {
-    let rows: Vec<(String, i64)> =
-        sqlx::query_as("SELECT status, COUNT(*)::bigint FROM background_jobs GROUP BY status")
-            .fetch_all(pool)
-            .await?;
+    let rows = sqlx::query!(
+        "SELECT status, COUNT(*)::bigint AS \"count!\" FROM background_jobs GROUP BY status"
+    )
+    .fetch_all(pool)
+    .await?;
 
     let mut out = JobQueueStats::default();
-    for (status, count) in rows {
+    for row in rows {
+        let (status, count) = (row.status, row.count);
         match status.as_str() {
             "pending" => out.pending = count,
             "running" => out.running = count,
@@ -355,7 +351,8 @@ pub async fn list_by_status(
 ) -> Result<Vec<BackgroundJob>, sqlx::Error> {
     let clamped = limit.clamp(1, 200);
     if let Some(st) = status {
-        sqlx::query_as::<_, BackgroundJob>(
+        sqlx::query_as!(
+            BackgroundJob,
             "SELECT id, job_type, payload, idempotency_key, status,
                     attempts, max_attempts, run_at, locked_until,
                     locked_by, last_error, created_at, updated_at
@@ -363,21 +360,22 @@ pub async fn list_by_status(
              WHERE status = $1
              ORDER BY created_at DESC
              LIMIT $2",
+            st,
+            clamped
         )
-        .bind(st)
-        .bind(clamped)
         .fetch_all(pool)
         .await
     } else {
-        sqlx::query_as::<_, BackgroundJob>(
+        sqlx::query_as!(
+            BackgroundJob,
             "SELECT id, job_type, payload, idempotency_key, status,
                     attempts, max_attempts, run_at, locked_until,
                     locked_by, last_error, created_at, updated_at
              FROM background_jobs
              ORDER BY created_at DESC
              LIMIT $1",
+            clamped
         )
-        .bind(clamped)
         .fetch_all(pool)
         .await
     }

@@ -107,6 +107,7 @@ impl BridgeReady {
 pub struct ControlHelloState {
     pub bot_id: String,
     pub host_id: Option<String>,
+    pub binding_id: Option<String>,
     pub bot_username: String,
     pub bot_display_name: Option<String>,
     pub connection_id: Option<String>,
@@ -122,6 +123,7 @@ pub struct ControlHelloState {
 pub struct DataHelloState {
     pub bot_id: String,
     pub host_id: Option<String>,
+    pub binding_id: Option<String>,
     pub connection_id: Option<String>,
     pub session_id: String,
     pub last_event_seq: u64,
@@ -373,6 +375,7 @@ fn control_hello_from_value(value: Value) -> anyhow::Result<ControlHelloState> {
             bridge_protocol_version,
             bot_id,
             host_id,
+            binding_id,
             bot_username,
             bot_display_name,
             connection_id,
@@ -388,6 +391,7 @@ fn control_hello_from_value(value: Value) -> anyhow::Result<ControlHelloState> {
             Ok(ControlHelloState {
                 bot_id,
                 host_id,
+                binding_id,
                 bot_username,
                 bot_display_name,
                 connection_id,
@@ -411,6 +415,7 @@ fn data_hello_from_value(value: Value) -> anyhow::Result<DataHelloState> {
             stream,
             bot_id,
             host_id,
+            binding_id,
             connection_id,
             session_id,
             last_event_seq,
@@ -424,6 +429,7 @@ fn data_hello_from_value(value: Value) -> anyhow::Result<DataHelloState> {
             Ok(DataHelloState {
                 bot_id,
                 host_id,
+                binding_id,
                 connection_id,
                 session_id,
                 last_event_seq,
@@ -458,6 +464,9 @@ fn validate_hello_pair(control: &ControlHelloState, data: &DataHelloState) -> an
             control.bot_id,
             data.bot_id
         ));
+    }
+    if control.binding_id != data.binding_id {
+        return Err(anyhow!("control/data hello binding mismatch"));
     }
     if control.host_id != data.host_id {
         return Err(anyhow!(
@@ -535,6 +544,7 @@ mod tests {
     fn rejects_mismatched_control_and_data_identity() {
         let control = ControlHelloState {
             bot_id: "bot-control".to_string(),
+            binding_id: None,
             host_id: Some("host-control".to_string()),
             bot_username: "helper".to_string(),
             bot_display_name: None,
@@ -548,6 +558,7 @@ mod tests {
         };
         let mut data = DataHelloState {
             bot_id: "bot-data".to_string(),
+            binding_id: None,
             host_id: Some("host-data".to_string()),
             connection_id: None,
             session_id: "data-session".to_string(),
@@ -563,6 +574,8 @@ mod tests {
         assert!(validate_hello_pair(&control, &data).is_err());
         data.host_id = control.host_id.clone();
         assert!(validate_hello_pair(&control, &data).is_ok());
+        data.binding_id = Some("another-binding".into());
+        assert!(validate_hello_pair(&control, &data).is_err());
     }
 
     #[test]

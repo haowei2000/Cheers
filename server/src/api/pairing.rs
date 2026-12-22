@@ -94,10 +94,15 @@ fn is_agent_id(s: &str) -> bool {
 
 /// Renders the connector TOML off the async runtime: registry-derived presets
 /// may make blocking ACP/npm registry fetches.
-async fn render_config_toml(params: RenderParams) -> Result<String, AppError> {
-    tokio::task::spawn_blocking(move || connector_config::render_toml(&params))
-        .await
-        .map_err(|e| AppError::Internal(format!("render connector config: {e}")))
+async fn render_config_toml(
+    params: RenderParams,
+    binding_id: Option<String>,
+) -> Result<String, AppError> {
+    tokio::task::spawn_blocking(move || {
+        connector_config::render_bound_toml(&params, binding_id.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("render connector config: {e}")))
 }
 
 #[derive(Deserialize)]
@@ -125,6 +130,7 @@ pub async fn create_host(
     let code_hash = hash_pairing_code(&pairing_code);
     let pairing_id = Uuid::new_v4().to_string();
     let host_id = Uuid::new_v4().to_string();
+    let binding_id = Uuid::new_v4().to_string();
     let device_name = normalize_device_name(body.device_name.as_deref())?;
 
     // Cap check + insert run in one transaction guarded by a per-owner advisory
@@ -170,28 +176,28 @@ pub async fn create_host(
         )));
     }
 
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO hosts
            (host_id, owner_user_id, device_name, status)
          VALUES ($1, $2, $3, 'pending')
          ON CONFLICT (host_id) DO NOTHING",
+        &host_id,
+        &claims.sub,
+        &device_name
     )
-    .bind(&host_id)
-    .bind(&claims.sub)
-    .bind(&device_name)
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query(
+    sqlx::query!(
         "INSERT INTO bot_host_bindings
            (binding_id, bot_id, host_id, agent_type, status)
          VALUES ($1, $2, $3, $4, 'standby')
          ON CONFLICT (bot_id, host_id) DO NOTHING",
+        &binding_id,
+        &bot_id,
+        &host_id,
+        &agent_type
     )
-    .bind(&host_id)
-    .bind(&bot_id)
-    .bind(&host_id)
-    .bind(&agent_type)
     .execute(&mut *tx)
     .await?;
 
@@ -239,13 +245,14 @@ pub async fn create_host(
         "pairing_id": pairing_id,
         "bot_id": bot_id,
         "host_id": host_id,
+        "binding_id": binding_id,
         "device_name": device_name,
         "agent_type": agent_type,
         "status": "pending",
         "expires_at": expires_at.to_rfc3339(),
         "ttl_secs": PAIRING_TTL_SECS as i64,
         "redeem_path": "/api/v1/hosts/redeem",
-        "control_url": control_url(&public_base),
+        "control_url": format!("{}?binding_id={binding_id}", control_url(&public_base)),
         "reachability": {
             "public_base": public_base,
             "configured": configured,
@@ -353,44 +360,56 @@ pub async fn redeem_host_pairing(
     // pairing code stays usable instead of being spent without a credential.
     let (public_base, configured) = resolve_public_base(&state);
     let token_file = token_file_path(&account_id);
-    let config_toml = render_config_toml(RenderParams {
-        account_id: username,
-        agent_type: agent_type.clone(),
-        public_base: public_base.clone(),
-        token_ref: TokenRef::HostFile(token_file.clone()),
-    })
+    let binding_id = sqlx::query_scalar!(
+        "SELECT binding_id FROM bot_host_bindings
+         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL FOR UPDATE",
+        &host_id,
+        &bot_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(opaque)?;
+    let config_toml = render_config_toml(
+        RenderParams {
+            account_id: username,
+            agent_type: agent_type.clone(),
+            public_base: public_base.clone(),
+            token_ref: TokenRef::HostFile(token_file.clone()),
+        },
+        Some(binding_id.clone()),
+    )
     .await?;
 
     // Active/passive v1: pairing is an owner-authorized takeover. Preserve
     // old hosts for audit/reactivation, but only the new one may connect.
-    sqlx::query(
+    sqlx::query!(
         "UPDATE bot_host_bindings SET status = 'standby', updated_at = NOW()
          WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
+        &bot_id
     )
-    .bind(&bot_id)
     .execute(&mut *tx)
     .await?;
-    let activated = sqlx::query(
+    let activated = sqlx::query!(
         "UPDATE hosts
          SET device_name = $1, credential_hash = $2, credential_prefix = $3,
              status = 'active', credential_rotated_at = NOW(), updated_at = NOW()
          WHERE host_id = $4 AND status = 'pending' AND revoked_at IS NULL",
+        &device_name,
+        &credential_hash,
+        &credential_prefix,
+        &host_id
     )
-    .bind(&device_name)
-    .bind(&credential_hash)
-    .bind(&credential_prefix)
-    .bind(&host_id)
     .execute(&mut *tx)
     .await?;
     if activated.rows_affected() != 1 {
         return Err(opaque());
     }
-    sqlx::query(
+    sqlx::query!(
         "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()
          WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",
+        &host_id,
+        &bot_id
     )
-    .bind(&host_id)
-    .bind(&bot_id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -417,14 +436,15 @@ pub async fn redeem_host_pairing(
     Ok(Json(json!({
         "bot_id": bot_id,
         "host_id": host_id,
+        "binding_id": binding_id,
         "device_name": device_name,
         "account_id": account_id,
         "agent_type": agent_type,
         "credential": credential,
         "credential_prefix": credential_prefix,
         "credential_file": token_file,
-        "control_url": control_url(&public_base),
-        "data_url": data_url(&public_base),
+        "control_url": format!("{}?binding_id={binding_id}", control_url(&public_base)),
+        "data_url": format!("{}?binding_id={binding_id}", data_url(&public_base)),
         "config_toml": config_toml,
         "reachability": {
             "public_base": public_base,
@@ -465,12 +485,15 @@ pub async fn get_connector_config(
 
     let (public_base, configured) = resolve_public_base(&state);
     let token_file = token_file_path(&account_id);
-    let config_toml = render_config_toml(RenderParams {
-        account_id: username,
-        agent_type: agent_type.clone(),
-        public_base: public_base.clone(),
-        token_ref: TokenRef::HostFile(token_file.clone()),
-    })
+    let config_toml = render_config_toml(
+        RenderParams {
+            account_id: username,
+            agent_type: agent_type.clone(),
+            public_base: public_base.clone(),
+            token_ref: TokenRef::HostFile(token_file.clone()),
+        },
+        None,
+    )
     .await?;
 
     Ok(Json(json!({

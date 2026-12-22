@@ -320,25 +320,25 @@ pub async fn create_message(
         .await
         .map_err(AppError::Db)?;
 
-    let thread_root_msg_id: Option<String> = sqlx::query_scalar(
+    let thread_root_msg_id: Option<String> = sqlx::query_scalar!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
              is_partial, is_deleted, in_reply_to_msg_id, file_ids, created_at, channel_seq,
              context_bundle, content_data)
          VALUES ($1, $2, 'user', $3, $4, $5, FALSE, FALSE, $6, $7, $8, $9, $10, $11)
          RETURNING thread_root_msg_id",
+        msg_id.to_string(),
+        params.channel_id.to_string(),
+        params.user_id.to_string(),
+        &params.content,
+        msg_type,
+        params.reply_to_msg_id.map(|id| id.to_string()),
+        json!(file_ids.clone()),
+        now,
+        seq,
+        row_bundle.clone(),
+        params.content_data.clone()
     )
-    .bind(msg_id.to_string())
-    .bind(params.channel_id.to_string())
-    .bind(params.user_id.to_string())
-    .bind(&params.content)
-    .bind(msg_type)
-    .bind(params.reply_to_msg_id.map(|id| id.to_string()))
-    .bind(json!(file_ids.clone()))
-    .bind(now)
-    .bind(seq)
-    .bind(row_bundle.clone())
-    .bind(params.content_data.clone())
     .fetch_one(&mut *tx)
     .await
     .map_err(AppError::Db)?;

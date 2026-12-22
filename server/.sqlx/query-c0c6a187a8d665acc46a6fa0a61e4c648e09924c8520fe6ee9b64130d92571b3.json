@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT (to_regclass('public.connector_hosts') IS NOT NULL\n                  OR to_regclass('public.terminal_installations') IS NOT NULL) AS \"legacy!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "legacy!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c0c6a187a8d665acc46a6fa0a61e4c648e09924c8520fe6ee9b64130d92571b3"
+}

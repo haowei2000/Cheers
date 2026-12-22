@@ -52,15 +52,15 @@ async fn authorize(
     } else {
         crate::api::bots::ensure_bot_owner_or_admin(state, claims, &bot.to_string()).await?;
     }
-    let active_host_id: String = sqlx::query_scalar(
+    let active_host_id: String = sqlx::query_scalar!(
         "SELECT bhb.host_id
          FROM bot_host_bindings bhb
          JOIN hosts uh ON uh.host_id = bhb.host_id
          WHERE bhb.bot_id = $1
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL
            AND uh.status = 'active' AND uh.revoked_at IS NULL",
+        bot.to_string()
     )
-    .bind(bot.to_string())
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::Conflict("This bot has no active host".into()))?;

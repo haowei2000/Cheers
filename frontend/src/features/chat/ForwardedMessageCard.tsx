@@ -22,7 +22,10 @@ export interface ForwardedPayload {
 
 export function parseForwardPayload(data: unknown): ForwardedPayload | null {
   if (!data || typeof data !== "object") return null;
-  const raw = data as Record<string, unknown>;
+  // Older saved cards stored the payload directly.
+  const payload = "forward" in data ? data.forward : data;
+  if (!payload || typeof payload !== "object") return null;
+  const raw = payload as Record<string, unknown>;
   if (typeof raw.source_channel_id !== "string" || !Array.isArray(raw.items) || raw.items.length === 0) {
     return null;
   }

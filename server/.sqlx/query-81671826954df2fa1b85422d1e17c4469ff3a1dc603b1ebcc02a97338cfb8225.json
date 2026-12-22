@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bot_host_bindings\n         SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()\n         WHERE host_id = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "81671826954df2fa1b85422d1e17c4469ff3a1dc603b1ebcc02a97338cfb8225"
+}

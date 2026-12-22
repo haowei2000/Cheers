@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",\n                COALESCE(bhb.revoked_at, h.revoked_at) AS revoked_at,\n                bhb.agent_type, h.connector_version, h.last_seen_at,\n                h.mcp_connection_state, h.mcp_token_issued_at, h.mcp_connected_at,\n                h.mcp_last_seen_at, h.mcp_protocol_version, h.mcp_client_name,\n                h.mcp_client_version, h.mcp_rejected_at, h.mcp_rejection\n         FROM hosts h\n         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n         WHERE h.host_id = $1 AND bhb.bot_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 2,
+        "name": "agent_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "connector_version",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "mcp_connection_state",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "mcp_token_issued_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "mcp_connected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "mcp_last_seen_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "mcp_protocol_version",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "mcp_client_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "mcp_client_version",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "mcp_rejected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "mcp_rejection",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "338e029ba39c5018c7a470d69c568a52f5c6b0172b99d6b4fefb6a69824ad233"
+}

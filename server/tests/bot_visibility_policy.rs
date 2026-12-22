@@ -136,7 +136,7 @@ impl Fixture {
             .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
         let credential = server::infra::crypto::generate_host_credential();
         let host_id = Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Visibility fixture','active',$3 FROM bot_accounts WHERE bot_id = $2")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Visibility fixture','active',$3 FROM bots WHERE bot_id = $2")
             .bind(&host_id).bind(bot.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential)).execute(db).await.unwrap();
         sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")

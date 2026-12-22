@@ -89,30 +89,21 @@ async fn enrich_execution_target_state(
     let Some(host_id) = target.get("host_id").and_then(Value::as_str) else {
         return Ok(());
     };
-    let row: Option<(
-        String,
-        String,
-        Option<chrono::DateTime<chrono::Utc>>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT uh.device_name,
-                    CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS status,
+    let row = sqlx::query!("SELECT uh.device_name,
+                    CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
                     COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
                     COALESCE(b.display_name, b.username) AS bot_name
                FROM hosts uh
                JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
                JOIN bots b ON b.bot_id = bhb.bot_id
-              WHERE uh.host_id = $1 AND bhb.bot_id = $2",
-    )
-    .bind(host_id)
-    .bind(bot_id)
+              WHERE uh.host_id = $1 AND bhb.bot_id = $2", host_id, bot_id)
     .fetch_optional(&state.db)
     .await?;
     let parsed_bot = Uuid::parse_str(bot_id).ok();
     let online = match (&row, parsed_bot) {
-        (Some((_, host_status, revoked_at, _)), Some(bot_id)) => {
-            host_status == "active"
-                && revoked_at.is_none()
+        (Some(row), Some(bot_id)) => {
+            row.status == "active"
+                && row.revoked_at.is_none()
                 && state.bot_locator.is_online(bot_id).await
         }
         _ => false,
@@ -122,7 +113,8 @@ async fn enrich_execution_target_state(
         .as_object_mut()
         .ok_or_else(|| AppError::Internal("Code profile status must be a JSON object".into()))?;
     status.insert("target_online".into(), Value::Bool(online));
-    if let Some((device_name, _, _, bot_name)) = row {
+    if let Some(row) = row {
+        let (device_name, bot_name) = (row.device_name, row.bot_name);
         status.insert("target_device".into(), json!(device_name));
         status.insert(
             "target_bot_name".into(),
@@ -191,7 +183,7 @@ pub async fn put_code_profile(
                 "execution target Bot must be a member of this channel".into(),
             ));
         }
-        let host_is_active: bool = sqlx::query_scalar(
+        let host_is_active: bool = sqlx::query_scalar!(
             "SELECT EXISTS(
                 SELECT 1
                   FROM bot_host_bindings bhb
@@ -199,10 +191,10 @@ pub async fn put_code_profile(
                  WHERE bhb.host_id = $1 AND bhb.bot_id = $2
                    AND bhb.status = 'active' AND bhb.revoked_at IS NULL
                    AND uh.status = 'active' AND uh.revoked_at IS NULL
-             )",
+             ) AS \"exists!\"",
+            &target.host_id,
+            &target.bot_id
         )
-        .bind(&target.host_id)
-        .bind(&target.bot_id)
         .fetch_one(&state.db)
         .await?;
         if !host_is_active {

@@ -80,7 +80,7 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(&channel).bind(&bot).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'uploads','active',$3 FROM bot_accounts WHERE bot_id = $2")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'uploads','active',$3 FROM bots WHERE bot_id = $2")
             .bind(&host).bind(&bot)
             .bind(server::infra::crypto::hash_host_credential(&credential))
             .execute(db).await.unwrap();

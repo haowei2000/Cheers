@@ -593,7 +593,7 @@ pub async fn session_controls(
 }
 
 async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
-    sqlx::query_scalar::<_, Option<String>>(
+    sqlx::query_scalar!(
         "SELECT COALESCE(
                     (SELECT NULLIF(TRIM(bhb.agent_type), '')
                      FROM bot_host_bindings bhb
@@ -608,8 +608,8 @@ async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
                 ) AS agent_type
          FROM bots b
          WHERE b.bot_id = $1",
+        bot_id.to_string()
     )
-    .bind(bot_id.to_string())
     .fetch_optional(&state.db)
     .await
     .ok()

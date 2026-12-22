@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM bot_host_bindings\n         WHERE host_id = $1 AND bot_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "39933696dd2c2d6532386d2016e7fcd50a5a747ed1fa835bfa7d5cfd4ce8b40e"
+}

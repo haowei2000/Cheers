@@ -42,6 +42,7 @@ pub(crate) use cheers_bridge_protocol::BRIDGE_PROTOCOL_VERSION;
 pub(crate) fn control_hello_frame(
     bot_id: Uuid,
     host_id: Uuid,
+    binding_id: Uuid,
     bot_username: &str,
     bot_display_name: Option<&str>,
     connection_id: Uuid,
@@ -58,6 +59,7 @@ pub(crate) fn control_hello_frame(
         "stream": "control",
         "bot_id": bot_id,
         "host_id": host_id,
+        "binding_id": binding_id,
         "bot_username": bot_username,
         "bot_display_name": bot_display_name,
         "connection_id": connection_id,
@@ -78,6 +80,7 @@ pub(crate) fn control_hello_frame(
 pub(crate) fn data_hello_frame(
     bot_id: Uuid,
     host_id: Uuid,
+    binding_id: Uuid,
     connection_id: Uuid,
     server_capabilities: Value,
     acp_security: Option<&Value>,
@@ -89,6 +92,7 @@ pub(crate) fn data_hello_frame(
         "stream": "data",
         "bot_id": bot_id,
         "host_id": host_id,
+        "binding_id": binding_id,
         "connection_id": connection_id,
         "session_id": connection_id,
         "last_event_seq": 0,
@@ -583,6 +587,7 @@ mod tests {
         let frame = control_hello_frame(
             bot_id(),
             conn_id(),
+            Uuid::parse_str("dddddddd-1111-4333-8444-555555555555").unwrap(),
             "helper",
             Some("Helper"),
             conn_id(),
@@ -616,6 +621,7 @@ mod tests {
         let frame = data_hello_frame(
             bot_id(),
             conn_id(),
+            Uuid::parse_str("dddddddd-1111-4333-8444-555555555555").unwrap(),
             conn_id(),
             json!({
                 "auth": ["authorization_bearer", "auth_frame"],

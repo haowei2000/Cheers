@@ -22,15 +22,15 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
     // Pending hosts contain no credential and are useful only while
     // their bound pairing code is live. Delete them first; the FK cascades the matching
     // code and prevents abandoned device rows from accumulating.
-    let pending = sqlx::query(
+    let pending = sqlx::query!(
         "DELETE FROM hosts h
          USING host_pairing_codes e
          WHERE e.host_id = h.host_id
            AND h.status = 'pending'
            AND (e.redeemed_at IS NOT NULL OR e.revoked OR e.expires_at < NOW())
            AND e.created_at < NOW() - make_interval(secs => $1)",
+        retention_secs as f64
     )
-    .bind(retention_secs as f64)
     .execute(db)
     .await;
     if let Err(e) = pending {

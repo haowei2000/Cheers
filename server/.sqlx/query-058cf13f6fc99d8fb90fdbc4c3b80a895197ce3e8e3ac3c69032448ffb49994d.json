@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n             SET status = 'dead',\n                 locked_until = NULL,\n                 locked_by = NULL,\n                 last_error = $4,\n                 updated_at = now()\n             WHERE id = $1\n               AND status = 'running'\n               AND locked_by = $2\n               AND attempts = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "058cf13f6fc99d8fb90fdbc4c3b80a895197ce3e8e3ac3c69032448ffb49994d"
+}

@@ -966,6 +966,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
         db("channel.voice.transcript", None),
         db("channel.voice.transcript.by-seq", None),
         db("channel.commands.read", None),
+        db("channel.annotations.read", None),
         db("ui.contract.read", read_tool("read_ui_contract", "Read interactive UI contract", "Read the supported Cheers A2UI version, component catalog, example, and authoring/action guide before creating an interactive Desk resource.", &[])),
         // Browser-WS only.
         db("fs.patch", None),

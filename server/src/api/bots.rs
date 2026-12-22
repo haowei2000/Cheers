@@ -964,16 +964,16 @@ pub async fn bot_self_status(
     let token_hash = hash_host_credential(token);
     // Require the currently active, non-revoked host. Matching the path
     // bot_id prevents a credential from editing another bot's profile.
-    let matched: Option<String> = sqlx::query_scalar(
+    let matched: Option<String> = sqlx::query_scalar!(
         "SELECT uh.host_id
          FROM hosts uh
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
          WHERE uh.credential_hash = $1 AND bhb.bot_id = $2
            AND uh.status = 'active' AND uh.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
+        &token_hash,
+        &bot_id
     )
-    .bind(&token_hash)
-    .bind(&bot_id)
     .fetch_optional(&state.db)
     .await?;
     if matched.is_none() {

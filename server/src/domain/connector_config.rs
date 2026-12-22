@@ -369,10 +369,18 @@ fn toml_str(value: &str) -> String {
 /// Blocking: registry-derived presets may fetch the ACP and npm registries, so
 /// async callers must run this on a blocking thread.
 pub fn render_toml(params: &RenderParams) -> String {
+    render_bound_toml(params, None)
+}
+
+/// Use existing URL fields so older connectors can still load the file.
+pub fn render_bound_toml(params: &RenderParams, binding_id: Option<&str>) -> String {
     let id = sanitize_account_id(&params.account_id);
     let preset = preset_for(&params.agent_type);
-    let control = control_url(&params.public_base);
-    let data = data_url(&params.public_base);
+    let suffix = binding_id
+        .map(|id| format!("?binding_id={id}"))
+        .unwrap_or_default();
+    let control = control_url(&params.public_base) + &suffix;
+    let data = data_url(&params.public_base) + &suffix;
 
     let token_line = match &params.token_ref {
         TokenRef::HostFile(path) => {
@@ -667,6 +675,24 @@ mod tests {
             "ws://localhost:30080/ws/agent-bridge/control"
         );
         assert_eq!(data_url("wss://host"), "wss://host/ws/agent-bridge/data");
+    }
+
+    #[test]
+    fn both_streams_select_the_paired_binding() {
+        let toml = render_bound_toml(
+            &RenderParams {
+                account_id: "Codex".into(),
+                agent_type: "codex".into(),
+                public_base: "wss://host".into(),
+                token_ref: TokenRef::HostFile("secrets/codex.token".into()),
+            },
+            Some("binding-42"),
+        );
+        for stream in ["control", "data"] {
+            assert!(toml.contains(&format!(
+                "wss://host/ws/agent-bridge/{stream}?binding_id=binding-42"
+            )));
+        }
     }
 
     #[test]

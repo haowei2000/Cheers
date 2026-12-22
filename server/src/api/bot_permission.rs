@@ -30,7 +30,7 @@ async fn load_posture(
     state: &AppState,
     bot_id: &str,
 ) -> Result<(String, Option<String>), AppError> {
-    let row: Option<(Option<Value>, Option<String>)> = sqlx::query_as(
+    let row = sqlx::query!(
         "SELECT b.binding_config,
                 COALESCE(
                     (SELECT NULLIF(TRIM(bhb.agent_type), '')
@@ -46,11 +46,12 @@ async fn load_posture(
                 ) AS agent_type
          FROM bots b
          WHERE b.bot_id = $1",
+        bot_id
     )
-    .bind(bot_id)
     .fetch_optional(&state.db)
     .await?;
-    let (binding_config, agent_type_opt) = row.ok_or(AppError::NotFound)?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let (binding_config, agent_type_opt) = (row.binding_config, row.agent_type);
     let agent_type = agent_type_opt.unwrap_or_else(|| "generic".to_string());
     let current = binding_config
         .as_ref()

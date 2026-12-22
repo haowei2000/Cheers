@@ -1177,9 +1177,11 @@ function MessageBody({
   const missing = message.sender_type === "bot" && !active
     ? attachmentErrors(message.content_data)
     : [];
-  const forwardPayload =
-    (message.msg_type === "forward" ? parseForwardPayload(message.content_data) : null) ??
-    (content ? parseLegacyForwardMarkdown(content) : null);
+  // User-written Markdown can look like a quote, but only a forward may
+  // display the source card. Preserve the old Markdown format for that type.
+  const forwardPayload = message.msg_type === "forward"
+    ? parseForwardPayload(message.content_data) ?? (content ? parseLegacyForwardMarkdown(content) : null)
+    : null;
 
   if (forwardPayload) {
     return <ForwardedMessageCard payload={forwardPayload} />;

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM hosts h\n         USING host_pairing_codes e\n         WHERE e.host_id = h.host_id\n           AND h.status = 'pending'\n           AND (e.redeemed_at IS NOT NULL OR e.revoked OR e.expires_at < NOW())\n           AND e.created_at < NOW() - make_interval(secs => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "85e9361b80906d104304db52c727403621e9c50405416ee151423ca72260db80"
+}

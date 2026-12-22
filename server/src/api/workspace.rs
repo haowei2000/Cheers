@@ -596,14 +596,7 @@ pub async fn list_workspace_bots(
     // alongside "which machine". At most one row can match — the schema carries a
     // unique partial index for one active host per bot — so this LEFT JOIN cannot fan
     // a bot out into several rows.
-    let rows: Vec<(
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    )> = sqlx::query_as(
-        "SELECT b.bot_id, b.username, b.display_name, uh.device_name, uh.host_id
+    let rows = sqlx::query!("SELECT b.bot_id, b.username, b.display_name, uh.device_name AS \"device_name?\", uh.host_id AS \"host_id?\"
              FROM channel_memberships m
              JOIN bots b ON b.bot_id = m.member_id
              LEFT JOIN bot_host_bindings bhb
@@ -615,15 +608,20 @@ pub async fn list_workspace_bots(
                    AND uh.status = 'active'
                    AND uh.revoked_at IS NULL
              WHERE m.channel_id = $1 AND m.member_type = 'bot'
-             ORDER BY b.username",
-    )
-    .bind(channel_id.to_string())
+             ORDER BY b.username", channel_id.to_string())
     .fetch_all(&state.db)
     .await
     .map_err(AppError::Db)?;
 
     let mut bots: Vec<Value> = Vec::with_capacity(rows.len());
-    for (bot_id, username, display_name, host_name, host_id) in rows {
+    for row in rows {
+        let (bot_id, username, display_name, host_name, host_id) = (
+            row.bot_id,
+            row.username,
+            row.display_name,
+            row.device_name,
+            row.host_id,
+        );
         let parsed = Uuid::parse_str(&bot_id).ok();
         let online = match parsed {
             Some(id) => state.bot_locator.is_online(id).await,
