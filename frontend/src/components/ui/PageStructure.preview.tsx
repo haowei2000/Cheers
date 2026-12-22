@@ -23,9 +23,9 @@ function Preview() {
   const [workspace, setWorkspace] = useState(false);
   return <div className="flex h-dvh flex-col bg-canvas text-content-primary">
     <nav aria-label="Preview pages" className="flex shrink-0 flex-wrap items-center gap-3 px-4 py-2 font-utility text-regular">
-      {["permissions", "friends", "fleet", "settings/profile", "settings/scheduled", "activity"].map(path => <Link key={path} to={`/${path}`} className="underline underline-offset-4">{path}</Link>)}
+      {["permissions", "friends", "fleet", "settings/profile", "settings/scheduled", "notifications"].map(path => <Link key={path} to={`/${path}`} className="underline underline-offset-4">{path}</Link>)}
       <ActionButton action="add" context="toolbar" accessibleLabel="New workspace" onClick={() => setWorkspace(true)} />
-      <ActionButton action="open" context="settings" accessibleLabel="Open Activity dialog" onClick={() => useActivityUiStore.getState().setOpen(true)} />
+      <ActionButton action="open" context="settings" accessibleLabel="Open Notifications dialog" onClick={() => useActivityUiStore.getState().requestOpen()} />
       <ActivityCenter />
     </nav>
     <div className="min-h-0 flex-1"><Routes>
@@ -33,7 +33,7 @@ function Preview() {
       <Route path="/friends/*" element={<FriendsPage />} />
       <Route path="/fleet/*" element={<FleetPage />} />
       <Route path="/settings/*" element={<SettingsPage />} />
-      <Route path="/activity" element={<NotificationsPage />} />
+      <Route path="/notifications" element={<NotificationsPage />} />
       <Route path="/audit" element={panelsFor("lane").find(panel => panel.id === "audit")?.render({ channelId: "channel-1", visible: true })} />
     </Routes></div>
     {workspace && <NewWorkspaceDialog onClose={() => setWorkspace(false)} />}

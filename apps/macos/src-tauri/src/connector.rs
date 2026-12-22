@@ -2512,6 +2512,8 @@ mod tests {
         assert!(!is_safe_https_archive_url(
             "http://storage.googleapis.com/antigravity-public/cli.tar.gz"
         ));
-        assert!(!is_safe_https_archive_url("https://evil.example.com/cli.tar.gz"));
+        assert!(!is_safe_https_archive_url(
+            "https://evil.example.com/cli.tar.gz"
+        ));
     }
 }

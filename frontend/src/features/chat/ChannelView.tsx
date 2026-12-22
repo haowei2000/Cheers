@@ -79,8 +79,7 @@ import { useWindowChromePlacement } from "@/features/desktop/WindowChromeContext
 import { usesMacKeyboardShortcuts } from "@/features/desktop/desktopPlatform";
 import { CHANNEL_FEATURE_VOICE, hasChannelFeature } from "./channelFeatures";
 import { VoiceToolbarHostProvider } from "./VoiceRoomToolbar";
-// Click-gated dialogs — kept out of the eager ChatLayout chunk. RemoteWorkspaceDialog
-// pulls in DiffView + the workspace browser; all three only mount on explicit user action.
+// Load the workspace browser and the Activity topology editor only when opened.
 
 const ChannelSettingsDialog = lazy(() =>
   import("./ChannelSettingsDialog").then((m) => ({
@@ -90,6 +89,11 @@ const ChannelSettingsDialog = lazy(() =>
 const RemoteWorkspaceDialog = lazy(() =>
   import("./RemoteWorkspaceDialog").then((m) => ({
     default: m.RemoteWorkspaceDialog,
+  })),
+);
+const ActivityStacksWindow = lazy(() =>
+  import("./workbench/panels/ActivityPanel").then((m) => ({
+    default: m.ActivityStacksWindow,
   })),
 );
 const VoiceRoomPanel = lazy(() =>
@@ -112,7 +116,6 @@ import { mergeMessages, sortMessages, upsertMessage } from "./messageCollection"
 import { ChannelSelectionState } from "./ChannelSelectionState";
 import { ChannelPreview } from "./ChannelPreview";
 import { ChannelToolbar } from "./ChannelToolbar";
-import { ActivityStacksWindow } from "./workbench/panels/ActivityPanel";
 import { useChannelRoster } from "./hooks/useChannelRoster";
 import { useChannelInstruments } from "./hooks/useChannelInstruments";
 import { useChannelLayout } from "./hooks/useChannelLayout";
@@ -1838,13 +1841,17 @@ export function ChannelView({
 
               <AnnotationsWindow />
 
-              <ActivityStacksWindow
-                open={activityOpen}
-                onClose={() => setActivityOpen(false)}
-                channelId={channel.channel_id}
-                sendResourceReq={sendResourceReq}
-                boardTick={boardTick}
-              />
+              {activityOpen && (
+                <Suspense fallback={null}>
+                  <ActivityStacksWindow
+                    open={activityOpen}
+                    onClose={() => setActivityOpen(false)}
+                    channelId={channel.channel_id}
+                    sendResourceReq={sendResourceReq}
+                    boardTick={boardTick}
+                  />
+                </Suspense>
+              )}
 
               <ViewBoardDrawer
                 open={vbOpen}

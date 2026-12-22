@@ -27,7 +27,6 @@ import "./panels/PlanBoardPanel";
 import "./panels/CostPanel";
 import "./panels/SessionsPanel";
 import "./panels/AuditPanel";
-import "./panels/ActivityPanel";
 import "@/features/chat/panels/builtin/githubCode";
 
 // Re-export state utilities and constants for backward compatibility
