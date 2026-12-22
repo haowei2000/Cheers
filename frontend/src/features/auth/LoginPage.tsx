@@ -509,7 +509,7 @@ export default function LoginPage() {
           {capabilities?.passkey && (
             <div className="flex items-center gap-3" aria-hidden="true">
               <Separator className="flex-1" />
-              <span className="text-compact text-content-muted">Try another method</span>
+              <span className="text-compact text-content-muted">or</span>
               <Separator className="flex-1" />
             </div>
           )}

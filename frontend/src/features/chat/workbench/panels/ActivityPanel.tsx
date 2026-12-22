@@ -303,11 +303,11 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                   <DropdownSelect
                     controlSize="compact"
                     controlWidth="content"
-                    ariaLabel="Filter by tag"
-                    label={tagFilter === "all" ? "All tags" : `#${tagFilter}`}
+                    ariaLabel="Filter by metadata label"
+                    label={tagFilter === "all" ? "All labels" : `#${tagFilter}`}
                     value={tagFilter}
                     onSelect={setTagFilter}
-                    options={[{ value: "all", label: "All tags" }, ...tagOptions]}
+                    options={[{ value: "all", label: "All labels" }, ...tagOptions]}
                   />
                 )}
                 <DropdownSelect

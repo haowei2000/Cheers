@@ -9,6 +9,7 @@ import { Textarea as UiTextarea } from "@/components/ui/textarea";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemSection, OperationsItem } from "@/components/ui/item";
+import { pointRect, useContextActions, type ContextAction } from "@/components/ui/context-actions";
 import {
   getSessionControls,
   closeChannelBotSession,
@@ -72,6 +73,7 @@ function SessionRowItem({
   channelId,
   controls,
   onChangeWorkdir,
+  onUseInComposer,
   refetch,
 }: {
   s: SessionRow;
@@ -79,11 +81,13 @@ function SessionRowItem({
   channelId: string;
   controls: SessionControls | undefined;
   onChangeWorkdir?: () => void;
+  onUseInComposer?: () => void;
   refetch: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirsDraft, setDirsDraft] = useState<string | null>(null);
+  const { open: openContextMenu } = useContextActions();
 
   const cwd = s.workspace?.cwd || null;
   const branch = s.workspace?.branch || s.workspace?.git_branch || null;
@@ -122,8 +126,62 @@ function SessionRowItem({
     });
   }
 
+  function handleContextMenu(event: React.MouseEvent<HTMLDivElement>) {
+    const actions: ContextAction[] = [];
+    if (onUseInComposer) {
+      actions.push({
+        id: "use-in-composer",
+        label: "Use in composer",
+        icon: <Layers className="size-3.5" aria-hidden="true" />,
+        group: "primary",
+        run: () => {
+          onUseInComposer();
+          toast.success("Selected in composer");
+        },
+      });
+    }
+    if (canPromote) {
+      actions.push({
+        id: "make-primary",
+        label: "Make primary",
+        icon: <ArrowUp className="size-3.5" aria-hidden="true" />,
+        group: "secondary",
+        disabled: busy,
+        run: () => {
+          void run(() => setPrimaryChannelBotSession(channelId, s.bot_id, s.session_id));
+        },
+      });
+    }
+    actions.push({
+      id: "toggle-details",
+      label: open ? "Hide session details" : "Show session details",
+      icon: <Info className="size-3.5" aria-hidden="true" />,
+      group: "secondary",
+      run: () => setOpen((v) => !v),
+    });
+    if (canClose) {
+      actions.push({
+        id: "close-session",
+        label: "Close session",
+        icon: <X className="size-3.5" aria-hidden="true" />,
+        group: "danger",
+        disabled: busy,
+        run: () => {
+          void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id));
+        },
+      });
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    openContextMenu({
+      anchor: pointRect(event.clientX, event.clientY),
+      actions,
+      source: "pointer",
+    });
+  }
+
   return (
-    <div>
+    <div onContextMenu={handleContextMenu}>
       <OperationsItem
         selected={selected === s.session_id}
         leading={
@@ -489,6 +547,11 @@ function SessionsBody({
                         setDialogBotId(s.bot_id);
                         setDialogCwd(s.workspace?.cwd ?? undefined);
                       }
+                    : undefined
+                }
+                onUseInComposer={
+                  ctx.onSelectComposerSession
+                    ? () => ctx.onSelectComposerSession!(s.session_id, s.bot_id)
                     : undefined
                 }
                 refetch={refetch}

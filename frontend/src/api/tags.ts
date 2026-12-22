@@ -98,3 +98,19 @@ export async function listTagsByTarget(targetUri: string): Promise<Tag[]> {
   );
   return result.tags ?? [];
 }
+
+/** Batch load visible tags for up to 200 CheersUris in one request. */
+export async function listTagsByTargets(
+  targetUris: string[],
+): Promise<Record<string, Tag[]>> {
+  const unique = [...new Set(targetUris.filter(Boolean))];
+  if (unique.length === 0) return {};
+  const result = await apiJson<{ tags_by_target: Record<string, Tag[]> }>(
+    "/tags/by-targets",
+    {
+      method: "POST",
+      body: JSON.stringify({ target_uris: unique }),
+    },
+  );
+  return result.tags_by_target ?? {};
+}

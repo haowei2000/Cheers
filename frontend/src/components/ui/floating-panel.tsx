@@ -438,6 +438,7 @@ export function FloatingPanel({
   );
 
   const hasContext = panelContext != null || portalContextPresent;
+  const isAutoFit = Boolean(autoFit && !isMobile && !managed && !collapsed && !expandedPreset && !drag.size);
   const docked = Boolean(managed && !managed.floating);
   const dragHandleProps = managed?.dragProps ?? drag.handleProps;
   const chromeTop = `${chromeHeight}px`;
@@ -550,7 +551,7 @@ export function FloatingPanel({
         "max-md:inset-0 max-md:max-w-none max-md:max-h-none max-md:w-auto max-md:h-auto max-md:rounded-none max-md:translate-x-0 max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]",
         !drag.pos && defaultPosClassName,
         collapsed && !isMobile ? collapsedWidth : className,
-        autoFit && !isMobile && !managed && !collapsed && !expandedPreset && !drag.size && "h-auto",
+        isAutoFit && "h-auto",
         managed?.expanded && "max-w-none max-h-none rounded-none",
         dropTarget?.active && "ring-2 ring-amber-500/60",
         // Closed but mounted. `hidden` must come AFTER the hardcoded `flex` above:
@@ -604,7 +605,14 @@ export function FloatingPanel({
           />
           {/* Navigation and actions are two single-line islands. The measured action
               island determines the exact width available to navigation. */}
-          <div ref={setChromeElement} data-panel-toolbar="" className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-control/80 bg-panel px-2 py-2 max-md:hidden">
+          <div
+            ref={setChromeElement}
+            data-panel-toolbar=""
+            className={cn(
+              "pointer-events-none z-30 flex flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-control/80 bg-panel px-2 py-2 max-md:hidden",
+              isAutoFit ? "relative shrink-0" : "absolute inset-x-0 top-0",
+            )}
+          >
             <ButtonGroup
               label="Panel navigation and options"
               // The chrome band owns its density. Both islands sit on one row, so a
@@ -628,13 +636,14 @@ export function FloatingPanel({
                 data-floating-panel-handle=""
                 data-floating-panel-title=""
                 className={cn(
-                  "pointer-events-auto flex h-7 shrink-0 select-none items-center rounded-sm px-1 text-content-muted",
+                  "pointer-events-auto flex h-7 min-w-0 select-none items-center rounded-sm px-1 text-content-muted",
+                  !chromeTitle && "shrink-0",
                   !docked && "cursor-grab active:cursor-grabbing",
                 )}
                 aria-label={docked ? (typeof title === "string" ? title : undefined) : `${title} — drag to move`}
               >
                 {chromeTitle && (
-                  <span className="max-w-32 truncate font-utility text-compact font-semibold text-content-primary">
+                  <span className="min-w-0 flex-1 truncate font-utility text-compact font-semibold text-content-primary">
                     {chromeTitle}
                   </span>
                 )}
@@ -743,7 +752,8 @@ export function FloatingPanel({
               data-floating-panel-content=""
               className={cn(
                 // Reserve the measured height when button groups wrap.
-                "relative flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3 md:absolute md:inset-x-0 md:bottom-0 md:top-(--floating-panel-chrome-top)",
+                "relative min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3",
+                !isAutoFit && "flex-1 md:absolute md:inset-x-0 md:bottom-0 md:top-(--floating-panel-chrome-top)",
                 bodyClassName,
                 docked && "absolute inset-x-0 bottom-0 top-(--floating-panel-chrome-top)"
               )}

@@ -17,6 +17,9 @@ import { CHANNEL_FEATURE_VOICE, hasChannelFeature } from "./channelFeatures";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { createTagContextAction } from "@/features/tags/tagContextAction";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { TagList } from "@/features/tags/TagList";
+import { useEntityTags } from "@/features/tags/useEntityTags";
+import type { Tag } from "@/api/tags";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { leaveChannel } from "@/api/channels";
 
@@ -25,11 +28,12 @@ interface ChannelItemProps {
   selected: boolean;
   onClick: () => void;
   voicePresence?: VoicePresenceSnapshot;
+  tags?: Tag[];
   onSettings?: () => void;
   onLeave?: () => void;
 }
 
-function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, onLeave }: ChannelItemProps) {
+function ChannelItem({ channel, selected, onClick, voicePresence, tags = [], onSettings, onLeave }: ChannelItemProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const voiceEnabled = hasChannelFeature(channel, CHANNEL_FEATURE_VOICE);
   const participants = voicePresence?.participants ?? [];
@@ -108,6 +112,13 @@ function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, on
           !selected && "hover:bg-control/30"
         )}
       />
+      {tags.length > 0 && (
+        <TagList
+          tags={tags}
+          maxVisible={2}
+          className="flex flex-wrap items-center gap-1 pb-1 pl-7 pr-2"
+        />
+      )}
       {voiceEnabled && participants.length > 0 && (
         <div className="space-y-1 pb-1 pl-7 pr-1">
           {participants.map((participant) => (
@@ -187,6 +198,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
   );
   const privateChannels = channels.filter((c) => c.type === "private");
   const dms = channels.filter((c) => c.type === "dm");
+  const channelTags = useEntityTags(channels.map((c) => `cheers:channel/${c.channel_id}`));
 
   // Selecting a channel also notifies the mobile layout (push the chat screen).
   const pick = (id: string) => {
@@ -264,6 +276,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
               selected={selectedChannelId === ch.channel_id}
               onClick={() => pick(ch.channel_id)}
               voicePresence={voicePresenceByChannel[ch.channel_id]}
+              tags={channelTags[`cheers:channel/${ch.channel_id}`]}
               onSettings={() => openSettings(ch)}
               onLeave={ch.is_member === false ? undefined : () => setLeaveTarget(ch)}
             />
@@ -280,6 +293,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
                 selected={selectedChannelId === ch.channel_id}
                 onClick={() => pick(ch.channel_id)}
                 voicePresence={voicePresenceByChannel[ch.channel_id]}
+                tags={channelTags[`cheers:channel/${ch.channel_id}`]}
                 onSettings={() => openSettings(ch)}
                 onLeave={() => setLeaveTarget(ch)}
               />
@@ -317,6 +331,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
                   key={ch.channel_id}
                   channel={{ ...ch, name: ch.peer_name || ch.name || "Direct Message" }}
                   selected={selectedChannelId === ch.channel_id}
+                  tags={channelTags[`cheers:channel/${ch.channel_id}`]}
                   onClick={() => pick(ch.channel_id)}
                 />
               ))}

@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Plus, Tag as TagIcon } from "@/components/icons/actions/action-icons";
 import { tagTone } from "./TagList";
+import { setCachedEntityTags } from "./useEntityTags";
 import {
   attachTag,
   createTag,
@@ -77,7 +78,9 @@ export function TagPickerDialog({
         const next = new Set(prev);
         if (shouldDetach) next.delete(tag.tag_id);
         else next.add(tag.tag_id);
-        onChanged?.(allTags.filter((t) => next.has(t.tag_id)));
+        const attached = allTags.filter((t) => next.has(t.tag_id));
+        setCachedEntityTags(targetUri, attached);
+        onChanged?.(attached);
         return next;
       });
     } catch (err) {
@@ -102,7 +105,9 @@ export function TagPickerDialog({
       setAllTags(nextTags);
       setAttachedIds(nextIds);
       setNewName("");
-      onChanged?.(nextTags.filter((t) => nextIds.has(t.tag_id)));
+      const attached = nextTags.filter((t) => nextIds.has(t.tag_id));
+      setCachedEntityTags(targetUri, attached);
+      onChanged?.(attached);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create tag");
     } finally {

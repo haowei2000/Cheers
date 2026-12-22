@@ -52,27 +52,25 @@ export function AgentRunOverview({ message, channelId, approvalCount = 0, expand
   const label = loadFailed && summary.status === "unknown" ? "Run summary unavailable" : summary.label;
   const text = [label, summary.detail].filter(Boolean).join(" · ");
   return (
-    <div
+    <ControlTrigger
+      ref={triggerRef}
+      controlSize="compact"
+      controlWidth="content"
+      surface="subtle"
+      selected={expanded}
+      aria-label={`Open message record: ${text}`}
+      aria-haspopup="dialog"
+      aria-expanded={expanded}
+      title={`Message record · ${text}`}
+      onClick={event => onOpen(event.currentTarget)}
       className={cn(
-        "inline-flex min-w-0 max-w-full items-center gap-2 rounded-sm bg-control/50 px-2 py-1 font-utility text-compact",
-        summary.tone === "danger" ? "text-danger-400" : "text-content-muted",
+        "h-auto min-w-0 max-w-full gap-2 whitespace-normal font-normal",
+        summary.tone === "danger" && "text-danger-400",
       )}
     >
       <Icon className={cn(controlIconClasses.compact, "shrink-0")} aria-hidden="true" />
       <span className="min-w-0 wrap-break-word" aria-live="polite">{text}</span>
-      <ControlTrigger
-        ref={triggerRef}
-        controlSize="compact"
-        square
-        aria-label={`Open message record: ${text}`}
-        aria-haspopup="dialog"
-        aria-expanded={expanded}
-        title={`Message record · ${text}`}
-        onClick={event => onOpen(event.currentTarget)}
-        className="shrink-0"
-      >
-        <ListTree className={controlIconClasses.compact} aria-hidden="true" />
-      </ControlTrigger>
-    </div>
+      <ListTree className={cn(controlIconClasses.compact, "shrink-0 opacity-80")} aria-hidden="true" />
+    </ControlTrigger>
   );
 }

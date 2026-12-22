@@ -41,6 +41,7 @@ export function FloatPage({
   return (
     <FloatingPanel
       title={title}
+      chromeTitle={title}
       icon={icon}
       onClose={onClose}
       storageKey={storageKey}

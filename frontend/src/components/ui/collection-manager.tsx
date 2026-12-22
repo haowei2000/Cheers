@@ -182,20 +182,23 @@ export function CollectionPickerItem({
   children: ReactNode;
 }) {
   return (
-    <div role="listitem" data-collection-mode="add" className="rounded-sm bg-zinc-900/80 px-2 py-2">
+    <div
+      role="listitem"
+      data-collection-mode="add"
+      className="mb-3 space-y-2 rounded-sm bg-control/40 p-3"
+    >
       <div className={cn("flex items-center gap-2", controlMinHeightClasses.compact)}>
         <span className="min-w-0 flex-1 truncate font-utility text-regular font-semibold text-content-primary">{title}</span>
         <ActionButton action="cancel" context="form" controlSize="compact" onClick={onCancel} />
       </div>
       <SearchInput
-        containerClassName="mt-1"
         aria-label={placeholder}
         controlSize="regular"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         placeholder={placeholder}
       />
-      <ItemList presentationLevel="medium" controlSize="regular" className="mt-1 max-h-44 overflow-y-auto">
+      <ItemList presentationLevel="medium" controlSize="regular" className="pt-1">
         {children}
       </ItemList>
     </div>

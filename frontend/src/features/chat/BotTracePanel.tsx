@@ -6,6 +6,7 @@ import { Button as UiButton } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Braces,
   ChevronRight,
   ChevronDown,
   KeyRound,
@@ -17,6 +18,7 @@ import { fetchMessageTrace } from "@/api/approval";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { CodeBlock } from "@/components/ui/code-block";
+import { IconButton } from "@/components/ui/icon-button";
 import { ContentPreview, DEFAULT_PREVIEW_LIMIT, ExpandableText } from "@/components/ui/content-preview";
 import type { Message, PermissionContentData, TraceEvent } from "@/types";
 import { DiffView } from "./DiffView";
@@ -184,23 +186,37 @@ function DetailValue({ value }: { value: unknown }) {
 }
 
 function RawEventData({ metadata, data }: { metadata: JsonRecord; data: JsonRecord | null }) {
+  const [open, setOpen] = useState(false);
   const rawJson = useMemo(
     () => JSON.stringify({ ...metadata, ...(data ? { data } : {}) }, null, 2),
     [metadata, data],
   );
   return (
-    <div className="space-y-1">
-      <div className="text-minimal font-medium uppercase tracking-label text-content-muted">Raw event data</div>
-      <div className="min-w-0">
-        <ContentPreview
-          content={rawJson}
-          language="json"
-          copyable
-          copyLabel="Copy raw event data"
-          previewLimit={DEFAULT_PREVIEW_LIMIT}
-          surface="canvas"
-        />
+    <div className="space-y-2">
+      <div className="flex justify-start">
+        <IconButton
+          label={open ? "Hide raw event data" : "Show raw event data"}
+          title="Raw event data"
+          controlSize="compact"
+          selected={open}
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+        >
+          <Braces className="size-3.5" aria-hidden="true" />
+        </IconButton>
       </div>
+      {open && (
+        <div className="min-w-0">
+          <ContentPreview
+            content={rawJson}
+            language="json"
+            copyable
+            copyLabel="Copy raw event data"
+            previewLimit={DEFAULT_PREVIEW_LIMIT}
+            surface="control"
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -320,20 +336,26 @@ function eventPreview(event: TraceEvent): string | null {
 function McpStartupErrorCard({ server }: { server: string | null }) {
   if (!server) {
     return (
-      <Banner severity="warning" icon={KeyRound}>
-        Cheers MCP tools need a login. Run{" "}
-        <code className="font-code">mcp login</code> with the CLI of the agent
-        behind this bot, naming the Cheers server it lists.
-      </Banner>
+      <div className="space-y-2">
+        <Banner severity="warning" icon={KeyRound}>
+          Cheers MCP tools need a login. Run this command with the CLI of the agent behind this bot, naming the Cheers server it lists.
+        </Banner>
+        <CodeBlock code="mcp login" copyable copyLabel="Copy login command" surface="control" />
+      </div>
     );
   }
   return (
-    <Banner severity="warning" icon={KeyRound}>
-      Cheers MCP tools need a login. Run{" "}
-      <code className="font-code">mcp login {server}</code> with the CLI of the
-      agent behind this bot — for Codex that is{" "}
-      <code className="font-code">codex mcp login {server}</code>.
-    </Banner>
+    <div className="space-y-2">
+      <Banner severity="warning" icon={KeyRound}>
+        Cheers MCP tools need a login. Run the command below with the CLI of the agent behind this bot (for Codex, use <code className="font-code">codex mcp login</code>).
+      </Banner>
+      <CodeBlock
+        code={`codex mcp login ${server}`}
+        copyable
+        copyLabel="Copy login command"
+        surface="control"
+      />
+    </div>
   );
 }
 
@@ -508,7 +530,7 @@ function ApprovalEventCard({ event }: { event: TraceEvent }) {
         <div className="border-b border-control/70 bg-panel/40 px-3 py-3">
           <p className="mb-2 text-minimal uppercase tracking-label text-content-muted">Command</p>
           <div>
-            <CodeBlock code={command} copyable copyLabel="Copy command" surface="canvas" />
+            <CodeBlock code={command} copyable copyLabel="Copy command" surface="control" />
           </div>
           {cwd && (
             <p className="mt-2 truncate font-code text-compact text-content-muted" title={cwd}>
@@ -546,8 +568,9 @@ function TraceItem({
   onApprovalResolved?: () => void;
   view: "inline" | "record";
 }) {
+  const mcpStartup = isMcpStartupError(event);
   const { Icon, tone, label } = traceEventVisual(event, {
-    mcpStartupError: isMcpStartupError(event),
+    mcpStartupError: mcpStartup,
   });
   const pendingData = pendingApproval
     ? (pendingApproval.content_data as PermissionContentData | null | undefined)
@@ -557,9 +580,11 @@ function TraceItem({
     ?? pendingData?.body
     ?? null;
   const presentation = toolPresentationFromTrace(event);
-  const displayTitle = presentation
-    ? label
-    : event.title || (pendingApproval ? "Approval" : label);
+  const displayTitle = mcpStartup
+    ? "MCP login required"
+    : presentation
+      ? label
+      : event.title || (pendingApproval ? "Approval" : label);
   const needsAction = Boolean(pendingApproval && isUnresolvedApproval(pendingApproval));
   const statusTone = needsAction
     ? "text-warning-400/90"
@@ -570,9 +595,11 @@ function TraceItem({
         : "text-content-muted";
   const statusText = needsAction
     ? "Needs approval"
-    : event.status
-      ? statusLabel(event.status)
-      : null;
+    : event.phase === "prompt_started" && event.status === "in_progress"
+      ? null
+      : event.status
+        ? statusLabel(event.status)
+        : null;
 
   const surfaceRef = useRef<HTMLDivElement>(null);
   const annotationSurface = useAnnotationSurface();
@@ -647,15 +674,17 @@ function TraceItem({
       onClickCapture={contextSurface.onClickCapture}
     >
       <ControlTrigger controlWidth="fill"
+        surface="subtle"
         aria-controls={active ? `trace-event-${event.id}` : undefined}
         type="button"
         onClick={onToggle}
         aria-expanded={active}
         selected={active}
-        controlSize="compact" className="justify-start gap-2 text-left"
+        controlSize="compact"
+        className="justify-start gap-2 text-left"
       >
         <Icon className={cn("h-3.5 w-3.5 shrink-0", tone)} />
-        <span className={cn("min-w-0 shrink truncate text-compact font-medium text-content-secondary", preview ? "max-w-[45%]" : "flex-1")}>
+        <span className={cn("min-w-0 shrink truncate text-compact font-medium text-content-primary", preview ? "max-w-[45%]" : "flex-1")}>
           {displayTitle}
         </span>
         {preview && (
@@ -664,14 +693,17 @@ function TraceItem({
           </span>
         )}
         {statusText && (
-          <Badge tone={statusTone.includes("danger") ? "danger" : statusTone.includes("warning") ? "warning" : statusTone.includes("success") ? "success" : statusTone.includes("accent") ? "accent" : "neutral"}>
+          <Badge
+            indicator
+            tone={statusTone.includes("danger") ? "danger" : statusTone.includes("warning") ? "warning" : statusTone.includes("success") ? "success" : statusTone.includes("accent") ? "accent" : "neutral"}
+          >
             {statusText}
           </Badge>
         )}
         <ChevronRight
           className={cn(
-            "h-3.5 w-3.5 shrink-0 text-content-muted transition-transform",
-            active && "rotate-90 text-content-secondary",
+            "h-3.5 w-3.5 shrink-0 text-content-secondary transition-transform",
+            active && "rotate-90",
           )}
         />
       </ControlTrigger>

@@ -340,6 +340,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::tags::list_tags_by_target),
         )
         .route(
+            "/api/v1/tags/by-targets",
+            post(api::tags::list_tags_by_targets),
+        )
+        .route(
             "/api/v1/tags/:tag_id",
             patch(api::tags::update_tag).delete(api::tags::delete_tag),
         )

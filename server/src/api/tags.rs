@@ -73,6 +73,28 @@ pub struct TargetQuery {
     pub target_uri: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct BatchTargetsRequest {
+    pub target_uris: Vec<String>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct TagByTargetRow {
+    target_uri: String,
+    tag_id: String,
+    uri: String,
+    owner_user_id: String,
+    workspace_id: Option<String>,
+    name: String,
+    color: String,
+    description: Option<String>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    link_count: i64,
+}
+
+const MAX_BATCH_TAG_TARGETS: usize = 200;
+
 fn validate_tag_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
     if name.is_empty() {
@@ -389,4 +411,73 @@ pub async fn list_tags_by_target(
     .fetch_all(&state.db)
     .await?;
     Ok(Json(json!({ "target_uri": target_uri, "tags": rows })))
+}
+
+/// POST /api/v1/tags/by-targets — batch load visible tags for up to 200 CheersUris.
+pub async fn list_tags_by_targets(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(body): Json<BatchTargetsRequest>,
+) -> Result<Json<Value>, AppError> {
+    if body.target_uris.len() > MAX_BATCH_TAG_TARGETS {
+        return Err(AppError::BadRequest(format!(
+            "target_uris must contain at most {MAX_BATCH_TAG_TARGETS} entries"
+        )));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut target_uris = Vec::with_capacity(body.target_uris.len());
+    for raw in &body.target_uris {
+        let uri = validate_target_uri(raw)?;
+        if seen.insert(uri.clone()) {
+            target_uris.push(uri);
+        }
+    }
+    let mut tags_by_target: std::collections::HashMap<String, Vec<TagDto>> = target_uris
+        .iter()
+        .map(|uri| (uri.clone(), Vec::new()))
+        .collect();
+    if target_uris.is_empty() {
+        return Ok(Json(json!({ "tags_by_target": tags_by_target })));
+    }
+
+    let rows: Vec<TagByTargetRow> = sqlx::query_as(
+        "SELECT tl.target_uri, t.tag_id, 'cheers:tag/' || t.tag_id AS uri,
+                t.owner_user_id, t.workspace_id, t.name, t.color,
+                t.description, t.created_at, t.updated_at,
+                (SELECT COUNT(*)::bigint FROM tag_links tl2 WHERE tl2.tag_id = t.tag_id) AS link_count
+         FROM tags t
+         JOIN tag_links tl ON tl.tag_id = t.tag_id
+         WHERE tl.target_uri = ANY($1)
+           AND (t.owner_user_id = $2
+                OR (t.workspace_id IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM workspace_memberships wm
+                    WHERE wm.workspace_id = t.workspace_id
+                      AND wm.user_id = $2 AND wm.status = 'active'
+                )))
+         ORDER BY LOWER(t.name) ASC",
+    )
+    .bind(&target_uris)
+    .bind(&claims.sub)
+    .fetch_all(&state.db)
+    .await?;
+
+    for row in rows {
+        tags_by_target
+            .entry(row.target_uri)
+            .or_default()
+            .push(TagDto {
+                tag_id: row.tag_id,
+                uri: row.uri,
+                owner_user_id: row.owner_user_id,
+                workspace_id: row.workspace_id,
+                name: row.name,
+                color: row.color,
+                description: row.description,
+                link_count: row.link_count,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+            });
+    }
+
+    Ok(Json(json!({ "tags_by_target": tags_by_target })))
 }

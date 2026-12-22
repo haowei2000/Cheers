@@ -4,6 +4,7 @@ import { clientSessionGeneration } from "@/lib/clientSession";
 import { AnnotationProvider, AnnotationsWindow } from "@/features/annotations/AnnotationProvider";
 import { PanelWorkspace } from "./workbench/PanelWorkspace";
 import { Button as UiButton } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import {
   useState,
   useCallback,
@@ -1863,6 +1864,10 @@ export function ChannelView({
                 minimal={vbMinimal}
                 onToggleMinimal={toggleViewBoardMinimal}
                 onJumpToMessage={jumpToMessage}
+                onSelectComposerSession={(sessionId, botId) => {
+                  setSelectedSessionId(sessionId);
+                  setSelectedSessionBotId(botId);
+                }}
                 pendingApprovals={pendingPermissionMessages}
                 currentUserId={user?.user_id}
                 focusBoard={focusBoard ?? undefined}
@@ -1982,39 +1987,53 @@ export function ChannelView({
                 </LocatorOpenContext.Provider>
               )}
 
-              {/* Multi-select toolbar — replaces nothing, floats above the composer. */}
+              {/* Multi-select toolbar — replaces the composer while selecting messages. */}
               {selectMode && (
-                <div className="mx-4 mt-2 flex items-center gap-2 rounded-sm bg-zinc-900/80 px-3 py-2 text-compact">
-                  <span className="text-content-secondary font-medium">
-                    {selectedIds.size} selected
-                  </span>
-                  <span className="text-content-muted">
-                    · click messages to toggle
-                  </span>
-                  <div className="flex-1" />
-                  <UiButton action="copy" content="iconText" variant="ghost"
-                    type="button"
-                    disabled={selectedIds.size === 0}
-                    onClick={() => void copySelected()}
-                    controlSize="regular" className="inline-flex items-center gap-2 rounded-sm bg-zinc-800 text-content-primary hover:bg-zinc-700 hover:text-content-strong disabled:opacity-50"
+                <div className="flex justify-center px-4 pb-4 pt-2">
+                  <ButtonGroup
+                    floating
+                    role="toolbar"
+                    label="Selected message actions"
+                    controlSize="regular"
+                    className="w-full max-w-3xl gap-2 rounded-sm px-3 py-2 text-compact"
                   >
-                    <Copy className="w-3.5 h-3.5" />
-                  </UiButton>
-                  <UiButton action="forward" content="iconText" variant="ghost"
-                    type="button"
-                    disabled={selectedIds.size === 0}
-                    onClick={() => openForward(selectedMessages)}
-                    controlSize="regular" className="inline-flex items-center gap-2 rounded-sm bg-zinc-800 text-content-primary hover:bg-zinc-700 hover:text-content-strong disabled:opacity-50"
-                  >
-                    <Forward className="w-3.5 h-3.5" />
-                  </UiButton>
-                  <UiButton action="cancel" content="iconText" variant="ghost"
-                    type="button"
-                    onClick={clearSelection}
-                    controlSize="regular" className="inline-flex items-center gap-2 rounded-sm text-content-primary hover:text-content-strong"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </UiButton>
+                    <span className="font-medium text-content-strong">
+                      {selectedIds.size} selected
+                    </span>
+                    <span className="hidden text-content-muted sm:inline">
+                      · click messages to toggle
+                    </span>
+                    <div className="flex-1" />
+                    <UiButton
+                      action="copy"
+                      content="iconText"
+                      variant="secondary"
+                      type="button"
+                      disabled={selectedIds.size === 0}
+                      onClick={() => void copySelected()}
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </UiButton>
+                    <UiButton
+                      action="forward"
+                      content="iconText"
+                      variant="primary"
+                      type="button"
+                      disabled={selectedIds.size === 0}
+                      onClick={() => openForward(selectedMessages)}
+                    >
+                      <Forward className="w-3.5 h-3.5" />
+                    </UiButton>
+                    <UiButton
+                      action="cancel"
+                      content="iconText"
+                      variant="ghost"
+                      type="button"
+                      onClick={clearSelection}
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </UiButton>
+                  </ButtonGroup>
                 </div>
               )}
 

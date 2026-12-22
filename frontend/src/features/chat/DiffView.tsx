@@ -214,10 +214,12 @@ function FileSectionView({ section }: { section: FileSection }) {
   return (
     <div className="border-b border-zinc-900 last:border-b-0">
       <ControlTrigger controlWidth="fill"
+        surface="subtle"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={`${open ? "Collapse" : "Expand"} ${section.title}`}
-        controlSize="regular" className="sticky top-[22px] z-1 flex items-center gap-2 border-y border-zinc-800/70 bg-zinc-900 text-left hover:bg-zinc-800/90"
+        controlSize="regular"
+        className="sticky top-[22px] z-1 flex items-center gap-2 text-left"
         title={section.title}
       >
         {open ? (

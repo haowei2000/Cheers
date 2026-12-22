@@ -157,10 +157,16 @@ function ContextActionsOverlay({
   }, [isToolbar, readyToFocus, request]);
 
   useEffect(() => {
-    const closeWithoutFocus = () => onClose(false);
+    const openedAt = performance.now();
+    const closeWithoutFocus = (event: Event) => {
+      if (event.target instanceof Node && panelRef.current?.contains(event.target)) return;
+      // macOS two-finger tap can emit a tiny momentum scroll right as contextmenu fires.
+      if (request.source === "pointer" && performance.now() - openedAt < 120) return;
+      onClose(false);
+    };
     window.addEventListener("scroll", closeWithoutFocus, true);
     return () => window.removeEventListener("scroll", closeWithoutFocus, true);
-  }, [onClose]);
+  }, [onClose, request.source]);
 
   const run = async (action: ContextAction) => {
     if (action.disabled) return;
@@ -292,6 +298,9 @@ export function ContextActionsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onMouseDown = (event: MouseEvent) => {
+      // Secondary-button clicks are handled by `contextmenu`, which either opens
+      // a fresh menu or replaces this one — never prematurely dismiss on button 2.
+      if (event.button === 2) return;
       if (event.target instanceof Element && event.target.closest("[data-context-actions='true']")) return;
       close(false);
     };

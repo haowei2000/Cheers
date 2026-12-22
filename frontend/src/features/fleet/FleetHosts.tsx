@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { SectionHead } from "@/components/ui/field";
 import { HelpLabel } from "@/components/ui/help-text";
@@ -13,6 +14,8 @@ import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { TagList } from "@/features/tags/TagList";
+import { useEntityTags } from "@/features/tags/useEntityTags";
 import { Tag as TagIcon } from "@/components/icons/actions/action-icons";
 
 function hostTone(status: HostStatus): BadgeTone {
@@ -33,6 +36,7 @@ export function FleetHosts({
   const [myHosts, setMyHosts] = useState<Host[]>([]);
   const [rebindingKey, setRebindingKey] = useState<string | null>(null);
   const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
+  const hostTags = useEntityTags(myHosts.map((host) => host.uri));
 
   useEffect(() => {
     let active = true;
@@ -81,21 +85,21 @@ export function FleetHosts({
                   title={host.device_name}
                   subtitle={`${host.uri} · ${rootsLabel} · ${host.bindings.length} bound (${activeBindings} active)`}
                   metadata={
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={hostTone(host.status)} indicator>
                         {host.status}
                       </Badge>
-                      <Button
-                        action="add"
-                        content="icon"
-                        variant="ghost"
-                        controlSize="compact"
-                        label="Manage tags"
-                        onClick={() => setTagTargetUri(host.uri)}
-                      >
-                        <TagIcon aria-hidden="true" />
-                      </Button>
+                      <TagList tags={hostTags[host.uri] ?? []} maxVisible={3} />
                     </div>
+                  }
+                  actions={
+                    <IconButton
+                      label="Manage tags"
+                      controlSize="compact"
+                      onClick={() => setTagTargetUri(host.uri)}
+                    >
+                      <TagIcon className="size-4 text-content-muted" aria-hidden="true" />
+                    </IconButton>
                   }
                   preview={
                     host.bindings.length > 0 ? (

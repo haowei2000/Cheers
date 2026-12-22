@@ -323,24 +323,28 @@ export function WorkspaceSettingsDialog({
                   placeholder="Search people or your bots…"
                   onCancel={() => setMemberMode({ kind: "browse" })}
                 >
-                  <OperationsItem
-                    title="Invite role"
-                    trailing={(
-                      <UiSelect
-                        aria-label="Role for new workspace member"
-                        value={role}
-                        onChange={(event) => setRole(event.target.value as (typeof ROLES)[number])}
-                        controlSize="compact"
-                      >
-                        {ROLES.map((candidateRole) => (
-                          <option key={candidateRole} value={candidateRole}>{candidateRole}</option>
-                        ))}
-                      </UiSelect>
-                    )}
-                  />
-                  {searching && <OperationsItem title="Searching…" />}
-                  {!searching && query.trim().length < 2 && <OperationsItem title="Type at least 2 characters" />}
-                  {!searching && query.trim().length >= 2 && results.length === 0 && <OperationsItem title="No matching members" />}
+                  <div className="flex items-center gap-3 pt-1">
+                    <span className="font-utility text-compact text-content-muted">Invite role</span>
+                    <UiSelect
+                      aria-label="Role for new workspace member"
+                      value={role}
+                      onChange={(event) => setRole(event.target.value as (typeof ROLES)[number])}
+                      controlSize="compact"
+                    >
+                      {ROLES.map((candidateRole) => (
+                        <option key={candidateRole} value={candidateRole}>{candidateRole}</option>
+                      ))}
+                    </UiSelect>
+                  </div>
+                  {searching && (
+                    <p className="pt-1 font-utility text-compact text-content-muted">Searching…</p>
+                  )}
+                  {!searching && query.trim().length < 2 && (
+                    <p className="pt-1 font-utility text-compact text-content-muted">Type at least 2 characters to search.</p>
+                  )}
+                  {!searching && query.trim().length >= 2 && results.length === 0 && (
+                    <p className="pt-1 font-utility text-compact text-content-muted">No matching members.</p>
+                  )}
                   {!searching && results.map((candidate) => (
                     <EntityItem
                       key={`${candidate.member_type}:${candidate.member_id}`}

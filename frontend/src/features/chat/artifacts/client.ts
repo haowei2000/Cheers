@@ -45,6 +45,9 @@ export function makeArtifactClient(send: SendResourceReq, channelId: string) {
     rename: (artifactId: string, newPath: string, version: number) => send("channel.artifacts.rename", {
       channel_id: channelId, artifact_id: artifactId, new_path: newPath, if_version: version,
     }) as Promise<{ artifact: Artifact }>,
+    remove: (artifactId: string, version: number) => send("channel.artifacts.delete", {
+      channel_id: channelId, artifact_id: artifactId, if_version: version,
+    }) as Promise<{ artifact: Artifact }>,
     get: (artifactId: string) => send("channel.artifacts.get", {
       channel_id: channelId, artifact_id: artifactId,
     }) as Promise<Artifact>,

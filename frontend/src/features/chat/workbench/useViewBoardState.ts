@@ -54,6 +54,8 @@ export interface UseViewBoardStateOptions {
   focusBoard?: { id: string; nonce: number };
   /** Best-effort "jump the chat to this message" (scroll + flash when loaded). */
   onJumpToMessage?: (msgId: string, requestId?: string | null) => void;
+  /** Prefill the composer's selected session target. */
+  onSelectComposerSession?: (sessionId: string, botId: string) => void;
   /** Live pending permission cards for the minimal Approvals dropdown. */
   pendingApprovals?: Message[];
   currentUserId?: string;
@@ -105,6 +107,7 @@ export function useViewBoardState({
   onToggleMinimal,
   focusBoard,
   onJumpToMessage,
+  onSelectComposerSession,
   pendingApprovals,
   currentUserId,
 }: UseViewBoardStateOptions): UseViewBoardStateReturn {
@@ -266,6 +269,7 @@ export function useViewBoardState({
       scopeSessionId: scope || null,
       tick: boardTick,
       onJumpToMessage,
+      onSelectComposerSession,
       pendingApprovals,
       currentUserId,
       profile,
@@ -276,6 +280,7 @@ export function useViewBoardState({
       scope,
       boardTick,
       onJumpToMessage,
+      onSelectComposerSession,
       pendingApprovals,
       currentUserId,
       profile,

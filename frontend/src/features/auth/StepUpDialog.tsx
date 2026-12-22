@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
 import {
   cancelStepUp,
   completeStepUp,
@@ -29,6 +30,14 @@ import type { ActionKey } from "@/components/icons";
 type FlowResponse = StepUpFlowResponse;
 
 type Method = "password" | "email" | "totp" | "recovery_code";
+
+function defaultMethod(methods: string[]): Method | null {
+  if (methods.includes("password")) return "password";
+  if (methods.includes("totp")) return "totp";
+  if (methods.includes("email")) return "email";
+  if (methods.includes("recovery_code")) return "recovery_code";
+  return null;
+}
 
 export function StepUpDialog() {
   const requestId = usePendingStepUpId();
@@ -48,7 +57,9 @@ export function StepUpDialog() {
     setEmailSent(false);
     setError("");
     void startStepUpFlow(pendingStepUpActionClass()).then((next) => {
-      if (active) setFlow(next);
+      if (!active) return;
+      setFlow(next);
+      setMethod(defaultMethod(next.methods ?? []));
     }).catch((reason) => {
       if (!active) return;
       cancelStepUp(new StepUpCancelledError(errorMessage(reason, "Could not start identity confirmation")));
@@ -108,7 +119,31 @@ export function StepUpDialog() {
     }).finally(() => setBusy(false));
   };
 
+  const selectMethod = (next: Method) => {
+    setMethod(next);
+    setValue("");
+    setEmailSent(false);
+    setError("");
+  };
+
   const methods = flow?.methods ?? [];
+  const otherMethods: Array<{ key: Method; icon: typeof KeyRound; action: ActionKey }> = [
+    ...(methods.includes("password") && method !== "password"
+      ? [{ key: "password" as const, icon: KeyRound, action: "usePassword" as const }]
+      : []),
+    ...(methods.includes("totp") && method !== "totp"
+      ? [{ key: "totp" as const, icon: ShieldCheck, action: "authenticator" as const }]
+      : []),
+    ...(methods.includes("email") && method !== "email"
+      ? [{ key: "email" as const, icon: Mail, action: "emailCode" as const }]
+      : []),
+    ...(methods.includes("recovery_code") && method !== "recovery_code"
+      ? [{ key: "recovery_code" as const, icon: KeyRound, action: "recoveryCode" as const }]
+      : []),
+  ];
+  const hasPasskey = methods.includes("passkey");
+  const hasAlternatives = hasPasskey || otherMethods.length > 0;
+
   return (
     <Dialog title="Confirm it's you" onClose={close} maxWidth="max-w-sm">
       <p className="text-regular text-content-secondary">
@@ -117,29 +152,22 @@ export function StepUpDialog() {
 
       {!flow && <p className="text-regular text-content-muted">Preparing verification…</p>}
 
-      {flow && !method && (
-        <div className="space-y-2">
-          {methods.includes("passkey") && (
-            <Button action="usePasskey" variant="primary" controlWidth="fill" content="iconText" onClick={usePasskey} loading={busy}>
-              <Fingerprint className="h-4 w-4" />
-            </Button>
-          )}
-          <p className="pt-1 text-compact font-medium text-content-muted">Choose a verification method</p>
-          {methods.includes("password") && <MethodButton icon={KeyRound} action="changePassword" onClick={() => setMethod("password")} />}
-          {methods.includes("totp") && <MethodButton icon={ShieldCheck} action="authenticator" onClick={() => setMethod("totp")} />}
-          {methods.includes("email") && <MethodButton icon={Mail} action="emailCode" onClick={() => setMethod("email")} />}
-          {methods.includes("recovery_code") && <Button action="recoveryCode" variant="secondary" controlWidth="fill" onClick={() => setMethod("recovery_code")} />}
-        </div>
-      )}
-
       {flow && method && (
         <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); submitCode(); }}>
           {method === "email" && !emailSent ? (
-            <Button action="sendCode" type="button" variant="secondary" controlWidth="fill" onClick={sendEmail} loading={busy} />
+            <Button action="sendCode" type="button" variant="primary" controlWidth="fill" onClick={sendEmail} loading={busy} />
           ) : (
             <>
               <Field
-                label={method === "password" ? "Password" : "Verification or recovery code"}
+                label={
+                  method === "password"
+                    ? "Password"
+                    : method === "email"
+                      ? "Email verification code"
+                      : method === "recovery_code"
+                        ? "Recovery code"
+                        : "Authenticator or recovery code"
+                }
                 htmlFor="step-up-code"
               >
                 <Input
@@ -147,7 +175,15 @@ export function StepUpDialog() {
                   type={method === "password" ? "password" : "text"}
                   inputMode={method === "totp" || method === "email" ? "numeric" : undefined}
                   autoComplete={method === "password" ? "current-password" : "one-time-code"}
-                  placeholder={method === "password" ? "Password" : "Verification or recovery code"}
+                  placeholder={
+                    method === "password"
+                      ? "Password"
+                      : method === "email"
+                        ? "6-digit code"
+                        : method === "recovery_code"
+                          ? "Recovery code"
+                          : "Verification or recovery code"
+                  }
                   value={value}
                   onChange={(event) => setValue(event.target.value)}
                   disabled={busy}
@@ -156,8 +192,40 @@ export function StepUpDialog() {
               <Button action="continue" type="submit" variant="primary" controlWidth="fill" disabled={!value.trim()} loading={busy} />
             </>
           )}
-          <Button action="anotherMethod" type="button" variant="ghost" controlWidth="fill" onClick={() => { setMethod(null); setValue(""); setEmailSent(false); setError(""); }} />
         </form>
+      )}
+
+      {flow && hasAlternatives && (
+        <div className="space-y-2 pt-1">
+          {method && (
+            <div className="flex items-center gap-3" aria-hidden="true">
+              <Separator className="flex-1" />
+              <span className="text-compact text-content-muted">or</span>
+              <Separator className="flex-1" />
+            </div>
+          )}
+          {hasPasskey && (
+            <Button
+              action="usePasskey"
+              variant={method ? "secondary" : "primary"}
+              controlWidth="fill"
+              content="iconText"
+              onClick={usePasskey}
+              loading={busy}
+            >
+              <Fingerprint className="h-4 w-4" />
+            </Button>
+          )}
+          {otherMethods.map((item) => (
+            <MethodButton
+              key={item.key}
+              icon={item.icon}
+              action={item.action}
+              disabled={busy}
+              onClick={() => selectMethod(item.key)}
+            />
+          ))}
+        </div>
       )}
 
       {error && <Banner severity="error">{error}</Banner>}
@@ -165,13 +233,14 @@ export function StepUpDialog() {
   );
 }
 
-function MethodButton({ icon: Icon, action, onClick }: {
+function MethodButton({ icon: Icon, action, disabled, onClick }: {
   icon: typeof KeyRound;
   action: ActionKey;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
-    <Button action={action} variant="secondary" controlWidth="fill" content="iconText" onClick={onClick}>
+    <Button action={action} variant="secondary" controlWidth="fill" content="iconText" disabled={disabled} onClick={onClick}>
       <Icon className="h-4 w-4" />
     </Button>
   );
