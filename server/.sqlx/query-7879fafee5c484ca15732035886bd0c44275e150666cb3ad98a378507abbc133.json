@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT uh.device_name,\n                    CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",\n                    COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,\n                    COALESCE(b.display_name, b.username) AS bot_name\n               FROM hosts uh\n               JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id\n               JOIN bots b ON b.bot_id = bhb.bot_id\n              WHERE uh.host_id = $1 AND bhb.bot_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "status!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "bot_name",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "7879fafee5c484ca15732035886bd0c44275e150666cb3ad98a378507abbc133"
+}

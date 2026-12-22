@@ -124,7 +124,7 @@ test("rejects detached text save and edit actions for existing objects", () => {
 });
 
 test("keeps common-action presentation inside ActionButton", () => {
-  const source = `<><ActionButton action="save" context="form"/><ActionButton action="save" context="form" content="icon" variant="plain"/></>`;
+  const source = `<><ActionButton action="save" context="form"/><ActionButton action="save" context="form" content="icon" variant="ghost"/></>`;
   const result = auditSources([{ file: "/repo/frontend/src/features/Bad.tsx", source }], ts, policy);
   assert.equal(result.violations.commonActionPresentationOverride, 2);
 });

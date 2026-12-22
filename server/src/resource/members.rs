@@ -31,7 +31,7 @@ pub async fn handle(db: &PgPool, principal: &Principal, params: &Value) -> Resou
                COALESCE(u.status_updated_at, b.status_updated_at) AS status_updated_at
         FROM channel_memberships cm
         LEFT JOIN users u ON cm.member_type = 'user' AND u.user_id = cm.member_id
-        LEFT JOIN bot_accounts b ON cm.member_type = 'bot' AND b.bot_id = cm.member_id
+        LEFT JOIN bots b ON cm.member_type = 'bot' AND b.bot_id = cm.member_id
         WHERE cm.channel_id = $1
         LIMIT $2
         "#,

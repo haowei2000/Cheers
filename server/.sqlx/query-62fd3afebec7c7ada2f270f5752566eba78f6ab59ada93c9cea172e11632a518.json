@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bots\n         SET visibility = $1, friend_policy = $2, invite_policy = $3\n         WHERE bot_id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "62fd3afebec7c7ada2f270f5752566eba78f6ab59ada93c9cea172e11632a518"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT n.notification_id, n.read_at::text AS read_at\n             FROM notifications n\n             JOIN pending_notification_deliveries d USING (user_id, notification_id, invitation_at)\n             WHERE n.user_id = $1 AND n.notification_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "notification_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "read_at",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "95b4b19cf219d35e10d8385548dbf117cda6621aa0c11fcf0836a841f7ed2cb7"
+}

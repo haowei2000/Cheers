@@ -74,15 +74,18 @@ impl Fixture {
         let bot = Uuid::new_v4().to_string();
         let host = Uuid::new_v4().to_string();
         let credential = server::infra::crypto::generate_host_credential();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(&bot).bind(format!("uploader-{bot}")).bind(&user)
             .bind(json!({"acp_security":{"require_capability":false}}))
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(&channel).bind(&bot).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,credential_hash) VALUES($1,$2,'uploads','active',$3)")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'uploads','active',$3 FROM bots WHERE bot_id = $2")
             .bind(&host).bind(&bot)
             .bind(server::infra::crypto::hash_host_credential(&credential))
+            .execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
+            .bind(Uuid::new_v4().to_string()).bind(&bot).bind(&host)
             .execute(db).await.unwrap();
 
         let metadata: Value = client
@@ -214,7 +217,7 @@ async fn an_uploaded_file_downloads_byte_for_byte(db: PgPool) {
     assert_eq!(published["isError"], false, "{published}");
     let file_id = published["structuredContent"]["file_id"].as_str().unwrap();
     let expires_at: Option<chrono::DateTime<chrono::Utc>> =
-        sqlx::query_scalar("SELECT expires_at FROM file_records WHERE file_id=$1")
+        sqlx::query_scalar("SELECT expires_at FROM files WHERE file_id=$1")
             .bind(file_id)
             .fetch_one(&db)
             .await
@@ -247,7 +250,7 @@ async fn an_uploaded_file_downloads_byte_for_byte(db: PgPool) {
         .await
         .unwrap();
     let human_expiry: chrono::DateTime<chrono::Utc> =
-        sqlx::query_scalar("SELECT expires_at FROM file_records WHERE file_id=$1")
+        sqlx::query_scalar("SELECT expires_at FROM files WHERE file_id=$1")
             .bind(human["file_id"].as_str().unwrap())
             .fetch_one(&db)
             .await
@@ -381,12 +384,11 @@ async fn publishing_twice_returns_the_same_artifact(db: PgPool) {
     let first = fixture.finish(&upload).await;
     let second = fixture.finish(&upload).await;
     assert_eq!(first["structuredContent"], second["structuredContent"]);
-    let records: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM file_records WHERE channel_id = $1")
-            .bind(&fixture.channel)
-            .fetch_one(&db)
-            .await
-            .unwrap();
+    let records: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE channel_id = $1")
+        .bind(&fixture.channel)
+        .fetch_one(&db)
+        .await
+        .unwrap();
     assert_eq!(records, 1);
 }
 

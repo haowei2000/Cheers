@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attempts, max_attempts\n         FROM background_jobs\n         WHERE id = $1 AND status = 'running' AND locked_by = $2 AND attempts = $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "max_attempts",
+        "type_info": "Int4"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ab85993455414e219dfe9c8869ff554b2414ea7d95b3999c49b68b56fae3851e"
+}

@@ -67,7 +67,7 @@ export const ChoiceButton = forwardRef<HTMLButtonElement, ChoiceButtonProps>(
         content="iconText"
         controlWidth="fill"
         controlSize={size}
-        variant="plain"
+        variant="ghost"
         className={cn(
           !selected && "text-content-muted hover:bg-zinc-700/60 hover:text-content-secondary",
           className,

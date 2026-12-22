@@ -235,6 +235,7 @@ async fn flow2_create_message_assigns_contiguous_seq_and_since_seq_backfills(db:
                 mention_names: vec![],
                 session_id: None, // 默认 = 频道 primary session（本测试不针对 other session）
                 msg_id: None,
+                content_data: None,
             },
         )
         .await
@@ -310,6 +311,7 @@ async fn reply_to_bot_message_triggers_that_bot(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -343,6 +345,7 @@ async fn reply_to_bot_message_triggers_that_bot(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -440,6 +443,7 @@ async fn r5_concurrent_dispatch_dispatches_task_exactly_once(db: PgPool) {
                     session_id: None,
                     context_bundle: None,
                     msg_id: Some(trigger),
+                    content_data: None,
                 },
             )
             .await
@@ -571,6 +575,7 @@ async fn issue_330_concurrent_distinct_messages_all_persist_and_dispatch_once_ea
                     mention_names: vec![],
                     session_id: None,
                     msg_id: None,
+                    content_data: None,
                 },
             )
             .await
@@ -674,6 +679,7 @@ async fn flow4_done_finalizes_and_second_done_is_idempotent(db: PgPool) {
             session_id: None,
             context_bundle: None,
             msg_id: Some(trigger),
+            content_data: None,
         },
     )
     .await
@@ -834,7 +840,7 @@ use server::resource::{dispatch, dispatch_user, Principal};
 
 async fn seed_bot(db: &PgPool) -> Uuid {
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts (bot_id, username) VALUES ($1, $2)")
+    sqlx::query("INSERT INTO bots (bot_id, username) VALUES ($1, $2)")
         .bind(id.to_string())
         .bind(format!("b-{id}")) // username 唯一
         .execute(db)
@@ -1839,7 +1845,7 @@ async fn m3_channel_files_read_scoped_and_binary(db: PgPool) {
 
     let fid = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, uploader_id, original_path, original_filename, content_type, object_key, status)
          VALUES ($1, $2, $3, 'pic.png', 'pic.png', 'image/png', 'k/pic.png', 'uploaded')",
     )
@@ -1879,7 +1885,7 @@ async fn m3_channel_files_read_scoped_and_binary(db: PgPool) {
     // status 非终态(pending)→ not_found:和 REST 下载、inbox_list 口径一致,不能读未确认的字节
     let pending = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, uploader_id, original_path, original_filename, content_type, object_key, status)
          VALUES ($1, $2, $3, 'p.txt', 'p.txt', 'text/plain', 'k/p.txt', 'pending')",
     )
@@ -1896,7 +1902,7 @@ async fn m3_channel_files_read_scoped_and_binary(db: PgPool) {
     // 已过期(expires_at 过去)→ not_found:agent 这道门不能绕过保留策略读到过期文件
     let expired = Uuid::new_v4().to_string();
     sqlx::query(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, uploader_id, original_path, original_filename, content_type, object_key, status, expires_at)
          VALUES ($1, $2, $3, 'e.txt', 'e.txt', 'text/plain', 'k/e.txt', 'uploaded', NOW() - INTERVAL '1 day')",
     )
@@ -2445,7 +2451,7 @@ async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: Pg
     // only cares about role, so a stale 'primary' row here would block any future
     // promotion for this bot+scope forever.
     let closed_role: String =
-        sqlx::query_scalar("SELECT role FROM cheers_session_bindings WHERE session_id = $1")
+        sqlx::query_scalar("SELECT role FROM agent_session_bindings WHERE session_id = $1")
             .bind(other.session_id.to_string())
             .fetch_one(&db)
             .await
@@ -2514,6 +2520,7 @@ async fn phasea_activity_read_desc_returns_latest_first(db: PgPool) {
                 mention_names: vec![],
                 session_id: None,
                 msg_id: None,
+                content_data: None,
             },
         )
         .await
@@ -2602,6 +2609,7 @@ async fn messages_search_matches_escapes_and_paginates(db: PgPool) {
                 mention_names: vec![],
                 session_id: None,
                 msg_id: None,
+                content_data: None,
             },
         )
         .await
@@ -2748,7 +2756,7 @@ async fn seed_named_user(db: &PgPool, username: &str, display: &str) -> Uuid {
 async fn seed_named_bot(db: &PgPool, username: &str, display: &str, owner: Option<Uuid>) -> Uuid {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO bot_accounts (bot_id, username, display_name, created_by)
+        "INSERT INTO bots (bot_id, username, display_name, created_by)
          VALUES ($1, $2, $3, $4)",
     )
     .bind(id.to_string())
@@ -2818,7 +2826,7 @@ async fn invitable_search_scopes_users_and_bots(db: PgPool) {
     .await
     .unwrap();
     let delta = seed_named_bot(&db, "delta", "Findable Delta", Some(caller)).await;
-    sqlx::query("UPDATE bot_accounts SET is_disabled = TRUE WHERE bot_id = $1")
+    sqlx::query("UPDATE bots SET is_disabled = TRUE WHERE bot_id = $1")
         .bind(delta.to_string())
         .execute(&db)
         .await
@@ -2932,6 +2940,7 @@ async fn readonly_bot_is_not_dispatched(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -2969,6 +2978,7 @@ async fn readonly_bot_is_not_dispatched(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -3293,6 +3303,7 @@ async fn mention_count_reverse_lookup_counts_unread_mentions(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -3314,6 +3325,7 @@ async fn mention_count_reverse_lookup_counts_unread_mentions(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -3399,6 +3411,7 @@ async fn human_group_bots_mention_triggers_all_bots(db: PgPool) {
             mention_names: vec!["bots".to_string()],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -3451,6 +3464,7 @@ async fn user_trigger_starts_chain_and_tags_placeholder(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -3512,6 +3526,7 @@ async fn cancel_chain_blocks_downstream_and_is_idempotent(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -4035,6 +4050,7 @@ async fn human_bundle_persists_without_preview(db: PgPool) {
             mention_names: vec![],
             session_id: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -4218,14 +4234,16 @@ async fn bot_grants_workspace_read_deny_then_delete_restores_default(db: PgPool)
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
-    let bot = seed_bot(&db).await;
+async fn hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
+    let owner = seed_user(&db).await;
+    let bot = seed_named_bot(&db, "host-bot", "Host bot", Some(owner)).await;
     let first = Uuid::new_v4();
     let second = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO connector_hosts
-         (host_id, bot_id, device_name, credential_hash, credential_prefix, status)
-         VALUES ($1, $2, 'host-a', $3, 'agbi_first', 'active')",
+        "INSERT INTO hosts
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
+         SELECT $1, created_by, 'host-a', $3, 'agbi_first', 'active'
+         FROM bots WHERE bot_id = $2",
     )
     .bind(first.to_string())
     .bind(bot.to_string())
@@ -4233,26 +4251,22 @@ async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPo
     .execute(&db)
     .await
     .unwrap();
-
-    let duplicate_active = sqlx::query(
-        "INSERT INTO connector_hosts
-         (host_id, bot_id, device_name, credential_hash, credential_prefix, status)
-         VALUES ($1, $2, 'host-b', $3, 'agbi_second', 'active')",
+    sqlx::query(
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, status)
+         VALUES ($1, $2, $3, 'active')",
     )
-    .bind(second.to_string())
+    .bind(Uuid::new_v4().to_string())
     .bind(bot.to_string())
-    .bind("b".repeat(64))
+    .bind(first.to_string())
     .execute(&db)
-    .await;
-    assert!(
-        duplicate_active.is_err(),
-        "database must reject two active hosts"
-    );
+    .await
+    .unwrap();
 
     sqlx::query(
-        "INSERT INTO connector_hosts
-         (host_id, bot_id, device_name, credential_hash, credential_prefix, status)
-         VALUES ($1, $2, 'host-b', $3, 'agbi_second', 'standby')",
+        "INSERT INTO hosts
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
+         SELECT $1, created_by, 'host-b', $3, 'agbi_second', 'active'
+         FROM bots WHERE bot_id = $2",
     )
     .bind(second.to_string())
     .bind(bot.to_string())
@@ -4260,25 +4274,52 @@ async fn connector_hosts_enforce_one_active_and_independent_credentials(db: PgPo
     .execute(&db)
     .await
     .unwrap();
+
+    let duplicate_active = sqlx::query(
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, status)
+         VALUES ($1, $2, $3, 'active')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(bot.to_string())
+    .bind(second.to_string())
+    .execute(&db)
+    .await;
+    assert!(
+        duplicate_active.is_err(),
+        "database must reject two active bindings for one bot"
+    );
+
     sqlx::query(
-        "UPDATE connector_hosts SET revoked_at = NOW()
-         WHERE host_id = $1",
+        "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, status)
+         VALUES ($1, $2, $3, 'standby')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(bot.to_string())
+    .bind(second.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE bot_host_bindings SET revoked_at = NOW()
+         WHERE host_id = $1 AND bot_id = $2",
     )
     .bind(second.to_string())
+    .bind(bot.to_string())
     .execute(&db)
     .await
     .unwrap();
     let first_still_active: bool = sqlx::query_scalar(
         "SELECT status = 'active' AND revoked_at IS NULL
-         FROM connector_hosts WHERE host_id = $1",
+         FROM bot_host_bindings WHERE host_id = $1 AND bot_id = $2",
     )
     .bind(first.to_string())
+    .bind(bot.to_string())
     .fetch_one(&db)
     .await
     .unwrap();
     assert!(
         first_still_active,
-        "revoking standby must not alter active host"
+        "revoking standby must not alter active binding"
     );
 }
 
@@ -4404,6 +4445,7 @@ async fn interactive_request_retries_dispatch_once_and_keep_structured_context(d
         mention_names: vec![],
         session_id: None,
         msg_id: None,
+        content_data: None,
     };
     let receipts = futures_util::future::join_all((0..4).map(|_| {
         messages::create_message(
@@ -4502,6 +4544,7 @@ async fn inactive_authors_cannot_post_through_background_message_producers(db: P
                 session_id: None,
                 context_bundle: None,
                 msg_id: None,
+                content_data: None,
             },
         )
         .await;
@@ -4726,5 +4769,56 @@ async fn typed_message_reads_preserve_depth_and_nullable_sender(db: PgPool) {
         assert_eq!(message.sender_id.as_deref(), Some(bot_id.as_str()));
         assert!(message.sender_name.is_none());
         assert!(message.file_ids.is_empty());
+    }
+}
+
+#[sqlx::test]
+async fn forward_snapshot_uses_only_visible_moderated_source_rows(db: PgPool) {
+    use serde_json::json;
+    use server::api::messages::resolve_forward;
+    let ws = seed_workspace(&db).await;
+    let channel = seed_channel(&db, ws).await;
+    let sender = seed_user(&db).await;
+    let reader = seed_user(&db).await;
+    add_member(&db, channel, reader, "user").await;
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content,channel_seq)
+                 VALUES ($1,$3,$4,'user','First',1),($2,$3,$4,'user','Second <#file:private>',2)",
+    )
+    .bind(first.to_string())
+    .bind(second.to_string())
+    .bind(channel.to_string())
+    .bind(sender.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    let request = json!({"forward": {
+        "source_channel_id": channel, "source_workspace_id": ws, "source_channel_name": "forged",
+        "items": [{"msg_id":second, "content":"forged", "sender_name":"forged"}, {"msg_id":first}]
+    }});
+    let (text, data) = resolve_forward(&db, reader, &request).await.unwrap();
+    assert_eq!(data["forward"]["items"][0]["content"], "Second");
+    assert_eq!(data["forward"]["items"][0]["sender_id"], sender.to_string());
+    assert_eq!(data["forward"]["source_channel_name"], "general");
+    assert!(!text.contains("forged") && !text.contains("private"));
+    assert!(text.find("Second").unwrap() < text.find("First").unwrap());
+    assert!(resolve_forward(&db, sender, &request).await.is_err());
+    let mut invalid = request.clone();
+    invalid["forward"]["source_workspace_id"] = json!(Uuid::new_v4());
+    assert!(resolve_forward(&db, reader, &invalid).await.is_err());
+    for statement in [
+        "UPDATE messages SET is_secret=true WHERE msg_id=$1",
+        "UPDATE messages SET is_secret=false, is_deleted=true WHERE msg_id=$1",
+        "UPDATE messages SET is_deleted=false, is_partial=true WHERE msg_id=$1",
+        "UPDATE messages SET is_partial=false, content='kill yourself' WHERE msg_id=$1",
+    ] {
+        sqlx::query(statement)
+            .bind(first.to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+        assert!(resolve_forward(&db, reader, &request).await.is_err());
     }
 }

@@ -17,7 +17,7 @@ vi.mock("@/lib/serverConfig", () => ({
 
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: ({ title, description, children }: { title: string; description?: string; children: ReactNode }) => (
-    <div className="rounded-md border border-border-subtle bg-panel p-6 shadow-xl max-w-2xl mx-auto my-8">
+    <div className="rounded-sm border border-border-subtle bg-panel p-6 shadow-xl max-w-2xl mx-auto my-8">
       <div className="mb-4">
         <h2 className="text-comfortable font-semibold text-content-primary">{title}</h2>
         {description && <p className="text-compact text-content-secondary mt-1">{description}</p>}

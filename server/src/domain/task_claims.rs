@@ -323,7 +323,7 @@ pub async fn complete_evaluation(
         Err(message_policy::HumanIntentPolicyError::Retryable(error)) => return Err(error),
     }
     let bot_name = sqlx::query_scalar!(
-        "SELECT COALESCE(NULLIF(display_name,''),username) AS \"name!\" FROM bot_accounts WHERE bot_id=$1",
+        "SELECT COALESCE(NULLIF(display_name,''),username) AS \"name!\" FROM bots WHERE bot_id=$1",
         params.bot_id.to_string(),
     )
     .fetch_one(&mut *tx)

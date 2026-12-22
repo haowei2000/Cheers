@@ -17,6 +17,7 @@ pub mod members;
 pub mod messages;
 pub mod plan;
 pub mod sessions;
+pub mod tags;
 pub mod task_claims;
 pub mod uploads;
 pub mod usage;
@@ -187,10 +188,55 @@ fn resolve_frame(resource: &str, params: &Value) -> Result<(String, Value), (Str
                 "a workspace locator cannot carry the browse root, the bot id, or the \
                  channel a workspace read needs — open it from the workspace browser"
             }
+            locator::Unresolvable::ChannelMismatch => {
+                "the locator targets a different channel than the scoped request channel"
+            }
+            locator::Unresolvable::FederatedInstallationUnsupported => {
+                "federated URIs with an explicit installation cannot be resolved locally"
+            }
+            locator::Unresolvable::UnsupportedCanonicalUri => {
+                "this canonical URI kind has no registered read resource handler"
+            }
         };
         resource_error("UNRESOLVABLE_LOCATOR", detail)
     })?;
     Ok((resolved.to_string(), resolved_params))
+}
+
+async fn handle_annotation_read(
+    db: &PgPool,
+    principal: &Principal,
+    params: &Value,
+) -> ResourceResult {
+    let channel_id = channel_id_or_bad_request(params)?;
+    authorize_channel_read(db, principal, channel_id).await?;
+    let channel = channel_id.to_string();
+    let annotation_id = params
+        .get("annotation_id")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| resource_error("INVALID_PARAMS", "annotation_id is required"))?;
+    let row = sqlx::query!(
+        "SELECT id,channel_id,author_id,target,label,note,revision,created_at,updated_at FROM channel_annotations WHERE channel_id=$1 AND id=$2 AND deleted_at IS NULL",
+        channel,
+        annotation_id,
+    )
+    .fetch_optional(db)
+    .await
+    .map_err(db_err("annotations.read"))?
+    .ok_or_else(|| resource_error("NOT_FOUND", "annotation not found"))?;
+    Ok(json!({
+        "id": row.id,
+        "channel_id": row.channel_id,
+        "author_id": row.author_id,
+        "target": row.target,
+        "label": row.label,
+        "note": row.note,
+        "revision": row.revision,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }))
 }
 
 async fn resolve_resource(db: &PgPool, principal: &Principal, params: &Value) -> ResourceResult {
@@ -258,6 +304,7 @@ pub async fn dispatch(
 
         // ── mesh step 6：新增读操作 ───────────────────────────────────────
         "channel.activity.read" => activity::handle_read(db, &principal, &params).await,
+        "channel.annotations.read" => handle_annotation_read(db, &principal, &params).await,
         "channel.stacks.list" => activity_stacks::handle_list(db, &principal, &params).await,
         "channel.stacks.get" => activity_stacks::handle_get(db, &principal, &params).await,
         "channel.stacks.create" => activity_stacks::handle_create(db, &principal, &params).await,
@@ -270,6 +317,8 @@ pub async fn dispatch(
         "channel.stacks.link_nodes" => {
             activity_stacks::handle_link_nodes(db, &principal, &params).await
         }
+        "channel.stacks.export" => activity_stacks::handle_export(db, &principal, &params).await,
+        "channel.stacks.apply" => activity_stacks::handle_apply(db, &principal, &params).await,
         "channel.task_claims.list" => task_claims::handle_list(db, &principal, &params).await,
         "channel.voice.transcript" | "channel.voice.transcript.by-seq" => {
             voice::handle_transcript(db, &principal, &params).await
@@ -279,6 +328,12 @@ pub async fn dispatch(
         "channel.messages.search" => messages::handle_search(db, &principal, &params).await,
         "fs.ls" => fs::handle_ls(db, &principal, &params).await,
         "fs.read" => fs::handle_read(db, &principal, &params).await,
+        "tags.list" => tags::handle_list(db, &principal, &params).await,
+        "tags.items" => tags::handle_items(db, &principal, &params).await,
+        "tags.by_target" => tags::handle_by_target(db, &principal, &params).await,
+        "tags.create" => tags::handle_create(db, &principal, &params).await,
+        "tags.attach" => tags::handle_attach(db, &principal, &params).await,
+        "tags.detach" => tags::handle_detach(db, &principal, &params).await,
 
         // ── Phase A：promoted session/update artifacts（计划/成本/命令读侧）──
         "channel.plan.read" => plan::handle_read(db, &principal, &params).await,

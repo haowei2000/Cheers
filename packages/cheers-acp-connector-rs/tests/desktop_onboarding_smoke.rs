@@ -110,6 +110,8 @@ impl OwnedConnector {
             .env("TMPDIR", root)
             .env("PATH", "/usr/bin:/bin")
             .env("CHEERS_ACP_HOME", home.join(".cheers/acp-connector"))
+            .env("CHEERS_ACP_DAEMON", "1")
+            .env("CHEERS_ACP_DAEMON_NAME", label)
             .env("CHEERS_ACP_NO_SELF_UPDATE", "1")
             .env("RUST_LOG", "cce_acp_connector=info")
             .stdin(Stdio::null())
@@ -243,6 +245,7 @@ async fn desktop_onboarding_files_work_with_the_actual_connector_binary() {
     .unwrap();
     let mut source: toml_edit::DocumentMut = fixture.config_toml.parse().unwrap();
     let account = &mut source["accounts"][fixture.account_id.as_str()];
+    account["bridge"]["heartbeat_interval_ms"] = toml_edit::value(1000);
     account["bridge"]["control_url"] =
         toml_edit::value(format!("ws://{address}/ws/agent-bridge/control"));
     account["bridge"]["data_url"] =
@@ -302,6 +305,7 @@ async fn desktop_onboarding_files_work_with_the_actual_connector_binary() {
                 bridge_protocol_version: BRIDGE_PROTOCOL_VERSION,
                 stream: Some("control".into()),
                 bot_id: "11111111-1111-4111-8111-111111111111".into(),
+                binding_id: Some("shared-host-binding".into()),
                 host_id: Some("22222222-2222-4222-8222-222222222222".into()),
                 bot_username: fixture.account_id.clone(),
                 bot_display_name: None,
@@ -346,6 +350,7 @@ async fn desktop_onboarding_files_work_with_the_actual_connector_binary() {
                 bridge_protocol_version: BRIDGE_PROTOCOL_VERSION,
                 stream: "data".into(),
                 bot_id: "11111111-1111-4111-8111-111111111111".into(),
+                binding_id: Some("shared-host-binding".into()),
                 host_id: Some("22222222-2222-4222-8222-222222222222".into()),
                 connection_id: Some("data-smoke".into()),
                 session_id: "data-session-smoke".into(),
@@ -391,8 +396,37 @@ async fn desktop_onboarding_files_work_with_the_actual_connector_binary() {
         "actual binary did not finish the local handshake:\n{}",
         connector.logs()
     );
+    // A supplied release sidecar can predate daemon health reporting.
+    if env::var_os("CHEERS_CONNECTOR_SMOKE_BINARY").is_none() {
+        let health = base.join("acp-connector/valid-config/health.json");
+        let wait_state = |state: &'static str| {
+            let path = health.clone();
+            async move {
+                timeout(Duration::from_secs(8), async {
+                    loop {
+                        if let Ok(bytes) = fs::read(&path) {
+                            let snapshot: Value = serde_json::from_slice(&bytes).unwrap();
+                            if snapshot["state"] == state
+                                && snapshot["last_heartbeat_at"].is_string()
+                            {
+                                return snapshot;
+                            }
+                        }
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                })
+                .await
+                .expect("daemon health transition")
+            }
+        };
+        wait_state("connected").await;
+        drop(handshake);
+        let stopped = wait_state("disconnected").await;
+        assert!(stopped["last_disconnect_reason"].is_string());
+    } else {
+        drop(handshake);
+    }
     connector.stop().await;
-    drop(handshake);
     let logs = connector.logs();
     assert!(logs.contains("validated connector config"), "{logs}");
     assert!(logs.contains("Rust BridgeRuntime started"), "{logs}");

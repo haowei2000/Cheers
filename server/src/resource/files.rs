@@ -38,7 +38,7 @@ pub fn s3_handle() -> Option<(&'static Client, &'static str)> {
 }
 
 /// channel.files (Inbox `inbox_list`): the channel's uploaded chat files. Scoped by
-/// `file_records.channel_id` (matching how uploads link + the REST list endpoint).
+/// `files.channel_id` (matching how uploads link + the REST list endpoint).
 ///
 /// Status filter `('uploaded','converted')`: `uploaded` is the live state set by upload_file;
 /// `converted` is the reserved terminal state for the doc→markdown pipeline (the `converted_at`
@@ -56,7 +56,7 @@ pub async fn handle_list(db: &PgPool, principal: &Principal, params: &Value) -> 
 
     let rows = sqlx::query!(
         "SELECT file_id, original_filename, content_type, size_bytes, status, created_at
-         FROM file_records
+         FROM files
          WHERE channel_id = $1 AND status IN ('uploaded', 'converted')
          ORDER BY created_at DESC
          LIMIT $2",
@@ -164,7 +164,7 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
     let row = sqlx::query!(
         "SELECT original_filename, content_type, size_bytes, object_key, storage_bucket,
                 status, summary_3lines
-         FROM file_records
+         FROM files
          WHERE file_id = $1 AND channel_id = $2
            AND status IN ('uploaded', 'converted')
            AND (expires_at IS NULL OR expires_at > NOW())",
@@ -344,7 +344,7 @@ pub(super) struct DeliveredFile<'a> {
 }
 
 /// Bot deliveries do not expire; human deliveries retain their 7-day TTL. The artifact comes from
-/// the `file_records` trigger, so it commits with this row.
+/// the `files` trigger, so it commits with this row.
 pub(super) async fn record_delivered_file(
     tx: &mut sqlx::PgConnection,
     principal: &Principal,
@@ -363,7 +363,7 @@ pub(super) async fn record_delivered_file(
     let expires_at = (principal.principal_type == super::PrincipalType::User)
         .then(|| chrono::Utc::now() + chrono::Duration::days(7));
     sqlx::query!(
-        "INSERT INTO file_records
+        "INSERT INTO files
             (file_id, channel_id, workspace_id, uploader_id, original_path, object_key,
              storage_bucket, original_filename, content_type, size_bytes, status,
              uploaded_at, expires_at)
@@ -401,7 +401,7 @@ pub(super) async fn record_delivered_file(
 /// Attachment provider write behind `channel.artifacts.deliver` (`artifact_deliver`) and its
 /// legacy alias `channel.files.create` (`inbox_deliver`). Mirrors `api::files::upload_file`:
 /// decode the inline base64, `put_object` to S3 (via the `init_s3` handle), and INSERT a
-/// `file_records` row as `status='uploaded'` with a 7-day TTL, so the delivered file behaves
+/// `files` row as `status='uploaded'` with a 7-day TTL, so the delivered file behaves
 /// exactly like a human upload. Both verbs share one idempotency scope, so a retry through
 /// either name replays the same delivery.
 pub async fn handle_create(db: &PgPool, principal: &Principal, params: &Value) -> ResourceResult {

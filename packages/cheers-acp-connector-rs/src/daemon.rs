@@ -60,11 +60,30 @@ pub struct DaemonMetadata {
     pub stderr_log_path: PathBuf,
 }
 
+/// Lightweight connection health snapshot persisted beside `daemon.json` so
+/// `status` and desktop supervisors can surface disconnect causes without
+/// scraping logs or introducing a second writable database.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DaemonHealthSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_heartbeat_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_disconnect_reason: Option<String>,
+    #[serde(default)]
+    pub reconnect_attempts: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DaemonStatus {
     pub name: String,
     pub running: bool,
     pub metadata: Option<DaemonMetadata>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub health: Option<DaemonHealthSnapshot>,
     #[serde(skip)]
     pub paths: DaemonPaths,
 }
@@ -116,12 +135,129 @@ pub async fn daemon_status(name: &str, home_dir: Option<&Path>) -> anyhow::Resul
         .as_ref()
         .map(daemon_process_is_running)
         .unwrap_or(false);
+    let health = read_health_snapshot(&paths).await;
     Ok(DaemonStatus {
         name,
         running,
         metadata,
+        health,
         paths,
     })
+}
+
+pub fn health_snapshot_path(paths: &DaemonPaths) -> PathBuf {
+    paths.service_dir.join("health.json")
+}
+
+async fn read_health_snapshot(paths: &DaemonPaths) -> Option<DaemonHealthSnapshot> {
+    let text = tokio::fs::read_to_string(health_snapshot_path(paths))
+        .await
+        .ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// Atomically write the connector's connection-health snapshot. Best-effort by
+/// design: status reporting must never crash or block the bridge loop.
+pub async fn write_health_snapshot(
+    paths: &DaemonPaths,
+    snapshot: &DaemonHealthSnapshot,
+) -> anyhow::Result<()> {
+    let path = health_snapshot_path(paths);
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_vec_pretty(snapshot)?;
+    tokio::fs::write(&tmp, body).await?;
+    tokio::fs::rename(&tmp, &path).await?;
+    Ok(())
+}
+
+/// A single writer serializes updates from all accounts. A slow disk never
+/// stalls the socket loops. Foreground runs without a daemon have no writer.
+#[derive(Clone, Default)]
+pub(crate) struct HealthReporter(Option<tokio::sync::mpsc::UnboundedSender<HealthEvent>>);
+
+pub(crate) enum HealthEvent {
+    Connected,
+    Heartbeat,
+    Restarting,
+    Disconnected(&'static str),
+}
+
+impl HealthReporter {
+    pub(crate) fn report(&self, event: HealthEvent) {
+        if let Some(tx) = &self.0 {
+            let _ = tx.send(event);
+        }
+    }
+
+    pub(crate) fn start(accounts: usize) -> (Self, Option<tokio::task::JoinHandle<()>>) {
+        let paths = env::var("CHEERS_ACP_DAEMON_NAME")
+            .ok()
+            .filter(|_| env::var("CHEERS_ACP_DAEMON").as_deref() == Ok("1"))
+            .and_then(|name| resolve_daemon_paths(&name, None).ok());
+        match paths {
+            Some(paths) => {
+                let (reporter, writer) = Self::spawn(paths, accounts);
+                (reporter, Some(writer))
+            }
+            None => (Self::default(), None),
+        }
+    }
+
+    fn spawn(paths: DaemonPaths, accounts: usize) -> (Self, tokio::task::JoinHandle<()>) {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let writer = tokio::spawn(async move {
+            let mut connected = 0usize;
+            let mut snapshot = DaemonHealthSnapshot {
+                state: Some("connecting".into()),
+                ..Default::default()
+            };
+            loop {
+                snapshot.updated_at = Some(Utc::now().to_rfc3339());
+                if let Err(error) = write_health_snapshot(&paths, &snapshot).await {
+                    tracing::warn!(%error, "could not write daemon health");
+                }
+                if snapshot.state.as_deref() == Some("disconnected") {
+                    break;
+                }
+                match rx.recv().await {
+                    Some(HealthEvent::Connected) => {
+                        connected += 1;
+                        if connected == accounts {
+                            snapshot.state = Some("connected".into());
+                        }
+                    }
+                    Some(HealthEvent::Heartbeat) => {
+                        snapshot.last_heartbeat_at = Some(Utc::now().to_rfc3339());
+                    }
+                    Some(HealthEvent::Restarting) => {
+                        connected = connected.saturating_sub(1);
+                        snapshot.state = Some("reconnecting".into());
+                        snapshot.reconnect_attempts += 1;
+                        snapshot.last_disconnect_reason = Some("agent restart".into());
+                    }
+                    Some(HealthEvent::Disconnected(reason)) => {
+                        snapshot.state = Some("disconnected".into());
+                        snapshot.last_disconnect_reason = Some(reason.into());
+                    }
+                    None => break,
+                }
+            }
+        });
+        (Self(Some(tx)), writer)
+    }
+}
+
+async fn record_stopped(paths: &DaemonPaths) {
+    let mut snapshot = read_health_snapshot(paths).await.unwrap_or_default();
+    if snapshot.state.as_deref() != Some("disconnected") {
+        snapshot.state = Some("disconnected".into());
+        snapshot.last_disconnect_reason = Some("daemon stopped".into());
+        snapshot.updated_at = Some(Utc::now().to_rfc3339());
+        let _ = write_health_snapshot(paths, &snapshot).await;
+    }
 }
 
 /// Discover daemon service directories and validate their process identities with
@@ -193,6 +329,7 @@ pub async fn start_daemon(options: StartDaemonOptions) -> anyhow::Result<DaemonM
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
         .env("CHEERS_ACP_DAEMON", "1")
+        .env("CHEERS_ACP_HOME", &paths.home_dir)
         .env("CHEERS_ACP_DAEMON_NAME", &name);
     set_process_group(&mut command);
     let child = command.spawn().context("failed to start daemon process")?;
@@ -245,6 +382,7 @@ pub async fn stop_daemon(
         return Ok(before);
     };
     if !before.running {
+        record_stopped(&paths).await;
         remove_metadata(&paths).await?;
         return daemon_status(&name, home_dir).await;
     }
@@ -253,6 +391,7 @@ pub async fn stop_daemon(
     let deadline = Instant::now() + timeout.unwrap_or_else(|| Duration::from_secs(10));
     while Instant::now() < deadline {
         if !daemon_process_is_running(&metadata) {
+            record_stopped(&paths).await;
             remove_metadata(&paths).await?;
             return daemon_status(&name, home_dir).await;
         }
@@ -261,6 +400,7 @@ pub async fn stop_daemon(
 
     signal_daemon_process(&metadata, libc::SIGKILL);
     sleep(Duration::from_millis(500)).await;
+    record_stopped(&paths).await;
     remove_metadata(&paths).await?;
     daemon_status(&name, home_dir).await
 }
@@ -571,6 +711,34 @@ fn signal_daemon_process(metadata: &DaemonMetadata, signal: i32) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn health_writer_retains_heartbeat_and_disconnect_cause_across_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = resolve_daemon_paths("test", Some(dir.path())).unwrap();
+        let (health, writer) = HealthReporter::spawn(paths.clone(), 2);
+        health.report(HealthEvent::Connected);
+        health.report(HealthEvent::Connected);
+        health.report(HealthEvent::Heartbeat);
+        health.report(HealthEvent::Restarting);
+        health.report(HealthEvent::Connected);
+        health.report(HealthEvent::Disconnected("control stream closed"));
+        writer.await.unwrap();
+        record_stopped(&paths).await;
+        let snapshot = daemon_status("test", Some(dir.path()))
+            .await
+            .unwrap()
+            .health
+            .unwrap();
+        assert_eq!(snapshot.state.as_deref(), Some("disconnected"));
+        assert_eq!(snapshot.reconnect_attempts, 1);
+        assert!(snapshot.last_heartbeat_at.is_some());
+        assert!(snapshot.updated_at.is_some());
+        assert_eq!(
+            snapshot.last_disconnect_reason.as_deref(),
+            Some("control stream closed")
+        );
+    }
 
     #[test]
     fn safe_name_removes_unsafe_segments() {

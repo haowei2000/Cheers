@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_session_bindings\n         SET detached_at = COALESCE(detached_at, $1)\n         WHERE session_id = $2 AND detached_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "225ac6ea68f14cd7e0027e6544a6200a50f3e4cb62732687672aef61b40d7bc7"
+}

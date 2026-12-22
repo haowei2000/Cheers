@@ -43,7 +43,7 @@ export function CommandPalette({ commands, activeIndex, onSelect, grouped }: Pro
               {c.botLabel}
             </div>
           )}
-          <UiButton content="iconText" controlWidth="fill" variant="plain" role="option"
+          <UiButton content="iconText" controlWidth="fill" variant="ghost" role="option"
             aria-selected={i === activeIndex}
             onMouseDown={(e) => {
               e.preventDefault();

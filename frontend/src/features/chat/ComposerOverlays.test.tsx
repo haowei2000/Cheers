@@ -20,4 +20,23 @@ describe("ComposerMentionPicker", () => {
     expect(markup).toContain('src="https://example.test/alice.png"');
     expect(markup).toContain('alt="Alice"');
   });
+
+  it("omits the leading @ for group mention descriptions", () => {
+    const markup = renderToStaticMarkup(
+      <ComposerMentionPicker
+        candidates={[{
+          id: "all",
+          type: "group",
+          label: "all",
+          sublabel: "Everyone in the channel",
+        }]}
+        activeIndex={0}
+        onSelect={vi.fn()}
+      />,
+    );
+
+    expect(markup).toContain("Everyone in the channel");
+    expect(markup).not.toContain("@Everyone in the channel");
+    expect(markup).toContain('data-mention-active="true"');
+  });
 });

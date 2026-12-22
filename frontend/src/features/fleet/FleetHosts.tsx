@@ -1,14 +1,25 @@
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { SectionHead } from "@/components/ui/field";
 import { HelpLabel } from "@/components/ui/help-text";
 import { Laptop, Plus } from "@/components/icons/actions/action-icons";
 
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ItemList } from "@/components/ui/item";
+import { ItemList, OperationsItem } from "@/components/ui/item";
+import { listMyHosts, rebindHostBot, type Host, type HostStatus } from "@/api/hosts";
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { Tag as TagIcon } from "@/components/icons/actions/action-icons";
+
+function hostTone(status: HostStatus): BadgeTone {
+  if (status === "active") return "success";
+  if (status === "pending") return "warning";
+  return "neutral";
+}
 
 export function FleetHosts({
   items,
@@ -19,8 +30,111 @@ export function FleetHosts({
   refresh: () => Promise<void>;
   onAddHost: () => void;
 }) {
+  const [myHosts, setMyHosts] = useState<Host[]>([]);
+  const [rebindingKey, setRebindingKey] = useState<string | null>(null);
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    listMyHosts()
+      .then((rows) => {
+        if (active) setMyHosts(rows);
+      })
+      .catch(() => {
+        // Keep the existing bot-scoped host list usable if /me/hosts fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [items]);
+
+  async function handleActivateBinding(hostId: string, botId: string) {
+    const key = `${hostId}:${botId}`;
+    setRebindingKey(key);
+    try {
+      await rebindHostBot(hostId, { bot_id: botId });
+      await refresh();
+    } finally {
+      setRebindingKey(null);
+    }
+  }
+
   return (
     <div className="space-y-7">
+      {myHosts.length > 0 && (
+        <div className="space-y-3">
+          <SectionHead>
+            <HelpLabel help={<>Devices you own (<code>cheers:host/&lt;id&gt;</code>) and the bots currently bound to each machine.</>}>
+              My hosts
+            </HelpLabel>
+          </SectionHead>
+          <ItemList presentationLevel="max" controlSize="regular">
+            {myHosts.map((host) => {
+              const activeBindings = host.bindings.filter((b) => b.status === "active").length;
+              const rootsCount = Array.isArray(host.allowed_roots) ? host.allowed_roots.length : 0;
+              const rootsLabel =
+                rootsCount > 0 ? `${rootsCount} root${rootsCount === 1 ? "" : "s"}` : "roots pending";
+              return (
+                <OperationsItem
+                  key={host.host_id}
+                  leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
+                  title={host.device_name}
+                  subtitle={`${host.uri} · ${rootsLabel} · ${host.bindings.length} bound (${activeBindings} active)`}
+                  metadata={
+                    <div className="flex items-center gap-2">
+                      <Badge tone={hostTone(host.status)} indicator>
+                        {host.status}
+                      </Badge>
+                      <Button
+                        action="add"
+                        content="icon"
+                        variant="ghost"
+                        controlSize="compact"
+                        label="Manage tags"
+                        onClick={() => setTagTargetUri(host.uri)}
+                      >
+                        <TagIcon aria-hidden="true" />
+                      </Button>
+                    </div>
+                  }
+                  preview={
+                    host.bindings.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {host.bindings.map((binding) => {
+                          const label = binding.display_name || binding.username;
+                          const isBusy = rebindingKey === `${host.host_id}:${binding.bot_id}`;
+                          if (binding.status === "standby" && host.status === "active") {
+                            return (
+                              <Button
+                                key={binding.binding_id}
+                                action="activate"
+                                variant="secondary"
+                                controlSize="compact"
+                                disabled={isBusy}
+                                label={isBusy ? `Activating ${label}...` : `Use ${label}`}
+                                onClick={() => void handleActivateBinding(host.host_id, binding.bot_id)}
+                              />
+                            );
+                          }
+                          return (
+                            <Badge
+                              key={binding.binding_id}
+                              tone={binding.status === "active" ? "success" : "neutral"}
+                              indicator
+                            >
+                              {label} · {binding.status}
+                            </Badge>
+                          );
+                        })}
+                      </div>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </ItemList>
+        </div>
+      )}
       {items.length === 0 ? (
         <EmptyState
           icon={Laptop}
@@ -38,6 +152,13 @@ export function FleetHosts({
           <SectionHead><HelpLabel help={<>Local connector processes, logs, workspaces, and runtime health.</>}>This Mac</HelpLabel></SectionHead>
           <ConnectorManager />
         </div>
+      )}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag host"
+          onClose={() => setTagTargetUri(null)}
+        />
       )}
     </div>
   );

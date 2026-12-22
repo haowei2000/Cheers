@@ -93,7 +93,7 @@ impl Fixture {
         .execute(db)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(bot.to_string()).bind(format!("claim-bot-{bot}")).bind(user.to_string())
             .bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
         for (member, kind) in [(user, "user"), (bot, "bot")] {
@@ -214,7 +214,7 @@ impl Fixture {
         .bind(self.claim.to_string()).fetch_one(db).await.unwrap()
     }
     async fn session_status(&self, db: &PgPool) -> String {
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(self.session.session_id.to_string())
             .fetch_one(db)
             .await
@@ -226,7 +226,7 @@ async fn approval_rollback(db: &PgPool, deferred: bool) {
     let fixture = Fixture::seed(db).await;
     let before = fixture.claim_state(db).await;
     let session_before: Value =
-        sqlx::query_scalar("SELECT to_jsonb(s) FROM cheers_sessions s WHERE session_id=$1")
+        sqlx::query_scalar("SELECT to_jsonb(s) FROM agent_sessions s WHERE session_id=$1")
             .bind(fixture.session.session_id.to_string())
             .fetch_one(db)
             .await
@@ -263,7 +263,7 @@ async fn approval_rollback(db: &PgPool, deferred: bool) {
         "no private trigger, partial, run or channel sequence may escape rollback"
     );
     let session_after: Value =
-        sqlx::query_scalar("SELECT to_jsonb(s) FROM cheers_sessions s WHERE session_id=$1")
+        sqlx::query_scalar("SELECT to_jsonb(s) FROM agent_sessions s WHERE session_id=$1")
             .bind(fixture.session.session_id.to_string())
             .fetch_one(db)
             .await
@@ -454,6 +454,7 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
             session_id: Some(fixture.session.session_id),
             context_bundle: None,
             msg_id: None,
+            content_data: None,
         },
     )
     .await
@@ -501,7 +502,7 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
     );
     assert_eq!(fixture.claim_state(&db).await["status"], "completed");
     let foreign_status: String =
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(foreign.session_id.to_string())
             .fetch_one(&db)
             .await

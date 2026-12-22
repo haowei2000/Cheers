@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE hosts\n             SET mcp_header_refresh = $2, mcp_header_refresh_agent = $3,\n                 mcp_header_refresh_at = NOW(), updated_at = NOW()\n             WHERE host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b3fc2b882cbbddd766020ffb530979c6be020175f7467003719ef00b645972a9"
+}

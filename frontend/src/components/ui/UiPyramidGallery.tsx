@@ -1,18 +1,23 @@
 import { useState, type ReactNode } from "react";
 import {
+  ArrowRight,
   Bell,
   Check,
+  FileText,
   Inbox,
   KeyRound,
   Layers,
   LayoutGrid,
   Plus,
+  Reply,
   Settings,
   ShieldCheck,
   Sparkles,
+  TextQuote,
   Users,
 } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
+import { ActionTargetChip } from "./action-target-chip";
 import { Avatar } from "./avatar";
 import { Badge } from "./badge";
 import { Banner } from "./banner";
@@ -38,10 +43,12 @@ import { FloatingPanel } from "./floating-panel";
 import { HelpLabel } from "./help-text";
 import { IconButton } from "./icon-button";
 import { InlineEditActions } from "./inline-edit-actions";
+import { InlineEditableText } from "./inline-editable-text";
 import { InlineReference } from "./inline-reference";
 import { Input } from "./input";
 import { EntityItem, ItemList, NavigationItem } from "./item";
 import { MetricCard } from "./metric-card";
+import { CorrespondenceQuote } from "./correspondence-quote";
 import { PageLayout, PageSubTabs } from "./page-layout";
 import { PresenceDot } from "./presence-dot";
 import { ProgressBar } from "./progress-bar";
@@ -279,10 +286,9 @@ export function UiPyramidGallery() {
                 <div className="flex flex-wrap items-center gap-3">
                   <Button action="save" variant="primary" content="text">Primary</Button>
                   <Button action="cancel" variant="secondary" content="text">Secondary</Button>
-                  <Button action="create" variant="emphasis" content="text">Emphasis</Button>
-                  <Button action="delete" variant="danger" content="text">Danger</Button>
                   <Button action="refresh" variant="ghost" content="text">Ghost</Button>
-                  <Button action="dismiss" variant="plain" content="text">Plain</Button>
+                  <Button action="delete" variant="danger" content="text">Danger</Button>
+                  <Button action="delete" variant="destructive" content="text">Destructive</Button>
                   <Button action="save" variant="secondary" content="text" disabled>Disabled</Button>
                   <Button action="save" variant="primary" content="text" loading>Loading</Button>
                 </div>
@@ -290,7 +296,7 @@ export function UiPyramidGallery() {
                   Button Content Modes (iconText · 128px / icon · square)
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button action="create" variant="emphasis" content="iconText" label="Create item">
+                  <Button action="create" variant="primary" content="iconText" label="Create item">
                     <Plus aria-hidden="true" />
                   </Button>
                   <Button action="add" variant="secondary" content="iconText" label="Add entry">
@@ -385,6 +391,47 @@ export function UiPyramidGallery() {
                         onClick={() => setComponentTab("members")}
                       />
                     </ItemList>
+                  </div>
+                </div>
+                <div className="rounded-sm bg-panel p-4 space-y-2">
+                  <p className="text-compact font-medium text-content-secondary">
+                    ActionTargetChip (Action Icon + Target Text / Icon / Avatar)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ActionTargetChip
+                      icon={Reply}
+                      actionLabel="Replying to System Administrator"
+                      targetLeading={<Avatar name="System Administrator" id="u-admin" size="small" />}
+                      tone="neutral"
+                      onRemove={() => {}}
+                      removeLabel="Cancel reply"
+                    >
+                      System Administrator
+                    </ActionTargetChip>
+                    <ActionTargetChip
+                      icon={ArrowRight}
+                      actionLabel="Delegate to Ada"
+                      targetLeading={<Avatar name="Ada" id="bot-ada" size="small" />}
+                      tone="mention"
+                      onClick={() => {}}
+                    >
+                      Ada
+                    </ActionTargetChip>
+                    <ActionTargetChip
+                      icon={FileText}
+                      actionLabel="Attach plan.md"
+                      tone="info"
+                      onClick={() => {}}
+                    >
+                      plan.md
+                    </ActionTargetChip>
+                    <ActionTargetChip
+                      icon={TextQuote}
+                      actionLabel="Quoted text"
+                      tone="success"
+                    >
+                      Quoted excerpt
+                    </ActionTargetChip>
                   </div>
                 </div>
                 <div className="grid gap-6 md:grid-cols-2">
@@ -512,6 +559,35 @@ export function UiPyramidGallery() {
                   <MetricCard label="Layers" value="7" tone="accent" />
                   <MetricCard label="Visual Debt" value="0" tone="success" />
                   <MetricCard label="Alerts" value="1" tone="warning" />
+                </div>
+                <CorrespondenceQuote
+                  sourceLabel="#editorial"
+                  onJumpSource={() => {}}
+                  onJumpItem={() => {}}
+                  items={[
+                    {
+                      id: "q1",
+                      senderName: "Alice Lin",
+                      excerpt: "Keep resting surfaces borderless and reserve reading serif for correspondence.",
+                      timestamp: "10:42 AM",
+                    },
+                    {
+                      id: "q2",
+                      senderName: "Design Bot",
+                      excerpt: "Click the quote block to inspect the full thread without bottom button clutter.",
+                      timestamp: "10:44 AM",
+                    },
+                  ]}
+                />
+                <div className="rounded-sm bg-panel p-4 space-y-2">
+                  <p className="font-utility text-compact text-content-muted">
+                    InlineEditableText (hover &amp; click to edit · Esc to cancel · ⌘/Ctrl+Enter to save)
+                  </p>
+                  <InlineEditableText
+                    value="Keep metadata visually distinct with avatars and file icons."
+                    label="sample note"
+                    onSave={() => {}}
+                  />
                 </div>
                 <div className="flex flex-col gap-6 rounded-sm bg-panel p-4 sm:flex-row">
                   <SectionNav
@@ -680,7 +756,7 @@ export function UiPyramidGallery() {
                 <EntityItem title="LoginPage / RegisterPage" subtitle="/login, /register · PublicPageShell" />
                 <EntityItem title="SettingsPage" subtitle="/settings/* · PageLayout + SectionNav + SettingsSection" />
                 <EntityItem title="FriendsPage / FleetPage" subtitle="/friends/*, /fleet/* · PageLayout + CollectionManager" />
-                <EntityItem title="ActivityPage / PermissionsPage" subtitle="/activity, /permissions · PageLayout + DataTable" />
+                <EntityItem title="NotificationsPage / PermissionsPage" subtitle="/activity, /permissions · PageLayout + DataTable" />
               </ItemList>
             </LayerBlock>
           )}

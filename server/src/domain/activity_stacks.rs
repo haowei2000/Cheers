@@ -162,6 +162,7 @@ const VALID_NODE_KINDS: &[&str] = &[
     "discussion",
     "session",
     "note",
+    "stack",
 ];
 const VALID_ATTRIBUTION_SOURCES: &[&str] = &["manual", "ai_tool", "auto"];
 const MAX_SNAPSHOT_STACKS: i64 = 200;
@@ -350,6 +351,23 @@ pub async fn list_snapshot(
     db: &PgPool,
     channel_id: &str,
 ) -> Result<ChannelStacksSnapshot, AppError> {
+    list_snapshot_with_limit(db, channel_id, MAX_SNAPSHOT_STACKS).await
+}
+
+/// Full channel graph snapshot (without the 200-row UI cap) for declarative DSL
+/// export and idempotent apply so older stacks are never omitted or duplicated.
+pub async fn list_full_graph(
+    db: &PgPool,
+    channel_id: &str,
+) -> Result<ChannelStacksSnapshot, AppError> {
+    list_snapshot_with_limit(db, channel_id, i64::MAX).await
+}
+
+async fn list_snapshot_with_limit(
+    db: &PgPool,
+    channel_id: &str,
+    limit: i64,
+) -> Result<ChannelStacksSnapshot, AppError> {
     let types = list_types(db, channel_id).await?;
     let stacks = sqlx::query_as!(
         StackRow,
@@ -359,7 +377,7 @@ pub async fn list_snapshot(
          ORDER BY updated_at DESC, created_at DESC \
          LIMIT $2",
         channel_id,
-        MAX_SNAPSHOT_STACKS
+        limit
     )
     .fetch_all(db)
     .await?;

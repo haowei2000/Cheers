@@ -348,7 +348,7 @@ async fn resolve_bot_session(
 /// `connector_config::dedup_mode_config_options`).
 async fn advertised_config_options(state: &AppState, bot_id: Uuid) -> Vec<Value> {
     let snapshot = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(&state.db)
@@ -375,7 +375,7 @@ async fn persist_session_override(
     patch: Value,
 ) -> Result<cheers_bridge_protocol::SessionConfigOverrides, AppError> {
     let value = sqlx::query_scalar!(
-        "UPDATE cheers_sessions
+        "UPDATE agent_sessions
          SET metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{session_config}',
              COALESCE(metadata->'session_config', '{}'::jsonb) || $2::jsonb ||
              jsonb_build_object(
@@ -593,26 +593,28 @@ pub async fn session_controls(
 }
 
 async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
-    sqlx::query!(
+    sqlx::query_scalar!(
         "SELECT COALESCE(
-                    (SELECT NULLIF(TRIM(i.agent_type), '')
-                     FROM connector_hosts i
-                     WHERE i.bot_id = b.bot_id AND i.status = 'active'
-                       AND i.revoked_at IS NULL
-                     ORDER BY i.updated_at DESC
+                    (SELECT NULLIF(TRIM(bhb.agent_type), '')
+                     FROM bot_host_bindings bhb
+                     JOIN hosts uh ON uh.host_id = bhb.host_id
+                     WHERE bhb.bot_id = b.bot_id
+                       AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                       AND uh.status = 'active' AND uh.revoked_at IS NULL
+                     ORDER BY bhb.updated_at DESC
                      LIMIT 1),
                     NULLIF(TRIM(b.bridge_provider), ''),
                     'generic'
                 ) AS agent_type
-         FROM bot_accounts b
+         FROM bots b
          WHERE b.bot_id = $1",
-        bot_id.to_string(),
+        bot_id.to_string()
     )
     .fetch_optional(&state.db)
     .await
     .ok()
     .flatten()
-    .and_then(|r| r.agent_type.clone())
+    .flatten()
     .filter(|s| !s.trim().is_empty())
     .unwrap_or_else(|| "generic".to_string())
 }

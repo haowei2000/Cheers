@@ -30,11 +30,28 @@ export interface NotificationItem {
   requested_cwd?: string | null;
   requested_additional_dirs?: string[];
   message?: string | null;
+  read_at?: string | null;
 }
 
 /** The caller's pending invitations (workspace + channel), newest first. */
 export async function listNotifications(): Promise<NotificationItem[]> {
   return apiJson<NotificationItem[]>("/notifications");
+}
+
+/** Mark one notification read in the `notifications` index table. */
+export async function markNotificationRead(
+  notificationId: string,
+): Promise<void> {
+  await apiJson(`/notifications/${encodeURIComponent(notificationId)}/read`, {
+    method: "POST",
+  });
+}
+
+/** Mark all unread notifications read for the current user. */
+export async function markAllNotificationsRead(): Promise<{ updated: number }> {
+  return apiJson<{ updated: number }>("/notifications/read-all", {
+    method: "POST",
+  });
 }
 
 /** Accept an invite of either kind, dispatching to the matching endpoint. */

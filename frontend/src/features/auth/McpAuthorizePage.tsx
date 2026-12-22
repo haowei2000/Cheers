@@ -13,6 +13,7 @@ interface ConsentPreview {
   scopes: string[];
   hosts: Array<{
     host_id: string;
+    binding_id: string;
     device_name: string;
     bot_id: string;
     bot_name: string;
@@ -36,7 +37,7 @@ export function selectConsentTarget(hosts: ConsentPreview["hosts"], requestedCha
     ? hosts.find((host) => host.channels.some((channel) => channel.channel_id === requestedChannel))
     : hosts.find((host) => host.channels.length > 0);
   return {
-    hostId: host?.host_id ?? "",
+    bindingId: host?.binding_id ?? "",
     channelId: requestedChannel ? (host ? requestedChannel : "") : host?.channels[0]?.channel_id ?? "",
   };
 }
@@ -45,7 +46,7 @@ export default function McpAuthorizePage() {
   const query = window.location.search;
   const request = useMemo(() => Object.fromEntries(new URLSearchParams(query)), [query]);
   const [preview, setPreview] = useState<ConsentPreview | null>(null);
-  const [hostId, setHostId] = useState("");
+  const [bindingId, setBindingId] = useState("");
   const [channelId, setChannelId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,7 @@ export default function McpAuthorizePage() {
       .then((value) => {
         setPreview(value);
         const target = selectConsentTarget(value.hosts, request.cheers_channel);
-        setHostId(target.hostId);
+        setBindingId(target.bindingId);
         setChannelId(target.channelId);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : "Authorization request is invalid"));
@@ -70,7 +71,8 @@ export default function McpAuthorizePage() {
         body: JSON.stringify({
           ...request,
           cheers_channel: channelId || undefined,
-          host_id: hostId,
+          host_id: preview?.hosts.find((host) => host.binding_id === bindingId)?.host_id ?? "",
+          binding_id: bindingId,
           approved,
         }),
       });
@@ -103,18 +105,18 @@ export default function McpAuthorizePage() {
             <Field label="Act as" htmlFor="authorize-host">
               <Select
                 id="authorize-host"
-                value={hostId}
+                value={bindingId}
                 onChange={(event) => {
-                  const nextHost = preview.hosts.find((host) => host.host_id === event.target.value);
-                  setHostId(event.target.value);
+                  const nextHost = preview.hosts.find((host) => host.binding_id === event.target.value);
+                  setBindingId(event.target.value);
                   setChannelId(request.cheers_channel
                     ? nextHost?.channels.find((channel) => channel.channel_id === request.cheers_channel)?.channel_id ?? ""
                     : nextHost?.channels[0]?.channel_id ?? "");
                 }}
               >
-                {!hostId && <option value="">Choose an Agent host</option>}
+                {!bindingId && <option value="">Choose an Agent host</option>}
                 {preview.hosts.map((host) => (
-                  <option key={host.host_id} value={host.host_id}>
+                  <option key={host.binding_id} value={host.binding_id}>
                     {host.bot_name} · {host.device_name}
                   </option>
                 ))}
@@ -128,7 +130,7 @@ export default function McpAuthorizePage() {
                 disabled={!!request.cheers_channel}
               >
                 {!channelId && <option value="">No matching channel</option>}
-                {(preview.hosts.find((host) => host.host_id === hostId)?.channels ?? [])
+                {(preview.hosts.find((host) => host.binding_id === bindingId)?.channels ?? [])
                   .map((channel) => (
                     <option key={channel.channel_id} value={channel.channel_id}>
                       {channel.name}
@@ -149,7 +151,7 @@ export default function McpAuthorizePage() {
             </div>
             <div className="flex justify-end gap-2">
               <Button action="cancel" variant="secondary" disabled={busy} onClick={() => void finish(false)} />
-              <Button action="approve" disabled={busy || !hostId || !channelId} loading={busy} onClick={() => void finish(true)} />
+              <Button action="approve" disabled={busy || !bindingId || !channelId} loading={busy} onClick={() => void finish(true)} />
             </div>
           </>
         )}

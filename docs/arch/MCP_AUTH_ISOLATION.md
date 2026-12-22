@@ -77,6 +77,22 @@ Code anchors:
 
 ## 3. Credential delivery
 
+### Selecting a bot on a shared host
+
+A host credential identifies the device. Each bot on that device has a
+distinct `binding_id`. Pairing returns the ID and includes it in both bridge
+URLs as `?binding_id=…`. Clients authenticating in the first WebSocket frame
+can also send `binding_id` alongside the token. If both selectors are present,
+they must agree. Both hello frames identify the same host, binding and bot.
+The connector uses the selected binding in its OAuth `client_credentials`
+request. Older clients may omit the selector only on a host with a single
+active binding.
+
+Browser consent selects a binding and a channel. The authorization code,
+refresh-token family and access token retain that binding. A revoked or
+disabled binding cannot switch to a different bot on the host. The gateway
+tracks credential delivery and renewal for each binding independently.
+
 ### 3.1 Why the connector mints the token
 
 The MCP specification's machine-to-machine path is the OAuth

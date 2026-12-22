@@ -1,5 +1,5 @@
 //! `bot.status.write` — an agent updates ITS OWN member card: `status_text` /
-//! `status_emoji`, plus optionally its `info` line (`bot_accounts.description`,
+//! `status_emoji`, plus optionally its `info` line (`bots.description`,
 //! the field `list_members` exposes as `info`).
 //!
 //! This is the write path behind the cheers-mcp-server `set_status` tool. The

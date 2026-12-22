@@ -192,7 +192,7 @@ async fn load_attachments(
     // budget on bytes the connector would degrade to a summary line anyway.
     let bot_accepts_audio = sqlx::query_scalar!(
         "SELECT (binding_config->'connector_control'->'capabilities'->>'audio')::boolean
-         FROM bot_accounts WHERE bot_id = $1",
+         FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)
@@ -204,7 +204,7 @@ async fn load_attachments(
         r#"SELECT file_id, original_filename, content_type, size_bytes, object_key,
                 storage_bucket, status, md_path,
                 COALESCE(expires_at < NOW(), FALSE) AS "expired!"
-         FROM file_records
+         FROM files
          WHERE file_id = ANY($1)"#,
         file_ids,
     )
@@ -402,7 +402,7 @@ async fn load_session_settings(
     provider_session_key: &str,
 ) -> Result<SessionSettings, crate::errors::AppError> {
     let metadata = sqlx::query_scalar!(
-        "SELECT metadata FROM cheers_sessions WHERE provider_session_key = $1 LIMIT 1",
+        "SELECT metadata FROM agent_sessions WHERE provider_session_key = $1 LIMIT 1",
         provider_session_key,
     )
     .fetch_optional(db)

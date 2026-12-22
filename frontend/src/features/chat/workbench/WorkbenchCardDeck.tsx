@@ -362,7 +362,7 @@ export function WorkbenchCardDeck({
               className={cn(
                 "group relative flex flex-col rounded-sm bg-canvas transition-[transform,opacity] duration-200 motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-content-strong/50",
                 isMaximized
-                  ? "h-full w-full min-h-0 max-h-none rounded-none ring-0 shadow-none"
+                  ? "h-full w-full min-h-0 max-h-none ring-0 shadow-none"
                   : "h-full min-h-0",
                 isSelected && !isMaximized
                   ? "shadow-md elevation-raised"

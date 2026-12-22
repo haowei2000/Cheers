@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(bhb.revoked_at, h.revoked_at)\n         FROM hosts h\n         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n         WHERE h.host_id = $1 AND bhb.bot_id = $2\n         FOR UPDATE OF h, bhb",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "coalesce",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "5cc34c17dd1b6cb11eaf63e0bc24041202f7a3dc63ab84a1c5250d3bacf80dd5"
+}

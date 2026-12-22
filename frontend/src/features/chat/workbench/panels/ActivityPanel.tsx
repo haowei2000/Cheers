@@ -21,10 +21,10 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Avatar } from "@/components/ui/avatar";
 import { Button as UiButton } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { FloatingPanelActionPortal, type FloatingPanelAction } from "@/components/ui/floating-panel";
+import { FloatingPanel, FloatingPanelActionPortal, type FloatingPanelAction } from "@/components/ui/floating-panel";
 import { SearchInput } from "@/components/ui/search-input";
 import { PanelShell, usePanelTickRefetch } from "@/features/chat/panels/definePanel";
-import { registerPanel, type PanelContext } from "@/features/chat/panels/registry";
+import type { PanelContext } from "@/features/chat/panels/registry";
 import { useMembersIndex } from "../useMembersIndex";
 import { ActivityStackTopology, stackTypeIcon } from "./ActivityStackTopology";
 
@@ -53,7 +53,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("active");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [ownerFilter, setOwnerFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string>("all");
@@ -144,7 +144,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
 
   const hasActiveFilters =
     typeFilter !== "all" ||
-    statusFilter !== "active" ||
+    statusFilter !== "all" ||
     priorityFilter !== "all" ||
     ownerFilter !== "all" ||
     tagFilter !== "all" ||
@@ -324,11 +324,11 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                   <UiButton
                     type="button"
                     action="clear"
-                    variant="plain"
+                    variant="ghost"
                     controlSize="compact"
                     onClick={() => {
                       setTypeFilter("all");
-                      setStatusFilter("active");
+                      setStatusFilter("all");
                       setPriorityFilter("all");
                       setOwnerFilter("all");
                       setTagFilter("all");
@@ -346,6 +346,8 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
         <div className="flex min-h-0 flex-1 flex-col p-3">
           <AsyncContent loading={loading && snapshot === null} error={loadError} onRetry={() => void load()}>
             <ActivityStackTopology
+              channelId={ctx.channelId}
+              sendResourceReq={ctx.sendResourceReq}
               stacks={filteredStacks}
               allStacks={stacks}
               types={types}
@@ -356,8 +358,9 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
               onCloseCreateStack={() => setCreatingStack(false)}
               onCreateStack={async (input) => {
                 try {
-                  await createActivityStack(ctx.channelId, input);
+                  const res = await createActivityStack(ctx.channelId, input);
                   await load();
+                  return res.stack;
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Failed to create stack");
                   throw err;
@@ -400,7 +403,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                   throw err;
                 }
               }}
-              onConnectStacks={async (sourceStackId, targetStackId) => {
+              onConnectStacks={async (sourceStackId, targetStackId, handles) => {
                 const itemStackMap = new Map(items.map((i) => [i.id, i.stack_id]));
                 const alreadyLinked = links.some(
                   (l) =>
@@ -432,10 +435,14 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
                     });
                     targetItem = res.item;
                   }
+                  const linkMeta: Record<string, unknown> = {};
+                  if (handles?.sourceHandle) linkMeta.source_handle = handles.sourceHandle;
+                  if (handles?.targetHandle) linkMeta.target_handle = handles.targetHandle;
                   await linkActivityStackNodes(ctx.channelId, {
                     source_item_id: sourceItem.id,
                     target_item_id: targetItem.id,
                     relation: "references",
+                    ...(Object.keys(linkMeta).length > 0 ? { meta: linkMeta } : {}),
                   });
                   await load();
                 } catch (err) {
@@ -461,10 +468,45 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   );
 }
 
-registerPanel({
-  id: "activity",
-  title: "Activity Stacks",
-  icon: Activity,
-  surface: "lane",
-  render: (ctx) => <ActivityBody ctx={ctx} />,
-});
+/** Standalone FloatingPanel window for Activity Stacks (outside ViewBoard). */
+export function ActivityStacksWindow({
+  open,
+  onClose,
+  channelId,
+  sendResourceReq,
+  boardTick,
+}: {
+  open: boolean;
+  onClose: () => void;
+  channelId: string;
+  sendResourceReq: PanelContext["sendResourceReq"];
+  boardTick?: PanelContext["tick"];
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  if (!open) return null;
+  return (
+    <FloatingPanel
+      title="Activity Stacks"
+      chromeTitle="Activity Stacks"
+      icon={Activity}
+      onClose={onClose}
+      storageKey="cheers.float.activity"
+      open={open}
+      collapsed={collapsed}
+      onToggleCollapsed={() => setCollapsed((v) => !v)}
+      spawnKind="activity"
+      defaultPosClassName="top-2 right-2"
+      bodyClassName="flex flex-col overflow-hidden p-0 space-y-0"
+      className="w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
+    >
+      <ActivityBody
+        ctx={{
+          channelId,
+          visible: open && !collapsed,
+          sendResourceReq,
+          tick: boardTick,
+        }}
+      />
+    </FloatingPanel>
+  );
+}

@@ -46,7 +46,7 @@ export const ControlTrigger = forwardRef<HTMLButtonElement, ControlTriggerProps>
         aria-expanded={ariaExpanded}
         aria-pressed={isTab || ariaExpanded !== undefined ? undefined : selected || undefined}
         className={cn(
-          "inline-flex min-w-0 items-center gap-1 overflow-hidden font-utility font-medium whitespace-nowrap transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700/60 dark:focus-visible:ring-zinc-300/60 disabled:pointer-events-none disabled:opacity-50",
+          "inline-flex min-w-0 items-center gap-1 overflow-hidden font-utility font-medium whitespace-nowrap transition-[background-color,color,transform] duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700/60 dark:focus-visible:ring-zinc-300/60 disabled:pointer-events-none disabled:opacity-50",
           square ? "justify-center" : "justify-start text-left",
           controlTextClasses[size],
           square ? controlSquareClasses[size] : controlHeightClasses[size],
@@ -60,7 +60,7 @@ export const ControlTrigger = forwardRef<HTMLButtonElement, ControlTriggerProps>
           isTab
             ? tabClasses(selected)
             : cn(
-                "rounded-sm",
+                "rounded-sm active:scale-[0.96]",
                 selected
                   ? selectedClasses("ring")
                   : "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",

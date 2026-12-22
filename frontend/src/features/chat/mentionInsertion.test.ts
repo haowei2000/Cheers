@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendMentionToken, createMentionContinuation, hasComposerBody, hasMentionToken, pickedMentionsInText } from "./mentionInsertion";
+import { appendMentionToken, createMentionContinuation, findMentionHighlightRanges, hasComposerBody, hasMentionToken, normalizeMentions, pickedMentionsInText } from "./mentionInsertion";
 
 describe("appendMentionToken", () => {
   it("adds a mention to an empty draft", () => {
@@ -57,5 +57,49 @@ describe("mention continuation", () => {
     expect(pickedMentionsInText("@Ada @Ada Bot hello", [bot, longer])).toEqual([bot, longer]);
     const sameName = { ...bot, id: "bot-3" };
     expect(pickedMentionsInText("@Ada hello", [bot, sameName, bot])).toEqual([bot, sameName]);
+  });
+
+  it("finds non-overlapping mention highlight ranges preferring longer labels", () => {
+    const longer = { id: "bot-2", label: "Ada Bot", type: "bot" as const };
+    expect(findMentionHighlightRanges("hi @Ada and @Ada Bot!", [bot, longer])).toEqual([
+      { start: 3, end: 7, label: "Ada" },
+      { start: 12, end: 20, label: "Ada Bot" },
+    ]);
+    expect(findMentionHighlightRanges("@Ada Bot hello", [bot, longer])).toEqual([
+      { start: 0, end: 8, label: "Ada Bot" },
+    ]);
+    expect(findMentionHighlightRanges("email a@Ada.com", [bot])).toEqual([]);
+  });
+
+  it("normalizes picked and uniquely matched manually typed mentions while skipping code and emails", () => {
+    const ch = "00000000-0000-0000-0000-000000000002";
+    const ada = { id: "bot-1", label: "Ada", sublabel: "ada", type: "bot" as const };
+    const bob = { id: "user-1", label: "Bob", sublabel: "bob", type: "user" as const };
+    const all = { id: "all", label: "all", sublabel: "Everyone in the channel", type: "group" as const };
+    const dupA = { id: "user-2", label: "Alex", sublabel: "alex1", type: "user" as const };
+    const dupB = { id: "user-3", label: "Alex", sublabel: "alex2", type: "user" as const };
+    const roster = [ada, bob, all, dupA, dupB];
+
+    const result = normalizeMentions(
+      "Hi @Ada please check @bob, @alex, @all, `@bob`, ```\n@bob\n```, and a@bob.com",
+      [ada],
+      roster,
+      ch,
+    );
+    expect(result.entries).toEqual([
+      { target: "cheers:bot/bot-1", mode: "notify", offset: 3, length: 4 },
+      { target: "cheers:user/user-1", mode: "notify", offset: 21, length: 4 },
+      { target: `cheers:channel/${ch}#members`, mode: "notify", offset: 34, length: 4 },
+    ]);
+    expect(result.candidates.map((c) => c.id)).toEqual(["bot-1", "user-1", "all"]);
+  });
+
+  it("matches manually typed multi-word display names", () => {
+    const admin = { id: "u-admin", label: "System Administrator", sublabel: "admin", type: "user" as const };
+    const result = normalizeMentions("hi @System Administrator!", [], [admin], "ch-1");
+    expect(result.entries).toEqual([
+      { target: "cheers:user/u-admin", mode: "notify", offset: 3, length: 21 },
+    ]);
+    expect(result.candidates.map((c) => c.id)).toEqual(["u-admin"]);
   });
 });

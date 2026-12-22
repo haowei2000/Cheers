@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_session_bindings (\n            binding_id, session_id, bot_id, provider, provider_account_id, provider_agent_id,\n            scope_type, scope_id, channel_id, task_id, role, created_at\n        ) VALUES (\n            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW()\n        )\n        ON CONFLICT (session_id, scope_type, scope_id)\n        DO UPDATE SET\n            role = EXCLUDED.role,\n            detached_at = NULL,\n            bot_id = EXCLUDED.bot_id,\n            provider = EXCLUDED.provider,\n            provider_account_id = EXCLUDED.provider_account_id,\n            provider_agent_id = EXCLUDED.provider_agent_id,\n            task_id = EXCLUDED.task_id,\n            channel_id = EXCLUDED.channel_id,\n            created_at = EXCLUDED.created_at\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5be7c1fb7ff68ff08b6b5f734b9d91be373e7daf63a3b14a4742550ea5a26097"
+}

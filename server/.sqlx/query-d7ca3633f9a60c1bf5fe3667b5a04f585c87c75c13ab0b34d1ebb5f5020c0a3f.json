@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS \"count!\"\n             FROM bot_host_bindings bhb\n             JOIN hosts uh ON uh.host_id = bhb.host_id\n             JOIN bots b ON b.bot_id = bhb.bot_id\n             WHERE $2 OR uh.owner_user_id = $1 OR b.created_by = $1\n             GROUP BY bhb.bot_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "d7ca3633f9a60c1bf5fe3667b5a04f585c87c75c13ab0b34d1ebb5f5020c0a3f"
+}

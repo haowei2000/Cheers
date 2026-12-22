@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT channel_id FROM files WHERE file_id=$1 AND status IN ('uploaded','converted') AND (expires_at IS NULL OR expires_at>NOW())",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "02affced08f53862f5e9772cf7e83c00f6fb67c5e722ba03dc1047bace5d9a7c"
+}

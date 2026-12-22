@@ -34,7 +34,7 @@ function RailButton({
   children: ReactNode;
 }) {
   return (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       content="icon"
       controlSize="comfortable"
       onClick={onClick}

@@ -121,7 +121,7 @@ describe("FloatingPanel managed full screen", () => {
     resizeProps: { onPointerDown: () => {}, style: {} },
   });
 
-  it("offers full-screen expansion and a reversible exit action", () => {
+  it("keeps header free of full-screen expand/collapse buttons", () => {
     const collapsed = render(
       <ManagedPanelProvider resolve={() => managed(false)}>
         <FloatingPanel title="Workbench" spawnKind="workbench" onClose={() => {}} storageKey="t.fullscreen">
@@ -137,8 +137,8 @@ describe("FloatingPanel managed full screen", () => {
       </ManagedPanelProvider>,
     );
 
-    expect(collapsed).toContain('aria-label="Expand panel to full screen"');
-    expect(expanded).toContain('aria-label="Exit full screen"');
+    expect(collapsed).not.toContain('aria-label="Expand panel to full screen"');
+    expect(expanded).not.toContain('aria-label="Exit full screen"');
   });
 });
 
@@ -291,7 +291,8 @@ describe("FloatingPanel window chrome", () => {
     expect(markup).toContain("Changes");
     expect(markup).toContain("History");
     expect(markup).toContain("Refresh");
-    expect(markup).toContain("Minimize panel");
+    expect(markup).not.toContain("Fit to content");
+    expect(markup).not.toContain("Minimize panel");
     expect(markup).toContain("Close panel");
   });
 
@@ -383,19 +384,19 @@ describe("FloatingPanel window chrome", () => {
     // The chrome is now ONE row spanning both edges instead of two separately anchored
     // islands, and its groups are pushed apart — which is what keeps the navigation out
     // from under the actions now that no percentage cap does it.
-    expect(markup.slice(0, contentIndex)).toContain("left-2 right-2 top-2");
+    expect(markup.slice(0, contentIndex)).toContain("inset-x-0 top-0");
     expect(chrome).toContain("ml-auto");
     // The body starts below the chrome band rather than underneath it.
     expect(content).toContain("md:top-(--floating-panel-chrome-top)");
     expect(content).not.toContain("md:inset-0");
 
-    // Just the top-LEFT island: from where it opens to where the actions island starts.
+    // Just the top-LEFT island: from where the toolbar opens to where the actions island starts.
     const actionsIndex = markup.indexOf('data-floating-panel-actions=""');
-    const leftIsland = markup.slice(markup.indexOf("floating-control-surface"), actionsIndex);
+    const toolbarIndex = markup.indexOf('data-panel-toolbar=""');
+    const leftIsland = markup.slice(toolbarIndex, actionsIndex);
 
-    // The grip and the tabs are ONE island, not two pills with a gap between them — so
-    // the surface class appears once across the whole of it.
-    expect(leftIsland.match(/floating-control-surface/g)).toHaveLength(1);
+    // No duplicate floating box surfaces in the header.
+    expect(leftIsland).toContain('data-floating-panel-navigation=""');
 
     // No panel NAME in the expanded desktop chrome: the mark and the lit tab identify it,
     // and an uppercase tracked word was the widest thing in that corner while being the
@@ -439,7 +440,7 @@ describe("FloatingPanel chrome density", () => {
     );
 
     const actionsIndex = markup.indexOf('data-floating-panel-actions=""');
-    const chromeStart = markup.indexOf("floating-control-surface");
+    const chromeStart = markup.indexOf('data-panel-toolbar=""');
     const navIsland = markup.slice(chromeStart, actionsIndex);
     const actionsIsland = markup.slice(actionsIndex);
 

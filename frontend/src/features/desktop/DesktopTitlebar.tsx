@@ -52,7 +52,8 @@ type ChatContext = {
 };
 
 const pageTitles: Record<string, string> = {
-  activity: "Activity",
+  notifications: "Notifications",
+  activity: "Notifications",
   fleet: "Fleet",
   friends: "Friends",
   settings: "Settings",
@@ -101,7 +102,7 @@ export function resolveDesktopParentPath(pathname: string): string | null {
     return "/chat";
   }
 
-  if (section === "activity") return "/chat";
+  if (section === "notifications" || section === "activity") return "/chat";
   return null;
 }
 
@@ -132,7 +133,7 @@ function DesktopSearch({ onClose }: { onClose: () => void }) {
 
   const entries = useMemo<SearchEntry[]>(() => {
     const destinations: SearchEntry[] = [
-      { id: "activity", label: "Activity", detail: "Approvals and invitations", path: "/activity", Icon: Bell },
+      { id: "notifications", label: "Notifications", detail: "Approvals and invitations", path: "/notifications", Icon: Bell },
       { id: "fleet", label: "Fleet", detail: "Bots, hosts, and audit", path: "/fleet", Icon: FleetIcon },
       { id: "friends", label: "Friends", detail: "Friends and requests", path: "/friends", Icon: Users },
       { id: "permissions", label: "Permissions", detail: "Bot social and operational permissions", path: "/permissions", Icon: Shield },
@@ -238,6 +239,7 @@ export function DesktopTitlebar({
   const context = resolveDesktopTitlebarContext(location.pathname, { workspace, channel });
   const section = location.pathname.split("/").filter(Boolean)[0] ?? "chat";
   const contextIcons: Record<string, TitlebarIcon> = {
+    notifications: Bell,
     activity: Bell,
     fleet: FleetIcon,
     friends: Users,
@@ -389,15 +391,15 @@ export function DesktopTitlebarChrome({
       <div {...dragRegion} className="relative z-10 flex h-full min-w-0 flex-1 items-center justify-center px-3">
         <div {...dragRegion} className="flex min-w-0 items-center gap-2 text-regular">
           <ContextIcon {...dragRegion} className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
-          <span {...dragRegion} className="truncate font-serif text-regular font-bold tracking-tight text-content-strong">
+          <span {...dragRegion} className="truncate font-utility text-regular font-semibold tracking-tight text-content-strong">
             {context.title}
           </span>
           {context.subtitle && (
             <>
-              <span {...dragRegion} className="select-none font-serif text-content-muted/40" aria-hidden="true">
+              <span {...dragRegion} className="select-none font-utility text-content-muted/40" aria-hidden="true">
                 /
               </span>
-              <span {...dragRegion} className="truncate font-serif text-regular font-bold tracking-tight text-content-strong">
+              <span {...dragRegion} className="truncate font-utility text-regular font-semibold tracking-tight text-content-strong">
                 {context.subtitle}
               </span>
             </>

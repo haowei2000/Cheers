@@ -1,7 +1,7 @@
 import { ResourceCardProvider } from "./ResourceCardContext";
 import { channelFileClient } from "./workbench/channelFileClient";
 import { clientSessionGeneration } from "@/lib/clientSession";
-import { AnnotationProvider } from "@/features/annotations/AnnotationProvider";
+import { AnnotationProvider, AnnotationsWindow } from "@/features/annotations/AnnotationProvider";
 import { PanelWorkspace } from "./workbench/PanelWorkspace";
 import { Button as UiButton } from "@/components/ui/button";
 import {
@@ -42,6 +42,7 @@ import { SessionAttachBanner, useSessionAttach } from "./SessionAttachBanner";
 import { findSessionReference, type SessionReference } from "./sessionReference";
 import { SuggestedQuestionsComposerBanner } from "./SuggestedQuestionsComposerBanner";
 import { findActiveBotSuggestions, type SuggestedQuestion } from "./suggestedQuestions";
+import type { ForwardSource } from "@/api/messages";
 import { ForwardDialog } from "./ForwardDialog";
 import type { MessageActionHandlers } from "./MessageItem";
 import {
@@ -78,8 +79,7 @@ import { useWindowChromePlacement } from "@/features/desktop/WindowChromeContext
 import { usesMacKeyboardShortcuts } from "@/features/desktop/desktopPlatform";
 import { CHANNEL_FEATURE_VOICE, hasChannelFeature } from "./channelFeatures";
 import { VoiceToolbarHostProvider } from "./VoiceRoomToolbar";
-// Click-gated dialogs — kept out of the eager ChatLayout chunk. RemoteWorkspaceDialog
-// pulls in DiffView + the workspace browser; all three only mount on explicit user action.
+// Load the workspace browser and the Activity topology editor only when opened.
 
 const ChannelSettingsDialog = lazy(() =>
   import("./ChannelSettingsDialog").then((m) => ({
@@ -89,6 +89,11 @@ const ChannelSettingsDialog = lazy(() =>
 const RemoteWorkspaceDialog = lazy(() =>
   import("./RemoteWorkspaceDialog").then((m) => ({
     default: m.RemoteWorkspaceDialog,
+  })),
+);
+const ActivityStacksWindow = lazy(() =>
+  import("./workbench/panels/ActivityPanel").then((m) => ({
+    default: m.ActivityStacksWindow,
   })),
 );
 const VoiceRoomPanel = lazy(() =>
@@ -250,10 +255,7 @@ export function ChannelView({
     new Set(),
   );
   const [selectMode, setSelectMode] = useState(false);
-  const [forward, setForward] = useState<{
-    content: string;
-    count: number;
-  } | null>(null);
+  const [forward, setForward] = useState<ForwardSource | null>(null);
   // Live draft text (from the composer) → F3 suggested context (filename detection).
   const [draftText, setDraftText] = useState("");
 
@@ -574,14 +576,18 @@ export function ChannelView({
     enabled: !isMobile && !!layoutChannelId && !isPreview,
     filesTick: boardTick.files,
   });
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [annotationsOpen, setAnnotationsOpen] = useState(false);
   const setWindowOpen: Record<SpawnKind, (open: boolean) => void> = useMemo(
     () => ({
       files: setFilesOpen,
       workspace: setWsOpen,
       viewboard: setVbOpen,
       workbench: setWbOpen,
+      activity: setActivityOpen,
+      annotations: setAnnotationsOpen,
     }),
-    [setFilesOpen, setWsOpen, setVbOpen, setWbOpen]
+    [setFilesOpen, setWsOpen, setVbOpen, setWbOpen, setActivityOpen, setAnnotationsOpen]
   );
   // Track which channel's layout preferences have been restored into React state.
   const restoredLayoutChannelRef = useRef<string | null>(null);
@@ -644,6 +650,8 @@ export function ChannelView({
         workspace: wsOpen,
         viewboard: vbOpen,
         workbench: wbOpen,
+        activity: activityOpen,
+        annotations: annotationsOpen,
       };
       localStorage.setItem(
         key,
@@ -655,7 +663,7 @@ export function ChannelView({
     } catch {
       /* optional local preference */
     }
-  }, [layoutChannelId, isMobile, filesOpen, wsOpen, vbOpen, wbOpen]);
+  }, [layoutChannelId, isMobile, filesOpen, wsOpen, vbOpen, wbOpen, activityOpen, annotationsOpen]);
   useEffect(() => {
     if (!channel || channelSettingsRequestId !== channel.channel_id) return;
     setSettingsOpen(true);
@@ -1326,28 +1334,16 @@ export function ChannelView({
     [memberNames],
   );
 
-  /** Markdown quote block with provenance — the forward payload. */
-  const buildForwardContent = useCallback(
-    (msgs: Message[]): string => {
-      const blocks = msgs.map((m) => {
-        const text = (m.content ?? "").replace(/<#file:[^>]+>/g, "").trim();
-        const body = (text || "(empty message)")
-          .split("\n")
-          .map((l) => `> ${l}`)
-          .join("\n");
-        const files = m.files?.length
-          ? `\n> _(${m.files.length} attachment${m.files.length > 1 ? "s" : ""} not included)_`
-          : "";
-        return `> **${displayName(m)}**:\n${body}${files}`;
+  const openForward = useCallback(
+    (msgs: Message[]) => {
+      if (!channel || !msgs.length) return;
+      setForward({
+        source_workspace_id: channel.workspace_id,
+        source_channel_id: channel.channel_id,
+        items: msgs.map(({ msg_id }) => ({ msg_id })),
       });
-      // DM channels are nameless (labelled by peer) — don't render a bare "#".
-      const source =
-        channel?.type === "dm"
-          ? "a direct message"
-          : `#${channel?.name ?? "channel"}`;
-      return `**↪ Forwarded from ${source}**\n${blocks.join("\n>\n")}`;
     },
-    [channel?.type, channel?.name, displayName],
+    [channel],
   );
 
   /** Selected messages in channel order (selection set has no order of its own). */
@@ -1497,8 +1493,7 @@ export function ChannelView({
         setReplyTarget({ message: m, quote: selectedText.trim() });
         applyReplyDefaults(m);
       },
-      onForward: (m) =>
-        setForward({ content: buildForwardContent([m]), count: 1 }),
+      onForward: (m) => openForward([m]),
       onMention: (m) => mentionMember(m.sender_id),
       onUseSuggestedQuestion: (question) => {
         if (question.slots.some((slot) => slot.kind === "mention")) setSelectedSessionId("");
@@ -1533,16 +1528,12 @@ export function ChannelView({
         });
       },
       onCopySelection: () => copySelectedRef.current(),
-      onForwardSelection: () =>
-        setForward({
-          content: buildForwardContent(selectedMessagesRef.current),
-          count: selectedMessagesRef.current.length,
-        }),
+      onForwardSelection: () => openForward(selectedMessagesRef.current),
       onClearSelection: () => clearSelectionRef.current(),
       onRetry: retryMessage,
     }),
     [
-      buildForwardContent,
+      openForward,
       retryMessage,
       applyReplyDefaults,
       mentionMember,
@@ -1585,7 +1576,7 @@ export function ChannelView({
   const isMac = usesMacKeyboardShortcuts();
   const chromePlacement = useWindowChromePlacement();
   const sidebarToggle = onToggleSidebar && chromePlacement === "inline" ? (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       onClick={onToggleSidebar}
       title={`${sidebarOpen ? "Hide" : "Show"} sidebar (${isMac ? "⌘B" : "Ctrl+B"})`}
       aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
@@ -1611,8 +1602,10 @@ export function ChannelView({
       ...(vbOpen ? [{ id: "viewboard" as const, label: "Viewboard" }] : []),
       ...(wbOpen ? [{ id: "workbench" as const, label: "Artifacts" }] : []),
       ...(wsOpen ? [{ id: "workspace" as const, label: "Workspace" }] : []),
+      ...(activityOpen ? [{ id: "activity" as const, label: "Activity" }] : []),
+      ...(annotationsOpen ? [{ id: "annotations" as const, label: "Annotations" }] : []),
     ],
-    [vbOpen, wbOpen, wsOpen],
+    [vbOpen, wbOpen, wsOpen, activityOpen, annotationsOpen],
   );
   if (!channel) {
     return (
@@ -1631,7 +1624,7 @@ export function ChannelView({
     );
   }
 
-  const anyWorkOpen = vbOpen || wbOpen || wsOpen || filesOpen;
+  const anyWorkOpen = vbOpen || wbOpen || wsOpen || filesOpen || activityOpen || annotationsOpen;
   // DM channels are nameless on the wire (`channels.name` is '') — label them by
   // the other participant, same fallback chain as Sidebar/ForwardDialog/QuickPanel.
   const isDm = channel.type === "dm";
@@ -1712,6 +1705,8 @@ export function ChannelView({
       workspaceOpen={wsOpen}
       viewBoardOpen={vbOpen}
       workbenchOpen={wbOpen}
+      activityOpen={activityOpen}
+      onToggleActivity={() => setActivityOpen((open) => !open)}
       boards={laneBoards}
       onOpenBoard={openBoard}
       onManage={() => setSettingsOpen(true)}
@@ -1737,11 +1732,35 @@ export function ChannelView({
   );
   return (
     <AnnotationProvider key={channel.channel_id} channelId={channel.channel_id} userId={user?.user_id} canWrite={channel.my_role !== "readonly"} canManage={channel.my_role === "owner" || channel.my_role === "admin"}
-      onCompose={(text, item) => {
+      externalHost
+      open={annotationsOpen}
+      onOpenChange={setAnnotationsOpen}
+      onCompose={(_text, item) => {
         const target = item.target;
-        const source = target.kind === "file" ? workbenchFileContextItem(target.path) : messageContextItem({ msg_id: target.msg_id, channel_seq: target.snapshot.channel_seq ?? messagesRef.current.find(m => m.msg_id === target.msg_id)?.channel_seq });
-        if (source) useContextPickStore.getState().add(channel.channel_id, source);
-        composeMessage(text);
+        const source =
+          target.kind === "file"
+            ? workbenchFileContextItem(target.path)
+            : messageContextItem({
+                msg_id: target.msg_id,
+                channel_seq:
+                  target.snapshot.channel_seq ??
+                  messagesRef.current.find((m) => m.msg_id === target.msg_id)?.channel_seq,
+              });
+        const store = useContextPickStore.getState();
+        if (source) store.add(channel.channel_id, source);
+        store.add(channel.channel_id, {
+          id: `annotation:${item.id}`,
+          verb: "channel.annotations.read",
+          params: {
+            annotation_id: item.id,
+            label: item.label,
+            note: item.note,
+            target: item.target,
+          },
+          label: item.label,
+          kind: "annotation",
+        });
+        composeMessage(item.note);
       }}
       onReveal={async (item) => {
         if (item.target.kind === "file") {
@@ -1765,7 +1784,7 @@ export function ChannelView({
       <VoiceToolbarHostProvider>
       <div className="flex flex-col h-full">
         <PanelWorkspace
-          header={(navigation) => (
+          header={(panelNavigation) => (
             <ChannelChrome
               channelId={channel.channel_id}
               title={channelTitle}
@@ -1774,7 +1793,7 @@ export function ChannelView({
               sidebarToggle={sidebarToggle}
               onBack={onBack}
               actions={channelToolbar}
-              panelNavigation={navigation}
+              panelNavigation={panelNavigation}
               isVoiceChannel={isVoiceChannel}
             />
           )}
@@ -1816,6 +1835,20 @@ export function ChannelView({
                     workspaceFocus={workspaceFocus}
                     currentUserId={user?.user_id}
                     memberNames={memberNames}
+                  />
+                </Suspense>
+              )}
+
+              <AnnotationsWindow />
+
+              {activityOpen && (
+                <Suspense fallback={null}>
+                  <ActivityStacksWindow
+                    open={activityOpen}
+                    onClose={() => setActivityOpen(false)}
+                    channelId={channel.channel_id}
+                    sendResourceReq={sendResourceReq}
+                    boardTick={boardTick}
                   />
                 </Suspense>
               )}
@@ -1959,7 +1992,7 @@ export function ChannelView({
                     · click messages to toggle
                   </span>
                   <div className="flex-1" />
-                  <UiButton action="copy" content="iconText" variant="plain"
+                  <UiButton action="copy" content="iconText" variant="ghost"
                     type="button"
                     disabled={selectedIds.size === 0}
                     onClick={() => void copySelected()}
@@ -1967,20 +2000,15 @@ export function ChannelView({
                   >
                     <Copy className="w-3.5 h-3.5" />
                   </UiButton>
-                  <UiButton action="forward" content="iconText" variant="plain"
+                  <UiButton action="forward" content="iconText" variant="ghost"
                     type="button"
                     disabled={selectedIds.size === 0}
-                    onClick={() =>
-                      setForward({
-                        content: buildForwardContent(selectedMessages),
-                        count: selectedMessages.length,
-                      })
-                    }
+                    onClick={() => openForward(selectedMessages)}
                     controlSize="regular" className="inline-flex items-center gap-2 rounded-sm bg-zinc-800 text-content-primary hover:bg-zinc-700 hover:text-content-strong disabled:opacity-50"
                   >
                     <Forward className="w-3.5 h-3.5" />
                   </UiButton>
-                  <UiButton action="cancel" content="iconText" variant="plain"
+                  <UiButton action="cancel" content="iconText" variant="ghost"
                     type="button"
                     onClick={clearSelection}
                     controlSize="regular" className="inline-flex items-center gap-2 rounded-sm text-content-primary hover:text-content-strong"
@@ -2005,9 +2033,7 @@ export function ChannelView({
         )}
         {forward && (
           <ForwardDialog
-            content={forward.content}
-            sourceChannelId={channel.channel_id}
-            messageCount={forward.count}
+            source={forward}
             onClose={() => {
               setForward(null);
               clearSelection();

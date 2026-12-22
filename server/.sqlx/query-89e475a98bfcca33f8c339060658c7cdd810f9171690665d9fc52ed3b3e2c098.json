@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT f.friend_id\n                 FROM friendships f\n                 JOIN bots b ON b.bot_id = f.friend_id\n                 WHERE f.user_id = $1 AND b.created_by = $2 AND f.status = 'pending'\n                 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "friend_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "89e475a98bfcca33f8c339060658c7cdd810f9171690665d9fc52ed3b3e2c098"
+}

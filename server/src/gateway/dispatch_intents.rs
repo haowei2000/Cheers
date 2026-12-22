@@ -570,7 +570,7 @@ pub(crate) async fn authorize_locked(
                 return Ok(false);
             }
             let author = sqlx::query!(
-                "SELECT is_disabled FROM bot_accounts WHERE bot_id=$1 FOR SHARE",
+                "SELECT is_disabled FROM bots WHERE bot_id=$1 FOR SHARE",
                 author_id.to_string()
             )
             .fetch_optional(&mut **tx)
@@ -591,7 +591,7 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     };
     let session = sqlx::query!(
-        "SELECT provider_session_key,status FROM cheers_sessions WHERE session_id=$1 AND bot_id=$2 FOR UPDATE",
+        "SELECT provider_session_key,status FROM agent_sessions WHERE session_id=$1 AND bot_id=$2 FOR UPDATE",
         session_id.to_string(), params.bot_id.to_string(),
     ).fetch_optional(&mut **tx).await?;
     if !session.is_some_and(|session| {
@@ -604,7 +604,7 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     }
     let bound = sqlx::query!(
-        "SELECT binding_id FROM cheers_session_bindings
+        "SELECT binding_id FROM agent_session_bindings
          WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3 FOR SHARE",
         session_id.to_string(),
         params.bot_id.to_string(),
@@ -616,7 +616,7 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     }
     let files = sqlx::query!(
-        "SELECT file_id,status,expires_at FROM file_records
+        "SELECT file_id,status,expires_at FROM files
          WHERE file_id=ANY($1) AND channel_id=$2 AND ($4::boolean OR uploader_id=$3) FOR SHARE",
         &intent.file_ids,
         params.channel_id.to_string(),

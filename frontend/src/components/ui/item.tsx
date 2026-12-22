@@ -134,15 +134,12 @@ export function ItemRow({
     </>
   );
   const classes = cn(
-    "group/item flex w-full min-w-0 items-center gap-2 px-2 text-left transition-colors duration-150",
-    kind === "navigation" ? "rounded-sm" : "rounded-none border-b border-l-2 border-b-control/80",
+    "group/item flex w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left transition-colors duration-150",
     controlMinHeightClasses[size],
     size === "compact" ? "py-1" : size === "regular" ? "py-1" : "py-2",
     selected
-      ? (kind === "navigation" ? verticalTabSelectedClasses : selectedClasses("rail"))
-      : kind === "navigation"
-        ? "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
-        : "border-l-transparent text-content-primary hover:bg-control hover:text-content-strong",
+      ? verticalTabSelectedClasses
+      : "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
     disabled && "pointer-events-none opacity-50",
     className
   );

@@ -777,6 +777,7 @@ pub async fn init_project(
             // Integration facts are already rendered in the prompt. Message context
             // carries read references or typed interactions, not a second facts copy.
             context_bundle: None,
+            content_data: None,
             msg_id: None,
         },
     )

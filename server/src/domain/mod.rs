@@ -24,6 +24,7 @@ pub mod content_moderation;
 pub mod context_bundle;
 pub mod dms;
 pub mod fleet;
+pub(crate) mod host_bindings;
 pub mod integrations;
 pub mod invitable;
 pub mod mcp_approval;

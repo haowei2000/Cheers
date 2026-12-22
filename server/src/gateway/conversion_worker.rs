@@ -38,7 +38,7 @@ async fn convert_batch(
 ) -> usize {
     let rows = match sqlx::query!(
         r#"SELECT file_id, object_key, original_filename
-           FROM file_records
+           FROM files
            WHERE status = 'uploaded'
              AND preview_object_key IS NULL
              AND converted_at IS NULL
@@ -124,7 +124,7 @@ async fn convert_one(
     let preview_key = format!("previews/{file_id}.pdf");
     s3::put_object(s3client, bucket, &preview_key, "application/pdf", pdf).await?;
     sqlx::query!(
-        "UPDATE file_records
+        "UPDATE files
          SET preview_object_key = $1, converted_at = NOW(), last_error = NULL
          WHERE file_id = $2",
         &preview_key,
@@ -140,7 +140,7 @@ async fn convert_one(
 async fn record_failure(db: &PgPool, file_id: &str, err: &str) {
     let truncated: String = err.chars().take(500).collect();
     if let Err(e) = sqlx::query!(
-        "UPDATE file_records
+        "UPDATE files
          SET conversion_attempts = conversion_attempts + 1, last_error = $1
          WHERE file_id = $2",
         &truncated,

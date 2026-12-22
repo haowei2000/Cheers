@@ -1515,7 +1515,7 @@ pub(crate) async fn write_transcript_audit(
     details: serde_json::Value,
 ) {
     let result = sqlx::query!(
-        "INSERT INTO transcript_audit_events
+        "INSERT INTO audit_transcript_events
             (channel_id, voice_session_id, segment_id, actor_user_id, action, details)
          VALUES ($1, $2, $3, $4, $5, $6)",
         channel_id,

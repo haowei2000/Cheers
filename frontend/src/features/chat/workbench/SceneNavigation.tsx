@@ -69,7 +69,7 @@ export function SceneTab({
   return (
     <UiButton
       ref={surfaceRef}
-      variant="plain"
+      variant="ghost"
       content={iconOnly ? "icon" : "text"}
       role="tab"
       aria-selected={selected}
@@ -104,7 +104,7 @@ export function AddCollectionControl({
       onClick={onOpenNew}
       content={content === "icon" ? "icon" : "iconText"}
       controlWidth={content === "icon" ? "slot" : "content"}
-      variant="plain"
+      variant="ghost"
       aria-label="Add Collection"
       title="Add Collection"
       controlSize={workbenchControlSize.tab}
@@ -148,7 +148,7 @@ export function NewCollectionDialog({
                 key={template.id}
                 role="option"
                 type="button"
-                variant="plain"
+                variant="ghost"
                 content="text"
                 controlWidth="fill"
                 controlSize="comfortable"
@@ -195,7 +195,7 @@ export function NewCollectionDialog({
           <UiButton
             action="cancel"
             type="button"
-            variant="plain"
+            variant="ghost"
             onClick={onClose}
             controlSize="compact"
           >
@@ -360,7 +360,7 @@ export function ItemTab({
   return (
     <UiButton
       ref={surfaceRef}
-      variant="plain"
+      variant="ghost"
       role="tab"
       aria-selected={selected}
       selected={selected}

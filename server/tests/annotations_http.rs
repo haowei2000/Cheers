@@ -219,7 +219,7 @@ async fn check_annotations(db: PgPool, base: String, username: &str, password: S
     let message = Uuid::new_v4().to_string();
     let event = Uuid::new_v4().to_string();
     let bot = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username) VALUES($1,$2)")
+    sqlx::query("INSERT INTO bots(bot_id,username) VALUES($1,$2)")
         .bind(&bot)
         .bind(format!("annotation-bot-{}", Uuid::new_v4()))
         .execute(&db)

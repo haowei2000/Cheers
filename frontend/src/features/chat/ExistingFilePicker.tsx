@@ -75,7 +75,7 @@ export function ExistingFilePicker({
             const isSel = selected.has(f.file_id);
             const checked = isAttached || isSel;
             return (
-              <UiButton content="iconText" controlWidth="fill" variant="plain" role="option" aria-selected={checked}
+              <UiButton content="iconText" controlWidth="fill" variant="ghost" role="option" aria-selected={checked}
                 key={f.file_id}
                 type="button"
                 selected={isSel}

@@ -251,6 +251,7 @@ async fn deliver(state: &AppState, event: &ClaimedEvent) -> Result<Outcome, AppE
             mention_names: mapped.mention_names,
             session_id: None,
             context_bundle: None,
+            content_data: None,
             msg_id: Some(msg_id),
         },
     )

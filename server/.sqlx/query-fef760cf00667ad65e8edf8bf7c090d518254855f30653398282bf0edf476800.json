@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.binding_id, b.bot_id, b.host_id, b.agent_type, b.status,\n                b.root_scope, b.created_at, b.updated_at,\n                ba.username, ba.display_name, ba.avatar_url\n         FROM bot_host_bindings b\n         JOIN hosts h ON h.host_id = b.host_id\n         JOIN bots ba ON ba.bot_id = b.bot_id\n         WHERE h.owner_user_id = $1\n           AND h.revoked_at IS NULL\n           AND b.revoked_at IS NULL\n         ORDER BY b.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "agent_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "root_scope",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "avatar_url",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "fef760cf00667ad65e8edf8bf7c090d518254855f30653398282bf0edf476800"
+}

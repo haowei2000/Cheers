@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tag_links WHERE tag_id = $1 AND target_uri = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5b0c8573f1ccfb036787c3bb01482de50f3cb7c88cbfc935e10942044a76edb"
+}

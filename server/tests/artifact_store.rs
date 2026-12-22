@@ -238,7 +238,7 @@ async fn attachment_mirror_uses_the_existing_bucket_and_key(db: PgPool) {
         )
         .await
         .unwrap();
-    sqlx::query("INSERT INTO file_records(file_id,channel_id,uploader_id,original_path,object_key,storage_bucket,original_filename,size_bytes,status) VALUES($1,$2,$3,'original.bin','uploads/original.bin','upload-bucket','original.bin',3,'uploaded')")
+    sqlx::query("INSERT INTO files(file_id,channel_id,uploader_id,original_path,object_key,storage_bucket,original_filename,size_bytes,status) VALUES($1,$2,$3,'original.bin','uploads/original.bin','upload-bucket','original.bin',3,'uploaded')")
         .bind(&file).bind(ch.to_string()).bind(p.principal_id.to_string()).execute(&db).await.unwrap();
     artifact_store::mirror_one(&db, &store, "different-default")
         .await
@@ -370,7 +370,7 @@ async fn concurrent_workers_claim_a_revision_once(db: PgPool) {
 async fn expired_attachments_do_not_retry_missing_objects_forever(db: PgPool) {
     let (ch, p) = channel(&db).await;
     let store = MemoryStore::default();
-    sqlx::query("INSERT INTO file_records(file_id,channel_id,uploader_id,original_path,object_key,storage_bucket,status,expires_at) VALUES($1,$2,$3,'gone.bin','uploads/gone.bin','mirror','uploaded',NOW()-INTERVAL '1 day')")
+    sqlx::query("INSERT INTO files(file_id,channel_id,uploader_id,original_path,object_key,storage_bucket,status,expires_at) VALUES($1,$2,$3,'gone.bin','uploads/gone.bin','mirror','uploaded',NOW()-INTERVAL '1 day')")
         .bind(Uuid::new_v4().to_string()).bind(ch.to_string()).bind(p.principal_id.to_string()).execute(&db).await.unwrap();
     assert!(artifact_store::mirror_one(&db, &store, "mirror")
         .await
@@ -486,7 +486,7 @@ async fn backfill_report_lists_empty_directories_without_like_wildcards(db: PgPo
 async fn backfill_excludes_expired_attachments_and_does_not_claim_readiness(db: PgPool) {
     use server::resource::artifact_backfill;
     let (ch, p) = channel(&db).await;
-    sqlx::query("INSERT INTO file_records(file_id,channel_id,uploader_id,original_path,object_key,storage_bucket,status,expires_at) VALUES($1,$2,$3,'gone.bin','uploads/gone.bin','mirror','uploaded',NOW()-INTERVAL '1 day')")
+    sqlx::query("INSERT INTO files(file_id,channel_id,uploader_id,original_path,object_key,storage_bucket,status,expires_at) VALUES($1,$2,$3,'gone.bin','uploads/gone.bin','mirror','uploaded',NOW()-INTERVAL '1 day')")
         .bind(Uuid::new_v4().to_string()).bind(ch.to_string()).bind(p.principal_id.to_string()).execute(&db).await.unwrap();
     sqlx::query("DELETE FROM artifact_object_jobs")
         .execute(&db)

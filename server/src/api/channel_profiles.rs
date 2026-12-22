@@ -89,15 +89,14 @@ async fn enrich_execution_target_state(
     let Some(host_id) = target.get("host_id").and_then(Value::as_str) else {
         return Ok(());
     };
-    let row = sqlx::query!(
-        "SELECT h.device_name, h.status, h.revoked_at,
-                COALESCE(b.display_name, b.username) AS bot_name
-           FROM connector_hosts h
-           JOIN bot_accounts b ON b.bot_id = h.bot_id
-          WHERE h.host_id = $1 AND h.bot_id = $2",
-        host_id,
-        bot_id,
-    )
+    let row = sqlx::query!("SELECT uh.device_name,
+                    CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
+                    COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
+                    COALESCE(b.display_name, b.username) AS bot_name
+               FROM hosts uh
+               JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
+               JOIN bots b ON b.bot_id = bhb.bot_id
+              WHERE uh.host_id = $1 AND bhb.bot_id = $2", host_id, bot_id)
     .fetch_optional(&state.db)
     .await?;
     let parsed_bot = Uuid::parse_str(bot_id).ok();
@@ -115,10 +114,11 @@ async fn enrich_execution_target_state(
         .ok_or_else(|| AppError::Internal("Code profile status must be a JSON object".into()))?;
     status.insert("target_online".into(), Value::Bool(online));
     if let Some(row) = row {
-        status.insert("target_device".into(), json!(row.device_name));
+        let (device_name, bot_name) = (row.device_name, row.bot_name);
+        status.insert("target_device".into(), json!(device_name));
         status.insert(
             "target_bot_name".into(),
-            json!(row.bot_name.unwrap_or_default()),
+            json!(bot_name.unwrap_or_default()),
         );
     }
     Ok(())
@@ -184,10 +184,16 @@ pub async fn put_code_profile(
             ));
         }
         let host_is_active: bool = sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT 1 AS present FROM connector_hosts
-              WHERE host_id = $1 AND bot_id = $2 AND status = 'active' AND revoked_at IS NULL) AS "value!" "#,
+            "SELECT EXISTS(
+                SELECT 1
+                  FROM bot_host_bindings bhb
+                  JOIN hosts uh ON uh.host_id = bhb.host_id
+                 WHERE bhb.host_id = $1 AND bhb.bot_id = $2
+                   AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                   AND uh.status = 'active' AND uh.revoked_at IS NULL
+             ) AS \"exists!\"",
             &target.host_id,
-            &target.bot_id,
+            &target.bot_id
         )
         .fetch_one(&state.db)
         .await?;
@@ -198,7 +204,7 @@ pub async fn put_code_profile(
         }
         let checkout_id: Option<String> = sqlx::query_scalar!(
             "SELECT b.session_id
-               FROM cheers_session_bindings b
+               FROM agent_session_bindings b
               WHERE b.bot_id = $1 AND b.scope_type = 'channel' AND b.scope_id = $2
                 AND b.role = 'primary' AND b.detached_at IS NULL",
             &target.bot_id,

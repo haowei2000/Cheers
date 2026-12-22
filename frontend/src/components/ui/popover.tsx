@@ -72,7 +72,7 @@ export function PopoverPanel({
         anchorRef={anchorRef}
         placement={placement}
         align={align}
-        className={cn("rounded-concentric [--concentric-inset:0.5rem] bg-panel elevation-overlay", className)}
+        className={cn("rounded-sm bg-panel elevation-overlay", className)}
       >
         {children}
       </FloatingLayer>

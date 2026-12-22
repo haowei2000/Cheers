@@ -52,8 +52,19 @@ async fn authorize(
     } else {
         crate::api::bots::ensure_bot_owner_or_admin(state, claims, &bot.to_string()).await?;
     }
-    let active=sqlx::query!("SELECT host_id FROM connector_hosts WHERE bot_id=$1 AND status='active' AND revoked_at IS NULL",bot.to_string()).fetch_optional(&state.db).await?.ok_or_else(||AppError::Conflict("This bot has no active host".into()))?;
-    if active.host_id != host.to_string() {
+    let active_host_id: String = sqlx::query_scalar!(
+        "SELECT bhb.host_id
+         FROM bot_host_bindings bhb
+         JOIN hosts uh ON uh.host_id = bhb.host_id
+         WHERE bhb.bot_id = $1
+           AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+           AND uh.status = 'active' AND uh.revoked_at IS NULL",
+        bot.to_string()
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or_else(|| AppError::Conflict("This bot has no active host".into()))?;
+    if active_host_id != host.to_string() {
         return Err(AppError::Conflict(
             "The active device changed. Select it again before executing.".into(),
         ));

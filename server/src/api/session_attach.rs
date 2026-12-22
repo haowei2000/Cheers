@@ -51,13 +51,10 @@ fn advertised_sources(binding_config: Option<&Value>) -> Vec<SessionSource> {
 }
 
 async fn bot_sources(state: &AppState, bot_id: &str) -> Result<Vec<SessionSource>, AppError> {
-    let binding_config = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
-        bot_id,
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .and_then(|row| row.binding_config);
+    let binding_config = sqlx::query!("SELECT binding_config FROM bots WHERE bot_id = $1", bot_id,)
+        .fetch_optional(&state.db)
+        .await?
+        .and_then(|row| row.binding_config);
     Ok(advertised_sources(binding_config.as_ref()))
 }
 
@@ -115,26 +112,33 @@ pub async fn resolve_session(
     };
     let reference = live_reference(&req.reference, hint)?;
 
-    let rows = sqlx::query!(
-        r#"SELECT b.bot_id, b.username, b.display_name, h.device_name AS "device_name?", h.host_id AS "host_id?"
-         FROM channel_memberships m
-         JOIN bot_accounts b ON b.bot_id = m.member_id
-         LEFT JOIN connector_hosts h
-                ON h.bot_id = b.bot_id
-               AND h.status = 'active'
-               AND h.revoked_at IS NULL
-         WHERE m.channel_id = $1 AND m.member_type = 'bot'
-         ORDER BY b.username"#,
-        channel_id.to_string(),
-    )
-    .map(|row| (row.bot_id, row.username, row.display_name, row.device_name, row.host_id))
+    let rows = sqlx::query!("SELECT b.bot_id, b.username, b.display_name, uh.device_name AS \"device_name?\", uh.host_id AS \"host_id?\"
+             FROM channel_memberships m
+             JOIN bots b ON b.bot_id = m.member_id
+             LEFT JOIN bot_host_bindings bhb
+                    ON bhb.bot_id = b.bot_id
+                   AND bhb.status = 'active'
+                   AND bhb.revoked_at IS NULL
+             LEFT JOIN hosts uh
+                    ON uh.host_id = bhb.host_id
+                   AND uh.status = 'active'
+                   AND uh.revoked_at IS NULL
+             WHERE m.channel_id = $1 AND m.member_type = 'bot'
+             ORDER BY b.username", channel_id.to_string())
     .fetch_all(&state.db)
     .await
     .map_err(AppError::Db)?;
 
     let mut checked = 0usize;
     let mut matches = Vec::new();
-    for (bot_id, username, display_name, device_name, host_id) in rows {
+    for row in rows {
+        let (bot_id, username, display_name, device_name, host_id) = (
+            row.bot_id,
+            row.username,
+            row.display_name,
+            row.device_name,
+            row.host_id,
+        );
         let Ok(parsed) = Uuid::parse_str(&bot_id) else {
             continue;
         };

@@ -33,29 +33,27 @@ async fn load_posture(
     let row = sqlx::query!(
         "SELECT b.binding_config,
                 COALESCE(
-                    (SELECT NULLIF(TRIM(i.agent_type), '')
-                     FROM connector_hosts i
-                     WHERE i.bot_id = b.bot_id AND i.status = 'active'
-                       AND i.revoked_at IS NULL
-                     ORDER BY i.updated_at DESC
+                    (SELECT NULLIF(TRIM(bhb.agent_type), '')
+                     FROM bot_host_bindings bhb
+                     JOIN hosts uh ON uh.host_id = bhb.host_id
+                     WHERE bhb.bot_id = b.bot_id
+                       AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+                       AND uh.status = 'active' AND uh.revoked_at IS NULL
+                     ORDER BY bhb.updated_at DESC
                      LIMIT 1),
                     NULLIF(TRIM(b.bridge_provider), ''),
                     'generic'
                 ) AS agent_type
-         FROM bot_accounts b
+         FROM bots b
          WHERE b.bot_id = $1",
-        bot_id,
+        bot_id
     )
     .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let agent_type = row
-        .agent_type
-        .clone()
-        .unwrap_or_else(|| "generic".to_string());
-    let current = row
-        .binding_config
-        .clone()
+    .await?;
+    let row = row.ok_or(AppError::NotFound)?;
+    let (binding_config, agent_type_opt) = (row.binding_config, row.agent_type);
+    let agent_type = agent_type_opt.unwrap_or_else(|| "generic".to_string());
+    let current = binding_config
         .as_ref()
         .and_then(|b| b.get("connector_control"))
         .and_then(|c| c.get("agentNativePermissionMode"))
@@ -131,13 +129,10 @@ pub async fn list_permissions(
 /// Read the bot's `connector_control` object — advertised options (reported by the
 /// connector under `options`) + desired overrides (`configOptions`) live here.
 async fn load_connector_control(state: &AppState, bot_id: &str) -> Result<Value, AppError> {
-    let row = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
-        bot_id,
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
+    let row = sqlx::query!("SELECT binding_config FROM bots WHERE bot_id = $1", bot_id,)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
     Ok(row
         .binding_config
         .clone()
@@ -179,7 +174,7 @@ pub async fn set_posture(
     // The inner jsonb_set guarantees connector_control exists as an object before
     // the outer set writes the leaf (jsonb_set can't create intermediate objects).
     sqlx::query!(
-        "UPDATE bot_accounts SET binding_config = jsonb_set(
+        "UPDATE bots SET binding_config = jsonb_set(
             jsonb_set(
                 COALESCE(binding_config, '{}'::jsonb),
                 '{connector_control}',
@@ -286,7 +281,7 @@ pub async fn set_config_option(
     // L1 persist under binding_config.connector_control.configOptions (the inner
     // jsonb_set guarantees connector_control exists before the leaf is written).
     sqlx::query!(
-        "UPDATE bot_accounts SET binding_config = jsonb_set(
+        "UPDATE bots SET binding_config = jsonb_set(
             jsonb_set(
                 COALESCE(binding_config, '{}'::jsonb),
                 '{connector_control}',
@@ -563,7 +558,7 @@ async fn bot_subject_catalog(state: &AppState, bot_id: &str) -> Vec<Value> {
         "SELECT DISTINCT b.bot_id, b.username, b.display_name
          FROM channel_memberships mine
          JOIN channel_memberships theirs ON theirs.channel_id = mine.channel_id
-         JOIN bot_accounts b ON b.bot_id = theirs.member_id
+         JOIN bots b ON b.bot_id = theirs.member_id
          WHERE mine.member_id = $1 AND mine.member_type = 'bot'
            AND theirs.member_type = 'bot' AND theirs.member_id <> $1",
         bot_id,
@@ -755,7 +750,7 @@ fn parse_future_rfc3339(
 }
 
 // ── GET /bots/:bot_id/acp-events — the complete ACP event timeline ──────────
-// docs/arch/ACP_EVENT_TAXONOMY.md Phase 5: read the acp_event_log the passthrough
+// docs/arch/ACP_EVENT_TAXONOMY.md Phase 5: read the acp_event_logs the passthrough
 // populates, so the owner can see *everything the bot did* (classified by home).
 
 #[derive(Deserialize)]
@@ -778,7 +773,7 @@ pub async fn list_acp_events(
     let limit = q.limit.clamp(1, 500);
     let rows = sqlx::query!(
         "SELECT name, home, channel_id, session_id, payload, created_at
-         FROM acp_event_log WHERE bot_id = $1
+         FROM acp_event_logs WHERE bot_id = $1
          ORDER BY created_at DESC LIMIT $2",
         &bot_id,
         limit,

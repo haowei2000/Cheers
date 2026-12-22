@@ -81,7 +81,9 @@ describe("MessageRecordInspector", () => {
       />,
     );
 
-    expect(markup).toContain('title="Resize"');
-    expect(markup).toContain("cursor-se-resize");
+    expect(markup).toContain('data-resize-edge="left"');
+    expect(markup).toContain('data-resize-edge="right"');
+    expect(markup).toContain('data-resize-edge="bottom"');
+    expect(markup).toContain("cursor-ew-resize");
   });
 });

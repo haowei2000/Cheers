@@ -190,7 +190,7 @@ export function AuthRequiredCard({ message, channelId, currentUserId }: Props) {
           )}
           {isOwner ? (
             <div className="mt-3 flex flex-wrap gap-2">
-              <UiButton action="retry" variant="plain"
+              <UiButton action="retry" variant="ghost"
                 type="button"
                 disabled={busy !== null || !selectedMethodId}
                 onClick={() => void ack("retry")}
@@ -199,7 +199,7 @@ export function AuthRequiredCard({ message, channelId, currentUserId }: Props) {
                 {busy === "retry" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 {link ? "I've signed in" : "Credentials set — retry"}
               </UiButton>
-              <UiButton action="cancel" variant="plain"
+              <UiButton action="cancel" variant="ghost"
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void ack("cancel")}

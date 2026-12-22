@@ -9,6 +9,7 @@ import {
   ListChecks,
   FileText,
   MessageSquare,
+  MessageSquareText,
   Activity,
   Boxes,
   DollarSign,
@@ -23,6 +24,7 @@ import { ItemChip } from "@/components/ui/item";
 import { controlHeightClasses } from "@/components/ui/control-size";
 import { MenuOption } from "@/components/ui/menu-option";
 import { OverflowText } from "@/components/ui/overflow-text";
+import { Tip } from "@/components/ui/tip";
 import {
   contextItemLocator,
   messageContextItem,
@@ -50,24 +52,50 @@ const KIND_ICON: Record<ContextItem["kind"], LucideIcon> = {
   activity: Activity,
   sessions: Boxes,
   cost: DollarSign,
+  annotation: MessageSquareText,
 };
 
 function iconFor(kind: string): LucideIcon {
   return KIND_ICON[kind as ContextItem["kind"]] ?? FileText;
 }
 
+function ContextItemPreview({ item }: { item: ContextItem }) {
+  const locator = contextItemLocator(item);
+  const note = typeof item.params.note === "string" ? item.params.note : undefined;
+  const path = typeof item.params.path === "string" ? item.params.path : undefined;
+
+  if (item.kind === "annotation" && note) {
+    return (
+      <div className="max-w-64 space-y-1 text-left">
+        <div className="font-utility text-compact font-semibold">{item.label}</div>
+        <p className="whitespace-pre-wrap wrap-break-word font-reading text-compact opacity-90">
+          {note}
+        </p>
+        {locator && <div className="truncate font-code text-minimal opacity-70">{locator}</div>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-72 space-y-1 text-left">
+      <div className="font-utility text-compact font-semibold">{item.label}</div>
+      {path && <div className="truncate font-code text-minimal opacity-80">{path}</div>}
+      {locator && <div className="truncate font-code text-minimal opacity-70">{locator}</div>}
+    </div>
+  );
+}
+
 function ContextItemLabel({ item }: { item: ContextItem }) {
   const locator = contextItemLocator(item);
-  return locator ? (
-    <OverflowText
-      fullText={locator}
-      reveal="always"
-      touchDisclosure={false}
-      className="cursor-help"
-    >
-      {item.label}
-    </OverflowText>
-  ) : <OverflowText fullText={item.label} touchDisclosure={false} />;
+  const hasPreview = Boolean(locator || typeof item.params.note === "string" || typeof item.params.path === "string");
+  if (!hasPreview) {
+    return <OverflowText fullText={item.label} touchDisclosure={false} />;
+  }
+  return (
+    <Tip content={<ContextItemPreview item={item} />} label={item.label}>
+      <span className="truncate">{item.label}</span>
+    </Tip>
+  );
 }
 
 /** Read-only chips for a message's attached context (rendered in MessageItem).
@@ -170,7 +198,7 @@ export function AttachContextButton({
     (s.byChannel[channelId] ?? []).some((i) => i.id === item.id)
   );
   return (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       type="button"
       content="icon"
       controlSize="compact"
@@ -327,7 +355,7 @@ export function ContextPickerButton({
       <UiButton
         action="addContext"
         content="icon"
-        variant="plain"
+        variant="ghost"
         type="button"
         aria-label={ADD_CONTEXT_MENU}
         aria-haspopup="menu"

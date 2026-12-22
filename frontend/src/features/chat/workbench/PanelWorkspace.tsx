@@ -653,19 +653,41 @@ export function PanelWorkspace({
         style: { touchAction: "none" },
         onPointerDown: (event) => {
           const origin = geometry ?? initialGeometry();
-          const x = event.clientX;
-          const y = event.clientY;
+          const edge = event.currentTarget.getAttribute("data-resize-edge") ?? "bottom-right";
+          const startX = event.clientX;
+          const startY = event.clientY;
+          const minW = 320;
+          const minH = 240;
           trackPointer(
             event,
-            (next) =>
+            (next) => {
+              const dx = next.clientX - startX;
+              const dy = next.clientY - startY;
+              let x = origin.x;
+              let y = origin.y;
+              let w = origin.w;
+              let h = origin.h;
+              if (edge.includes("right")) {
+                w = Math.max(minW, origin.w + dx);
+              }
+              if (edge.includes("left")) {
+                const nextW = Math.max(minW, origin.w - dx);
+                x = origin.x + (origin.w - nextW);
+                w = nextW;
+              }
+              if (edge.includes("bottom")) {
+                h = Math.max(minH, origin.h + dy);
+              }
+              if (edge.includes("top")) {
+                const nextH = Math.max(minH, origin.h - dy);
+                y = origin.y + (origin.h - nextH);
+                h = nextH;
+              }
               setFloats((current) => ({
                 ...current,
-                [id]: {
-                  ...origin,
-                  w: Math.max(320, origin.w + next.clientX - x),
-                  h: Math.max(240, origin.h + next.clientY - y),
-                },
-              })),
+                [id]: { x, y, w, h },
+              }));
+            },
             () => remember(requestedWidth, split),
           );
         },

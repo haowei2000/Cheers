@@ -28,6 +28,7 @@ import {
   EyeOff,
   Layers,
   Pin,
+  PinOff,
   Link as LinkIcon,
 } from "@/components/icons/actions/action-icons";
 import type { WorkbenchContext } from "../context";
@@ -56,7 +57,7 @@ import { RendererHost } from "../renderers/RendererHost";
 import { isComposing } from "@/lib/ime";
 import { cn } from "@/lib/cn";
 import { FileTreeItem } from "@/components/ui/item";
-import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
+import { pointRect, useContextActions, useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 
 // Click-gated: the CodeMirror editor (its own chunk, incl. md/json language packs) only
 // downloads when a user actually opens Raw mode — keeps it off the chat critical path, like
@@ -272,30 +273,93 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
     }
   }, [annotationSurface?.revealed, selected, annotations.doc, session.parsedText, session.version, session.status, showRaw]);
 
-  const fileSurfaceRef = useRef<HTMLDivElement>(null);
-  const fileContextActions = useContextSurface({
-    surfaceRef: fileSurfaceRef,
-    actions: () => {
+  const { open: openContextMenu } = useContextActions();
+  const buildFileContextActions = useCallback(
+    ({
+      selectedText,
+      fromLine,
+      toLine,
+      isCode = false,
+      anchor,
+      showPreviewAction = false,
+    }: {
+      selectedText?: string;
+      fromLine?: number;
+      toLine?: number;
+      isCode?: boolean;
+      anchor: { x: number; y: number };
+      showPreviewAction?: boolean;
+    }): ContextAction[] => {
       if (!selected) return [];
+      const isPinned = pinned.includes(selected);
+      const isArtifact = Boolean(ctx.artifactId && selected === ctx.openTarget);
+      const base = formatLocator(isArtifact
+        ? { kind: "artifact", artifactId: ctx.artifactId! } : { kind: "desk", path: selected });
+      const rangeBase = isArtifact ? formatLocator({ kind: "desk", path: selected }) : base;
+
+      if (selectedText) {
+        const hasRange = fromLine != null && toLine != null;
+        const lineTag = hasRange ? (fromLine === toLine ? `L${fromLine}` : `L${fromLine}-L${toLine}`) : undefined;
+        return [
+          {
+            id: isCode ? "copy-code" : "copy-selection",
+            label: isCode ? "Copy code" : "Copy selection",
+            icon: <Copy className="h-4 w-4" />,
+            group: "primary",
+            run: () => navigator.clipboard.writeText(selectedText),
+          },
+          ...(!isPinned && hasRange
+            ? [
+                {
+                  id: "add-lines",
+                  label: "Add selection to context",
+                  icon: <AddContextIcon className="h-4 w-4" />,
+                  group: "primary" as const,
+                  run: () => {
+                    addContext(ctx.channelId, rangedFileContextItem(selected, fromLine, toLine));
+                    setStatus(`Added ${basename(selected)}:${fromLine}-${toLine} to context`);
+                  },
+                },
+              ]
+            : []),
+          {
+            id: "annotate-selection",
+            label: "Annotate selection",
+            icon: <AnnotationIcon className="h-4 w-4" />,
+            group: "primary",
+            run: () => {
+              onAnnotate(
+                {
+                  label: lineTag ? `${basename(selected)}:${lineTag}` : basename(selected),
+                  locator: lineTag ? `${rangeBase}#${lineTag}` : base,
+                  sourceLine: fromLine,
+                  sourceText: selectedText,
+                },
+                anchor,
+              );
+            },
+          },
+          {
+            id: "copy-link",
+            label: lineTag ? `Copy link (${lineTag})` : "Copy link",
+            icon: <LinkIcon className="h-4 w-4" />,
+            group: "secondary",
+            run: () => {
+              const uri = lineTag ? `${rangeBase}#${lineTag}` : base;
+              void navigator.clipboard?.writeText(uri);
+              setStatus(`Copied ${uri}`);
+            },
+          },
+        ];
+      }
+
       return [
         {
-          id: "preview",
-          label: "Open preview",
-          icon: <Eye className="h-4 w-4" />,
-          run: () => showRaw(selected, false),
-        },
-        {
-          id: "download",
-          label: "Download",
-          icon: <Download className="h-4 w-4" />,
-          run: () => downloadText(selected, session.text),
-        },
-        {
           id: "add-context",
-          label: pinned.includes(selected) ? "Already pinned" : "Add file to context",
+          label: isPinned ? "Already pinned" : "Add to context",
           icon: <AddContextIcon className="h-4 w-4" />,
-          disabled: pinned.includes(selected),
-          group: "secondary",
+          disabled: isPinned,
+          group: "primary",
           run: () => addContext(ctx.channelId, {
             id: ctx.artifactId && selected === ctx.openTarget ? `artifact:${ctx.artifactId}` : `file:${selected}`,
             verb: ctx.artifactId && selected === ctx.openTarget ? "channel.artifacts.read" : "fs.read",
@@ -305,44 +369,65 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
           }),
         },
         {
+          id: "pin",
+          label: isPinned ? "Unpin from prompt" : "Pin to prompt",
+          icon: isPinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />,
+          group: "primary",
+          run: () => togglePin(selected),
+        },
+        {
+          id: "annotate-file",
+          label: "Annotate",
+          icon: <AnnotationIcon className="h-4 w-4" />,
+          group: "primary",
+          run: () => {
+            onAnnotate({ label: basename(selected), locator: base }, anchor);
+          },
+        },
+        {
           id: "copy-link",
           label: "Copy link",
           icon: <LinkIcon className="h-4 w-4" />,
           group: "secondary",
-          // The other half of the URI: until formatLocator existed, a resource could be
-          // named in text an agent wrote but never in text the UI produced. Paste this
-          // into the composer and the agent resolves the same file.
           run: () => {
-            const uri = formatLocator(ctx.artifactId && selected === ctx.openTarget
-              ? { kind: "artifact", artifactId: ctx.artifactId } : { kind: "desk", path: selected });
-            void navigator.clipboard?.writeText(uri);
-            setStatus(`Copied ${uri}`);
+            void navigator.clipboard?.writeText(base);
+            setStatus(`Copied ${base}`);
           },
         },
+        ...(showPreviewAction
+          ? [
+              {
+                id: "preview",
+                label: "Preview",
+                icon: <Eye className="h-4 w-4" />,
+                group: "secondary" as const,
+                run: () => showRaw(selected, false),
+              },
+            ]
+          : []),
       ];
     },
+    [selected, pinned, ctx.artifactId, ctx.openTarget, ctx.channelId, addContext, onAnnotate, togglePin, showRaw],
+  );
+
+  const fileSurfaceRef = useRef<HTMLDivElement>(null);
+  const fileContextActions = useContextSurface({
+    surfaceRef: fileSurfaceRef,
+    actions: () => {
+      const rect = fileSurfaceRef.current?.getBoundingClientRect();
+      return buildFileContextActions({
+        anchor: { x: rect ? rect.left + 24 : 0, y: rect ? rect.top + 24 : 0 },
+      });
+    },
     selectionActions: (selection) => {
-      if (!selected) return [];
       const range = selectionLineRange(session.text, selection.text);
-      return [
-        {
-          id: selection.isCode ? "copy-code" : "copy-selection",
-          label: selection.isCode ? "Copy code" : "Copy selection",
-          icon: <Copy className="h-4 w-4" />,
-          run: () => navigator.clipboard.writeText(selection.text),
-        },
-        {
-          id: "add-lines",
-          label: "Add selected lines to context",
-          icon: <AddContextIcon className="h-4 w-4" />,
-          disabled: !range || pinned.includes(selected),
-          run: () => {
-            if (!range) throw new Error("The selected text could not be mapped to file lines");
-            addContext(ctx.channelId, rangedFileContextItem(selected, range.start, range.end));
-            setStatus(`Added ${basename(selected)}:${range.start}-${range.end} to context`);
-          },
-        } satisfies ContextAction,
-      ];
+      return buildFileContextActions({
+        selectedText: selection.text,
+        fromLine: range?.start,
+        toLine: range?.end,
+        isCode: selection.isCode,
+        anchor: { x: selection.rect.left, y: selection.rect.bottom },
+      });
     },
   });
 
@@ -522,7 +607,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       // and the pair is spaced gap-2 with padded hit areas, so a near-miss after
       // arming delete lands on Cancel, never on the irreversible Confirm.
       <span className="flex items-center gap-2">
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           aria-label={recursive ? "Confirm: delete entire folder" : "Confirm delete"}
@@ -532,7 +617,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         >
           <Check className="w-3.5 h-3.5 text-danger-400 hover:text-danger-300" />
         </UiButton>
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           aria-label="Cancel delete"
@@ -544,7 +629,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         </UiButton>
       </span>
     ) : (
-      <UiButton variant="plain"
+      <UiButton variant="ghost"
         type="button"
         content="icon" controlSize="compact"
         aria-label={recursive ? "Delete folder" : "Delete file"}
@@ -562,7 +647,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         const isCollapsed = collapsed.has(node.path);
         return (
           <div key={`d:${node.path}`}>
-            {/* Row is a real disclosure <UiButton variant="plain"> (keyboard-operable, aria-expanded);
+            {/* Row is a real disclosure <UiButton variant="ghost"> (keyboard-operable, aria-expanded);
                 the new-file/delete controls are sibling buttons, not nested, to keep
                 interactives un-nested. */}
             <FileTreeItem
@@ -576,7 +661,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                   <ChevronDown className="w-3.5 h-3.5 shrink-0 text-content-muted" />
                 )}
                 leading={<Folder className="w-3.5 h-3.5 shrink-0 text-accent-400/70" />}
-                actions={<><UiButton variant="plain"
+                actions={<><UiButton variant="ghost"
                 type="button"
                 content="icon" controlSize="compact"
                 aria-label="New file in this folder"
@@ -633,7 +718,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
           className="rounded-sm"
         />
         <div className="flex-1" />
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           onClick={() => void refresh()}
@@ -643,7 +728,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
         >
           <RefreshCw className="w-3.5 h-3.5 text-content-muted hover:text-content-secondary" />
         </UiButton>
-        <UiButton variant="plain"
+        <UiButton variant="ghost"
           type="button"
           content="icon" controlSize="compact"
           onClick={() => setTreeOpenUser(false)}
@@ -670,7 +755,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       {showTree && (treeOpen ? (
         treeColumn
       ) : (
-        <UiButton action="expand" content="icon" variant="plain"
+        <UiButton action="expand" content="icon" variant="ghost"
           type="button"
           onClick={() => setTreeOpenUser(true)}
           aria-label="Show file tree"
@@ -682,7 +767,7 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
       ))}
       {/* Compact overlay scrim — tap outside the tree to return to the file. */}
       {showTree && compact && treeOpen && (
-        <UiButton action="close" variant="plain"
+        <UiButton action="close" variant="ghost"
           type="button"
           aria-label="Close file tree"
           onClick={() => setTreeOpenUser(false)}
@@ -748,68 +833,9 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                   action={{
                     id: "download",
                     label: `Download ${basename(selected)}`,
-                    priority: "secondary",
+                    priority: "primary",
                     icon: Download,
                     onSelect: () => downloadText(selected, session.text),
-                  }}
-                />
-                <FloatingPanelActionPortal
-                  action={{
-                    id: "pin",
-                    label: pinned.includes(selected)
-                      ? "Pinned — injected into every prompt; click to unpin"
-                      : "Pin: inject this file into every bot prompt",
-                    priority: "secondary",
-                    icon: Pin,
-                    selected: pinned.includes(selected),
-                    control: <PinToggle path={selected} pinned={pinned} togglePin={togglePin} />,
-                  }}
-                />
-                <FloatingPanelActionPortal
-                  action={{
-                    id: "attach-file",
-                    label: pinned.includes(selected)
-                      ? "Already pinned — sent in every prompt"
-                      : addToContextTitle("this file"),
-                    priority: "secondary",
-                    icon: AddContextIcon,
-                    disabled: pinned.includes(selected),
-                    control: (
-                      <AttachContextButton
-                        channelId={ctx.channelId}
-                        disabled={pinned.includes(selected)}
-                        disabledTitle="Already pinned — sent in every prompt"
-                        title={addToContextTitle("this file")}
-                        item={{
-                          id: `file:${selected}`,
-                          verb: "fs.read",
-                          params: { path: selected },
-                          label: basename(selected),
-                          kind: "file",
-                        }}
-                      />
-                    ),
-                  }}
-                />
-                <FloatingPanelActionPortal
-                  action={{
-                    id: "attach-lines",
-                    label: pinned.includes(selected)
-                      ? "Already pinned — sent in every prompt"
-                      : `${addToContextTitle("the selected lines")} (select text first)`,
-                    priority: "secondary",
-                    icon: AddContextIcon,
-                    disabled: pinned.includes(selected),
-                    onSelect: () => {
-                      const selection = window.getSelection()?.toString() ?? "";
-                      const range = selectionLineRange(session.text, selection);
-                      if (!range) {
-                        setStatus("Select some text in the file first, then attach.");
-                        return;
-                      }
-                      addContext(ctx.channelId, rangedFileContextItem(selected, range.start, range.end));
-                      setStatus(`Added ${basename(selected)}:${range.start}-${range.end} to context`);
-                    },
                   }}
                 />
                   {effMode === "preview" && previewRenderer && (
@@ -824,31 +850,6 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                       }}
                     />
                   )}
-                  <FloatingPanelActionPortal
-                    action={{
-                      id: "annotations",
-                      label: annotations.notes.length === 0
-                        ? (selected ? `Notes on ${selected}` : "Annotations")
-                        : `${annotations.notes.length} note${annotations.notes.length > 1 ? "s" : ""} on ${selected}`,
-                      priority: "primary",
-                      icon: AnnotationIcon,
-                      control: (
-                        <AnnotationsButton
-                          notes={annotations.notes}
-                          allNotes={annotations.doc.notes}
-                          currentPath={selected ?? undefined}
-                          text={session.parsedText}
-                          onSelectAnnotation={setActiveAnnotationId}
-                          onReveal={onRevealNote}
-                          onSelectFile={(path) => {
-                            setSelected(path);
-                            showRaw(path, true);
-                          }}
-                        />
-                      ),
-                    }}
-                    active={Boolean(selected || annotations.doc.notes.length > 0)}
-                  />
                   <FloatingPanelActionPortal
                     action={{
                       id: "save-file",
@@ -901,6 +902,23 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
                       notes={annotations.notes}
                       activeAnnotationId={activeAnnotationId}
                       onSelectAnnotation={setActiveAnnotationId}
+                      onContextMenu={({ selectedText, fromLine, toLine, clientX, clientY }) => {
+                        const menuActions = buildFileContextActions({
+                          selectedText: selectedText || undefined,
+                          fromLine: selectedText ? fromLine : undefined,
+                          toLine: selectedText ? toLine : undefined,
+                          anchor: { x: clientX, y: clientY },
+                          showPreviewAction: Boolean(previewRenderer),
+                        });
+                        if (!menuActions.length) return false;
+                        openContextMenu({
+                          actions: menuActions,
+                          anchor: pointRect(clientX, clientY),
+                          source: "pointer",
+                          preserveFocus: true,
+                        });
+                        return true;
+                      }}
                       className="flex-1 min-h-0 overflow-hidden"
                     />
                   </Suspense>

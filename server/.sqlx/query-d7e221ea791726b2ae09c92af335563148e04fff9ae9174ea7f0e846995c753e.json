@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO files\n            (file_id, channel_id, workspace_id, uploader_id, original_path, object_key,\n             storage_bucket, original_filename, content_type, size_bytes, status, expires_at)\n         VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8, $9, 'pending_upload', $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d7e221ea791726b2ae09c92af335563148e04fff9ae9174ea7f0e846995c753e"
+}

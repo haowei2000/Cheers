@@ -23,13 +23,13 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
     // their bound pairing code is live. Delete them first; the FK cascades the matching
     // code and prevents abandoned device rows from accumulating.
     let pending = sqlx::query!(
-        "DELETE FROM connector_hosts i
-         USING enrollment_codes e
-         WHERE e.host_id = i.host_id
-           AND i.status = 'pending'
+        "DELETE FROM hosts h
+         USING host_pairing_codes e
+         WHERE e.host_id = h.host_id
+           AND h.status = 'pending'
            AND (e.redeemed_at IS NOT NULL OR e.revoked OR e.expires_at < NOW())
            AND e.created_at < NOW() - make_interval(secs => $1)",
-        retention_secs as f64,
+        retention_secs as f64
     )
     .execute(db)
     .await;
@@ -38,7 +38,7 @@ async fn reap_once(db: &PgPool, retention_secs: i64) {
         return;
     }
     let res = sqlx::query!(
-        "DELETE FROM enrollment_codes
+        "DELETE FROM host_pairing_codes
          WHERE (redeemed_at IS NOT NULL OR revoked OR expires_at < NOW())
            AND created_at < NOW() - make_interval(secs => $1)",
         retention_secs as f64,

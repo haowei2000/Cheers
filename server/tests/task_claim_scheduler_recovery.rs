@@ -42,7 +42,7 @@ impl Evaluation {
             .unwrap();
         sqlx::query("INSERT INTO workspace_memberships(workspace_id,user_id,role,status) VALUES($1,$2,'member','active')")
             .bind(workspace.to_string()).bind(user.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username) VALUES($1,$2)")
+        sqlx::query("INSERT INTO bots(bot_id,username) VALUES($1,$2)")
             .bind(bot.to_string())
             .bind(format!("recovery-bot-{bot}"))
             .execute(db)

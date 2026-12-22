@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications\n         SET read_at = COALESCE(read_at, NOW())\n         WHERE notification_id = $1 AND user_id = $2 AND read_at IS NULL\n           AND NOT EXISTS (SELECT FROM pending_notification_deliveries d\n                           WHERE d.user_id = $2 AND d.notification_id = $1\n                             AND d.invitation_at = notifications.invitation_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "34e53d19f4acffc849bcda7f6b31775fdfdf7978266bb36597ea13dfdcc230df"
+}

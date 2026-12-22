@@ -71,7 +71,7 @@ describe("shared control selection state", () => {
 
   it("gives every selectable primitive the same surface and label", () => {
     const markups = [
-      renderToStaticMarkup(<Button variant="plain" selected>Model</Button>),
+      renderToStaticMarkup(<Button variant="ghost" selected>Model</Button>),
       renderToStaticMarkup(<ControlTrigger selected>Members</ControlTrigger>),
       renderToStaticMarkup(<ChoiceButton label="Light" leading={<span />} selected />),
       renderToStaticMarkup(<MenuOption label="Files" selected />),

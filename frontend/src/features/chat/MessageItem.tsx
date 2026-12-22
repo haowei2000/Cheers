@@ -4,6 +4,8 @@ import { Button as UiButton } from "@/components/ui/button";
 import { AddContextIcon } from "@/components/icons";
 import { memo, useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { messageContextItem, useContextPickStore } from "./context/contextPick";
+import { createTagContextAction } from "@/features/tags/tagContextAction";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
 import {
   Square,
   MessageCircleMore,
@@ -30,6 +32,11 @@ import { attachmentErrors, FileGrid } from "./fileView";
 import { PathOpenContext, ResolveRefContext } from "./workspaceLink";
 import { PermissionCard } from "./PermissionCard";
 import { AgentInteractionCard } from "./AgentInteractionCard";
+import {
+  ForwardedMessageCard,
+  parseForwardPayload,
+  parseLegacyForwardMarkdown,
+} from "./ForwardedMessageCard";
 import { TaskClaimConfirmationCard } from "./TaskClaimConfirmationCard";
 import { BotTracePanel } from "./BotTracePanel";
 import { stopTurn } from "./stopTurn";
@@ -247,7 +254,7 @@ function SendStatus({
       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
       <span>Failed to send</span>
       {onRetry && (
-        <UiButton action="retry" content="iconText" variant="plain"
+        <UiButton action="retry" content="iconText" variant="ghost"
           type="button"
           onClick={() => onRetry(message)}
           className="inline-flex items-center gap-1 font-medium text-danger-300 underline underline-offset-2 hover:text-danger-200"
@@ -451,6 +458,7 @@ function RegularMessageItem({
   }, [annotationSurface?.activeTarget, message.msg_id]);
   const focusAnnotationEvent = annotationSource?.kind === "event" && annotationSource.msg_id === message.msg_id ? annotationSource.event_id : null;
   const [inspectorOpen, setInspectorOpen] = useState(Boolean(focusRequestId));
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   useEffect(() => { if (focusAnnotationEvent) setInspectorOpen(true); }, [focusAnnotationEvent, annotationSurface?.revealed]);
   const inspectorTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -667,7 +675,7 @@ function RegularMessageItem({
         nameIsVisible ? identityRailWidthClasses.regular : "w-fit",
       )}
     >
-      <UiButton variant="plain"
+      <UiButton variant="ghost"
         type="button"
         {...avatarInteractionProps}
         content="icon"
@@ -722,7 +730,7 @@ function RegularMessageItem({
       role="menu"
       className="w-56 overflow-hidden rounded-sm bg-zinc-900 p-2 shadow-xl shadow-black/40"
     >
-      <UiButton controlWidth="fill" variant="plain"
+      <UiButton controlWidth="fill" variant="ghost"
         type="button"
         role="menuitem"
         onClick={mentionSender}
@@ -731,7 +739,7 @@ function RegularMessageItem({
         <AtSign className="h-4 w-4" />
         <span className="min-w-0 truncate">Mention @{name}</span>
       </UiButton>
-      <UiButton content="iconText" controlWidth="fill" variant="plain"
+      <UiButton content="iconText" controlWidth="fill" variant="ghost"
         type="button"
         role="menuitem"
         onClick={() => {
@@ -771,7 +779,7 @@ function RegularMessageItem({
   ].filter(Boolean).join(" · ");
   const hasOperationalDetails = showRunOverview || keepTraceInline;
   const folio = detailsMeta.hasDetails && !hasOperationalDetails ? (
-    <UiButton variant="plain"
+    <UiButton variant="ghost"
       type="button"
       onClick={(event) => openInspector(event.currentTarget)}
       aria-label={`Open message record${detailsSummary ? `, ${detailsSummary}` : ""}`}
@@ -826,7 +834,7 @@ function RegularMessageItem({
     }
     const next: ContextAction[] = [
       { id: "reply", label: "Reply", icon: <MessageCircleMore className="h-4 w-4" />, restoreFocus: false, run: () => actions.onReply(message) },
-      { id: "copy", label: "Copy message", icon: <Copy className="h-4 w-4" />, run: () => copyMessage(message) },
+      { id: "copy", label: "Copy", icon: <Copy className="h-4 w-4" />, run: () => copyMessage(message) },
       { id: "forward", label: "Forward", icon: <Forward className="h-4 w-4" />, run: () => actions.onForward(message) },
       { id: "select", label: "Select message", icon: <CheckSquare className="h-4 w-4" />, run: () => actions.onToggleSelect(message) },
     ];
@@ -841,7 +849,7 @@ function RegularMessageItem({
     if (channelId && contextRef) {
       next.push({
         id: "add-context",
-        label: "Add message to context",
+        label: "Add to context",
         icon: <AddContextIcon className="h-4 w-4" />,
         group: "secondary",
         run: () => useContextPickStore.getState().add(channelId, contextRef),
@@ -861,6 +869,9 @@ function RegularMessageItem({
         const anchor = rowRef.current;
         if (anchor) openInspector(anchor);
       } });
+    }
+    if (message.msg_id) {
+      next.push(createTagContextAction(`cheers:message/${message.msg_id}`, setTagTargetUri));
     }
     return next;
   };
@@ -1006,6 +1017,13 @@ function RegularMessageItem({
         </div>
         {actionBar}
         {inspector}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag message"
+          onClose={() => setTagTargetUri(null)}
+        />
+      )}
       </div>
     );
   }
@@ -1054,6 +1072,13 @@ function RegularMessageItem({
       </div>
       {actionBar}
       {inspector}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag message"
+          onClose={() => setTagTargetUri(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1108,6 +1133,7 @@ function MessageBody({
   progressInOverview?: boolean;
 }) {
   const resolveRefClick = useContext(ResolveRefContext);
+  const profileCard = useProfileCard();
   // Bind a clicked reference to THIS message's bot + its own attachments, so the
   // resolver can prefer "a file this turn actually produced" and pick the right
   // store (multi-bot ambiguity resolved for free).
@@ -1151,6 +1177,15 @@ function MessageBody({
   const missing = message.sender_type === "bot" && !active
     ? attachmentErrors(message.content_data)
     : [];
+  // User-written Markdown can look like a quote, but only a forward may
+  // display the source card. Preserve the old Markdown format for that type.
+  const forwardPayload = message.msg_type === "forward"
+    ? parseForwardPayload(message.content_data) ?? (content ? parseLegacyForwardMarkdown(content) : null)
+    : null;
+
+  if (forwardPayload) {
+    return <ForwardedMessageCard payload={forwardPayload} />;
+  }
 
   return (
     <div className="relative">
@@ -1159,6 +1194,17 @@ function MessageBody({
           <PathOpenContext.Provider value={pathOpen}>
             <MarkdownRenderer
               content={content}
+              mentions={message.mentions}
+              resolveMentionAvatar={(id) => profileCard?.memberOf(id)?.avatar_url ?? undefined}
+              onMentionClick={
+                profileCard
+                  ? (anchor, member) =>
+                      profileCard.openById(anchor, member.id, {
+                        display_name: member.name,
+                        member_type: member.memberType === "bot" ? "bot" : "user",
+                      })
+                  : undefined
+              }
               className="text-message"
             />
           </PathOpenContext.Provider>

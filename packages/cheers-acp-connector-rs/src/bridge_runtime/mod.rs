@@ -53,6 +53,7 @@ use crate::config::{
     PermissionTimeoutAction, PromptPolicy,
 };
 use crate::credential_gateway::{bypass_proxy_for_loopback, CredentialGateway};
+use crate::daemon::{HealthEvent, HealthReporter};
 use crate::mcp_delivery;
 use crate::mcp_over_acp::{self, AcpMcpServer};
 use crate::mcp_token::McpTokenProvider;
@@ -68,6 +69,21 @@ use crate::terminal_outbox::{Scope as TerminalScope, TerminalOutbox};
 const IDLE_RESTART_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub async fn run_connector(config: ConnectorConfig) -> anyhow::Result<()> {
+    let (health, writer) = HealthReporter::start(config.accounts.len());
+    let result = run_accounts(config, &health).await;
+    if let Some(writer) = writer {
+        // Never persist arbitrary error text (it may contain a URL or secret).
+        health.report(HealthEvent::Disconnected(if result.is_ok() {
+            "connector stopped"
+        } else {
+            "connector startup or runtime failed"
+        }));
+        let _ = timeout(Duration::from_secs(2), writer).await;
+    }
+    result
+}
+
+async fn run_accounts(config: ConnectorConfig, health: &HealthReporter) -> anyhow::Result<()> {
     // Self-update rollback rail first: if a freshly-swapped binary keeps failing
     // to get this far, this call restores the previous one (and never returns).
     let updater = SelfUpdater::new(config.update.clone(), &config.state_path);
@@ -84,7 +100,13 @@ pub async fn run_connector(config: ConnectorConfig) -> anyhow::Result<()> {
     for (account_id, account) in config.accounts {
         let state = state.clone();
         let updater = updater.clone();
-        join_set.spawn(run_account(account_id, account, state, updater));
+        join_set.spawn(run_account(
+            account_id,
+            account,
+            state,
+            updater,
+            health.clone(),
+        ));
     }
 
     while let Some(result) = join_set.join_next().await {
@@ -100,6 +122,7 @@ async fn run_account(
     account: AccountConfig,
     state: Arc<Mutex<SessionStateStore>>,
     updater: Arc<SelfUpdater>,
+    health: HealthReporter,
 ) -> anyhow::Result<()> {
     loop {
         let runtime = AccountRuntime::new(
@@ -108,8 +131,8 @@ async fn run_account(
             state.clone(),
             updater.clone(),
         );
-        match runtime.run().await? {
-            RunExit::RestartAgent => continue,
+        match runtime.run(&health).await? {
+            RunExit::RestartAgent => health.report(HealthEvent::Restarting),
         }
     }
 }
@@ -136,7 +159,7 @@ impl AccountRuntime {
         }
     }
 
-    async fn run(self) -> anyhow::Result<RunExit> {
+    async fn run(self, health: &HealthReporter) -> anyhow::Result<RunExit> {
         let (runtime_tx, mut runtime_rx) = mpsc::channel(512);
         let (adapter_tx, mut adapter_rx) = mpsc::channel(512);
         let mut agent_config = self.config.agent.clone();
@@ -215,6 +238,7 @@ impl AccountRuntime {
         // A healthy bridge connection is the self-update success signal (stops
         // the rollback boot counter), and the gateway-advertised release version
         // in the same hello is the update trigger.
+        health.report(HealthEvent::Connected);
         self.updater.mark_healthy();
         if let Some(latest) = bridge
             .control_hello()
@@ -249,7 +273,9 @@ impl AccountRuntime {
                     host_id,
                     self.config.bridge_credential.clone(),
                 ) {
-                    Ok(provider) => Some(Arc::new(provider)),
+                    Ok(provider) => Some(Arc::new(
+                        provider.with_binding(bridge.control_hello().binding_id.clone()),
+                    )),
                     Err(error) => {
                         tracing::warn!(
                             account = %self.account_id,
@@ -381,7 +407,7 @@ impl AccountRuntime {
         }
         let _outbox_worker = AbortOnDrop(context.start_terminal_outbox().abort_handle());
         let _restart_watch = AbortOnDrop(context.clone().watch_for_idle_restart().abort_handle());
-        let result = context.run_loop(&mut runtime_rx).await;
+        let result = context.run_loop(&mut runtime_rx, health).await;
         let _ = adapter_for_stop.lock().await.stop().await;
         result
     }
@@ -942,6 +968,7 @@ impl RuntimeContext {
     async fn run_loop(
         self: Arc<Self>,
         rx: &mut mpsc::Receiver<RuntimeInput>,
+        health: &HealthReporter,
     ) -> anyhow::Result<RunExit> {
         while let Some(input) = rx.recv().await {
             match input {
@@ -954,13 +981,22 @@ impl RuntimeContext {
                 RuntimeInput::Adapter(event) => {
                     self.clone().handle_adapter_event(event).await?;
                 }
+                RuntimeInput::Heartbeat => health.report(HealthEvent::Heartbeat),
                 RuntimeInput::SocketClosed(stream) => {
+                    health.report(HealthEvent::Disconnected(match stream {
+                        "control" => "control stream closed",
+                        _ => "data stream closed",
+                    }));
                     // Drop every fs watcher: the data WS they'd emit workspace_event
                     // over is gone. Clearing aborts each watch_loop task (AbortOnDrop).
                     self.shared.watches.lock().await.clear();
                     return Err(anyhow!("Agent Bridge {stream} stream closed"));
                 }
                 RuntimeInput::SocketError { stream, error } => {
+                    health.report(HealthEvent::Disconnected(match stream {
+                        "control" => "control stream error",
+                        _ => "data stream error",
+                    }));
                     self.shared.watches.lock().await.clear();
                     return Err(anyhow!("Agent Bridge {stream} stream error: {error}"));
                 }
@@ -2767,8 +2803,12 @@ impl RuntimeContext {
                     // CheersSession row. Only real channel/session work may
                     // update gateway session state.
                     if task.session_id.is_some() {
-                        self.report_provider_session(&task.provider_session_key, &session_id)
-                            .await?;
+                        self.report_provider_session(
+                            &task.provider_session_key,
+                            &session_id,
+                            options.cwd.as_deref(),
+                        )
+                        .await?;
                     }
                     return Ok(session_id);
                 }
@@ -2796,6 +2836,7 @@ impl RuntimeContext {
                 "local daemon policy does not allow ACP session creation"
             ));
         }
+        let resolved_cwd = options.cwd.clone();
         let new_session = {
             let first = {
                 let mut adapter = self.adapter.lock().await;
@@ -2827,8 +2868,12 @@ impl RuntimeContext {
         // non-existent server session and obscured otherwise successful
         // recovery with `session_update failed`.
         if task.session_id.is_some() {
-            self.report_provider_session(&task.provider_session_key, &new_session.session_id)
-                .await?;
+            self.report_provider_session(
+                &task.provider_session_key,
+                &new_session.session_id,
+                resolved_cwd.as_deref(),
+            )
+            .await?;
         }
         Ok(new_session.session_id)
     }
@@ -2863,30 +2908,89 @@ impl RuntimeContext {
         &self,
         provider_session_key: &str,
         provider_session_id: &str,
+        session_cwd: Option<&str>,
     ) -> anyhow::Result<()> {
         if !self.config.policy.session_update.allow {
             return Ok(());
         }
+        let effective_cwd = session_cwd
+            .map(str::to_string)
+            .or_else(|| {
+                self.config
+                    .agent
+                    .cwd
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+            })
+            .or_else(|| {
+                std::env::current_dir()
+                    .ok()
+                    .map(|p| p.display().to_string())
+            });
+        let git_branch = if self.config.policy.session_update.include_metadata
+            && self.config.policy.workspace.git_ops != GitOpsMode::Off
+        {
+            effective_cwd
+                .as_deref()
+                .and_then(|raw| Self::detect_git_branch(std::path::Path::new(raw)))
+        } else {
+            None
+        };
         self.io
             .send_data(DataOutbound::SessionUpdate {
                 v: BRIDGE_PROTOCOL_VERSION,
                 provider_session_key: Some(provider_session_key.to_string()),
                 provider_session_id: Some(provider_session_id.to_string()),
-                metadata: self
-                    .config
-                    .policy
-                    .session_update
-                    .include_metadata
-                    .then(|| {
-                        json!({
-                            "account_id": self.account_id.clone(),
-                            "command": self.config.agent.command.clone(),
-                            "cwd": self.config.agent.cwd.as_ref().map(|path| path.display().to_string()),
-                        })
-                    }),
+                metadata: self.config.policy.session_update.include_metadata.then(|| {
+                    json!({
+                        "account_id": self.account_id.clone(),
+                        "command": self.config.agent.command.clone(),
+                        "cwd": effective_cwd,
+                        "branch": git_branch,
+                    })
+                }),
                 acp_capability: None,
             })
             .await
+    }
+
+    /// Best-effort read of the current Git branch for `dir` without spawning git.
+    /// Walks up ancestors for `.git/HEAD` (or a worktree `.git` `gitdir:` pointer).
+    fn detect_git_branch(dir: &std::path::Path) -> Option<String> {
+        let mut current = Some(dir);
+        while let Some(candidate) = current {
+            let dot_git = candidate.join(".git");
+            let head_path = if dot_git.is_dir() {
+                Some(dot_git.join("HEAD"))
+            } else if dot_git.is_file() {
+                let content = std::fs::read_to_string(&dot_git).ok()?;
+                let gitdir = content.strip_prefix("gitdir:")?.trim();
+                let resolved = std::path::Path::new(gitdir);
+                Some(
+                    if resolved.is_absolute() {
+                        resolved.to_path_buf()
+                    } else {
+                        candidate.join(resolved)
+                    }
+                    .join("HEAD"),
+                )
+            } else {
+                None
+            };
+            if let Some(head) = head_path {
+                let text = std::fs::read_to_string(head).ok()?;
+                let trimmed = text.trim();
+                if let Some(branch) = trimmed.strip_prefix("ref: refs/heads/") {
+                    let branch = branch.trim();
+                    if !branch.is_empty() {
+                        return Some(branch.to_string());
+                    }
+                }
+                return None;
+            }
+            current = candidate.parent();
+        }
+        None
     }
 
     async fn handle_cancel(&self, msg_id: &str, reason: Option<&str>) -> anyhow::Result<()> {
@@ -4087,6 +4191,7 @@ impl BotIdentity {
 }
 
 enum RuntimeInput {
+    Heartbeat,
     Control(Box<ControlInbound>),
     Data(Box<DataInbound>),
     Adapter(RuntimeEvent),

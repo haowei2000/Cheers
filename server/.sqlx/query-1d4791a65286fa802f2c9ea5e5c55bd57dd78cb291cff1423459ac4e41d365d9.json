@@ -1,0 +1,142 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT h.host_id, bhb.binding_id, h.device_name, bhb.agent_type, h.credential_prefix,\n                CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",\n                h.connector_version, h.capabilities, h.last_seen_at, h.connected_at,\n                h.credential_rotated_at, h.created_at, h.updated_at,\n                COALESCE(bhb.revoked_at, h.revoked_at) AS revoked_at,\n                h.mcp_connection_state, h.mcp_state_updated_at, h.mcp_connected_at,\n                h.mcp_last_seen_at, h.mcp_header_refresh, h.mcp_header_refresh_agent,\n                h.mcp_header_refresh_at\n         FROM hosts h\n         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n         WHERE bhb.bot_id = $1\n           AND NOT (h.status = 'pending' AND COALESCE(bhb.revoked_at, h.revoked_at) IS NOT NULL)\n         ORDER BY h.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "device_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "agent_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "credential_prefix",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "status!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "connector_version",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "capabilities",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "connected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "credential_rotated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "mcp_connection_state",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 15,
+        "name": "mcp_state_updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 16,
+        "name": "mcp_connected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 17,
+        "name": "mcp_last_seen_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 18,
+        "name": "mcp_header_refresh",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 19,
+        "name": "mcp_header_refresh_agent",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 20,
+        "name": "mcp_header_refresh_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      null,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1d4791a65286fa802f2c9ea5e5c55bd57dd78cb291cff1423459ac4e41d365d9"
+}

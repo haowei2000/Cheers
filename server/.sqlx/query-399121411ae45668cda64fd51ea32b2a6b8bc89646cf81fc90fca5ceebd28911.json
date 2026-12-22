@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n            SELECT FROM hosts h\n            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n            JOIN bots b ON b.bot_id = bhb.bot_id\n            JOIN channel_memberships bm ON bm.member_id = b.bot_id AND bm.member_type = 'bot'\n            WHERE h.host_id = $1 AND bhb.binding_id = $2 AND bm.channel_id = $3\n              AND h.status = 'active' AND h.revoked_at IS NULL\n              AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled\n              AND ($5 OR ((h.owner_user_id = $4 OR COALESCE(b.owner_user_id,b.created_by) = $4)\n                  AND EXISTS (SELECT FROM channel_memberships um WHERE um.channel_id = bm.channel_id\n                              AND um.member_id = $4 AND um.member_type = 'user')))\n        ) AS \"allowed!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "399121411ae45668cda64fd51ea32b2a6b8bc89646cf81fc90fca5ceebd28911"
+}

@@ -39,6 +39,8 @@ export function Banner({
   icon,
   action,
   onDismiss,
+  dismissLabel = "Dismiss",
+  ariaLabel,
   className,
   children,
 }: {
@@ -46,6 +48,8 @@ export function Banner({
   icon?: ComponentType<{ className?: string }>;
   action?: { label: string; onClick: () => void };
   onDismiss?: () => void;
+  dismissLabel?: string;
+  ariaLabel?: string;
   className?: string;
   children: ReactNode;
 }) {
@@ -53,6 +57,7 @@ export function Banner({
   return (
     <div
       role={severity === "error" ? "alert" : "status"}
+      aria-label={ariaLabel}
       className={cn(
         "flex items-center gap-3 rounded-sm px-3 py-2 font-utility text-regular",
         severityCls[severity],
@@ -78,7 +83,8 @@ export function Banner({
       {onDismiss && (
         <IconButton
           onClick={onDismiss}
-          label="Dismiss"
+          label={dismissLabel}
+          title={dismissLabel}
           controlSize="compact"
           className="shrink-0 opacity-60 hover:opacity-100 transition-opacity"
         >

@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT binding_id FROM agent_session_bindings\n         WHERE binding_id=$1 AND session_id=$2 AND bot_id=$3\n           AND scope_type=$4 AND scope_id=$5 AND role='primary' FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b0f502ed7147296b72ce727207a132b1a938fccce97fb3ef15eb26ad37defd2f"
+}

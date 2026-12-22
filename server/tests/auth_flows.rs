@@ -240,9 +240,15 @@ async fn step_up_is_session_bound_single_use_and_fixed_window(db: PgPool) {
         auth_sessions::complete_step_up(&db, &transaction_id, &user_id, &session_id, "passkey")
             .await
             .unwrap();
-    let remaining = expires_at - Utc::now();
-    assert!(remaining <= Duration::minutes(15));
-    assert!(remaining > Duration::minutes(14));
+    // PostgreSQL records the start of the window. Its clock can differ from
+    // the test runner's clock when the database runs in a VM.
+    let stepped_up_at: chrono::DateTime<Utc> =
+        sqlx::query_scalar("SELECT step_up_at FROM auth_sessions WHERE session_id = $1")
+            .bind(&session_id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(expires_at - stepped_up_at, Duration::minutes(15));
     auth_sessions::require_recent_auth(&db, &user_id, &session_id)
         .await
         .unwrap();

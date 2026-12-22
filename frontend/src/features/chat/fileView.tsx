@@ -44,7 +44,7 @@ function ImagePreview({ file, onOpen }: { file: FileInfo; onOpen: () => void }) 
         {failed ? (
           <>
             Image unavailable
-            <UiButton action="retry" variant="plain" onClick={retry}>Retry</UiButton>
+            <UiButton action="retry" variant="ghost" onClick={retry}>Retry</UiButton>
           </>
         ) : (
           "Loading image…"
@@ -53,7 +53,7 @@ function ImagePreview({ file, onOpen }: { file: FileInfo; onOpen: () => void }) 
     );
   }
   return (
-    <UiButton variant="plain" role="option"
+    <UiButton variant="ghost" role="option"
       type="button"
       onClick={onOpen}
       title={file.original_filename || file.file_id}
@@ -86,7 +86,7 @@ function AudioTile({ file }: { file: FileInfo }) {
         )}
       </div>
       {failed ? (
-        <UiButton action="download" variant="plain"
+        <UiButton action="download" variant="ghost"
           type="button"
           onClick={() => downloadFile(file)}
           title="Download this audio file"
@@ -145,7 +145,7 @@ function TranscriptSection({ file }: { file: FileInfo }) {
 
   return (
     /* design-system-exempt: drop-zone */
-    <UiButton action="transcribe" content="iconText" variant="plain"
+    <UiButton action="transcribe" content="iconText" variant="ghost"
       type="button"
       onClick={request}
       title="Transcribe this audio to text"
@@ -218,11 +218,11 @@ export function FileTile({ file, channelId }: { file: FileInfo; channelId?: stri
   const contextSurface = useContextSurface({
     surfaceRef,
     actions: () => durable ? [
-      { id: "preview", label: "Open preview", icon: <Eye className="h-4 w-4" />, run: () => setOpen(true) },
+      { id: "preview", label: "Preview", icon: <Eye className="h-4 w-4" />, run: () => setOpen(true) },
       { id: "download", label: "Download", icon: <Download className="h-4 w-4" />, run: () => downloadFile(file) },
       ...(channelId ? [{
         id: "context",
-        label: "Add file to context",
+        label: "Add to context",
         icon: <AddContextIcon className="h-4 w-4" />,
         group: "secondary" as const,
         run: () => addContext(channelId, {
@@ -261,7 +261,7 @@ export function FileTile({ file, channelId }: { file: FileInfo; channelId?: stri
       ) : isImage ? (
         <ImagePreview file={file} onOpen={() => setOpen(true)} />
       ) : (
-        <UiButton content="iconText" variant="plain" role="option"
+        <UiButton content="iconText" variant="ghost" role="option"
           type="button"
           onClick={() => setOpen(true)}
           title={file.original_filename || file.file_id}

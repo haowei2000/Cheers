@@ -88,7 +88,7 @@ for (const path of paths) {
   const required = new Set();
 
   if (/<button\b/.test(source)) {
-    source = source.replace(/<button\b/g, '<UiButton variant="plain"');
+    source = source.replace(/<button\b/g, '<UiButton variant="ghost"');
     source = source.replace(/<\/button>/g, "</UiButton>");
     required.add("UiButton");
   }

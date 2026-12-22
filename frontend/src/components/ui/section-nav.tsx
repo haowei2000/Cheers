@@ -58,7 +58,7 @@ export function SectionNav<Id extends string>({
           return (
             <Button
               key={id}
-              variant="plain"
+              variant="ghost"
               controlWidth="content"
               controlSize="regular"
               aria-current={current ? "page" : undefined}

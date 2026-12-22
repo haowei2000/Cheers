@@ -53,7 +53,7 @@ export function ArtifactViewChanges({ items, client, ctx, onRenamed }: {
       {changes.map(({ artifact, change }) => <WorkbenchItem key={artifact.artifact_id} title={artifact.path!}
         status={`${change.previous} → ${change.current}`}
         subtitle={change.suggestedPath ? `Rename to ${change.suggestedPath}` : undefined}
-        actions={change.suggestedPath ? <Button action="rename" variant="plain"
+        actions={change.suggestedPath ? <Button action="rename" variant="ghost"
           aria-label={`Rename to ${change.suggestedPath}`} title={`Rename to ${change.suggestedPath}`}
           disabled={busy !== null} onClick={async () => {
             setBusy(artifact.artifact_id); setError(null);

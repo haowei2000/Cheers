@@ -222,7 +222,7 @@ async fn artifact_catalog_combines_sources_and_preserves_expiry(db: PgPool) {
     create(&db, ch, &p, "report.md").await;
     create(&db, ch, &p, ".workbench.json").await;
     let file = Uuid::new_v4().to_string();
-    sqlx::query("INSERT INTO file_records(file_id,channel_id,uploader_id,original_path,original_filename,status,expires_at) VALUES($1,$2,$3,'report.pdf','report.pdf','uploaded',NOW()-INTERVAL '1 minute')")
+    sqlx::query("INSERT INTO files(file_id,channel_id,uploader_id,original_path,original_filename,status,expires_at) VALUES($1,$2,$3,'report.pdf','report.pdf','uploaded',NOW()-INTERVAL '1 minute')")
         .bind(&file).bind(ch.to_string()).bind(p.principal_id.to_string()).execute(&db).await.unwrap();
     let page = artifacts::handle_list(&db, &p, &json!({"channel_id":ch}))
         .await
@@ -252,7 +252,7 @@ async fn artifact_catalog_combines_sources_and_preserves_expiry(db: PgPool) {
     .unwrap();
     assert_eq!(legacy["artifact_id"], attachment["artifact_id"]);
     // Backfill can be repeated without inventing a new identity or version.
-    sqlx::query("SELECT sync_channel_artifact('attachment',to_jsonb(f),FALSE) FROM file_records f WHERE file_id=$1")
+    sqlx::query("SELECT sync_channel_artifact('attachment',to_jsonb(f),FALSE) FROM files f WHERE file_id=$1")
         .bind(&file).execute(&db).await.unwrap();
     let again = artifacts::handle_get(
         &db,
@@ -312,7 +312,7 @@ async fn deleting_a_workspace_keeps_its_files_and_removes_their_artifacts(db: Pg
         .fetch_one(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO file_records(file_id,channel_id,workspace_id,uploader_id,original_path,original_filename,status) VALUES($1,$2,$3,$4,'report.pdf','report.pdf','uploaded')")
+    sqlx::query("INSERT INTO files(file_id,channel_id,workspace_id,uploader_id,original_path,original_filename,status) VALUES($1,$2,$3,$4,'report.pdf','report.pdf','uploaded')")
         .bind(&file).bind(ch.to_string()).bind(&ws).bind(p.principal_id.to_string()).execute(&db).await.unwrap();
 
     sqlx::query("DELETE FROM workspaces WHERE workspace_id=$1")
@@ -328,7 +328,7 @@ async fn deleting_a_workspace_keeps_its_files_and_removes_their_artifacts(db: Pg
         .unwrap();
     assert_eq!(artifacts, 0);
     let unscoped: bool = sqlx::query_scalar(
-        "SELECT channel_id IS NULL AND workspace_id IS NULL FROM file_records WHERE file_id=$1",
+        "SELECT channel_id IS NULL AND workspace_id IS NULL FROM files WHERE file_id=$1",
     )
     .bind(&file)
     .fetch_one(&db)

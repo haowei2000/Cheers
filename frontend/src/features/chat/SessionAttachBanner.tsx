@@ -67,7 +67,7 @@ export function SessionAttachBanner(props: BannerProps) {
           {phase === "resolving" && <Spinner className="shrink-0 text-content-muted" />}
           <Button
             action="dismiss"
-            variant="plain"
+            variant="ghost"
             content="icon"
             controlSize="compact"
             type="button"

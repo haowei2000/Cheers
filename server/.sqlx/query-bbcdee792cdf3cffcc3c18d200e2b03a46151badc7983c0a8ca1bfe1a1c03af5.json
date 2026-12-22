@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bots\n                 SET binding_config = COALESCE(binding_config, '{}'::jsonb)\n                     || jsonb_build_object(\n                         'connector_control',\n                         COALESCE(binding_config->'connector_control', '{}'::jsonb)\n                         || jsonb_build_object($2::text, $3::text::jsonb)\n                 )\n                 WHERE bot_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bbcdee792cdf3cffcc3c18d200e2b03a46151badc7983c0a8ca1bfe1a1c03af5"
+}

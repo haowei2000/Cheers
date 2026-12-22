@@ -117,7 +117,7 @@ impl Fixture {
             .bind(workspace.to_string()).bind(user.to_string()).execute(db).await.unwrap();
         sqlx::query("INSERT INTO channels(channel_id,workspace_id,name,next_seq) VALUES($1,$2,'abandoned',1)")
             .bind(channel.to_string()).bind(workspace.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_type,binding_config) VALUES($1,$2,$3,FALSE,'acp',$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_type,binding_config) VALUES($1,$2,$3,FALSE,'acp',$4)")
             .bind(bot.to_string()).bind(format!("abandoned-bot-{bot}")).bind(user.to_string())
             .bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
         for (member, kind) in [(user, "user"), (bot, "bot")] {
@@ -186,6 +186,7 @@ impl Fixture {
                 session_id: Some(self.session),
                 context_bundle: None,
                 msg_id: None,
+                content_data: None,
             },
         )
         .await
@@ -378,8 +379,8 @@ impl Fixture {
                 'run',(SELECT to_jsonb(r) FROM bot_runs r WHERE r.placeholder_msg_id=$1),
                 'claim',(SELECT to_jsonb(c) FROM task_claim_requests c WHERE c.claim_id=$3),
                 'confirmation',(SELECT to_jsonb(m) FROM messages m WHERE m.msg_id=$4),
-                'session',(SELECT to_jsonb(s) FROM cheers_sessions s WHERE s.session_id=$2),
-                'bindings',(SELECT jsonb_agg(to_jsonb(b) ORDER BY b.binding_id) FROM cheers_session_bindings b WHERE b.session_id=$2),
+                'session',(SELECT to_jsonb(s) FROM agent_sessions s WHERE s.session_id=$2),
+                'bindings',(SELECT jsonb_agg(to_jsonb(b) ORDER BY b.binding_id) FROM agent_session_bindings b WHERE b.session_id=$2),
                 'next_seq',(SELECT next_seq FROM channels WHERE channel_id=$5))",
         )
         .bind(turn.message.to_string())
@@ -713,7 +714,7 @@ async fn reconnect_while_reclamation_waits_for_the_session_rolls_back_tentative_
     fixture.events.clear();
     fixture.offline();
     let mut blocker = db.begin().await.unwrap();
-    sqlx::query("SELECT session_id FROM cheers_sessions WHERE session_id=$1 FOR UPDATE")
+    sqlx::query("SELECT session_id FROM agent_sessions WHERE session_id=$1 FOR UPDATE")
         .bind(fixture.session.to_string())
         .execute(&mut *blocker)
         .await
@@ -733,7 +734,7 @@ async fn reconnect_while_reclamation_waits_for_the_session_rolls_back_tentative_
         loop {
             let waiting: bool = sqlx::query_scalar(
                 "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-                 AND wait_event_type='Lock' AND query LIKE '%SELECT s.session_id FROM cheers_sessions s%')",
+                 AND wait_event_type='Lock' AND query LIKE '%SELECT s.session_id FROM agent_sessions s%')",
             ).fetch_one(&db).await.unwrap();
             if waiting { break; }
             tokio::task::yield_now().await;

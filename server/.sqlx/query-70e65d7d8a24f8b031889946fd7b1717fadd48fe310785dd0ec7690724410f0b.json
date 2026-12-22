@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE background_jobs\n         SET status = 'dead',\n             locked_until = NULL,\n             locked_by = NULL,\n             last_error = COALESCE(last_error, 'worker lease expired after max attempts'),\n             updated_at = now()\n         WHERE job_type = ANY($1)\n           AND status = 'running'\n           AND locked_until < now()\n           AND attempts >= max_attempts",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70e65d7d8a24f8b031889946fd7b1717fadd48fe310785dd0ec7690724410f0b"
+}

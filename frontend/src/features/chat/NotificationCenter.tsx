@@ -8,7 +8,7 @@ import { UnreadBadge } from "@/components/ui/unread-badge";
 import { useNotificationStore } from "@/stores/notificationStore";
 import { useActivityUiStore } from "@/stores/activityUiStore";
 import { getFleetBadge } from "@/api/fleet";
-import { ActivityInbox } from "@/features/activity/ActivityInbox";
+import { NotificationsInbox } from "@/features/notifications/NotificationsInbox";
 
 /** The rail owns its badge; inbox content and actions are shared with /activity. */
 export function ActivityCenter() {
@@ -35,12 +35,12 @@ export function ActivityCenter() {
     return () => { alive = false; window.clearInterval(timer); window.removeEventListener("focus", load); };
   }, []);
   const badge = inviteCount + approvalCount;
-  const label = badge > 0 ? `Activity — ${badge} pending` : "Activity — approvals & invites";
+  const label = badge > 0 ? `Notifications — ${badge} pending` : "Notifications — approvals & invites";
   return <>
     <IconButton
-      onClick={() => navigate("/activity")}
+      onClick={() => navigate("/notifications")}
       label={label}
-      selected={open || location.pathname === "/activity"}
+      selected={open || location.pathname === "/notifications" || location.pathname === "/activity"}
       className="relative"
     >
       <Bell className={controlIconClasses[size]} aria-hidden="true" />
@@ -55,7 +55,7 @@ export function ActivityCenter() {
         </UnreadBadge>
       )}
     </IconButton>
-    {open && <Dialog title="Activity" onClose={() => setOpen(false)}><ActivityInbox onResolved={() => void refreshBadge()} /></Dialog>}
+    {open && <Dialog title="Notifications" onClose={() => setOpen(false)}><NotificationsInbox onResolved={() => void refreshBadge()} /></Dialog>}
   </>;
 }
 /** @deprecated Use ActivityCenter. */

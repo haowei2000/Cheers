@@ -90,7 +90,7 @@ export function NewDmDialog({
             controlSize="regular"
           />
           {q && (
-            <UiButton variant="plain"
+            <UiButton variant="ghost"
               type="button"
               content="icon"
               controlSize="compact"

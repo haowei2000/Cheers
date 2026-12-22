@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { cn } from "@/lib/cn";
 import {
   AlertTriangle,
   Bot,
@@ -9,6 +10,7 @@ import {
   FileText,
   GitBranch,
   Layers,
+  Link2,
   MessageSquare,
   Plus,
   Rocket,
@@ -27,14 +29,28 @@ import type {
   ActivityStackLink,
   ActivityStackType,
 } from "@/api/activityStacks";
+import { MarkdownRenderer } from "@/components/MarkdownRenderer";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Button as UiButton } from "@/components/ui/button";
+import { pointRect, useContextActions } from "@/components/ui/context-actions";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import toast from "react-hot-toast";
 import { Dialog, TabbedDialog } from "@/components/ui/dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field, PropertyRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
+import { InlineEditActions } from "@/components/ui/inline-edit-actions";
+import { SearchInput } from "@/components/ui/search-input";
+import { Textarea } from "@/components/ui/textarea";
+import { parseLocator } from "../../locator";
+import { contextItemLocator, locatorToContextItem, useContextPickStore } from "../../context/contextPick";
+import { hasCheersDragData, readCheersDragItem } from "../../context/dragUri";
+import { makeArtifactClient, type Artifact } from "../../artifacts/client";
+import type { SendResourceReq } from "../fsClient";
+import { useAnnotationSurface } from "@/features/annotations/AnnotationProvider";
 import { Input } from "@/components/ui/input";
-import { ItemList, OperationsItem } from "@/components/ui/item";
+import { ItemGroup, ItemList, OperationsItem } from "@/components/ui/item";
 import {
   TopologyCanvas,
   type TopologyEdge,
@@ -43,6 +59,8 @@ import {
 } from "@/components/ui/topology-canvas";
 
 interface ActivityStackTopologyProps {
+  channelId?: string;
+  sendResourceReq?: SendResourceReq;
   stacks: ActivityStack[];
   allStacks?: ActivityStack[];
   types: ActivityStackType[];
@@ -51,7 +69,11 @@ interface ActivityStackTopologyProps {
   ownerOptions?: { value: string; label: string; leading?: ReactNode }[];
   creatingStack: boolean;
   onCloseCreateStack: () => void;
-  onCreateStack: (input: { type_key: string; title: string }) => Promise<void>;
+  onCreateStack: (input: {
+    type_key: string;
+    title: string;
+    meta?: Record<string, unknown>;
+  }) => Promise<ActivityStack | void>;
   onUpdateStack: (
     stackId: string,
     input: {
@@ -68,7 +90,11 @@ interface ActivityStackTopologyProps {
     input: { node_kind: string; target_id: string; title_override?: string },
   ) => Promise<void>;
   onDetachNode: (stackId: string, itemId: string) => Promise<void>;
-  onConnectStacks: (sourceStackId: string, targetStackId: string) => Promise<void>;
+  onConnectStacks: (
+    sourceStackId: string,
+    targetStackId: string,
+    handles?: { sourceHandle?: string | null; targetHandle?: string | null },
+  ) => Promise<void>;
   onDeleteLink: (linkId: string) => Promise<void>;
 }
 
@@ -94,7 +120,7 @@ const STATUS_OPTIONS = [
 ];
 
 const STEP_KIND_OPTIONS = [
-  { value: "note", label: "Step / Note", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
+  { value: "note", label: "Note", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
   { value: "message", label: "Message", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
   { value: "artifact", label: "Artifact", leading: <FileText className="h-3.5 w-3.5 text-content-muted" /> },
   { value: "trace", label: "Trace", leading: <GitBranch className="h-3.5 w-3.5 text-content-muted" /> },
@@ -141,17 +167,19 @@ const SHAPE_OPTIONS: { value: TopologyNodeShape; label: string; leading: ReactNo
   { value: "outline", label: "Outline", leading: <Square className="h-3.5 w-3.5 text-content-muted" /> },
 ];
 
-const ICON_PRESET_OPTIONS = [
-  { value: "", label: "Type default" },
-  { value: "clipboard-list", label: "Clipboard" },
-  { value: "code-2", label: "Code" },
-  { value: "message-square", label: "Discussion" },
-  { value: "shield-check", label: "Review" },
-  { value: "alert-triangle", label: "Incident" },
-  { value: "bug", label: "Bug" },
-  { value: "rocket", label: "Release" },
-  { value: "sparkles", label: "Feature" },
-  { value: "wrench", label: "Ops" },
+const ICON_PRESET_OPTIONS: { value: string; label: string; icon: LucideIcon }[] = [
+  { value: "clipboard-list", label: "Clipboard", icon: ClipboardList },
+  { value: "code-2", label: "Code", icon: Code2 },
+  { value: "message-square", label: "Discussion", icon: MessageSquare },
+  { value: "shield-check", label: "Review", icon: ShieldCheck },
+  { value: "alert-triangle", label: "Incident", icon: AlertTriangle },
+  { value: "layers", label: "Layers", icon: Layers },
+  { value: "sparkles", label: "Feature", icon: Sparkles },
+  { value: "git-branch", label: "Branch", icon: GitBranch },
+  { value: "bug", label: "Bug", icon: Bug },
+  { value: "file-text", label: "Document", icon: FileText },
+  { value: "rocket", label: "Release", icon: Rocket },
+  { value: "wrench", label: "Ops", icon: Wrench },
 ];
 
 function formatMetaValue(val: unknown): string {
@@ -166,6 +194,8 @@ function formatMetaValue(val: unknown): string {
  * `TabbedDialog`, and `PropertyRow` primitives.
  */
 export function ActivityStackTopology({
+  channelId,
+  sendResourceReq,
   stacks,
   allStacks,
   types,
@@ -183,12 +213,23 @@ export function ActivityStackTopology({
   onDeleteLink,
 }: ActivityStackTopologyProps) {
   const [modal, setModal] = useState<ModalTarget>(null);
-  const [stackTab, setStackTab] = useState<"overview" | "steps" | "meta">("overview");
+  const [stackTab, setStackTab] = useState<"content" | "overview" | "steps" | "meta">("content");
+  const [contentEditing, setContentEditing] = useState(false);
+  const [contentDraft, setContentDraft] = useState("");
+  const [relatedQuery, setRelatedQuery] = useState("");
+  const [relatedDropActive, setRelatedDropActive] = useState(false);
+  const annotationSurface = useAnnotationSurface();
+  const [pickerArtifacts, setPickerArtifacts] = useState<Artifact[]>([]);
+  const [pickerLoading, setPickerLoading] = useState(false);
   const [confirmDeleteStackId, setConfirmDeleteStackId] = useState<string | null>(null);
+  const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { open: openContextMenu } = useContextActions();
 
   const [newStackType, setNewStackType] = useState("development");
   const [newStackTitle, setNewStackTitle] = useState("");
+  const [newStackParentId, setNewStackParentId] = useState("");
+  const [creatingChildOf, setCreatingChildOf] = useState<string | null>(null);
 
   const [stepKind, setStepKind] = useState("note");
   const [stepTarget, setStepTarget] = useState("");
@@ -208,7 +249,29 @@ export function ActivityStackTopology({
     }
   }, [types, typeMap, newStackType]);
 
-  async function runBusy(fn: () => Promise<void>): Promise<boolean> {
+  useEffect(() => {
+    if (modal?.kind !== "stack" || stackTab !== "steps" || !channelId || !sendResourceReq) {
+      return;
+    }
+    let cancelled = false;
+    setPickerLoading(true);
+    makeArtifactClient(sendResourceReq, channelId)
+      .list()
+      .then((page) => {
+        if (!cancelled) setPickerArtifacts(page.artifacts ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setPickerArtifacts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setPickerLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [modal, stackTab, channelId, sendResourceReq]);
+
+  async function runBusy(fn: () => Promise<unknown>): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     try {
@@ -259,49 +322,81 @@ export function ActivityStackTopology({
       const key = `${s}->${t}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      out.push({ id: link.id, sourceId: s, targetId: t });
+      out.push({
+        id: link.id,
+        sourceId: s,
+        targetId: t,
+        sourceHandle:
+          typeof link.meta?.source_handle === "string"
+            ? link.meta.source_handle
+            : undefined,
+        targetHandle:
+          typeof link.meta?.target_handle === "string"
+            ? link.meta.target_handle
+            : undefined,
+      });
     }
     return out;
   }, [links, itemToStack]);
 
-  const nodes: TopologyNode[] = useMemo(
-    () =>
-      stacks.map((stack) => {
-        const st = typeMap.get(stack.type_key);
-        const stepCount = (itemsByStack.get(stack.id) ?? []).length;
-        const rawIcon =
-          typeof stack.meta?.icon === "string" && stack.meta.icon.trim()
-            ? stack.meta.icon.trim()
-            : st?.icon;
-        const lucideIcon = stackTypeIcon(rawIcon);
-        const customIcon = !lucideIcon && rawIcon ? rawIcon : undefined;
-        const rawShape = stack.meta?.shape;
-        const shape: TopologyNodeShape =
-          rawShape === "card" || rawShape === "outline" ? rawShape : "badge";
-        const effectiveStatus = stack.status;
-        return {
-          id: stack.id,
-          label: stack.title,
-          tone: statusToTone(effectiveStatus),
-          icon: lucideIcon ?? Layers,
-          customIcon,
-          shape,
-          x: typeof stack.meta?.x === "number" ? stack.meta.x : undefined,
-          y: typeof stack.meta?.y === "number" ? stack.meta.y : undefined,
-          w: typeof stack.meta?.w === "number" ? stack.meta.w : undefined,
-          h: typeof stack.meta?.h === "number" ? stack.meta.h : undefined,
-          hoverDetail: (
-            <>
-              <div className="truncate font-medium text-content-primary">{stack.title}</div>
-              <div className="mt-1 font-code text-content-muted">
-                {st?.label ?? stack.type_key} · {effectiveStatus} · {stepCount} steps
-              </div>
-            </>
-          ),
-        };
-      }),
-    [stacks, typeMap, itemsByStack],
-  );
+  const nodes: TopologyNode[] = useMemo(() => {
+    const parentIds = new Set<string>();
+    for (const stack of stacks) {
+      if (typeof stack.meta?.parent_id === "string" && stack.meta.parent_id.trim()) {
+        parentIds.add(stack.meta.parent_id.trim());
+      }
+    }
+    return stacks.map((stack) => {
+      const st = typeMap.get(stack.type_key);
+      const stepCount = (itemsByStack.get(stack.id) ?? []).length;
+      const rawIcon =
+        typeof stack.meta?.icon === "string" && stack.meta.icon.trim()
+          ? stack.meta.icon.trim()
+          : st?.icon;
+      const lucideIcon = stackTypeIcon(rawIcon);
+      const customIcon = !lucideIcon && rawIcon ? rawIcon : undefined;
+      const rawShape = stack.meta?.shape;
+      const shape: TopologyNodeShape =
+        rawShape === "card" || rawShape === "outline" ? rawShape : "badge";
+      const parentId =
+        typeof stack.meta?.parent_id === "string" && stack.meta.parent_id.trim()
+          ? stack.meta.parent_id.trim()
+          : undefined;
+      const isGroup = stack.meta?.is_group === true || parentIds.has(stack.id);
+      const effectiveStatus = stack.status;
+      const subtitle = `${st?.label ?? stack.type_key} · ${effectiveStatus} · ${stepCount} related`;
+      const rawContent =
+        typeof stack.meta?.content === "string" && stack.meta.content.trim()
+          ? stack.meta.content.trim()
+          : typeof stack.meta?.summary === "string" && stack.meta.summary.trim()
+            ? stack.meta.summary.trim()
+            : undefined;
+      return {
+        id: stack.id,
+        label: stack.title,
+        tone: statusToTone(effectiveStatus),
+        icon: lucideIcon ?? Layers,
+        customIcon,
+        shape,
+        parentId,
+        isGroup,
+        subtitle,
+        summary: rawContent,
+        x: typeof stack.meta?.x === "number" ? stack.meta.x : undefined,
+        y: typeof stack.meta?.y === "number" ? stack.meta.y : undefined,
+        w: typeof stack.meta?.w === "number" ? stack.meta.w : undefined,
+        h: typeof stack.meta?.h === "number" ? stack.meta.h : undefined,
+        hoverDetail: (
+          <>
+            <div className="truncate font-medium text-content-primary">{stack.title}</div>
+            <div className="mt-1 font-code text-content-muted">
+              {st?.label ?? stack.type_key} · {effectiveStatus} · {stepCount} steps
+            </div>
+          </>
+        ),
+      };
+    });
+  }, [stacks, typeMap, itemsByStack]);
 
   const stackPool = allStacks ?? stacks;
   const activeStack = useMemo(
@@ -317,6 +412,79 @@ export function ActivityStackTopology({
     [modal, edges],
   );
 
+  const handleGroupSelected = async (selectedIds: string[]) => {
+    const selectedSet = new Set(selectedIds);
+    // Keep only nodes whose parent is not also selected so inner nesting stays intact.
+    const candidates = selectedIds
+      .map((id) => stackPool.find((s) => s.id === id))
+      .filter((s): s is ActivityStack => Boolean(s))
+      .filter((s) => {
+        const pid = typeof s.meta?.parent_id === "string" ? s.meta.parent_id : null;
+        return !pid || !selectedSet.has(pid);
+      });
+    if (candidates.length < 2) return;
+
+    const parentIds = new Set(
+      candidates.map((s) => (typeof s.meta?.parent_id === "string" ? s.meta.parent_id : "")),
+    );
+    const commonParent = parentIds.size === 1 ? [...parentIds][0] || undefined : undefined;
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const boxes = candidates.map((s, idx) => {
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const x = typeof s.meta?.x === "number" ? s.meta.x : 28 + col * (196 + 72);
+      const y = typeof s.meta?.y === "number" ? s.meta.y : 28 + row * (38 + 56);
+      const w = typeof s.meta?.w === "number" ? s.meta.w : 196;
+      const h = typeof s.meta?.h === "number" ? s.meta.h : 38;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x + w);
+      maxY = Math.max(maxY, y + h);
+      return { stack: s, x, y };
+    });
+
+    const padSide = 20;
+    const padTop = 44;
+    const padBottom = 20;
+    const groupX = Math.round(minX - padSide);
+    const groupY = Math.round(minY - padTop);
+    const groupW = Math.round(maxX - minX + padSide * 2);
+    const groupH = Math.round(maxY - minY + padTop + padBottom);
+
+    await runBusy(async () => {
+      const created = await onCreateStack({
+        type_key: candidates[0].type_key,
+        title: "Group",
+        meta: {
+          is_group: true,
+          x: groupX,
+          y: groupY,
+          w: groupW,
+          h: groupH,
+          ...(commonParent ? { parent_id: commonParent } : {}),
+        },
+      });
+      if (!created?.id) return;
+      await Promise.all(
+        boxes.map(({ stack, x, y }) =>
+          onUpdateStack(stack.id, {
+            meta_patch: {
+              parent_id: created.id,
+              x: Math.round(x - groupX),
+              y: Math.round(y - groupY),
+            },
+            expected_revision: stack.revision,
+          }),
+        ),
+      );
+      toast.success(`Grouped ${boxes.length} stacks`);
+    });
+  };
+
   return (
     <div className="flex flex-1 min-h-0 flex-col">
       <TopologyCanvas
@@ -324,12 +492,132 @@ export function ActivityStackTopology({
         edges={edges}
         emptyTitle="No nodes on canvas yet"
         emptyHint="Click + New Stack to place your first node."
+        onGroupSelected={handleGroupSelected}
         onNodeDoubleClick={(stackId) => {
           setTitleDraft(null);
           setIconDraft(null);
           setMetaDrafts({});
           setStackTab("overview");
           setModal({ kind: "stack", id: stackId });
+        }}
+        onNodeContextMenu={(stackId, anchor, selectedIds) => {
+          const stack = stackPool.find((s) => s.id === stackId);
+          if (!stack) return;
+          const uri = `cheers:stack/${stack.id}`;
+          const canGroupSelection =
+            selectedIds.length >= 2 && selectedIds.includes(stackId);
+          openContextMenu({
+            anchor: pointRect(anchor.x, anchor.y),
+            source: "pointer",
+            actions: [
+              ...(canGroupSelection
+                ? [
+                    {
+                      id: "group-selected-stacks",
+                      label: `Group ${selectedIds.length} selected`,
+                      icon: <Layers className="h-4 w-4" />,
+                      group: "primary" as const,
+                      run: () => void handleGroupSelected(selectedIds),
+                    },
+                  ]
+                : []),
+              {
+                id: "open-stack",
+                label: "Open",
+                icon: <Layers className="h-4 w-4" />,
+                group: "primary",
+                run: () => {
+                  setTitleDraft(null);
+                  setIconDraft(null);
+                  setMetaDrafts({});
+                  setStackTab("content");
+                  setModal({ kind: "stack", id: stack.id });
+                },
+              },
+              ...(channelId
+                ? [
+                    {
+                      id: "add-stack-to-context",
+                      label: "Add to context",
+                      icon: <Plus className="h-4 w-4" />,
+                      group: "primary" as const,
+                      run: () => {
+                        useContextPickStore.getState().add(channelId, {
+                          id: `stack:${stack.id}`,
+                          verb: "channel.stacks.get",
+                          params: { channel_id: channelId, stack_id: stack.id },
+                          label: stack.title,
+                          kind: "activity",
+                        });
+                        toast.success(`Added "${stack.title}" to context`);
+                      },
+                    },
+                  ]
+                : []),
+              {
+                id: "add-child-stack",
+                label: "Add child",
+                icon: <Plus className="h-4 w-4" />,
+                group: "primary",
+                run: () => {
+                  setNewStackTitle("");
+                  setNewStackParentId(stack.id);
+                  setCreatingChildOf(stack.id);
+                },
+              },
+              {
+                id: "toggle-group-stack",
+                label: stack.meta?.is_group === true ? "Remove group" : "Make group",
+                icon: <Layers className="h-4 w-4" />,
+                group: "secondary",
+                run: () => {
+                  const nextIsGroup = stack.meta?.is_group !== true;
+                  void runBusy(() =>
+                    onUpdateStack(stack.id, {
+                      meta_patch: {
+                        is_group: nextIsGroup,
+                        ...(nextIsGroup && typeof stack.meta?.h !== "number"
+                          ? { w: 260, h: 160 }
+                          : {}),
+                      },
+                      expected_revision: stack.revision,
+                    }),
+                  );
+                },
+              },
+              {
+                id: "copy-stack-link",
+                label: "Copy link",
+                icon: <Link2 className="h-4 w-4" />,
+                group: "secondary",
+                run: () => {
+                  void navigator.clipboard?.writeText(uri);
+                  toast.success(`Copied ${uri}`);
+                },
+              },
+              {
+                id: "tag-stack",
+                label: "Manage tags",
+                icon: <Tag className="h-4 w-4" />,
+                group: "secondary",
+                run: () => setTagTargetUri(uri),
+              },
+              {
+                id: "delete-stack",
+                label: "Delete",
+                icon: <Trash2 className="h-4 w-4" />,
+                group: "danger",
+                run: () => {
+                  setTitleDraft(null);
+                  setIconDraft(null);
+                  setMetaDrafts({});
+                  setStackTab("overview");
+                  setConfirmDeleteStackId(stack.id);
+                  setModal({ kind: "stack", id: stack.id });
+                },
+              },
+            ],
+          });
         }}
         onNodeMove={async (stackId, pos) => {
           const stack = stacks.find((s) => s.id === stackId);
@@ -357,18 +645,27 @@ export function ActivityStackTopology({
           );
         }}
         onEdgeClick={(edgeId) => setModal({ kind: "link", id: edgeId })}
-        onConnect={async (sourceId, targetId) => {
-          await runBusy(() => onConnectStacks(sourceId, targetId));
+        onConnect={async (sourceId, targetId, handles) => {
+          await runBusy(() => onConnectStacks(sourceId, targetId, handles));
         }}
       />
 
-      {creatingStack && (
-        <Dialog title="New Activity Stack" onClose={onCloseCreateStack}>
+      {(creatingStack || creatingChildOf !== null) && (
+        <Dialog
+          title={creatingChildOf ? "New Child Stack" : "New Activity Stack"}
+          onClose={() => {
+            setCreatingChildOf(null);
+            setNewStackParentId("");
+            onCloseCreateStack();
+          }}
+        >
           <div className="space-y-4">
             <Field label="Type">
               <DropdownSelect
+                controlWidth="fill"
                 controlSize="regular"
                 ariaLabel="Stack type"
+                leading={stackTypeOptions.find((o) => o.value === newStackType)?.leading}
                 label={typeMap.get(newStackType)?.label ?? newStackType}
                 value={newStackType}
                 onSelect={setNewStackType}
@@ -382,8 +679,43 @@ export function ActivityStackTopology({
                 placeholder="e.g. Auth v2 Rollout"
               />
             </Field>
+            <Field label="Parent">
+              {(() => {
+                const parentOptions: { value: string; label: string; leading?: ReactNode }[] = [
+                  { value: "", label: "None (top-level)" },
+                  ...stackPool.map((s) => ({
+                    value: s.id,
+                    label: s.title,
+                    leading: <Layers className="h-3.5 w-3.5 text-content-muted" />,
+                  })),
+                ];
+                const selectedParent = parentOptions.find((o) => o.value === newStackParentId);
+                return (
+                  <DropdownSelect
+                    controlWidth="fill"
+                    controlSize="regular"
+                    ariaLabel="Parent stack"
+                    leading={selectedParent?.leading}
+                    label={selectedParent?.label ?? "None (top-level)"}
+                    value={newStackParentId}
+                    onSelect={setNewStackParentId}
+                    options={parentOptions}
+                  />
+                );
+              })()}
+            </Field>
             <div className="flex justify-end gap-2">
-              <UiButton type="button" action="cancel" variant="ghost" disabled={busy} onClick={onCloseCreateStack}>
+              <UiButton
+                type="button"
+                action="cancel"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setCreatingChildOf(null);
+                  setNewStackParentId("");
+                  onCloseCreateStack();
+                }}
+              >
                 Cancel
               </UiButton>
               <UiButton
@@ -393,10 +725,16 @@ export function ActivityStackTopology({
                 disabled={busy || !newStackTitle.trim()}
                 onClick={async () => {
                   const ok = await runBusy(() =>
-                    onCreateStack({ type_key: newStackType, title: newStackTitle.trim() }),
+                    onCreateStack({
+                      type_key: newStackType,
+                      title: newStackTitle.trim(),
+                      ...(newStackParentId ? { meta: { parent_id: newStackParentId } } : {}),
+                    }),
                   );
                   if (ok) {
                     setNewStackTitle("");
+                    setNewStackParentId("");
+                    setCreatingChildOf(null);
                     onCloseCreateStack();
                   }
                 }}
@@ -412,15 +750,94 @@ export function ActivityStackTopology({
         <TabbedDialog
           title={activeStack.title}
           tabs={[
+            { id: "content", label: "Content" },
             { id: "overview", label: "Overview" },
-            { id: "steps", label: `Steps (${activeStackSteps.length})` },
+            { id: "steps", label: `Related (${activeStackSteps.length})` },
             { id: "meta", label: "Metadata" },
           ]}
           selectedTab={stackTab}
           onSelectTab={setStackTab}
           tabsAriaLabel="Node sections"
-          onClose={() => setModal(null)}
+          onClose={() => {
+            setContentEditing(false);
+            setModal(null);
+          }}
         >
+          {stackTab === "content" && (() => {
+            const rawContent =
+              typeof activeStack.meta?.content === "string"
+                ? activeStack.meta.content
+                : "";
+            const saveContent = async () => {
+              const ok = await runBusy(() =>
+                onUpdateStack(activeStack.id, {
+                  meta_patch: { content: contentDraft },
+                  expected_revision: activeStack.revision,
+                }),
+              );
+              if (ok) setContentEditing(false);
+            };
+            return (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-utility text-compact text-content-muted">
+                    {contentEditing ? "Editing Markdown" : "Markdown"}
+                  </span>
+                  <InlineEditActions
+                    label="content"
+                    editing={contentEditing}
+                    saving={busy}
+                    onEdit={() => {
+                      setContentDraft(rawContent);
+                      setContentEditing(true);
+                    }}
+                    onCancel={() => {
+                      setContentDraft(rawContent);
+                      setContentEditing(false);
+                    }}
+                    onSave={() => void saveContent()}
+                  />
+                </div>
+                {contentEditing ? (
+                  <Textarea
+                    value={contentDraft}
+                    onChange={(e) => setContentDraft(e.target.value)}
+                    rows={10}
+                    autoFocus
+                    disabled={busy}
+                    placeholder="Write Markdown content…"
+                    aria-label="Stack content"
+                    controlSize="regular"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        setContentDraft(rawContent);
+                        setContentEditing(false);
+                        return;
+                      }
+                      if (
+                        e.key === "Enter" &&
+                        (e.metaKey || e.ctrlKey) &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        void saveContent();
+                      }
+                    }}
+                  />
+                ) : rawContent.trim() ? (
+                  <div className="font-reading text-regular text-content-primary">
+                    <MarkdownRenderer content={rawContent} />
+                  </div>
+                ) : (
+                  <p className="font-utility text-compact text-content-muted">
+                    No content yet. Click Edit to write Markdown.
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
           {stackTab === "overview" && (
             <div className="space-y-4">
               <div className="space-y-2">
@@ -450,6 +867,7 @@ export function ActivityStackTopology({
                     controlSize="compact"
                     controlWidth="content"
                     ariaLabel="Stack type"
+                    leading={stackTypeOptions.find((o) => o.value === activeStack.type_key)?.leading}
                     label={typeMap.get(activeStack.type_key)?.label ?? activeStack.type_key}
                     value={activeStack.type_key}
                     onSelect={async (type_key) => {
@@ -468,6 +886,7 @@ export function ActivityStackTopology({
                     controlSize="compact"
                     controlWidth="content"
                     ariaLabel="Stack status"
+                    leading={STATUS_OPTIONS.find((o) => o.value === activeStack.status)?.leading}
                     label={activeStack.status}
                     value={activeStack.status}
                     onSelect={async (status) => {
@@ -487,6 +906,10 @@ export function ActivityStackTopology({
                     controlSize="compact"
                     controlWidth="content"
                     ariaLabel="Node shape"
+                    leading={
+                      SHAPE_OPTIONS.find((o) => o.value === activeStack.meta?.shape)?.leading ??
+                      SHAPE_OPTIONS[0].leading
+                    }
                     label={
                       SHAPE_OPTIONS.find((o) => o.value === activeStack.meta?.shape)?.label ??
                       "Badge"
@@ -507,52 +930,145 @@ export function ActivityStackTopology({
                     options={SHAPE_OPTIONS}
                   />
                 </PropertyRow>
+                <PropertyRow label="Parent">
+                  {(() => {
+                    const currentParentId =
+                      typeof activeStack.meta?.parent_id === "string"
+                        ? activeStack.meta.parent_id
+                        : "";
+                    const excluded = new Set<string>([activeStack.id]);
+                    const queue = [activeStack.id];
+                    while (queue.length > 0) {
+                      const curr = queue.pop()!;
+                      for (const candidate of stackPool) {
+                        if (
+                          !excluded.has(candidate.id) &&
+                          candidate.meta?.parent_id === curr
+                        ) {
+                          excluded.add(candidate.id);
+                          queue.push(candidate.id);
+                        }
+                      }
+                    }
+                    const parentOptions: { value: string; label: string; leading?: ReactNode }[] = [
+                      {
+                        value: "",
+                        label: "None (top-level)",
+                      },
+                      ...stackPool
+                        .filter((s) => !excluded.has(s.id))
+                        .map((s) => ({
+                          value: s.id,
+                          label: s.title,
+                          leading: <Layers className="h-3.5 w-3.5 text-content-muted" />,
+                        })),
+                    ];
+                    const selectedParent = parentOptions.find(
+                      (o) => o.value === currentParentId,
+                    );
+                    return (
+                      <DropdownSelect
+                        controlSize="compact"
+                        controlWidth="content"
+                        ariaLabel="Parent stack"
+                        leading={selectedParent?.leading}
+                        label={selectedParent?.label ?? "None (top-level)"}
+                        value={currentParentId}
+                        onSelect={async (nextParentId) => {
+                          await runBusy(() =>
+                            onUpdateStack(activeStack.id, {
+                              meta_patch: {
+                                parent_id: nextParentId || null,
+                                x: null,
+                                y: null,
+                              },
+                              expected_revision: activeStack.revision,
+                            }),
+                          );
+                        }}
+                        options={parentOptions}
+                      />
+                    );
+                  })()}
+                </PropertyRow>
                 <PropertyRow label="Icon">
-                  <div className="flex items-center gap-2">
-                    <DropdownSelect
-                      controlSize="compact"
-                      controlWidth="content"
-                      ariaLabel="Preset icon"
-                      label={
-                        ICON_PRESET_OPTIONS.find((o) => o.value === activeStack.meta?.icon)
-                          ?.label ?? "Custom"
-                      }
-                      value={
-                        typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : ""
-                      }
-                      onSelect={async (icon) => {
-                        setIconDraft(null);
-                        await runBusy(() =>
-                          onUpdateStack(activeStack.id, {
-                            meta_patch: { icon: icon || null },
-                            expected_revision: activeStack.revision,
-                          }),
-                        );
-                      }}
-                      options={ICON_PRESET_OPTIONS}
-                    />
-                    <Input
-                      controlSize="compact"
-                      value={
-                        iconDraft ??
-                        (typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : "")
-                      }
-                      placeholder="Emoji / key"
-                      onChange={(e) => setIconDraft(e.target.value)}
-                      onBlur={async () => {
-                        if (iconDraft === null) return;
-                        const next = iconDraft.trim();
-                        const ok = await runBusy(() =>
-                          onUpdateStack(activeStack.id, {
-                            meta_patch: { icon: next || null },
-                            expected_revision: activeStack.revision,
-                          }),
-                        );
-                        if (ok) setIconDraft(null);
-                      }}
-                      className="min-w-0 flex-1"
-                    />
-                  </div>
+                  {(() => {
+                    const currentIcon =
+                      typeof activeStack.meta?.icon === "string" ? activeStack.meta.icon : "";
+                    const isPreset = ICON_PRESET_OPTIONS.some((o) => o.value === currentIcon);
+                    const TypeDefaultIcon =
+                      stackTypeIcon(typeMap.get(activeStack.type_key)?.icon) ?? Layers;
+                    const presetOpt = ICON_PRESET_OPTIONS.find((o) => o.value === currentIcon);
+                    const dropdownOptions = [
+                      {
+                        value: "",
+                        label: "Default",
+                        leading: <TypeDefaultIcon className="h-3.5 w-3.5 text-content-muted" />,
+                      },
+                      ...ICON_PRESET_OPTIONS.map((opt) => {
+                        const Icon = opt.icon;
+                        return {
+                          value: opt.value,
+                          label: opt.label,
+                          leading: <Icon className="h-3.5 w-3.5 text-content-muted" />,
+                        };
+                      }),
+                    ];
+                    const activeLeading = presetOpt ? (
+                      <presetOpt.icon className="h-3.5 w-3.5 text-content-primary" />
+                    ) : currentIcon ? (
+                      <span className="text-compact leading-none">{currentIcon}</span>
+                    ) : (
+                      <TypeDefaultIcon className="h-3.5 w-3.5 text-content-primary" />
+                    );
+                    return (
+                      <div className="flex items-center gap-2">
+                        <DropdownSelect
+                          content="icon"
+                          controlSize="compact"
+                          ariaLabel={
+                            presetOpt
+                              ? `Icon: ${presetOpt.label}`
+                              : currentIcon
+                                ? `Icon: ${currentIcon}`
+                                : "Icon: Default"
+                          }
+                          leading={activeLeading}
+                          label={presetOpt?.label ?? "Default"}
+                          value={isPreset ? currentIcon : ""}
+                          onSelect={async (icon) => {
+                            setIconDraft(null);
+                            await runBusy(() =>
+                              onUpdateStack(activeStack.id, {
+                                meta_patch: { icon: icon || null },
+                                expected_revision: activeStack.revision,
+                              }),
+                            );
+                          }}
+                          options={dropdownOptions}
+                        />
+                        <Input
+                          controlSize="compact"
+                          value={iconDraft ?? (isPreset ? "" : currentIcon)}
+                          placeholder="Emoji"
+                          aria-label="Custom emoji icon"
+                          className="min-w-0 flex-1"
+                          onChange={(e) => setIconDraft(e.target.value)}
+                          onBlur={async () => {
+                            if (iconDraft === null) return;
+                            const next = iconDraft.trim();
+                            const ok = await runBusy(() =>
+                              onUpdateStack(activeStack.id, {
+                                meta_patch: { icon: next || null },
+                                expected_revision: activeStack.revision,
+                              }),
+                            );
+                            if (ok) setIconDraft(null);
+                          }}
+                        />
+                      </div>
+                    );
+                  })()}
                 </PropertyRow>
                 <PropertyRow label="Updated">
                   <span className="inline-flex items-center gap-1 text-compact text-content-secondary">
@@ -614,99 +1130,382 @@ export function ActivityStackTopology({
             </div>
           )}
 
-          {stackTab === "steps" && (
-            <div className="space-y-3">
-              {activeStackSteps.length === 0 ? (
-                <p className="text-compact text-content-muted">No steps recorded yet.</p>
-              ) : (
-                <ItemList presentationLevel="minimal" controlSize="compact">
-                  {activeStackSteps.map((step, idx) => (
-                    <OperationsItem
-                      key={step.id}
-                      leading={
-                        <span className="font-code text-minimal text-content-muted">
-                          {String(idx + 1).padStart(2, "0")}
-                        </span>
-                      }
-                      title={step.title_override || step.target_id}
-                      trailing={
-                        <div className="flex items-center gap-2">
-                          <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
-                            {step.node_kind}
-                          </Badge>
-                          <IconButton
-                            label="Remove step"
-                            controlSize="compact"
-                            disabled={busy}
-                            onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </IconButton>
-                        </div>
-                      }
-                    />
-                  ))}
-                </ItemList>
-              )}
+          {stackTab === "steps" && (() => {
+            const rawQuery = relatedQuery.trim();
+            const q = rawQuery.toLowerCase();
+            const attachedIds = new Set(activeStackSteps.map((s) => s.target_id));
 
-              <div className="flex flex-wrap items-center gap-2 border-t border-control/50 pt-3">
-                <DropdownSelect
+            type PickerCandidate = {
+              id: string;
+              node_kind: string;
+              target_id: string;
+              title: string;
+              badge: string;
+              searchText: string;
+            };
+
+            const candidates: PickerCandidate[] = [];
+            for (const artifact of pickerArtifacts) {
+              if (attachedIds.has(artifact.uri)) continue;
+              const title = artifact.title || artifact.path || artifact.artifact_id;
+              candidates.push({
+                id: `artifact:${artifact.artifact_id}`,
+                node_kind: "artifact",
+                target_id: artifact.uri,
+                title,
+                badge: "artifact",
+                searchText: `${title} ${artifact.path ?? ""} ${artifact.uri}`.toLowerCase(),
+              });
+            }
+            for (const note of annotationSurface?.notes ?? []) {
+              const targetUri = `cheers:annotation/${note.id}`;
+              if (attachedIds.has(targetUri)) continue;
+              const title = note.label || note.note.trim().slice(0, 48) || `annotation:${note.id.slice(0, 8)}`;
+              candidates.push({
+                id: `annotation:${note.id}`,
+                node_kind: "note",
+                target_id: targetUri,
+                title,
+                badge: "annotation",
+                searchText: `${title} ${note.note} ${targetUri}`.toLowerCase(),
+              });
+            }
+            for (const stack of stackPool) {
+              if (stack.id === activeStack.id) continue;
+              const targetUri = `cheers:stack/${stack.id}`;
+              if (attachedIds.has(targetUri)) continue;
+              const typeLabel = typeMap.get(stack.type_key)?.label ?? stack.type_key;
+              candidates.push({
+                id: `stack:${stack.id}`,
+                node_kind: "stack",
+                target_id: targetUri,
+                title: stack.title,
+                badge: "stack",
+                searchText: `${stack.title} ${typeLabel} ${stack.status} ${targetUri}`.toLowerCase(),
+              });
+            }
+
+            const matchingCandidates = q
+              ? candidates.filter((c) => c.searchText.includes(q)).slice(0, 12)
+              : [];
+
+            const inferFromInput = (raw: string): { node_kind: string; target_id: string; title_override?: string } => {
+              const trimmed = raw.trim();
+              if (trimmed.startsWith("cheers:")) {
+                const body = trimmed.slice("cheers:".length);
+                const [prefix, rest = ""] = body.split("/", 2);
+                const loc = parseLocator(trimmed);
+                if (loc?.kind === "artifact") {
+                  return { node_kind: "artifact", target_id: trimmed, title_override: stepTitle.trim() || undefined };
+                }
+                if (loc?.kind === "desk") {
+                  return { node_kind: "artifact", target_id: trimmed, title_override: stepTitle.trim() || loc.path };
+                }
+                if (loc?.kind === "msg") {
+                  return { node_kind: "message", target_id: trimmed, title_override: stepTitle.trim() || undefined };
+                }
+                if (prefix === "annotation" && rest) {
+                  return { node_kind: "note", target_id: trimmed, title_override: stepTitle.trim() || `annotation:${rest.slice(0, 8)}` };
+                }
+                if (prefix === "session" && rest) {
+                  return { node_kind: "session", target_id: trimmed, title_override: stepTitle.trim() || `session:${rest.slice(0, 8)}` };
+                }
+                if (prefix === "discussion" && rest) {
+                  return { node_kind: "discussion", target_id: trimmed, title_override: stepTitle.trim() || `discussion:${rest.slice(0, 8)}` };
+                }
+                return { node_kind: stepKind, target_id: trimmed, title_override: stepTitle.trim() || trimmed };
+              }
+              return {
+                node_kind: stepKind,
+                target_id: trimmed || `item-${Date.now()}`,
+                title_override: stepTitle.trim() || (trimmed || undefined),
+              };
+            };
+
+            const attachDropped = async (dataTransfer: DataTransfer) => {
+              const item = readCheersDragItem(dataTransfer);
+              if (!item) return;
+              const uri =
+                contextItemLocator(item) ??
+                (item.kind === "annotation" && typeof item.params.annotation_id === "string"
+                  ? `cheers:annotation/${item.params.annotation_id}`
+                  : item.id);
+              const kind =
+                item.kind === "file"
+                  ? "artifact"
+                  : item.kind === "message"
+                    ? "message"
+                    : item.kind === "sessions"
+                      ? "session"
+                      : "note";
+              await runBusy(() =>
+                onAttachNode(activeStack.id, {
+                  node_kind: kind,
+                  target_id: uri,
+                  title_override: item.label || undefined,
+                }),
+              );
+            };
+
+            return (
+              <div
+                className={cn(
+                  "space-y-3 rounded-sm transition-colors",
+                  relatedDropActive && "bg-selected/15 p-2 ring-1 ring-inset ring-accent-400/60",
+                )}
+                onDragOver={(e) => {
+                  if (!hasCheersDragData(e.dataTransfer)) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "copy";
+                  if (!relatedDropActive) setRelatedDropActive(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                  setRelatedDropActive(false);
+                }}
+                onDrop={(e) => {
+                  if (!hasCheersDragData(e.dataTransfer)) return;
+                  e.preventDefault();
+                  setRelatedDropActive(false);
+                  void attachDropped(e.dataTransfer);
+                }}
+              >
+                <SearchInput
                   controlSize="compact"
-                  controlWidth="content"
-                  ariaLabel="Step kind"
-                  label={STEP_KIND_OPTIONS.find((o) => o.value === stepKind)?.label ?? stepKind}
-                  value={stepKind}
-                  onSelect={setStepKind}
-                  options={STEP_KIND_OPTIONS}
+                  aria-label="Search resources to add"
+                  placeholder="Search artifacts, annotations, stacks, or paste cheers: URI…"
+                  value={relatedQuery}
+                  onChange={(e) => setRelatedQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && rawQuery.startsWith("cheers:") && !busy) {
+                      e.preventDefault();
+                      const payload = inferFromInput(rawQuery);
+                      void runBusy(() => onAttachNode(activeStack.id, payload)).then((ok) => {
+                        if (ok) setRelatedQuery("");
+                      });
+                    }
+                  }}
                 />
-                <div className="w-28">
+
+                {q.length > 0 && (
+                  <div className="space-y-2 rounded-sm bg-control/20 p-2">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="font-utility text-minimal text-content-muted">
+                        {pickerLoading
+                          ? "Searching resources…"
+                          : matchingCandidates.length > 0
+                            ? `${matchingCandidates.length} matching resource${matchingCandidates.length === 1 ? "" : "s"}`
+                            : "No matching resources"}
+                      </span>
+                      {rawQuery.startsWith("cheers:") && !attachedIds.has(rawQuery) && (
+                        <UiButton
+                          type="button"
+                          action="add"
+                          variant="secondary"
+                          controlSize="compact"
+                          disabled={busy}
+                          onClick={() => {
+                            const payload = inferFromInput(rawQuery);
+                            void runBusy(() => onAttachNode(activeStack.id, payload)).then((ok) => {
+                              if (ok) setRelatedQuery("");
+                            });
+                          }}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Link URI
+                        </UiButton>
+                      )}
+                    </div>
+                    {matchingCandidates.length > 0 && (
+                      <ItemList
+                        presentationLevel="medium"
+                        controlSize="compact"
+                        aria-label="Matching resources"
+                      >
+                        {matchingCandidates.map((cand) => (
+                          <OperationsItem
+                            key={cand.id}
+                            leading={
+                              cand.node_kind === "artifact" ? (
+                                <FileText className="h-3.5 w-3.5 text-content-muted" />
+                              ) : cand.node_kind === "stack" ? (
+                                <Layers className="h-3.5 w-3.5 text-content-muted" />
+                              ) : (
+                                <MessageSquare className="h-3.5 w-3.5 text-content-muted" />
+                              )
+                            }
+                            title={cand.title}
+                            trailing={
+                              <div className="flex items-center gap-2">
+                                <Badge tone="neutral">{cand.badge}</Badge>
+                                <UiButton
+                                  type="button"
+                                  action="add"
+                                  variant="secondary"
+                                  controlSize="compact"
+                                  disabled={busy}
+                                  onClick={() => {
+                                    void runBusy(() =>
+                                      onAttachNode(activeStack.id, {
+                                        node_kind: cand.node_kind,
+                                        target_id: cand.target_id,
+                                        title_override: cand.title,
+                                      }),
+                                    ).then((ok) => {
+                                      if (ok) setRelatedQuery("");
+                                    });
+                                  }}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Add
+                                </UiButton>
+                              </div>
+                            }
+                          />
+                        ))}
+                      </ItemList>
+                    )}
+                  </div>
+                )}
+
+                {activeStackSteps.length === 0 ? (
+                  <p className="font-utility text-compact text-content-muted">
+                    No related items yet. Search above, paste a cheers: URI, or drag any item here.
+                  </p>
+                ) : (
+                  <ItemList presentationLevel="medium" controlSize="compact" aria-label="Related items">
+                    {activeStackSteps.map((step, idx) => (
+                      <ItemGroup
+                        key={step.id}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          const contextItem = locatorToContextItem(
+                            step.target_id,
+                            step.title_override || undefined,
+                          );
+                          openContextMenu({
+                            anchor: pointRect(event.clientX, event.clientY),
+                            source: "pointer",
+                            actions: [
+                              ...(channelId && contextItem
+                                ? [
+                                    {
+                                      id: "add-related-to-context",
+                                      label: "Add to context",
+                                      icon: <Plus className="h-4 w-4" />,
+                                      group: "primary" as const,
+                                      run: () => {
+                                        useContextPickStore.getState().add(channelId, contextItem);
+                                        toast.success(`Added "${contextItem.label}" to context`);
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                id: "copy-related-link",
+                                label: "Copy link",
+                                icon: <Link2 className="h-4 w-4" />,
+                                group: "secondary",
+                                run: () => {
+                                  void navigator.clipboard?.writeText(step.target_id);
+                                  toast.success(`Copied ${step.target_id}`);
+                                },
+                              },
+                              {
+                                id: "remove-related",
+                                label: "Remove",
+                                icon: <Trash2 className="h-4 w-4" />,
+                                group: "danger",
+                                disabled: busy,
+                                run: () => {
+                                  void runBusy(() => onDetachNode(activeStack.id, step.id));
+                                },
+                              },
+                            ],
+                          });
+                        }}
+                      >
+                        <OperationsItem
+                          containerRole="presentation"
+                          leading={
+                            <span className="font-code text-minimal text-content-muted">
+                              {String(idx + 1).padStart(2, "0")}
+                            </span>
+                          }
+                          title={step.title_override || step.target_id}
+                          trailing={
+                            <div className="flex items-center gap-2">
+                              <Badge tone={step.attribution_source === "auto" ? "accent" : "neutral"}>
+                                {step.node_kind}
+                              </Badge>
+                              <IconButton
+                                label="Remove related item"
+                                controlSize="compact"
+                                disabled={busy}
+                                onClick={() => void runBusy(() => onDetachNode(activeStack.id, step.id))}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </IconButton>
+                            </div>
+                          }
+                        />
+                      </ItemGroup>
+                    ))}
+                  </ItemList>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 border-t border-control/50 pt-3">
                   <Input
                     controlSize="compact"
                     value={stepTarget}
                     onChange={(e) => setStepTarget(e.target.value)}
-                    placeholder="ID / slug"
+                    placeholder="Paste cheers: URI or note…"
+                    className="min-w-44 flex-1"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (stepTarget.trim() || stepTitle.trim()) && !busy) {
+                        e.preventDefault();
+                        const payload = inferFromInput(stepTarget);
+                        void runBusy(() => onAttachNode(activeStack.id, payload)).then((ok) => {
+                          if (ok) {
+                            setStepTarget("");
+                            setStepTitle("");
+                          }
+                        });
+                      }
+                    }}
                   />
+                  <UiButton
+                    type="button"
+                    action="add"
+                    variant="secondary"
+                    controlSize="compact"
+                    disabled={busy || (!stepTarget.trim() && !stepTitle.trim())}
+                    onClick={async () => {
+                      const payload = inferFromInput(stepTarget);
+                      const ok = await runBusy(() => onAttachNode(activeStack.id, payload));
+                      if (ok) {
+                        setStepTarget("");
+                        setStepTitle("");
+                      }
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add
+                  </UiButton>
                 </div>
-                <Input
-                  controlSize="compact"
-                  value={stepTitle}
-                  onChange={(e) => setStepTitle(e.target.value)}
-                  placeholder="Step label"
-                  className="min-w-28 flex-1"
-                />
-                <UiButton
-                  type="button"
-                  action="add"
-                  variant="secondary"
-                  controlSize="compact"
-                  disabled={busy || (!stepTarget.trim() && !stepTitle.trim())}
-                  onClick={async () => {
-                    const target = stepTarget.trim() || `step-${Date.now()}`;
-                    const ok = await runBusy(() =>
-                      onAttachNode(activeStack.id, {
-                        node_kind: stepKind,
-                        target_id: target,
-                        title_override: stepTitle.trim() || undefined,
-                      }),
-                    );
-                    if (ok) {
-                      setStepTarget("");
-                      setStepTitle("");
-                    }
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Step
-                </UiButton>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {stackTab === "meta" && (
             <div className="space-y-2">
               {Array.from(
                 new Set([
                   "status",
+                  "content",
+                  "created_at",
+                  "due_date",
                   ...(typeMap.get(activeStack.type_key)?.recommended_meta_keys ?? [
                     "owner",
                     "priority",
@@ -719,17 +1518,43 @@ export function ActivityStackTopology({
                 const rawExisting =
                   key === "status"
                     ? activeStack.status
-                    : activeStack.meta?.[key];
+                    : key === "created_at"
+                      ? (activeStack.meta?.created_at ?? activeStack.created_at)
+                      : activeStack.meta?.[key];
                 const val = metaDrafts[key] ?? formatMetaValue(rawExisting);
+                if (key === "created_at" || key === "due_date" || key === "datetime") {
+                  const isoValue = typeof rawExisting === "string" ? rawExisting : null;
+                  return (
+                    <PropertyRow key={key} label={key}>
+                      <DateTimePicker
+                        controlSize="compact"
+                        ariaLabel={`Metadata ${key}`}
+                        placeholder={`Set ${key}…`}
+                        value={isoValue}
+                        disabled={busy}
+                        onChange={(nextIso) => {
+                          void runBusy(() =>
+                            onUpdateStack(activeStack.id, {
+                              meta_patch: { [key]: nextIso },
+                              expected_revision: activeStack.revision,
+                            }),
+                          );
+                        }}
+                      />
+                    </PropertyRow>
+                  );
+                }
                 if (key === "status") {
+                  const statusValue = val || activeStack.status;
                   return (
                     <PropertyRow key={key} label={key}>
                       <DropdownSelect
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel="Metadata status"
-                        label={val || activeStack.status}
-                        value={val || activeStack.status}
+                        leading={STATUS_OPTIONS.find((o) => o.value === statusValue)?.leading}
+                        label={statusValue}
+                        value={statusValue}
                         onSelect={async (status) => {
                           await onUpdateStack(activeStack.id, {
                             status,
@@ -749,6 +1574,7 @@ export function ActivityStackTopology({
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel="Metadata priority"
+                        leading={PRIORITY_OPTIONS.find((o) => o.value === val)?.leading}
                         label={val || "Select priority"}
                         value={val}
                         onSelect={async (priority) => {
@@ -769,6 +1595,7 @@ export function ActivityStackTopology({
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel="Metadata severity"
+                        leading={SEVERITY_OPTIONS.find((o) => o.value === val)?.leading}
                         label={val || "Select severity"}
                         value={val}
                         onSelect={async (severity) => {
@@ -789,6 +1616,7 @@ export function ActivityStackTopology({
                         controlSize="compact"
                         controlWidth="content"
                         ariaLabel={`Metadata ${key}`}
+                        leading={ownerOptions.find((o) => o.value === val)?.leading}
                         label={val || `Select ${key}`}
                         value={val}
                         onSelect={async (nextVal) => {
@@ -933,6 +1761,13 @@ export function ActivityStackTopology({
             </div>
           </div>
         </Dialog>
+      )}
+      {tagTargetUri && (
+        <TagPickerDialog
+          targetUri={tagTargetUri}
+          title="Tag activity stack"
+          onClose={() => setTagTargetUri(null)}
+        />
       )}
     </div>
   );

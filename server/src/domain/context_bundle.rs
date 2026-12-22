@@ -34,6 +34,8 @@ const READ_VERBS: &[&str] = &[
     "channel.messages.by-seq",
     "channel.messages.search",
     "channel.activity.read",
+    "channel.annotations.read",
+    "channel.stacks.get",
     "channel.files",
     "channel.files.read",
     "channel.artifacts.read",

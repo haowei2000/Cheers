@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bot_id, created_by AS \"created_by!\" FROM bots\n         WHERE status_auto_update = TRUE\n           AND is_disabled = FALSE\n           AND created_by IS NOT NULL\n           AND (status_last_auto_update_at IS NULL\n                OR status_last_auto_update_at\n                   < NOW() - make_interval(mins => GREATEST(status_update_interval_minutes, 1)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_by!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "64cf5fa81be777dd0f995eb59e5247a10b6f31488bfe4e6301761f86b3811838"
+}

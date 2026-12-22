@@ -322,6 +322,33 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             "/api/v1/notifications",
             get(api::notifications::list_notifications),
         )
+        .route(
+            "/api/v1/notifications/read-all",
+            post(api::notifications::mark_all_notifications_read),
+        )
+        .route(
+            "/api/v1/notifications/:notification_id/read",
+            post(api::notifications::mark_notification_read),
+        )
+        // Universal cross-entity tags/labels (backed by CheersUri `target_uri`).
+        .route(
+            "/api/v1/tags",
+            get(api::tags::list_tags).post(api::tags::create_tag),
+        )
+        .route(
+            "/api/v1/tags/by-target",
+            get(api::tags::list_tags_by_target),
+        )
+        .route(
+            "/api/v1/tags/:tag_id",
+            patch(api::tags::update_tag).delete(api::tags::delete_tag),
+        )
+        .route(
+            "/api/v1/tags/:tag_id/links",
+            get(api::tags::list_tag_links)
+                .post(api::tags::attach_tag)
+                .delete(api::tags::detach_tag),
+        )
         // Web Push (PWA): VAPID key + the caller's push-subscription registry.
         .route(
             "/api/v1/push/vapid-public-key",
@@ -729,37 +756,42 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             "/api/v1/bots/:bot_id/connector-config",
             get(api::pairing::get_connector_config),
         )
+        .route("/api/v1/me/hosts", get(api::hosts::list_my_hosts))
+        .route(
+            "/api/v1/me/hosts/:host_id/bindings",
+            post(api::hosts::rebind_host_bot),
+        )
         .route(
             "/api/v1/bots/:bot_id/hosts",
-            get(api::connector_hosts::list_hosts).post(api::pairing::create_host),
+            get(api::hosts::list_hosts).post(api::pairing::create_host),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/activate",
-            post(api::connector_hosts::activate_host),
+            post(api::hosts::activate_host),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/credential",
-            post(api::connector_hosts::rotate_host_credential),
+            post(api::hosts::rotate_host_credential),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/reconnect",
-            post(api::connector_hosts::reconnect_host),
+            post(api::hosts::reconnect_host),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/repositories",
-            get(api::connector_hosts::list_host_repositories),
+            get(api::hosts::list_host_repositories),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/mcp-check",
-            get(api::connector_hosts::check_host_mcp),
+            get(api::hosts::check_host_mcp),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/record",
-            delete(api::connector_hosts::delete_host_record),
+            delete(api::hosts::delete_host_record),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id",
-            delete(api::connector_hosts::revoke_host),
+            delete(api::hosts::revoke_host),
         )
         .route(
             "/api/v1/ops/connector-discovery",
@@ -962,6 +994,12 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/admin/reports/:report_id/message",
             delete(api::compliance::delete_reported_message),
+        )
+        .route("/api/v1/admin/jobs/stats", get(api::jobs::job_stats))
+        .route("/api/v1/admin/jobs", get(api::jobs::list_jobs))
+        .route(
+            "/api/v1/admin/jobs/:job_id/requeue",
+            post(api::jobs::requeue_job),
         )
         .route(
             "/api/v1/channels/:channel_id/ai-disclosures",

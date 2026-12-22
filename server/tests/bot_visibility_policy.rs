@@ -129,15 +129,18 @@ impl Fixture {
         .await
         .unwrap();
         let bot = Uuid::new_v4();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(bot.to_string()).bind(format!("visibility-{bot}")).bind(owner.to_string())
             .bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
         let credential = server::infra::crypto::generate_host_credential();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,credential_hash) VALUES($1,$2,'Visibility fixture','active',$3)")
-            .bind(Uuid::new_v4().to_string()).bind(bot.to_string())
+        let host_id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Visibility fixture','active',$3 FROM bots WHERE bot_id = $2")
+            .bind(&host_id).bind(bot.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential)).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
+            .bind(Uuid::new_v4().to_string()).bind(bot.to_string()).bind(&host_id).execute(db).await.unwrap();
         let card = Uuid::new_v4();
         sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,content_data,channel_seq) VALUES($1,$2,'bot',$3,'A private approval','permission',FALSE,$4,1)")
             .bind(card.to_string()).bind(channel.to_string()).bind(bot.to_string())
@@ -1029,7 +1032,7 @@ async fn fleet_audit_merges_visible_sources_newest_first(db: PgPool) {
     let f = Fixture::start(&db).await;
     // The viewer owns `mine`; `f.bot` belongs to another user.
     let mine = Uuid::new_v4();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by) VALUES($1,$2,$3)")
+    sqlx::query("INSERT INTO bots(bot_id,username,created_by) VALUES($1,$2,$3)")
         .bind(mine.to_string())
         .bind(format!("audit-{mine}"))
         .bind(f.user.to_string())
@@ -1041,19 +1044,19 @@ async fn fleet_audit_merges_visible_sources_newest_first(db: PgPool) {
     // Many ACP events on `mine` (more than one page) interleaved with the other
     // sources, plus events on the foreign bot that the viewer must not see.
     for minute in 0..12 {
-        sqlx::query("INSERT INTO acp_event_log(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
+        sqlx::query("INSERT INTO acp_event_logs(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
             .bind(Uuid::new_v4().to_string()).bind(mine.to_string()).bind(f.channel.to_string()).bind(at(minute * 2))
             .execute(&db).await.unwrap();
-        sqlx::query("INSERT INTO acp_event_log(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
+        sqlx::query("INSERT INTO acp_event_logs(id,bot_id,channel_id,name,payload,created_at) VALUES($1,$2,$3,'tool_call','{}',$4)")
             .bind(Uuid::new_v4().to_string()).bind(f.bot.to_string()).bind(f.channel.to_string()).bind(at(minute * 2 + 1))
             .execute(&db).await.unwrap();
     }
     sqlx::query("INSERT INTO bot_connection_events(bot_id,stream,event,created_at) VALUES($1,'data','connected',$2)")
         .bind(mine.to_string()).bind(at(25)).execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO approval_audit(id,event_type,bot_id,channel_id,created_at) VALUES($1,'requested',$2,$3,$4)")
+    sqlx::query("INSERT INTO audit_approvals(id,event_type,bot_id,channel_id,created_at) VALUES($1,'requested',$2,$3,$4)")
         .bind(Uuid::new_v4().to_string()).bind(mine.to_string()).bind(f.channel.to_string()).bind(at(26))
         .execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO bot_management_audit(id,event_type,bot_id,actor_id,created_at) VALUES($1,'bot.updated',$2,$3,$4)")
+    sqlx::query("INSERT INTO audit_bot_management(id,event_type,bot_id,actor_id,created_at) VALUES($1,'bot.updated',$2,$3,$4)")
         .bind(Uuid::new_v4().to_string()).bind(mine.to_string()).bind(f.user.to_string()).bind(at(27))
         .execute(&db).await.unwrap();
     sqlx::query("INSERT INTO bot_connection_events(bot_id,stream,event,created_at) VALUES($1,'data','connected',$2)")

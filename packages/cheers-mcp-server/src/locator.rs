@@ -64,6 +64,7 @@ pub const SCHEME: &str = "cheers:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Locator {
+    Canonical(cheers_interactive_core::cheers_uri::FullUri),
     Artifact {
         artifact_id: String,
         inspectable_id: Option<String>,
@@ -139,7 +140,29 @@ fn valid_inspectable_id(id: &str) -> bool {
 /// Strict on shape, tolerant on intent, mirroring the client parser exactly.
 pub fn parse(uri: &str) -> Option<Locator> {
     if uri.starts_with("cheers:resource/") {
-        return cheers_interactive_core::global_uri::parse(uri).map(Locator::Global);
+        if let Some(global) = cheers_interactive_core::global_uri::parse(uri) {
+            return Some(Locator::Global(global));
+        }
+        return cheers_interactive_core::cheers_uri::parse(uri)
+            .ok()
+            .map(Locator::Canonical);
+    }
+    if let Ok(canonical) = cheers_interactive_core::cheers_uri::parse(uri) {
+        // Preserve the existing locator safety invariant: an unversioned artifact line
+        // anchor must not silently imply current content.
+        if matches!(
+            &canonical.target,
+            cheers_interactive_core::cheers_uri::CheersUri::Artifact {
+                version: None,
+                anchor: Some(cheers_interactive_core::cheers_uri::ArtifactAnchor::Lines(
+                    _
+                )),
+                ..
+            }
+        ) {
+            return None;
+        }
+        return Some(Locator::Canonical(canonical));
     }
     if uri.len() > MAX_LOCATOR_LENGTH {
         return None;
@@ -274,6 +297,7 @@ fn anchor_suffix(line: Option<u32>, line_end: Option<u32>) -> String {
 /// impossible.
 pub fn format(locator: &Locator) -> String {
     match locator {
+        Locator::Canonical(uri) => uri.to_string(),
         Locator::Artifact {
             artifact_id,
             inspectable_id,
@@ -345,6 +369,13 @@ pub enum Unresolvable {
     /// already has and probes for the file before jumping. This says only that the
     /// Gateway cannot turn one into a read on its own.
     WorkspacePathNeedsMoreThanALocator,
+    /// A canonical channel URI targets a channel different from the scoped token's channel.
+    ChannelMismatch,
+    /// A canonical URI carries a foreign/explicit installation authority that cannot be
+    /// resolved locally without verifying the installation service identity.
+    FederatedInstallationUnsupported,
+    /// A canonical URI kind is valid syntax but has no registered read handler in `resource.resolve`.
+    UnsupportedCanonicalUri,
 }
 
 /// Translate a locator into the `{resource, params}` a caller could have sent directly.
@@ -374,6 +405,99 @@ pub fn resolve(locator: &Locator, channel_id: &str) -> Result<(&'static str, Val
     };
 
     Ok(match locator {
+        Locator::Canonical(full) => {
+            use cheers_interactive_core::cheers_uri::{
+                ArtifactAnchor, ChannelProjection, CheersUri,
+            };
+            if full.installation.is_some() {
+                return Err(Unresolvable::FederatedInstallationUnsupported);
+            }
+            match &full.target {
+                CheersUri::Artifact {
+                    id,
+                    version,
+                    anchor,
+                } => {
+                    let mut params = json!({ "channel_id": channel_id, "artifact_id": id });
+                    if let Some(v) = version {
+                        params["version"] = json!(v);
+                    }
+                    match anchor {
+                        Some(ArtifactAnchor::Lines(range)) => {
+                            params = merge(params, lines(&Some(range.start), &range.end));
+                        }
+                        Some(ArtifactAnchor::Inspectable(inspectable_id)) => {
+                            params["inspectable_id"] = json!(inspectable_id);
+                        }
+                        None => {}
+                    }
+                    ("channel.artifacts.read", params)
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: None,
+                } => {
+                    if id != channel_id {
+                        return Err(Unresolvable::ChannelMismatch);
+                    }
+                    ("channel.info", json!({ "channel_id": channel_id }))
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Members),
+                } => {
+                    if id != channel_id {
+                        return Err(Unresolvable::ChannelMismatch);
+                    }
+                    ("channel.members", json!({ "channel_id": channel_id }))
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Plan),
+                } => {
+                    if id != channel_id {
+                        return Err(Unresolvable::ChannelMismatch);
+                    }
+                    ("channel.plan.read", json!({ "channel_id": channel_id }))
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Sessions),
+                } => {
+                    if id != channel_id {
+                        return Err(Unresolvable::ChannelMismatch);
+                    }
+                    ("channel.sessions.read", json!({ "channel_id": channel_id }))
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Cost),
+                } => {
+                    if id != channel_id {
+                        return Err(Unresolvable::ChannelMismatch);
+                    }
+                    ("channel.usage.read", json!({ "channel_id": channel_id }))
+                }
+                CheersUri::Channel {
+                    id,
+                    projection: Some(ChannelProjection::Activity),
+                } => {
+                    if id != channel_id {
+                        return Err(Unresolvable::ChannelMismatch);
+                    }
+                    ("channel.activity.read", json!({ "channel_id": channel_id }))
+                }
+                CheersUri::Stack { id, .. } => (
+                    "channel.stacks.get",
+                    json!({ "channel_id": channel_id, "stack_id": id }),
+                ),
+                CheersUri::Message { .. } => return Err(Unresolvable::MessageIdHasNoReadResource),
+                CheersUri::HostFs { .. } => {
+                    return Err(Unresolvable::WorkspacePathNeedsMoreThanALocator)
+                }
+                _ => return Err(Unresolvable::UnsupportedCanonicalUri),
+            }
+        }
         Locator::Artifact {
             artifact_id,
             inspectable_id,
@@ -701,5 +825,31 @@ mod tests {
                 "{resource} is not declared in the registry catalog"
             );
         }
+        const CANONICAL_CH: &str = "00000000-0000-0000-0000-000000000002";
+        for raw in [
+            "cheers:artifact/00000000-0000-0000-0000-000000000004?v=2#L1-L5",
+            "cheers:channel/00000000-0000-0000-0000-000000000002#members",
+            "cheers:channel/00000000-0000-0000-0000-000000000002#plan",
+            "cheers:stack/00000000-0000-0000-0000-000000000005",
+        ] {
+            let parsed = parse(raw).unwrap_or_else(|| panic!("expected valid canonical {raw}"));
+            let (resource, _) = resolve(&parsed, CANONICAL_CH).expect("canonical resolves");
+            assert!(
+                crate::registry::by_resource(resource).is_some(),
+                "{resource} is not declared in the registry catalog for {raw}"
+            );
+        }
+        let cross_channel = parse("cheers:channel/00000000-0000-0000-0000-000000000002#members")
+            .expect("valid canonical cross-channel URI");
+        assert_eq!(
+            resolve(&cross_channel, CH),
+            Err(Unresolvable::ChannelMismatch)
+        );
+        let unsupported = parse("cheers:annotation/00000000-0000-0000-0000-000000000007")
+            .expect("valid canonical annotation URI");
+        assert_eq!(
+            resolve(&unsupported, CH),
+            Err(Unresolvable::UnsupportedCanonicalUri)
+        );
     }
 }

@@ -133,10 +133,11 @@ export function Dialog({
     return () => {
       disarmHover();
       card.removeEventListener("keydown", onKeyDown);
-      // Return focus to whatever opened the dialog, so keyboard users resume in place.
-      // Defer to the next frame so focus isn't lost while the portal/card unmounts,
-      // and guard isConnected so a since-unmounted trigger doesn't throw / strand focus.
+      // StrictMode replays effects on mount while the dialog is still open.
+      // Restore focus only after removal, and respect a newly focused control
+      // if another dialog opened before this frame.
       window.requestAnimationFrame(() => {
+        if (card.isConnected || document.activeElement !== document.body) return;
         if (previouslyFocused?.isConnected) previouslyFocused.focus();
       });
     };
@@ -163,7 +164,7 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           // Borderless (DESIGN.md §2.4): the dimmed backdrop provides the separation.
-          `w-full ${maxWidth} rounded-concentric [--concentric-inset:1rem] bg-panel elevation-overlay outline-none flex flex-col`,
+          `w-full ${maxWidth} rounded-sm bg-panel elevation-overlay outline-none flex flex-col`,
           "max-h-[calc(100dvh-7rem)] overflow-hidden",
           "max-md:max-w-none max-md:rounded-b-none",
           fullScreenOnMobile

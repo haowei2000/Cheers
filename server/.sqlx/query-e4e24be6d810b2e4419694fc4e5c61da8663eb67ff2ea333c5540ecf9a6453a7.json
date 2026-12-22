@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO background_jobs (id, job_type, payload, idempotency_key, max_attempts, run_at)\n             VALUES ($1, $2, $3, $4, $5, $6)\n             ON CONFLICT (idempotency_key) DO UPDATE\n               SET idempotency_key = EXCLUDED.idempotency_key\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Jsonb",
+        "Varchar",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e4e24be6d810b2e4419694fc4e5c61da8663eb67ff2ea333c5540ecf9a6453a7"
+}

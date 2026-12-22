@@ -26,7 +26,7 @@ async fn seed(db: &PgPool) -> (Uuid, Uuid) {
     .execute(db)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
+    sqlx::query("INSERT INTO bots(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
         .bind(bot.to_string())
         .bind(format!("attach-{bot}"))
         .bind(json!({}))

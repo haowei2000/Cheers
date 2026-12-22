@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_pairing_codes SET revoked = TRUE\n             WHERE host_id = $1 AND bot_id = $2\n               AND redeemed_at IS NULL AND NOT revoked",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca46b71e1d4d3638986832f7983eb5bd8f43dc1131e06514a95ab2e31984bb52"
+}

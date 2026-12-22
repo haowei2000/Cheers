@@ -169,17 +169,19 @@ fn platform_asset_suffix() -> Option<&'static str> {
 /// and the bridge share one origin and path prefix, so
 /// `wss://host[/prefix]/ws/agent-bridge/control` → `https://host[/prefix]/api/v1/connector/download`.
 fn download_base_from_control_url(control_url: &str) -> Option<String> {
-    let (scheme, rest) = if let Some(rest) = control_url.strip_prefix("wss://") {
-        ("https://", rest)
-    } else if let Some(rest) = control_url.strip_prefix("ws://") {
-        ("http://", rest)
-    } else {
-        return None;
+    let mut url = reqwest::Url::parse(control_url).ok()?;
+    let scheme = match url.scheme() {
+        "wss" => "https",
+        "ws" => "http",
+        _ => return None,
     };
-    let path_start = rest.find('/')?;
-    let (host, path) = rest.split_at(path_start);
-    let prefix = path.strip_suffix("/ws/agent-bridge/control")?;
-    Some(format!("{scheme}{host}{prefix}/api/v1/connector/download"))
+    url.set_scheme(scheme).ok()?;
+    // Only the bridge needs the binding selector. Keep any deployment prefix.
+    let prefix = url.path().strip_suffix("/ws/agent-bridge/control")?;
+    url.set_path(&format!("{prefix}/api/v1/connector/download"));
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.into())
 }
 
 // ── rollback marker ───────────────────────────────────────────────────────────
@@ -768,6 +770,13 @@ mod tests {
             download_base_from_control_url("wss://host.example.com/cheers/ws/agent-bridge/control")
                 .as_deref(),
             Some("https://host.example.com/cheers/api/v1/connector/download")
+        );
+        assert_eq!(
+            download_base_from_control_url(
+                "wss://host.example.com:8443/cheers/ws/agent-bridge/control?binding_id=abc",
+            )
+            .as_deref(),
+            Some("https://host.example.com:8443/cheers/api/v1/connector/download")
         );
         assert_eq!(
             download_base_from_control_url("https://host/ws/agent-bridge/control"),

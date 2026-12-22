@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.processor_policy_version FROM channel_memberships m JOIN bots b ON b.bot_id = m.member_id\n         WHERE m.channel_id = $1 AND m.member_id = $2 AND m.member_type = 'bot' AND b.external_processor = TRUE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "processor_policy_version",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5d76ce96c542f3363fd6f1ee34fbba403a89fd4926506dfe795a922793b9d8f4"
+}

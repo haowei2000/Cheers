@@ -29,7 +29,7 @@
 //! ## Integration point
 //!
 //! [`crate::gateway::ws::agent_bridge`]'s `handle_acp_event_frame` already receives
-//! `(name, channel_id, session_id, payload)` and logs to `acp_event_log`. Each
+//! `(name, channel_id, session_id, payload)` and logs to `acp_event_logs`. Each
 //! Phase-A feature calls [`parse`] there and routes the typed result to its own
 //! persist/aggregate step — the parse layer is shared, the storage is per-feature.
 

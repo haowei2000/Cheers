@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM friendships\n         WHERE friendship_id = $1\n           AND status = 'pending'\n           AND (\n               user_id = $2\n               OR friend_id = $2\n               OR friend_id IN (SELECT bot_id FROM bots WHERE created_by = $2)\n           )\n         RETURNING user_id, friend_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "friend_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b52d31b84e61f0c3b35d85d08cdca1f7807d4a9a37517575c439a5577ab1e885"
+}

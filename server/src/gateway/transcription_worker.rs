@@ -62,7 +62,7 @@ async fn transcribe_batch(
 
     let rows = match sqlx::query!(
         r#"SELECT file_id, object_key, original_filename, channel_id
-           FROM file_records
+           FROM files
            WHERE status = 'uploaded'
              AND transcribe_requested_at IS NOT NULL
              AND md_path IS NULL
@@ -176,7 +176,7 @@ async fn transcribe_one(
 
     let summary = snippet(&transcript, SUMMARY_CHARS);
     sqlx::query!(
-        "UPDATE file_records
+        "UPDATE files
          SET md_path = $1, summary_3lines = $2, converted_at = NOW(), last_error = NULL
          WHERE file_id = $3",
         &transcript_key,
@@ -228,7 +228,7 @@ fn snippet(text: &str, max_chars: usize) -> String {
 async fn record_failure(db: &PgPool, file_id: &str, err: &str) -> i32 {
     let truncated: String = err.chars().take(500).collect();
     match sqlx::query_scalar!(
-        "UPDATE file_records
+        "UPDATE files
          SET conversion_attempts = conversion_attempts + 1, last_error = $1
          WHERE file_id = $2
          RETURNING conversion_attempts",

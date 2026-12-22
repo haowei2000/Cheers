@@ -543,6 +543,8 @@ pub(super) fn spawn_control_socket(
                         let _ = runtime_tx.send(RuntimeInput::SocketClosed("control")).await;
                         return;
                     }
+                    // Record only a successfully written heartbeat.
+                    let _ = runtime_tx.try_send(RuntimeInput::Heartbeat);
                 }
                 msg = socket.next_json() => match msg {
                     Ok(Some(value)) => match serde_json::from_value::<ControlInbound>(value) {

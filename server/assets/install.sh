@@ -36,6 +36,7 @@ CONFIG_DIR="${CHEERS_CONFIG_DIR:-$HOME/.cheers}"
 
 die() { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 info() { printf '\033[1;36m▸\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
 
 # Detect an un-substituted placeholder. The serve-time replace is a global
 # string substitution, so the sentinel here is split into two literals that
@@ -439,6 +440,16 @@ PY
 $ENV_PLIST_XML
 </dict></plist>
 EOF
+    # Flag orphaned macOS LaunchAgents whose config file was removed so users
+    # don't accumulate silent crash-looping connector units.
+    for old_plist in "$HOME/Library/LaunchAgents"/com.cheers.connector.*.plist; do
+      [ -f "$old_plist" ] || continue
+      old_label="$(basename "$old_plist" .plist)"
+      old_name="${old_label#com.cheers.connector.}"
+      if [ "$old_name" != "$ACCOUNT_ID" ] && [ ! -f "$CONFIG_DIR/cheers-daemon.$old_name.toml" ]; then
+        warn "found orphaned LaunchAgent '$old_label' (missing $CONFIG_DIR/cheers-daemon.$old_name.toml); clean up with: launchctl bootout gui/\$(id -u)/$old_label && rm '$old_plist'"
+      fi
+    done
     launchctl unload "$PLIST" >/dev/null 2>&1 || true
     launchctl load "$PLIST"
     info "installed launchd unit → $PLIST"
@@ -497,7 +508,16 @@ fi
 sleep 1
 "$BIN" status --name "$ACCOUNT_ID" || true
 
-printf '\n\033[1;32m✓ done.\033[0m bot "%s" (%s) connecting to %s\n' "$ACCOUNT_ID" "$AGENT_TYPE" "$CONTROL_URL"
+# Verify the gateway behind CONTROL_URL is actually reachable before claiming
+# success so a stale CHEERS_CONNECTOR_PUBLIC_BASE (e.g. ws://localhost:8000)
+# fails visibly instead of printing a misleading green checkmark.
+HEALTH_URL="$(printf '%s' "$CONTROL_URL" | sed -e 's|^wss://|https://|' -e 's|^ws://|http://|' -e 's|/ws/.*$|/health|')"
+if curl -fsS --max-time 5 "$HEALTH_URL" >/dev/null 2>&1; then
+  printf '\n\033[1;32m✓ done.\033[0m bot "%s" (%s) connecting to %s\n' "$ACCOUNT_ID" "$AGENT_TYPE" "$CONTROL_URL"
+else
+  printf '\n\033[1;33m! installed, but gateway unreachable.\033[0m could not reach %s (for %s)\n' "$HEALTH_URL" "$CONTROL_URL" >&2
+  printf '  Check CHEERS_CONNECTOR_PUBLIC_BASE on the server or edit %s, then restart the service.\n' "$CONFIG_FILE" >&2
+fi
 if [ "${CHEERS_AUTO_UPDATE:-0}" != "1" ]; then
   info "tip: signed self-update is available — set [update] auto = true in $CONFIG_FILE (connector >= 0.1.27), or re-install with CHEERS_AUTO_UPDATE=1"
 fi

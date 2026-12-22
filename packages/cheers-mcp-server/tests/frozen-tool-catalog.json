@@ -451,6 +451,65 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
+    "description": "Export a channel's activity stacks, parent-child groups, content, related items, and edges as a canonical JSON DSL (version 1).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id"
+      ],
+      "type": "object"
+    },
+    "name": "export_activity_graph",
+    "title": "Export activity graph DSL"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:task-claims:write"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Idempotently apply a declarative JSON activity graph DSL (version 1) to create/update stacks, groups, content, related URIs, and edges. Pass dry_run=true to preview changes first.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_id": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "graph_json": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel_id",
+        "graph_json"
+      ],
+      "type": "object"
+    },
+    "name": "apply_activity_graph",
+    "title": "Apply activity graph DSL"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
     "description": "Read the condensed channel context.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1275,24 +1334,19 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "List Cheers Desk files under a path.",
+    "description": "List personal and workspace tags/labels available for grouping Cheers entities.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "channel_id": {
-          "type": "string"
-        },
-        "path": {
+        "workspace_id": {
           "type": "string"
         }
       },
-      "required": [
-        "channel_id"
-      ],
+      "required": [],
       "type": "object"
     },
-    "name": "desk_list",
-    "title": "List Desk files"
+    "name": "tag_list",
+    "title": "List tags"
   },
   {
     "_meta": {
@@ -1304,25 +1358,47 @@
       "destructiveHint": false,
       "readOnlyHint": true
     },
-    "description": "Read a Cheers Desk file.",
+    "description": "List all CheersUri links attached to a tag.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "channel_id": {
-          "type": "string"
-        },
-        "path": {
+        "tag_id": {
           "type": "string"
         }
       },
       "required": [
-        "channel_id",
-        "path"
+        "tag_id"
       ],
       "type": "object"
     },
-    "name": "desk_read",
-    "title": "Read a Desk file"
+    "name": "tag_items",
+    "title": "List items under a tag"
+  },
+  {
+    "_meta": {
+      "io.cheers/requiredScopes": [
+        "cheers:read"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List all tags attached to a specific CheersUri (channel, message, artifact, bot, host, workspace).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "target_uri": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target_uri"
+      ],
+      "type": "object"
+    },
+    "name": "tag_by_target",
+    "title": "List tags for an entity"
   },
   {
     "_meta": {
@@ -1334,35 +1410,30 @@
       "destructiveHint": false,
       "readOnlyHint": false
     },
-    "description": "Legacy path/directory operation. For generated documents and pages use artifact_create or artifact_update and return artifact.uri.",
+    "description": "Create a new personal or workspace tag/label.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "channel_id": {
+        "color": {
           "type": "string"
         },
-        "content": {
+        "description": {
           "type": "string"
         },
-        "if_version": {
-          "type": "integer"
+        "name": {
+          "type": "string"
         },
-        "is_dir": {
-          "type": "boolean"
-        },
-        "path": {
+        "workspace_id": {
           "type": "string"
         }
       },
       "required": [
-        "channel_id",
-        "path",
-        "content"
+        "name"
       ],
       "type": "object"
     },
-    "name": "desk_write",
-    "title": "Write a Desk file"
+    "name": "tag_create",
+    "title": "Create a tag"
   },
   {
     "_meta": {
@@ -1374,36 +1445,25 @@
       "destructiveHint": false,
       "readOnlyHint": false
     },
-    "description": "Legacy path-based exact replacement. Prefer artifact_read then artifact_update using the artifact ID and version.",
+    "description": "Attach a tag to any Cheers entity by its CheersUri (`cheers:...`).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "channel_id": {
+        "tag_id": {
           "type": "string"
         },
-        "if_version": {
-          "type": "integer"
-        },
-        "new_string": {
-          "type": "string"
-        },
-        "old_string": {
-          "type": "string"
-        },
-        "path": {
+        "target_uri": {
           "type": "string"
         }
       },
       "required": [
-        "channel_id",
-        "path",
-        "old_string",
-        "new_string"
+        "tag_id",
+        "target_uri"
       ],
       "type": "object"
     },
-    "name": "desk_edit",
-    "title": "Edit a Desk file"
+    "name": "tag_attach",
+    "title": "Attach a tag to an entity"
   },
   {
     "_meta": {
@@ -1415,105 +1475,25 @@
       "destructiveHint": false,
       "readOnlyHint": false
     },
-    "description": "Legacy path-based append. Prefer artifact_read then artifact_update for generated content. Reuse one idempotency_key when retrying this legacy operation.",
+    "description": "Remove a tag from a Cheers entity by its CheersUri (`cheers:...`).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "channel_id": {
+        "tag_id": {
           "type": "string"
         },
-        "content": {
-          "type": "string"
-        },
-        "idempotency_key": {
-          "type": "string"
-        },
-        "path": {
+        "target_uri": {
           "type": "string"
         }
       },
       "required": [
-        "channel_id",
-        "path",
-        "content"
+        "tag_id",
+        "target_uri"
       ],
       "type": "object"
     },
-    "name": "desk_append",
-    "title": "Append to a Desk file"
-  },
-  {
-    "_meta": {
-      "io.cheers/requiredScopes": [
-        "cheers:workspace:write"
-      ]
-    },
-    "annotations": {
-      "destructiveHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Remove a Desk file or subtree. On a person's task this needs their approval first: call request_approval with this tool and the same arguments, then pass the returned approval_id.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "approval_id": {
-          "type": "string"
-        },
-        "channel_id": {
-          "type": "string"
-        },
-        "path": {
-          "type": "string"
-        },
-        "recursive": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "channel_id",
-        "path"
-      ],
-      "type": "object"
-    },
-    "name": "desk_rm",
-    "title": "Remove a Desk path"
-  },
-  {
-    "_meta": {
-      "io.cheers/requiredScopes": [
-        "cheers:workspace:write"
-      ]
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Move or rename a Desk file or subtree. On a person's task this needs their approval first: call request_approval with this tool and the same arguments, then pass the returned approval_id.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "approval_id": {
-          "type": "string"
-        },
-        "channel_id": {
-          "type": "string"
-        },
-        "from": {
-          "type": "string"
-        },
-        "to": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "channel_id",
-        "from",
-        "to"
-      ],
-      "type": "object"
-    },
-    "name": "desk_mv",
-    "title": "Move a Desk path"
+    "name": "tag_detach",
+    "title": "Detach a tag from an entity"
   },
   {
     "_meta": {

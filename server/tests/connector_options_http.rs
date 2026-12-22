@@ -86,16 +86,19 @@ impl Fixture {
             channel: channel["channel_id"].as_str().unwrap().parse().unwrap(),
             ..fixture
         };
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(fixture.bot.to_string()).bind(format!("catalogue-{}", fixture.bot))
             .bind(auth["user_id"].as_str().unwrap())
             .bind(json!({"acp_security":{"require_capability":false},"connector_control":{"configOptions":{"reasoning_effort":"low"}}}))
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,agent_type,credential_hash) VALUES($1,$2,'Options fixture','active','codex',$3)")
-            .bind(Uuid::new_v4().to_string()).bind(fixture.bot.to_string())
+        let host_id = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Options fixture','active',$3 FROM bots WHERE bot_id = $2")
+            .bind(&host_id).bind(fixture.bot.to_string())
             .bind(server::infra::crypto::hash_host_credential(&fixture.credential)).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,agent_type,status) VALUES($1,$2,$3,'codex','active')")
+            .bind(Uuid::new_v4().to_string()).bind(fixture.bot.to_string()).bind(&host_id).execute(db).await.unwrap();
         fixture
     }
 
@@ -171,7 +174,7 @@ impl Fixture {
     }
 
     async fn raw(&self, db: &PgPool) -> Value {
-        sqlx::query_scalar("SELECT binding_config #> '{connector_control,options,options}' FROM bot_accounts WHERE bot_id=$1")
+        sqlx::query_scalar("SELECT binding_config #> '{connector_control,options,options}' FROM bots WHERE bot_id=$1")
             .bind(self.bot.to_string()).fetch_one(db).await.unwrap()
     }
 }

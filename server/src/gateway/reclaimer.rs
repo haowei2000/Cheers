@@ -170,10 +170,10 @@ async fn reclaim_placeholder(
         // The reference has no FK. Prove the original bot/channel association,
         // including detached bindings after a primary-session promotion.
         let owned = sqlx::query!(
-            "SELECT s.session_id FROM cheers_sessions s
+            "SELECT s.session_id FROM agent_sessions s
              WHERE s.session_id=$1 AND s.bot_id=$2 AND (
                  (s.current_scope_type='channel' AND s.current_scope_id=$3)
-                 OR EXISTS (SELECT 1 FROM cheers_session_bindings b
+                 OR EXISTS (SELECT 1 FROM agent_session_bindings b
                      WHERE b.session_id=s.session_id AND b.bot_id=$2 AND b.channel_id=$3)
              ) FOR UPDATE OF s",
             session_id.to_string(),

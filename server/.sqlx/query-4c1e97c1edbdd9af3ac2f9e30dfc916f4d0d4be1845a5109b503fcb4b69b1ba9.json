@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.bot_id, b.username, b.display_name, uh.device_name AS \"device_name?\", uh.host_id AS \"host_id?\"\n             FROM channel_memberships m\n             JOIN bots b ON b.bot_id = m.member_id\n             LEFT JOIN bot_host_bindings bhb\n                    ON bhb.bot_id = b.bot_id\n                   AND bhb.status = 'active'\n                   AND bhb.revoked_at IS NULL\n             LEFT JOIN hosts uh\n                    ON uh.host_id = bhb.host_id\n                   AND uh.status = 'active'\n                   AND uh.revoked_at IS NULL\n             WHERE m.channel_id = $1 AND m.member_type = 'bot'\n             ORDER BY b.username",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "device_name?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "host_id?",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4c1e97c1edbdd9af3ac2f9e30dfc916f4d0d4be1845a5109b503fcb4b69b1ba9"
+}

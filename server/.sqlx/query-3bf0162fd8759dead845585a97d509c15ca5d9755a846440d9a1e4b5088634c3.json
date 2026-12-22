@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE hosts SET last_seen_at = NOW(), updated_at = NOW()\n         WHERE host_id = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3bf0162fd8759dead845585a97d509c15ca5d9755a846440d9a1e4b5088634c3"
+}

@@ -1,7 +1,33 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { GitBranch, LayoutGrid, RotateCcw, ZoomIn, ZoomOut, type LucideIcon } from "@/components/icons/actions/action-icons";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionLineType,
+  ConnectionMode,
+  Handle,
+  MarkerType,
+  NodeResizer,
+  Position,
+  ReactFlow,
+  ReactFlowProvider,
+  useNodesState,
+  useReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+  type NodeProps,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
+  GitBranch,
+  Layers,
+  LayoutGrid,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  type LucideIcon,
+} from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
-import { whenPointerRests } from "@/lib/hoverIntent";
 import type { BadgeTone } from "./badge";
 import { Button } from "./button";
 import { EmptyState } from "./empty-state";
@@ -17,6 +43,14 @@ export interface TopologyNode {
   /** Optional custom emoji or short text glyph when not using a Lucide icon. */
   customIcon?: string;
   shape?: TopologyNodeShape;
+  /** Optional parent node ID for nested / sub-flow grouping. */
+  parentId?: string;
+  /** Renders the node as a container surface for child nodes. */
+  isGroup?: boolean;
+  /** Revealed when the node is resized to medium height (>= 56px). */
+  subtitle?: string;
+  /** Revealed when the node is resized to tall height (>= 96px). */
+  summary?: string;
   x?: number;
   y?: number;
   w?: number;
@@ -28,6 +62,8 @@ export interface TopologyEdge {
   id: string;
   sourceId: string;
   targetId: string;
+  sourceHandle?: string;
+  targetHandle?: string;
 }
 
 export interface TopologyCanvasProps {
@@ -37,13 +73,31 @@ export interface TopologyCanvasProps {
   emptyHint?: string;
   onNodeClick?: (nodeId: string) => void;
   onNodeDoubleClick?: (nodeId: string) => void;
+  onNodeContextMenu?: (
+    nodeId: string,
+    anchor: { x: number; y: number },
+    selectedIds: string[],
+  ) => void;
+  onGroupSelected?: (nodeIds: string[]) => void | Promise<void>;
   onNodeMove?: (nodeId: string, pos: { x: number; y: number }) => void | Promise<void>;
   onNodeResize?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>;
   onAutoLayout?: (positions: Record<string, { x: number; y: number }>) => void | Promise<void>;
   onEdgeClick?: (edgeId: string) => void;
-  onConnect?: (sourceId: string, targetId: string) => void | Promise<void>;
+  onConnect?: (
+    sourceId: string,
+    targetId: string,
+    handles?: { sourceHandle?: string | null; targetHandle?: string | null },
+  ) => void | Promise<void>;
   className?: string;
 }
+
+const NODE_W = 196;
+const NODE_H = 38;
+const GAP_X = 72;
+const GAP_Y = 56;
+const PAD_X = 28;
+const PAD_Y = 28;
+const COLS = 3;
 
 const NODE_TONE_CLASSES: Record<BadgeTone, string> = {
   neutral: "bg-panel text-content-primary ring-1 ring-inset ring-control",
@@ -65,101 +119,283 @@ const NODE_DOT_CLASSES: Record<BadgeTone, string> = {
   mention: "bg-rose-400",
 };
 
-/** Purpose-built Visio-style node surface that fills its resizable w/h box cleanly. */
-function TopologyNodeBox({
-  node,
-  selected,
-  targetHover,
-}: {
+type CheersFlowNodeData = {
   node: TopologyNode;
-  selected: boolean;
-  targetHover: boolean;
-}) {
+  connectable: boolean;
+  resizable: boolean;
+  onResizeCommit?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>;
+};
+
+type CheersFlowNode = Node<CheersFlowNodeData, "cheersNode">;
+
+const HANDLE_CLASS =
+  "!rounded-sm !border-0 !bg-accent-400/90 !opacity-0 group-hover/node:!opacity-100 !transition-opacity";
+const HANDLE_STYLE = { width: 10, height: 10 };
+
+function CheersTopologyNode({ data, selected, height }: NodeProps<CheersFlowNode>) {
+  const { node, connectable, resizable, onResizeCommit } = data;
   const Icon = node.icon;
   const tone = node.tone ?? "neutral";
   const shape = node.shape ?? "badge";
+  const liveHeight = typeof height === "number" ? height : (node.h ?? NODE_H);
+  const showSubtitle = liveHeight >= 56 && Boolean(node.subtitle);
+  const showSummary = !node.isGroup && liveHeight >= 96 && Boolean(node.summary);
 
-  const surfaceClass =
-    shape === "outline"
+  const isGroup = Boolean(node.isGroup);
+  const surfaceClass = isGroup
+    ? "bg-panel/35 text-content-secondary ring-1 ring-inset ring-control/80"
+    : shape === "outline"
       ? "bg-canvas text-content-secondary ring-1 ring-inset ring-control"
       : shape === "card"
-        ? "bg-panel text-content-primary shadow-sm"
+        ? cn(NODE_TONE_CLASSES[tone], "bg-panel/95 elevation-raised")
         : NODE_TONE_CLASSES[tone];
 
   return (
-    <div
-      data-topology-node={node.id}
-      data-node-tone={tone}
-      className={cn(
-        "flex h-full w-full items-center gap-2 rounded-sm px-3 font-utility text-compact font-medium transition-shadow",
-        surfaceClass,
-        (selected || targetHover) && "ring-2 ring-accent-400",
+    <div className="group/node relative h-full w-full">
+      {resizable && (
+        <NodeResizer
+          isVisible={Boolean(selected)}
+          minWidth={120}
+          minHeight={32}
+          lineClassName="!border-accent-400/60"
+          handleClassName="!h-2 !w-2 !rounded-sm !border-0 !bg-accent-400"
+          onResizeEnd={(_event, params) => {
+            void onResizeCommit?.(node.id, {
+              w: Math.round(params.width),
+              h: Math.round(params.height),
+            });
+          }}
+        />
       )}
-    >
-      <span
-        aria-hidden="true"
-        data-design-system-exempt="status-indicator"
-        className={cn("h-2 w-2 shrink-0 rounded-sm", NODE_DOT_CLASSES[tone])}
-      />
-      {node.customIcon ? (
-        <span className="shrink-0 leading-none">{node.customIcon}</span>
-      ) : (
-        Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" />
+
+      {connectable && (
+        <>
+          <Handle
+            id="top"
+            type="source"
+            position={Position.Top}
+            style={HANDLE_STYLE}
+            className={cn(HANDLE_CLASS, selected && "!opacity-100")}
+          />
+          <Handle
+            id="right"
+            type="source"
+            position={Position.Right}
+            style={HANDLE_STYLE}
+            className={cn(HANDLE_CLASS, selected && "!opacity-100")}
+          />
+          <Handle
+            id="bottom"
+            type="source"
+            position={Position.Bottom}
+            style={HANDLE_STYLE}
+            className={cn(HANDLE_CLASS, selected && "!opacity-100")}
+          />
+          <Handle
+            id="left"
+            type="source"
+            position={Position.Left}
+            style={HANDLE_STYLE}
+            className={cn(HANDLE_CLASS, selected && "!opacity-100")}
+          />
+        </>
       )}
-      <span className="min-w-0 flex-1 truncate">{node.label}</span>
+
+      <div
+        className={cn(
+          "flex h-full w-full flex-col overflow-hidden rounded-sm font-utility text-compact transition-colors",
+          isGroup
+            ? "justify-start px-3 pt-2"
+            : showSubtitle || showSummary
+              ? "justify-start gap-1 px-3 py-2"
+              : "justify-center px-3",
+          surfaceClass,
+          selected && "ring-2 ring-inset ring-accent-400",
+        )}
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            className={cn("h-2 w-2 shrink-0 rounded-sm", NODE_DOT_CLASSES[tone])}
+            aria-hidden="true"
+          />
+          {node.customIcon ? (
+            <span className="shrink-0 leading-none" aria-hidden="true">
+              {node.customIcon}
+            </span>
+          ) : Icon ? (
+            <Icon className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+          ) : null}
+          <span className="min-w-0 flex-1 truncate">{node.label}</span>
+        </div>
+        {showSubtitle && (
+          <div className="truncate pl-4 font-code text-minimal text-content-muted">
+            {node.subtitle}
+          </div>
+        )}
+        {showSummary && (
+          <div className="mt-1 min-h-0 flex-1 overflow-hidden pl-4 font-reading text-minimal text-content-secondary">
+            {node.summary}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-const NODE_W = 196;
-const NODE_H = 34;
-const GAP_X = 72;
-const GAP_Y = 56;
-const PAD_X = 28;
-const PAD_Y = 28;
-const COLS = 3;
+const NODE_TYPES = { cheersNode: CheersTopologyNode };
 
-interface DragConnectState {
-  fromId: string;
-  startX: number;
-  startY: number;
-  curX: number;
-  curY: number;
+function TopologyToolbar({
+  onAutoLayout,
+  nodeCount,
+  selectedCount,
+  onGroupSelected,
+}: {
+  onAutoLayout?: () => void;
+  nodeCount: number;
+  selectedCount: number;
+  onGroupSelected?: () => void;
+}) {
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  return (
+    <div className="flex items-center justify-end gap-1 px-2 py-1">
+      {onGroupSelected && selectedCount >= 2 && (
+        <Button
+          type="button"
+          action="add"
+          variant="secondary"
+          controlSize="compact"
+          onClick={onGroupSelected}
+        >
+          <Layers className="h-3.5 w-3.5" />
+          Group ({selectedCount})
+        </Button>
+      )}
+      {onAutoLayout && nodeCount > 1 && (
+        <IconButton
+          label="Auto layout"
+          controlSize="compact"
+          onClick={onAutoLayout}
+        >
+          <LayoutGrid className="h-3.5 w-3.5" />
+        </IconButton>
+      )}
+      <IconButton
+        label="Zoom out"
+        controlSize="compact"
+        onClick={() => void zoomOut({ duration: 150 })}
+      >
+        <ZoomOut className="h-3.5 w-3.5" />
+      </IconButton>
+      <IconButton
+        label="Zoom in"
+        controlSize="compact"
+        onClick={() => void zoomIn({ duration: 150 })}
+      >
+        <ZoomIn className="h-3.5 w-3.5" />
+      </IconButton>
+      <IconButton
+        label="Fit view"
+        controlSize="compact"
+        onClick={() => void fitView({ padding: 0.2, duration: 200 })}
+      >
+        <RotateCcw className="h-3.5 w-3.5" />
+      </IconButton>
+    </div>
+  );
 }
 
-interface DragNodeState {
-  nodeId: string;
-  startClientX: number;
-  startClientY: number;
-  origX: number;
-  origY: number;
-  curX: number;
-  curY: number;
-  moved: boolean;
+function sortParentsFirst(nodes: TopologyNode[]): TopologyNode[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  const ordered: TopologyNode[] = [];
+
+  const visit = (node: TopologyNode) => {
+    if (visited.has(node.id) || visiting.has(node.id)) return;
+    visiting.add(node.id);
+    if (node.parentId && node.parentId !== node.id) {
+      if (byId.has(node.parentId)) {
+        visit(byId.get(node.parentId)!);
+      }
+    }
+    visiting.delete(node.id);
+    visited.add(node.id);
+    ordered.push(node);
+  };
+
+  for (const node of nodes) {
+    visit(node);
+  }
+  return ordered;
 }
 
-interface ResizeNodeState {
-  nodeId: string;
-  startClientX: number;
-  startClientY: number;
-  origW: number;
-  origH: number;
-  curW: number;
-  curH: number;
+function buildInitialNodes(
+  nodes: TopologyNode[],
+  connectable: boolean,
+  resizable: boolean,
+  onResizeCommit?: (nodeId: string, size: { w: number; h: number }) => void | Promise<void>,
+): CheersFlowNode[] {
+  const ordered = sortParentsFirst(nodes);
+  const validIds = new Set(ordered.map((n) => n.id));
+  const parentIds = new Set(
+    ordered
+      .map((n) => n.parentId)
+      .filter((id): id is string => Boolean(id && validIds.has(id))),
+  );
+  const childIndexByParent = new Map<string, number>();
+
+  return ordered.map((node, index) => {
+    const validParentId =
+      node.parentId && node.parentId !== node.id && validIds.has(node.parentId)
+        ? node.parentId
+        : undefined;
+    const isGroup = Boolean(node.isGroup || parentIds.has(node.id));
+    const col = index % COLS;
+    const row = Math.floor(index / COLS);
+    const defaultChildIdx = validParentId
+      ? (childIndexByParent.get(validParentId) ?? 0)
+      : 0;
+    if (validParentId) {
+      childIndexByParent.set(validParentId, defaultChildIdx + 1);
+    }
+    const defaultX = validParentId
+      ? 20
+      : PAD_X + col * (NODE_W + GAP_X);
+    const defaultY = validParentId
+      ? 40 + defaultChildIdx * (NODE_H + 16)
+      : PAD_Y + row * (NODE_H + GAP_Y);
+    const defaultW = isGroup ? Math.max(NODE_W + 40, 260) : NODE_W;
+    const defaultH = isGroup ? 160 : NODE_H;
+
+    return {
+      id: node.id,
+      type: "cheersNode",
+      ...(validParentId ? { parentId: validParentId } : {}),
+      position: {
+        x: typeof node.x === "number" ? node.x : defaultX,
+        y: typeof node.y === "number" ? node.y : defaultY,
+      },
+      width: typeof node.w === "number" ? node.w : defaultW,
+      height: typeof node.h === "number" ? node.h : defaultH,
+      data: {
+        node: { ...node, parentId: validParentId, isGroup },
+        connectable,
+        resizable,
+        onResizeCommit,
+      },
+    };
+  });
 }
 
-/**
- * Standard Visio-style topology canvas: renders each node as a standalone
- * single-line `Badge` with hover connection ports, free drag positioning,
- * node resizing, live SVG drag-to-connect arrows, and floating corner zoom controls.
- */
-export function TopologyCanvas({
+function TopologyCanvasInner({
   nodes,
   edges,
-  emptyTitle = "No nodes on canvas yet",
-  emptyHint,
+  emptyTitle = "No nodes yet",
+  emptyHint = "Add items to start building a topology.",
   onNodeClick,
   onNodeDoubleClick,
+  onNodeContextMenu,
+  onGroupSelected,
   onNodeMove,
   onNodeResize,
   onAutoLayout,
@@ -167,627 +403,209 @@ export function TopologyCanvas({
   onConnect,
   className,
 }: TopologyCanvasProps) {
-  const [zoom, setZoom] = useState(1);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [dragConnect, setDragConnect] = useState<DragConnectState | null>(null);
-  const [dragNode, setDragNode] = useState<DragNodeState | null>(null);
-  const [resizeNode, setResizeNode] = useState<ResizeNodeState | null>(null);
-  const [localOffsets, setLocalOffsets] = useState<Record<string, { x: number; y: number }>>({});
-  const [localSizes, setLocalSizes] = useState<Record<string, { w: number; h: number }>>({});
-  const [hoverTargetId, setHoverTargetId] = useState<string | null>(null);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
-  const hoverStopRef = useRef<(() => void) | null>(null);
-  const suppressClickRef = useRef(false);
-  const canvasRef = useRef<HTMLDivElement>(null);
+  const computedNodes = useMemo(
+    () => buildInitialNodes(nodes, Boolean(onConnect), Boolean(onNodeResize), onNodeResize),
+    [nodes, onConnect, onNodeResize],
+  );
+  const [flowNodes, setFlowNodes, onNodesChange] = useNodesState<CheersFlowNode>(computedNodes);
+  const [hoveredDetail, setHoveredDetail] = useState<{
+    node: TopologyNode;
+    x: number;
+    y: number;
+  } | null>(null);
+  const { fitView } = useReactFlow();
+  const initializedRef = useRef(computedNodes.length > 0);
 
   useEffect(() => {
-    return () => {
-      hoverStopRef.current?.();
-    };
-  }, []);
-
-  // Reconcile optimistic drag/resize offsets whenever server-authoritative nodes update.
-  useEffect(() => {
-    setLocalOffsets({});
-    setLocalSizes({});
-  }, [nodes]);
-
-  const layout = useMemo(() => {
-    const positions = new Map<string, { x: number; y: number; w: number; h: number }>();
-    let maxX = 520;
-    let maxY = 360;
-    nodes.forEach((node, index) => {
-      const col = index % COLS;
-      const row = Math.floor(index / COLS);
-      const baseX = typeof node.x === "number" ? node.x : PAD_X + col * (NODE_W + GAP_X);
-      const baseY = typeof node.y === "number" ? node.y : PAD_Y + row * (NODE_H + GAP_Y);
-      const baseW = typeof node.w === "number" ? node.w : NODE_W;
-      const baseH = typeof node.h === "number" ? node.h : NODE_H;
-      const posOverride =
-        dragNode?.nodeId === node.id
-          ? { x: dragNode.curX, y: dragNode.curY }
-          : localOffsets[node.id];
-      const sizeOverride =
-        resizeNode?.nodeId === node.id
-          ? { w: resizeNode.curW, h: resizeNode.curH }
-          : localSizes[node.id];
-      const x = posOverride ? posOverride.x : baseX;
-      const y = posOverride ? posOverride.y : baseY;
-      const w = sizeOverride ? sizeOverride.w : baseW;
-      const h = sizeOverride ? sizeOverride.h : baseH;
-      positions.set(node.id, { x, y, w, h });
-      maxX = Math.max(maxX, x + w + PAD_X);
-      maxY = Math.max(maxY, y + h + PAD_Y + 40);
+    setFlowNodes((prev) => {
+      const prevSelected = new Map(prev.map((n) => [n.id, n.selected]));
+      return computedNodes.map((n) => ({
+        ...n,
+        selected: prevSelected.get(n.id) ?? false,
+      }));
     });
-    return { positions, width: maxX, height: maxY };
-  }, [nodes, dragNode, resizeNode, localOffsets, localSizes]);
+    if (!initializedRef.current && computedNodes.length > 0) {
+      initializedRef.current = true;
+      requestAnimationFrame(() => void fitView({ padding: 0.2 }));
+    }
+  }, [computedNodes, setFlowNodes, fitView]);
 
-  async function handleAutoLayout() {
+  const flowEdges: Edge[] = useMemo(
+    () =>
+      edges.map((edge) => ({
+        id: edge.id,
+        source: edge.sourceId,
+        target: edge.targetId,
+        ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
+        ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
+        type: "smoothstep",
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          width: 14,
+          height: 14,
+          color: "rgb(var(--tone-accent-400, 129 140 248))",
+        },
+        style: {
+          stroke: "rgb(var(--tone-accent-400, 129 140 248))",
+          strokeWidth: 1.6,
+        },
+      })),
+    [edges],
+  );
+
+  const handleConnect = useCallback(
+    (connection: Connection) => {
+      if (!onConnect || !connection.source || !connection.target) return;
+      if (connection.source === connection.target) return;
+      void onConnect(connection.source, connection.target, {
+        sourceHandle: connection.sourceHandle,
+        targetHandle: connection.targetHandle,
+      });
+    },
+    [onConnect],
+  );
+
+  const handleAutoLayout = useCallback(async () => {
     const next: Record<string, { x: number; y: number }> = {};
-    nodes.forEach((node, index) => {
-      const col = index % COLS;
-      const row = Math.floor(index / COLS);
-      next[node.id] = {
-        x: PAD_X + col * (NODE_W + GAP_X),
-        y: PAD_Y + row * (NODE_H + GAP_Y),
-      };
-    });
-    const prevOffsets = localOffsets;
-    setLocalOffsets((prev) => ({ ...prev, ...next }));
-    try {
-      await onAutoLayout?.(next);
-    } catch {
-      setLocalOffsets(prevOffsets);
+    const validIds = new Set(nodes.map((n) => n.id));
+    const byParent = new Map<string, TopologyNode[]>();
+    for (const node of nodes) {
+      const parentKey =
+        node.parentId && node.parentId !== node.id && validIds.has(node.parentId)
+          ? node.parentId
+          : "";
+      const list = byParent.get(parentKey) ?? [];
+      list.push(node);
+      byParent.set(parentKey, list);
     }
-  }
-
-  function toCanvasCoords(clientX: number, clientY: number) {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return {
-      x: (clientX - rect.left) / zoom,
-      y: (clientY - rect.top) / zoom,
-    };
-  }
-
-  function findNodeAtPoint(x: number, y: number, excludeId?: string): string | null {
-    const pad = 12;
-    for (const [id, box] of layout.positions.entries()) {
-      if (id === excludeId) continue;
-      if (
-        x >= box.x - pad &&
-        x <= box.x + box.w + pad &&
-        y >= box.y - pad &&
-        y <= box.y + box.h + pad
-      ) {
-        return id;
-      }
+    for (const [parentKey, siblings] of byParent.entries()) {
+      const isNested = parentKey !== "";
+      const cols = isNested ? 2 : COLS;
+      const startX = isNested ? 20 : PAD_X;
+      const startY = isNested ? 44 : PAD_Y;
+      const gapX = isNested ? 24 : GAP_X;
+      const gapY = isNested ? 20 : GAP_Y;
+      siblings.forEach((node, index) => {
+        const col = index % cols;
+        const row = Math.floor(index / cols);
+        next[node.id] = {
+          x: startX + col * (NODE_W + gapX),
+          y: startY + row * (NODE_H + gapY),
+        };
+      });
     }
-    return null;
-  }
+    setFlowNodes((prev) =>
+      prev.map((n) => ({
+        ...n,
+        position: next[n.id] ?? n.position,
+      })),
+    );
+    await onAutoLayout?.(next);
+    requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 200 }));
+  }, [nodes, onAutoLayout, setFlowNodes, fitView]);
 
-  function startPortDrag(
-    event: ReactPointerEvent<HTMLSpanElement>,
-    node: TopologyNode,
-    side: "left" | "right",
-  ) {
-    if (!onConnect) return;
-    event.stopPropagation();
-    event.preventDefault();
-    const pos = layout.positions.get(node.id);
-    if (!pos) return;
-    const startX = side === "right" ? pos.x + pos.w : pos.x;
-    const startY = pos.y + pos.h / 2;
-    const pt = toCanvasCoords(event.clientX, event.clientY);
-    canvasRef.current?.setPointerCapture?.(event.pointerId);
-    setDragConnect({
-      fromId: node.id,
-      startX,
-      startY,
-      curX: pt.x,
-      curY: pt.y,
-    });
-  }
-
-  function startNodeDrag(event: ReactPointerEvent<HTMLElement>, node: TopologyNode) {
-    if (event.button !== 0) return;
-    const pos = layout.positions.get(node.id);
-    if (!pos) return;
-    event.stopPropagation();
-    suppressClickRef.current = false;
-    setDragNode({
-      nodeId: node.id,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      origX: pos.x,
-      origY: pos.y,
-      curX: pos.x,
-      curY: pos.y,
-      moved: false,
-    });
-  }
-
-  function startNodeResize(event: ReactPointerEvent<HTMLSpanElement>, node: TopologyNode) {
-    if (event.button !== 0) return;
-    const pos = layout.positions.get(node.id);
-    if (!pos) return;
-    event.stopPropagation();
-    event.preventDefault();
-    canvasRef.current?.setPointerCapture?.(event.pointerId);
-    setResizeNode({
-      nodeId: node.id,
-      startClientX: event.clientX,
-      startClientY: event.clientY,
-      origW: pos.w,
-      origH: pos.h,
-      curW: pos.w,
-      curH: pos.h,
-    });
-  }
-
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (resizeNode) {
-      const dx = (event.clientX - resizeNode.startClientX) / zoom;
-      const dy = (event.clientY - resizeNode.startClientY) / zoom;
-      setResizeNode((prev) =>
-        prev
-          ? {
-              ...prev,
-              curW: Math.min(420, Math.max(120, prev.origW + dx)),
-              curH: Math.min(140, Math.max(28, prev.origH + dy)),
-            }
-          : null,
-      );
-      return;
-    }
-    if (dragNode) {
-      const dx = (event.clientX - dragNode.startClientX) / zoom;
-      const dy = (event.clientY - dragNode.startClientY) / zoom;
-      const moved = dragNode.moved || Math.hypot(dx, dy) > 4;
-      if (moved && !dragNode.moved) {
-        canvasRef.current?.setPointerCapture?.(event.pointerId);
-      }
-      setDragNode((prev) =>
-        prev
-          ? {
-              ...prev,
-              curX: Math.max(8, prev.origX + dx),
-              curY: Math.max(8, prev.origY + dy),
-              moved,
-            }
-          : null,
-      );
-      return;
-    }
-    if (!dragConnect) return;
-    const pt = toCanvasCoords(event.clientX, event.clientY);
-    setDragConnect((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
-    setHoverTargetId(findNodeAtPoint(pt.x, pt.y, dragConnect.fromId));
-  }
-
-  async function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    if (resizeNode) {
-      const finished = resizeNode;
-      setResizeNode(null);
-      const size = { w: Math.round(finished.curW), h: Math.round(finished.curH) };
-      const prevSize = localSizes[finished.nodeId];
-      setLocalSizes((prev) => ({ ...prev, [finished.nodeId]: size }));
-      try {
-        await onNodeResize?.(finished.nodeId, size);
-      } catch {
-        setLocalSizes((prev) => {
-          const next = { ...prev };
-          if (prevSize) next[finished.nodeId] = prevSize;
-          else delete next[finished.nodeId];
-          return next;
-        });
-      }
-      return;
-    }
-    if (dragNode) {
-      const finished = dragNode;
-      setDragNode(null);
-      if (finished.moved) {
-        suppressClickRef.current = true;
-        const pos = { x: Math.round(finished.curX), y: Math.round(finished.curY) };
-        const prevPos = localOffsets[finished.nodeId];
-        setLocalOffsets((prev) => ({ ...prev, [finished.nodeId]: pos }));
-        try {
-          await onNodeMove?.(finished.nodeId, pos);
-        } catch {
-          setLocalOffsets((prev) => {
-            const next = { ...prev };
-            if (prevPos) next[finished.nodeId] = prevPos;
-            else delete next[finished.nodeId];
-            return next;
-          });
-        }
-      }
-      return;
-    }
-    if (!dragConnect) return;
-    const pt = toCanvasCoords(event.clientX, event.clientY);
-    const targetId = findNodeAtPoint(pt.x, pt.y, dragConnect.fromId);
-    const fromId = dragConnect.fromId;
-    setDragConnect(null);
-    setHoverTargetId(null);
-    if (targetId && targetId !== fromId) {
-      await onConnect?.(fromId, targetId);
-    }
-  }
+  const selectedIds = useMemo(
+    () => flowNodes.filter((n) => n.selected).map((n) => n.id),
+    [flowNodes],
+  );
 
   if (nodes.length === 0) {
     return (
-      <div className={cn("flex flex-1 items-center justify-center rounded-sm bg-canvas/70 p-6", className)}>
+      <div className={cn("flex min-h-0 flex-1 items-center justify-center rounded-sm bg-canvas", className)}>
         <EmptyState icon={GitBranch} title={emptyTitle} hint={emptyHint} />
       </div>
     );
   }
 
   return (
-    <div
-      className={cn("relative flex-1 min-h-0 overflow-auto rounded-sm bg-canvas/80", className)}
-      style={{
-        backgroundImage: "radial-gradient(rgb(var(--control-bg) / 0.55) 1px, transparent 1px)",
-        backgroundSize: "16px 16px",
-      }}
-    >
-      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- Visio drag-to-connect canvas */}
-      <div
-        ref={canvasRef}
-        onPointerMove={handlePointerMove}
-        onPointerUp={(e) => void handlePointerUp(e)}
-        onClick={(e) => {
-          if (e.target === canvasRef.current) setSelectedId(null);
-        }}
-        className="relative origin-top-left select-none transition-transform"
-        style={{
-          width: layout.width,
-          height: layout.height,
-          transform: `scale(${zoom})`,
-        }}
-      >
-        <svg
-          width={layout.width}
-          height={layout.height}
-          className={cn("absolute inset-0", dragConnect && "pointer-events-none")}
-          aria-label="Topology connections"
-        >
-          <defs>
-            <marker
-              id="topology-arrow"
-              viewBox="0 0 10 10"
-              refX="8"
-              refY="5"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 1 L 10 5 L 0 9 z" className="fill-accent-400/85" />
-            </marker>
-          </defs>
-
-          {edges.map((edge) => {
-            const from = layout.positions.get(edge.sourceId);
-            const to = layout.positions.get(edge.targetId);
-            if (!from || !to) return null;
-            const startX = from.x + from.w;
-            const startY = from.y + from.h / 2;
-            const endX = to.x;
-            const endY = to.y + to.h / 2;
-            const midX = (startX + endX) / 2;
-            const d =
-              startX <= endX
-                ? `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX} ${endY}`
-                : `M ${from.x} ${startY} C ${from.x - 40} ${startY}, ${to.x + to.w + 40} ${endY}, ${to.x + to.w} ${endY}`;
-            return (
-              <g
-                key={edge.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`Connection from ${edge.sourceId} to ${edge.targetId}`}
-                className="group/edge cursor-pointer focus:outline-none"
-                onClick={() => onEdgeClick?.(edge.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onEdgeClick?.(edge.id);
-                  }
-                }}
-              >
-                <path d={d} fill="none" stroke="transparent" strokeWidth={12} />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={6}
-                  className="text-accent-500/35 opacity-0 transition-opacity group-focus-visible/edge:opacity-100"
-                />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.6}
-                  className="text-accent-400 group-focus-visible/edge:text-accent-600 dark:group-focus-visible/edge:text-accent-300"
-                  markerEnd="url(#topology-arrow)"
-                />
-              </g>
-            );
-          })}
-
-          {dragConnect && (
-            <path
-              d={`M ${dragConnect.startX} ${dragConnect.startY} L ${dragConnect.curX} ${dragConnect.curY}`}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={2}
-              strokeDasharray="4 3"
-              className="text-accent-300"
-              markerEnd="url(#topology-arrow)"
-            />
-          )}
-        </svg>
-
-        {nodes.map((node) => {
-          const pos = layout.positions.get(node.id);
-          if (!pos) return null;
-          const isTargetHover = hoverTargetId === node.id;
-          const isHovered = hoveredId === node.id;
-          const isSelected = selectedId === node.id || connectSourceId === node.id;
-          const handlePortActivate = () => {
-            if (!onConnect) return;
-            if (suppressClickRef.current) {
-              suppressClickRef.current = false;
-              return;
-            }
-            if (connectSourceId && connectSourceId !== node.id) {
-              void onConnect(connectSourceId, node.id);
-              setConnectSourceId(null);
-            } else {
-              setConnectSourceId((cur) => (cur === node.id ? null : node.id));
-            }
-          };
-          return (
-            <div
-              key={node.id}
-              onMouseEnter={(event) => {
-                hoverStopRef.current?.();
-                hoverStopRef.current = whenPointerRests(event.currentTarget, () => setHoveredId(node.id));
-              }}
-              onMouseLeave={() => {
-                hoverStopRef.current?.();
-                hoverStopRef.current = null;
-                setHoveredId((cur) => (cur === node.id ? null : cur));
-              }}
-              className="group/node absolute flex items-center"
-              style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
-            >
-              {onConnect && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Connect from left port of ${node.label}`}
-                  onPointerDown={(e) => startPortDrag(e, node, "left")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handlePortActivate();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handlePortActivate();
-                    } else if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setConnectSourceId(null);
-                    }
-                  }}
-                  className={cn(
-                    "absolute -left-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
-                    isSelected || connectSourceId
-                      ? "opacity-100"
-                      : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
-                  )}
-                >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
-                </span>
-              )}
-              <span
-                role="button"
-                tabIndex={0}
-                onPointerDown={(e) => {
-                  setSelectedId(node.id);
-                  startNodeDrag(e, node);
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (suppressClickRef.current) {
-                    suppressClickRef.current = false;
-                    return;
-                  }
-                  if (connectSourceId && connectSourceId !== node.id && onConnect) {
-                    void onConnect(connectSourceId, node.id);
-                    setConnectSourceId(null);
-                    return;
-                  }
-                  setSelectedId(node.id);
-                  onNodeClick?.(node.id);
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setSelectedId(node.id);
-                  onNodeDoubleClick?.(node.id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape" && connectSourceId) {
-                    e.preventDefault();
-                    setConnectSourceId(null);
-                    return;
-                  }
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (connectSourceId && connectSourceId !== node.id && onConnect) {
-                      void onConnect(connectSourceId, node.id);
-                      setConnectSourceId(null);
-                      return;
-                    }
-                    setSelectedId(node.id);
-                    onNodeDoubleClick?.(node.id);
-                    return;
-                  }
-                  if (
-                    onNodeMove &&
-                    (e.key === "ArrowLeft" ||
-                      e.key === "ArrowRight" ||
-                      e.key === "ArrowUp" ||
-                      e.key === "ArrowDown")
-                  ) {
-                    e.preventDefault();
-                    const step = e.shiftKey ? 24 : 12;
-                    const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
-                    const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-                    const nextPos = {
-                      x: Math.max(0, Math.round(pos.x + dx)),
-                      y: Math.max(0, Math.round(pos.y + dy)),
-                    };
-                    setLocalOffsets((prev) => ({ ...prev, [node.id]: nextPos }));
-                    void onNodeMove(node.id, nextPos);
-                  }
-                }}
-                className="h-full w-full min-w-0 flex-1 cursor-grab active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400"
-              >
-                <TopologyNodeBox
-                  node={node}
-                  selected={isSelected}
-                  targetHover={isTargetHover}
-                />
-              </span>
-              {onConnect && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Connect from right port of ${node.label}`}
-                  onPointerDown={(e) => startPortDrag(e, node, "right")}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handlePortActivate();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handlePortActivate();
-                    } else if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setConnectSourceId(null);
-                    }
-                  }}
-                  className={cn(
-                    "absolute -right-[22px] top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
-                    isSelected || connectSourceId
-                      ? "opacity-100"
-                      : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
-                  )}
-                >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-accent-400" />
-                </span>
-              )}
-              {onNodeResize && (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Resize ${node.label}`}
-                  onPointerDown={(e) => startNodeResize(e, node)}
-                  onKeyDown={(e) => {
-                    if (
-                      e.key === "ArrowLeft" ||
-                      e.key === "ArrowRight" ||
-                      e.key === "ArrowUp" ||
-                      e.key === "ArrowDown"
-                    ) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      const step = e.shiftKey ? 24 : 12;
-                      const dw = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
-                      const dh = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-                      const nextSize = {
-                        w: Math.max(100, Math.round(pos.w + dw)),
-                        h: Math.max(44, Math.round(pos.h + dh)),
-                      };
-                      setLocalSizes((prev) => ({ ...prev, [node.id]: nextSize }));
-                      void onNodeResize(node.id, nextSize);
-                    }
-                  }}
-                  className={cn(
-                    "absolute -bottom-[22px] -right-[22px] z-10 flex h-11 w-11 cursor-se-resize items-center justify-center rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-400",
-                    isSelected ? "opacity-100" : "opacity-0 focus-visible:opacity-100 group-hover/node:opacity-100",
-                  )}
-                >
-                  <span className="h-2.5 w-2.5 rounded-sm bg-content-muted/80" />
-                </span>
-              )}
-              {isHovered && !dragConnect && !dragNode && !resizeNode && node.hoverDetail && (
-                <div className="pointer-events-none absolute left-0 top-full z-20 mt-1 w-52 rounded-sm bg-panel p-2 text-minimal text-content-secondary shadow-md">
-                  {node.hoverDetail}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {connectSourceId && (
-        <div className="sticky bottom-2 float-left ml-4 inline-flex items-center gap-2 rounded-sm bg-panel/95 px-2 py-1 text-minimal text-content-secondary shadow-sm ring-1 ring-accent-400/40">
-          <span>Select a target node to connect, or</span>
-          <Button
-            type="button"
-            action="cancel"
-            variant="ghost"
-            controlSize="compact"
-            onClick={() => setConnectSourceId(null)}
-          >
-            Cancel
-          </Button>
-        </div>
-      )}
-
-      <div className="sticky bottom-2 float-right mr-8 inline-flex items-center gap-1 rounded-sm bg-panel/90 px-2 py-1 shadow-sm">
-        <IconButton
-          label="Zoom out"
-          controlSize="compact"
-          onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.1).toFixed(2))))}
-        >
-          <ZoomOut className="h-3.5 w-3.5" />
-        </IconButton>
-        <span className="w-10 text-center font-code text-minimal text-content-muted">
-          {Math.round(zoom * 100)}%
-        </span>
-        <IconButton
-          label="Zoom in"
-          controlSize="compact"
-          onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
-        >
-          <ZoomIn className="h-3.5 w-3.5" />
-        </IconButton>
-        <IconButton
-          label="Auto layout"
-          controlSize="compact"
-          onClick={() => void handleAutoLayout()}
-        >
-          <LayoutGrid className="h-3.5 w-3.5" />
-        </IconButton>
-        <IconButton
-          label="Reset view"
-          controlSize="compact"
-          onClick={() => {
-            setZoom(1);
-            setDragConnect(null);
+    <div className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-sm bg-canvas", className)}>
+      <TopologyToolbar
+        nodeCount={nodes.length}
+        selectedCount={selectedIds.length}
+        onGroupSelected={
+          onGroupSelected && selectedIds.length >= 2
+            ? () => void onGroupSelected(selectedIds)
+            : undefined
+        }
+        onAutoLayout={onAutoLayout ? () => void handleAutoLayout() : undefined}
+      />
+      <div className="relative min-h-0 flex-1">
+        <ReactFlow
+          nodes={flowNodes}
+          edges={flowEdges}
+          nodeTypes={NODE_TYPES}
+          multiSelectionKeyCode={["Meta", "Control"]}
+          connectionMode={ConnectionMode.Loose}
+          connectionLineType={ConnectionLineType.SmoothStep}
+          connectionLineStyle={{
+            stroke: "rgb(var(--tone-accent-400, 129 140 248))",
+            strokeWidth: 2,
           }}
+          onNodesChange={onNodesChange}
+          onConnect={onConnect ? handleConnect : undefined}
+          onNodeClick={(_event: ReactMouseEvent, node: CheersFlowNode) => {
+            onNodeClick?.(node.id);
+          }}
+          onNodeDoubleClick={(_event: ReactMouseEvent, node: CheersFlowNode) => {
+            onNodeDoubleClick?.(node.id);
+          }}
+          onNodeContextMenu={(event: ReactMouseEvent, node: CheersFlowNode) => {
+            if (!onNodeContextMenu) return;
+            event.preventDefault();
+            onNodeContextMenu(node.id, { x: event.clientX, y: event.clientY }, selectedIds);
+          }}
+          onNodeDragStop={(_event, node) => {
+            void onNodeMove?.(node.id, {
+              x: Math.round(node.position.x),
+              y: Math.round(node.position.y),
+            });
+          }}
+          onEdgeClick={(_event: ReactMouseEvent, edge: Edge) => {
+            onEdgeClick?.(edge.id);
+          }}
+          onNodeMouseEnter={(event: ReactMouseEvent, node: CheersFlowNode) => {
+            if (!node.data.node.hoverDetail) return;
+            setHoveredDetail({
+              node: node.data.node,
+              x: event.clientX,
+              y: event.clientY,
+            });
+          }}
+          onNodeMouseLeave={() => setHoveredDetail(null)}
+          deleteKeyCode={null}
+          proOptions={{ hideAttribution: true }}
+          fitView
         >
-          <RotateCcw className="h-3.5 w-3.5" />
-        </IconButton>
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={20}
+            size={1}
+            color="rgba(148, 148, 154, 0.18)"
+          />
+        </ReactFlow>
+
+        {hoveredDetail?.node.hoverDetail && (
+          <div
+            className="pointer-events-none fixed z-50 max-w-xs rounded-sm bg-panel px-3 py-2 text-minimal text-content-primary elevation-overlay"
+            style={{ left: hoveredDetail.x + 12, top: hoveredDetail.y + 12 }}
+          >
+            {hoveredDetail.node.hoverDetail}
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Interactive topology canvas powered by `@xyflow/react` with Visio-style
+ * 4-way loose magnetic handles, smooth-step edge routing, pan/zoom, and
+ * full Cheers design-system theming.
+ */
+export function TopologyCanvas(props: TopologyCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <TopologyCanvasInner {...props} />
+    </ReactFlowProvider>
   );
 }

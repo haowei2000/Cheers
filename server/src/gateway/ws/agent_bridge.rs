@@ -72,6 +72,7 @@ const PROBE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 struct BotInfo {
     bot_id: Uuid,
     host_id: Uuid,
+    binding_id: Uuid,
     provider_account_id: String,
     username: String,
     display_name: Option<String>,
@@ -101,9 +102,15 @@ fn cleanup_control_connection(state: &AppState, bot_id: Uuid, connection_id: Uui
 
 // ── Control WS ────────────────────────────────────────────────────────────────
 
+#[derive(serde::Deserialize)]
+pub struct BridgeTarget {
+    binding_id: Option<String>,
+}
+
 /// GET /ws/agent-bridge/control
 pub async fn control_handler(
     ws: WebSocketUpgrade,
+    axum::extract::Query(target): axum::extract::Query<BridgeTarget>,
     headers: HeaderMap,
     connect_info: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
     State(state): State<AppState>,
@@ -113,17 +120,25 @@ pub async fn control_handler(
         return AppError::TooManyRequests { retry_after_secs }.into_response();
     }
     let header_token = bearer_token(&headers);
-    ws.on_upgrade(move |socket| handle_control(socket, state, header_token, client))
+    ws.on_upgrade(move |socket| handle_control(socket, state, header_token, target, client))
 }
 
 async fn handle_control(
     mut socket: WebSocket,
     state: AppState,
     header_token: Option<String>,
+    target: BridgeTarget,
     client: String,
 ) {
     // ── 1. 鉴权：优先 Authorization: Bearer，缺省时等待首帧 auth ─────────────
-    let bot = match auth_bot(&mut socket, &state, header_token).await {
+    let bot = match auth_bot(
+        &mut socket,
+        &state,
+        header_token,
+        target.binding_id.as_deref(),
+    )
+    .await
+    {
         Some(b) => {
             connect_limiter().reset(&client);
             b
@@ -148,6 +163,7 @@ async fn handle_control(
     let hello = bridge_frames::control_hello_frame(
         bot.bot_id,
         bot.host_id,
+        bot.binding_id,
         &bot.username,
         bot.display_name.as_deref(),
         connection_id,
@@ -310,9 +326,9 @@ const LAST_SEEN_WRITE_INTERVAL: std::time::Duration = std::time::Duration::from_
 
 async fn touch_host(state: &AppState, bot: &BotInfo) {
     let _ = sqlx::query!(
-        "UPDATE connector_hosts SET last_seen_at = NOW(), updated_at = NOW()
+        "UPDATE hosts SET last_seen_at = NOW(), updated_at = NOW()
          WHERE host_id = $1 AND revoked_at IS NULL",
-        bot.host_id.to_string(),
+        bot.host_id.to_string()
     )
     .execute(&state.db)
     .await;
@@ -432,7 +448,7 @@ async fn handle_control_frame(
                     serde_json::from_value::<proto::McpDeliveryReport>(value.clone()).ok()
                 });
             state.mcp_delivery.record_ready(
-                bot.host_id,
+                bot.binding_id,
                 mcp_delivery.as_ref(),
                 crate::gateway::mcp_delivery::agent_key(
                     runtime.as_ref().and_then(|runtime| runtime.name.as_deref()),
@@ -453,7 +469,7 @@ async fn handle_control_frame(
                 let caps_str = serde_json::to_string(&caps.unwrap_or(Value::Null))
                     .unwrap_or_else(|_| "null".into());
                 let result = sqlx::query!(
-                    "UPDATE bot_accounts
+                    "UPDATE bots
                      SET binding_config = COALESCE(binding_config, '{}'::jsonb)
                          || jsonb_build_object(
                              'connector_control',
@@ -479,7 +495,7 @@ async fn handle_control_frame(
                     tracing::warn!(bot_id = %bot_id, err = %e, "capabilities persist failed");
                 }
                 let host_result = sqlx::query!(
-                    "UPDATE connector_hosts
+                    "UPDATE hosts
                      SET connector_version = COALESCE($2, connector_version),
                          capabilities = CASE WHEN $3::text::jsonb = 'null'::jsonb
                                              THEN capabilities ELSE $3::text::jsonb END,
@@ -487,7 +503,7 @@ async fn handle_control_frame(
                      WHERE host_id = $1 AND revoked_at IS NULL",
                     bot.host_id.to_string(),
                     connector_version.as_deref(),
-                    &caps_str,
+                    &caps_str
                 )
                 .execute(&state.db)
                 .await;
@@ -536,7 +552,7 @@ async fn handle_control_frame(
                 serde_json::to_string(&Value::Object(incoming)).unwrap_or_else(|_| "{}".into());
             let v_str = v.to_string();
             let result = sqlx::query!(
-                "UPDATE bot_accounts SET binding_config = jsonb_set(
+                "UPDATE bots SET binding_config = jsonb_set(
                      jsonb_set(
                          COALESCE(binding_config, '{}'::jsonb),
                          '{connector_control}',
@@ -576,7 +592,7 @@ async fn handle_control_frame(
             }
             let payload_str = serde_json::to_string(&payload).unwrap_or_else(|_| "{}".into());
             let result = sqlx::query!(
-                "UPDATE bot_accounts
+                "UPDATE bots
                  SET binding_config = COALESCE(binding_config, '{}'::jsonb)
                      || jsonb_build_object(
                          'connector_control',
@@ -672,6 +688,7 @@ async fn handle_runtime_session_control_ack(
 /// GET /ws/agent-bridge/data
 pub async fn data_handler(
     ws: WebSocketUpgrade,
+    axum::extract::Query(target): axum::extract::Query<BridgeTarget>,
     headers: HeaderMap,
     connect_info: Option<axum::extract::ConnectInfo<std::net::SocketAddr>>,
     State(state): State<AppState>,
@@ -681,17 +698,25 @@ pub async fn data_handler(
         return AppError::TooManyRequests { retry_after_secs }.into_response();
     }
     let header_token = bearer_token(&headers);
-    ws.on_upgrade(move |socket| handle_data(socket, state, header_token, client))
+    ws.on_upgrade(move |socket| handle_data(socket, state, header_token, target, client))
 }
 
 async fn handle_data(
     mut socket: WebSocket,
     state: AppState,
     header_token: Option<String>,
+    target: BridgeTarget,
     client: String,
 ) {
     // ── 1. 鉴权 ──────────────────────────────────────────────────────────
-    let bot = match auth_bot(&mut socket, &state, header_token).await {
+    let bot = match auth_bot(
+        &mut socket,
+        &state,
+        header_token,
+        target.binding_id.as_deref(),
+    )
+    .await
+    {
         Some(b) => {
             connect_limiter().reset(&client);
             b
@@ -718,6 +743,7 @@ async fn handle_data(
     let hello = bridge_frames::data_hello_frame(
         bot.bot_id,
         bot.host_id,
+        bot.binding_id,
         connection_id,
         server_capabilities(&state),
         bot.acp_security.as_ref(),
@@ -1492,7 +1518,7 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
 
         // ── generic ACP event passthrough (docs/arch/ACP_EVENT_TAXONOMY.md) ──
         // The connector forwards every ACP session/update verbatim; classify via
-        // the acp_events registry and record to acp_event_log (skip streaming chunks).
+        // the acp_events registry and record to acp_event_logs (skip streaming chunks).
         "acp_event" => {
             handle_acp_event_frame(frame, state, bot).await;
         }
@@ -1566,7 +1592,7 @@ async fn handle_acp_event_frame(frame: &Value, state: &AppState, bot: &BotInfo) 
     // actually a member of (mirrors handle_trace_frame / handle_permission_request_frame).
     // Otherwise a self-registered bot could spoof artifact updates and board signals
     // into arbitrary channels. A present channel_id must pass the membership check
-    // before any store write / acp_event_log insert / broadcast below.
+    // before any store write / acp_event_logs insert / broadcast below.
     if let Some(channel_id) = frame
         .get("channel_id")
         .and_then(Value::as_str)
@@ -1598,7 +1624,7 @@ async fn handle_acp_event_frame(frame: &Value, state: &AppState, bot: &BotInfo) 
         .unwrap_or("");
     let payload = frame.get("payload").cloned().unwrap_or(Value::Null);
     if let Err(err) = sqlx::query!(
-        "INSERT INTO acp_event_log (id, bot_id, channel_id, session_id, name, home, payload)
+        "INSERT INTO acp_event_logs (id, bot_id, channel_id, session_id, name, home, payload)
          VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb)",
         Uuid::new_v4().to_string(),
         bot.bot_id.to_string(),
@@ -2020,7 +2046,7 @@ fn spawn_bot_mention_pushes(state: &AppState, bot_id: Uuid, msg_id: Uuid) {
             return;
         }
         let sender_name: Option<String> = sqlx::query_scalar!(
-            r#"SELECT COALESCE(display_name, username) AS "value!" FROM bot_accounts WHERE bot_id = $1"#,
+            r#"SELECT COALESCE(display_name, username) AS "value!" FROM bots WHERE bot_id = $1"#,
             bot_id.to_string(),
         )
         .fetch_optional(&state.db)
@@ -2509,11 +2535,12 @@ async fn handle_elicitation_request_frame(
 
     if interaction_kind == "mcp_oauth" {
         sqlx::query!(
-            "UPDATE connector_hosts
-             SET mcp_connection_state = 'action_required', mcp_state_updated_at = NOW()
+            "UPDATE hosts
+             SET mcp_connection_state = 'action_required', mcp_state_updated_at = NOW(),
+                 updated_at = NOW()
              WHERE host_id = $1 AND revoked_at IS NULL
                AND mcp_connection_state <> 'connected'",
-            bot.host_id.to_string(),
+            bot.host_id.to_string()
         )
         .execute(&state.db)
         .await
@@ -2612,9 +2639,12 @@ async fn handle_auth_required_frame(
         .and_then(|raw| raw.parse().ok())
         .ok_or("missing channel_id")?;
     ensure_bot_channel_member(&state.db, bot.bot_id, channel_id).await?;
-    let agent_type = sqlx::query_scalar!(
-        "SELECT agent_type FROM connector_hosts WHERE host_id = $1",
+    let agent_type: String = sqlx::query_scalar!(
+        "SELECT bhb.agent_type
+         FROM bot_host_bindings bhb
+         WHERE bhb.host_id = $1 AND bhb.bot_id = $2",
         bot.host_id.to_string(),
+        bot.bot_id.to_string()
     )
     .fetch_optional(&state.db)
     .await
@@ -3017,9 +3047,10 @@ async fn auth_bot(
     socket: &mut WebSocket,
     state: &AppState,
     header_token: Option<String>,
+    binding_id: Option<&str>,
 ) -> Option<BotInfo> {
     if let Some(token) = header_token {
-        return match resolve_host(&state.db, &token, None).await {
+        return match resolve_host(&state.db, &token, binding_id, None).await {
             Ok(bot) => Some(bot),
             Err(AuthFailure::BotUnavailable) => {
                 close(socket, CLOSE_BOT_UNAVAILABLE, "bot is not online").await;
@@ -3102,7 +3133,15 @@ async fn auth_bot(
                 };
 
                 let connector = frame.get("connector");
-                match resolve_host(&state.db, &token, connector).await {
+                let selector = match frame.get("binding_id") {
+                    None => binding_id,
+                    Some(Value::String(id)) if binding_id.is_none_or(|value| value == id) => Some(id.as_str()),
+                    Some(_) => {
+                        close(socket, CLOSE_AUTH_FAIL, "invalid binding_id").await;
+                        return None;
+                    }
+                };
+                match resolve_host(&state.db, &token, selector, connector).await {
                     Ok(bot) => return Some(bot),
                     Err(AuthFailure::BotUnavailable) => {
                         close(socket, CLOSE_BOT_UNAVAILABLE, "bot is not online").await;
@@ -3124,46 +3163,49 @@ async fn auth_bot(
 async fn resolve_host(
     db: &PgPool,
     credential: &str,
+    binding_id: Option<&str>,
     connector: Option<&Value>,
 ) -> Result<BotInfo, AuthFailure> {
     let credential_hash = hash_host_credential(credential);
 
-    let row = sqlx::query!(
-        "SELECT i.host_id, i.status, i.revoked_at,
-                b.bot_id, b.username, b.display_name, b.is_disabled,
-                b.binding_config, b.created_by
-         FROM connector_hosts i
-         JOIN bot_accounts b ON b.bot_id = i.bot_id
-         WHERE i.credential_hash = $1",
-        &credential_hash,
-    )
-    .fetch_optional(db)
-    .await
-    .ok()
-    .flatten()
-    .ok_or(AuthFailure::InvalidToken)?;
-
-    // Admin kill-switch: a disabled bot may not establish the bridge, so a kicked
-    // connector can't immediately reconnect.
-    if row.is_disabled {
-        return Err(AuthFailure::BotUnavailable);
-    }
-    if row.revoked_at.is_some() || row.status != "active" {
-        return Err(AuthFailure::BotUnavailable);
-    }
-
+    let Some(row) =
+        crate::domain::host_bindings::authenticate(db, &credential_hash, None, binding_id)
+            .await
+            .map_err(|_| AuthFailure::InvalidToken)?
+    else {
+        // Preserve the distinct unavailable close for a known disabled device.
+        let known = sqlx::query_scalar!(
+            r#"SELECT EXISTS(SELECT FROM hosts WHERE credential_hash = $1) AS "known!""#,
+            &credential_hash
+        )
+        .fetch_one(db)
+        .await
+        .unwrap_or(false);
+        return Err(if known {
+            AuthFailure::BotUnavailable
+        } else {
+            AuthFailure::InvalidToken
+        });
+    };
     let bot_id: Uuid = row.bot_id.parse().map_err(|_| AuthFailure::InvalidToken)?;
     let host_id: Uuid = row.host_id.parse().map_err(|_| AuthFailure::InvalidToken)?;
+    let binding_config = row.binding_config;
     let connector_version = connector
         .and_then(|value| value.get("version"))
         .and_then(Value::as_str);
     let touched = sqlx::query!(
-        "UPDATE connector_hosts
+        "UPDATE hosts
          SET connector_version = COALESCE($2, connector_version),
              last_seen_at = NOW(), connected_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
+           AND credential_hash = $3 AND EXISTS (
+               SELECT FROM bot_host_bindings bhb WHERE bhb.host_id = hosts.host_id
+               AND bhb.binding_id = $4 AND bhb.status = 'active' AND bhb.revoked_at IS NULL
+           )",
         host_id.to_string(),
         connector_version,
+        &credential_hash,
+        &row.binding_id
     )
     .execute(db)
     .await
@@ -3171,7 +3213,6 @@ async fn resolve_host(
     if touched.rows_affected() == 0 {
         return Err(AuthFailure::BotUnavailable);
     }
-    let binding_config = row.binding_config.clone();
     let provider_account_id = resolve_bot_provider_account_id(binding_config.as_ref())
         .unwrap_or_else(|| bot_id.to_string());
     // H6 (non-breaking): honor an explicit require_capability, else enforce only
@@ -3184,13 +3225,17 @@ async fn resolve_host(
     Ok(BotInfo {
         bot_id,
         host_id,
+        binding_id: row
+            .binding_id
+            .parse()
+            .map_err(|_| AuthFailure::InvalidToken)?,
         provider_account_id,
-        username: row.username.clone(),
-        display_name: row.display_name.clone(),
+        username: row.username,
+        display_name: row.display_name,
         require_capability,
         acp_security: resolve_bot_acp_security(binding_config.as_ref()),
         connector_config: resolve_bot_connector_config(binding_config.as_ref()),
-        owner_id: row.created_by.clone(),
+        owner_id: row.owner_id,
     })
 }
 

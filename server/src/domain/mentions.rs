@@ -3,7 +3,7 @@
 //! 两种输入方式：
 //! - `mention_ids`（UUID）：程序化调用（前端、WebSocket 帧）用此方式，精确无歧义。
 //! - `mention_names`（username / display_name）：LLM agent 通过 MCP 调用时用此方式，
-//!   gateway 做 name → UUID 解析，查 `channel_memberships` + `users` / `bot_accounts`。
+//!   gateway 做 name → UUID 解析，查 `channel_memberships` + `users` / `bots`。
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -217,7 +217,7 @@ pub async fn resolve_mention_names(
              FROM channel_memberships cm
              LEFT JOIN users u
                ON u.user_id = cm.member_id AND cm.member_type = 'user'
-             LEFT JOIN bot_accounts ba
+             LEFT JOIN bots ba
                ON ba.bot_id = cm.member_id AND cm.member_type = 'bot'
              WHERE cm.channel_id = $1
                AND (

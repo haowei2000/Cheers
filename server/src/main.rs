@@ -140,7 +140,7 @@ async fn main() -> anyhow::Result<()> {
     info!("database pool ready");
 
     prepare_channel_feature_migration(&db).await?;
-    sqlx::migrate!("./migrations").run(&db).await?;
+    infra::db::migrate(&db).await?;
     info!("migrations applied");
 
     // Bootstrap a default admin on an empty database (there is no seed

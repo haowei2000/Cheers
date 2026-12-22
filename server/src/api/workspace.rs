@@ -275,7 +275,7 @@ pub async fn resolve_ref(
     // 1. Channel inbox, by filename (newest uploaded). The bot delivered this file.
     let inbox = sqlx::query!(
         "SELECT file_id, original_filename, content_type, status
-         FROM file_records
+         FROM files
          WHERE channel_id = $1 AND original_filename = $2 AND status IN ('uploaded','converted')
          ORDER BY created_at DESC LIMIT 1",
         channel_id.to_string(),
@@ -596,25 +596,32 @@ pub async fn list_workspace_bots(
     // alongside "which machine". At most one row can match — the schema carries a
     // unique partial index for one active host per bot — so this LEFT JOIN cannot fan
     // a bot out into several rows.
-    let rows = sqlx::query!(
-        r#"SELECT b.bot_id, b.username, b.display_name, h.device_name AS "device_name?", h.host_id AS "host_id?"
-         FROM channel_memberships m
-         JOIN bot_accounts b ON b.bot_id = m.member_id
-         LEFT JOIN connector_hosts h
-                ON h.bot_id = b.bot_id
-               AND h.status = 'active'
-               AND h.revoked_at IS NULL
-         WHERE m.channel_id = $1 AND m.member_type = 'bot'
-         ORDER BY b.username"#,
-        channel_id.to_string(),
-    )
-    .map(|row| (row.bot_id, row.username, row.display_name, row.device_name, row.host_id))
+    let rows = sqlx::query!("SELECT b.bot_id, b.username, b.display_name, uh.device_name AS \"device_name?\", uh.host_id AS \"host_id?\"
+             FROM channel_memberships m
+             JOIN bots b ON b.bot_id = m.member_id
+             LEFT JOIN bot_host_bindings bhb
+                    ON bhb.bot_id = b.bot_id
+                   AND bhb.status = 'active'
+                   AND bhb.revoked_at IS NULL
+             LEFT JOIN hosts uh
+                    ON uh.host_id = bhb.host_id
+                   AND uh.status = 'active'
+                   AND uh.revoked_at IS NULL
+             WHERE m.channel_id = $1 AND m.member_type = 'bot'
+             ORDER BY b.username", channel_id.to_string())
     .fetch_all(&state.db)
     .await
     .map_err(AppError::Db)?;
 
     let mut bots: Vec<Value> = Vec::with_capacity(rows.len());
-    for (bot_id, username, display_name, host_name, host_id) in rows {
+    for row in rows {
+        let (bot_id, username, display_name, host_name, host_id) = (
+            row.bot_id,
+            row.username,
+            row.display_name,
+            row.device_name,
+            row.host_id,
+        );
         let parsed = Uuid::parse_str(&bot_id).ok();
         let online = match parsed {
             Some(id) => state.bot_locator.is_online(id).await,
@@ -664,7 +671,7 @@ async fn browse_roots(state: &AppState, bot_id: Uuid, session_id: Option<Uuid>) 
         return Vec::new();
     };
     let key: Option<String> = sqlx::query_scalar!(
-        "SELECT provider_session_key FROM cheers_sessions WHERE session_id = $1 AND bot_id = $2",
+        "SELECT provider_session_key FROM agent_sessions WHERE session_id = $1 AND bot_id = $2",
         sid.to_string(),
         bot_id.to_string(),
     )

@@ -415,7 +415,7 @@ async fn channel_name(db: &PgPool, channel_id: Uuid) -> String {
 /// The bot's display name for push copy; "Bot" when unreadable.
 async fn bot_name(db: &PgPool, bot_id: Uuid) -> String {
     sqlx::query_scalar!(
-        r#"SELECT COALESCE(display_name, username) AS "value!" FROM bot_accounts WHERE bot_id = $1"#,
+        r#"SELECT COALESCE(display_name, username) AS "value!" FROM bots WHERE bot_id = $1"#,
         bot_id.to_string(),
     )
     .fetch_optional(db)

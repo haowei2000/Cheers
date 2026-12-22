@@ -1,0 +1,60 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bhb.binding_id, h.host_id, b.bot_id, b.username, b.display_name,\n                b.binding_config, COALESCE(b.owner_user_id, b.created_by) AS owner_id\n         FROM hosts h\n         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n         JOIN bots b ON b.bot_id = bhb.bot_id\n         WHERE h.credential_hash = $1 AND ($2::text IS NULL OR h.host_id = $2)\n           AND h.status = 'active' AND h.revoked_at IS NULL\n           AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled\n           AND (bhb.binding_id = $3 OR ($3::text IS NULL AND NOT EXISTS (\n               SELECT FROM bot_host_bindings other\n               WHERE other.host_id = h.host_id AND other.binding_id <> bhb.binding_id\n                 AND other.status = 'active' AND other.revoked_at IS NULL\n           )))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "display_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "binding_config",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "owner_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "d043540543ad74e2b69d5eb795e4d86636e19d3b617cd180169d601f1d822d4a"
+}

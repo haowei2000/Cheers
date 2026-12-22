@@ -2,7 +2,7 @@ import { useManagedPanel } from "./managed-panel";
 import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { GripHorizontal, Maximize2, Minimize2, PanelRightOpen, PanelRightClose, RotateCcw, type LucideIcon } from "@/components/icons/actions/action-icons";
+import { GripHorizontal, type LucideIcon } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useWindowDrag } from "@/hooks/useWindowDrag";
@@ -440,7 +440,7 @@ export function FloatingPanel({
   const hasContext = panelContext != null || portalContextPresent;
   const docked = Boolean(managed && !managed.floating);
   const dragHandleProps = managed?.dragProps ?? drag.handleProps;
-  const chromeTop = `${chromeHeight + (docked ? 0 : 16)}px`;
+  const chromeTop = `${chromeHeight}px`;
   const panelStyle = {
     ...style,
     ...(managed ? { ...managed.style, maxWidth: "none", maxHeight: "none", transform: "none", translate: "none", display: open && managed.visible ? "flex" : "none", ...(managed.floating ? {} : { borderRadius: 0, boxShadow: "none" }) } : {}),
@@ -472,31 +472,14 @@ export function FloatingPanel({
     () => [
       ...panelActions,
       ...Object.values(portalActions),
-      ...(!managed ? [{
-        id: "expand-panel",
-        label: expandedPreset ? "Restore panel size" : "Expand panel",
-        priority: "secondary" as const,
-        icon: expandedPreset ? RotateCcw : Maximize2,
-        selected: expandedPreset,
-        onSelect: () => {
-          if (collapsed) toggleCollapsed();
-          setExpandedPreset((current) => !current);
-        },
-      }, {
-        id: "minimize-panel",
-        label: "Minimize panel",
-        priority: "secondary" as const,
-        icon: Minimize2,
-        onSelect: toggleCollapsed,
-      }] : []),
     ],
-    [collapsed, expandedPreset, managed, panelActions, portalActions, toggleCollapsed]
+    [panelActions, portalActions]
   );
   const desktopPanelActions = useMemo(
-    () => docked || (panelWidth > 0 && panelWidth < 300)
+    () => (panelWidth > 0 && panelWidth < 300)
       ? allPanelActions.map((action) => ({ ...action, priority: "secondary" as const }))
       : allPanelActions,
-    [allPanelActions, docked, panelWidth]
+    [allPanelActions, panelWidth]
   );
   // Chrome adapts to the rendered controls rather than a fixed panel-width breakpoint.
   // This matters when a localized title, a longer tab set, or extension actions change
@@ -556,7 +539,7 @@ export function FloatingPanel({
         // Absolute inside the canvas, fixed over the viewport (drag.style sets the
         // matching `position` so this only decides the fallback box).
         isMobile ? "fixed" : drag.bounded ? "absolute" : "fixed",
-        "group/floating-panel floating-panel-surface pointer-events-auto flex flex-col overflow-hidden rounded-concentric [--concentric-inset:0.5rem]",
+        "group/floating-panel floating-panel-surface pointer-events-auto flex flex-col overflow-hidden rounded-sm",
         // Cap to the box, leaving a 2rem inset in the canvas so a default-spawned
         // window (and its bottom-right resize grip) always fits inside the
         // overflow-clip; or short of the composer over the viewport.
@@ -613,6 +596,7 @@ export function FloatingPanel({
           {/* Underlay drag strip spanning the full width of the chrome header */}
           <div
             {...dragHandleProps}
+            onDoubleClick={!managed ? () => setExpandedPreset((current) => !current) : undefined}
             data-floating-panel-drag-strip=""
             className="pointer-events-auto absolute inset-x-0 top-0 z-20 hidden cursor-grab select-none active:cursor-grabbing md:block"
             style={{ height: "var(--floating-panel-chrome-top, 3.5rem)" }}
@@ -620,10 +604,9 @@ export function FloatingPanel({
           />
           {/* Navigation and actions are two single-line islands. The measured action
               island determines the exact width available to navigation. */}
-          <div ref={setChromeElement} data-panel-toolbar="" className={cn("pointer-events-none absolute z-30 flex-nowrap items-center justify-between gap-2 overflow-hidden", docked ? "inset-x-0 top-0 flex border-b border-control/80 bg-panel px-2" : "left-2 right-2 top-2 hidden md:flex")}>
+          <div ref={setChromeElement} data-panel-toolbar="" className="pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-nowrap items-center justify-between gap-2 overflow-hidden border-b border-control/80 bg-panel px-2 py-2 max-md:hidden">
             <ButtonGroup
               label="Panel navigation and options"
-              floating={!docked}
               // The chrome band owns its density. Both islands sit on one row, so a
               // feature portaling navigation in must not pick its own control size:
               // the two sides then differ by 8px and the band reads as ragged.
@@ -638,31 +621,29 @@ export function FloatingPanel({
                 lit, and a word set in uppercase tracking was the widest thing in the
                 corner while being the one thing you never click. It stays where it is the
                 only identity there is — the collapsed pill and the mobile header. */}
-            <div
-              {...dragHandleProps}
-              ref={setTitleElement}
-              data-floating-panel-handle=""
-              data-floating-panel-title=""
-              className="pointer-events-auto flex h-7 shrink-0 cursor-grab select-none items-center rounded-sm px-1 text-content-muted active:cursor-grabbing"
-              aria-label={`${title} — drag to move`}
-            >
-              {/* The grip alone. The panel's mark went the way its name did: a panel whose
-                  content is a file tree or a plan already says what it is, and in a corner
-                  that is capped, an icon you never click is width taken from the tabs. The
-                  mark stays where it earns its place — the collapsed pill and the mobile
-                  header, where there is no content to say it for you. */}
-              <GripHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {chromeTitle && (
-                <span className="ml-2 max-w-32 truncate font-utility text-compact font-semibold text-content-primary">
-                  {chromeTitle}
-                </span>
-              )}
-            </div>
+            {(!docked || chromeTitle) && (
+              <div
+                {...(!docked ? dragHandleProps : {})}
+                ref={setTitleElement}
+                data-floating-panel-handle=""
+                data-floating-panel-title=""
+                className={cn(
+                  "pointer-events-auto flex h-7 shrink-0 select-none items-center rounded-sm px-1 text-content-muted",
+                  !docked && "cursor-grab active:cursor-grabbing",
+                )}
+                aria-label={docked ? (typeof title === "string" ? title : undefined) : `${title} — drag to move`}
+              >
+                {chromeTitle && (
+                  <span className="max-w-32 truncate font-utility text-compact font-semibold text-content-primary">
+                    {chromeTitle}
+                  </span>
+                )}
+              </div>
+            )}
             <div
               ref={setNavigationTarget}
               data-floating-panel-navigation=""
-              style={{ maxWidth: navigationSlotWidth }}
-              className="pointer-events-auto flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-hidden"
+              className="pointer-events-auto flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-hidden"
             >
               {primaryNavigation && (
                 <div data-floating-panel-primary-navigation="" className="min-w-0 max-w-full shrink-0">
@@ -698,31 +679,19 @@ export function FloatingPanel({
               data-floating-panel-actions=""
               className="pointer-events-auto ml-auto flex flex-nowrap items-center gap-2"
             >
-              {(desktopPanelActions.length > 0 || managed?.canExpand || managed?.canFloat) && (
+              {desktopPanelActions.length > 0 && (
                 <ButtonGroup
                   label="Panel actions"
-                  floating={!docked}
                   controlSize={FLOATING_CHROME_CONTROL_SIZE}
                   className="flex-nowrap"
                 >
-                  {desktopPanelActions.length > 0 && (
-                    <AdaptiveControlGroup
-                      kind="actions"
-                      ariaLabel="Panel actions"
-                      items={desktopPanelActions}
-                      availableWidth={Math.max(36, panelWidth - 96)}
-                      presentationOrder={["collapsed"]}
-                    />
-                  )}
-                  {managed?.canExpand && (
-                    <ActionButton
-                      action={managed.expanded ? "collapse" : "expand"}
-                      context="toolbar"
-                      onClick={managed.toggleExpanded}
-                      accessibleLabel={managed.expanded ? "Exit full screen" : "Expand panel to full screen"}
-                    />
-                  )}
-                  {managed?.canFloat && <IconButton label={managed.floating ? "Dock panel" : "Float panel"} onClick={managed.toggleFloating}>{managed.floating ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}</IconButton>}
+                  <AdaptiveControlGroup
+                    kind="actions"
+                    ariaLabel="Panel actions"
+                    items={desktopPanelActions}
+                    availableWidth={Math.max(36, panelWidth - 96)}
+                    presentationOrder={["collapsed"]}
+                  />
                 </ButtonGroup>
               )}
               <div
@@ -789,7 +758,12 @@ export function FloatingPanel({
               ) : children}
             </div>
           </PanelActionContext.Provider>
-          {!isMobile && (!managed || managed.floating) && <ResizeGrip resizeProps={managed?.resizeProps ?? drag.resizeProps} />}
+          {!isMobile && (!managed || managed.floating) && (
+            <ResizeGrip
+              resizeProps={managed?.resizeProps ?? drag.resizeProps}
+              onDoubleClick={!managed ? () => (drag.size ? drag.reset() : setExpandedPreset((current) => !current)) : undefined}
+            />
+          )}
           </PanelContextContext.Provider>
         </PanelNavigationContext.Provider>
       )}

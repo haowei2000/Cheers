@@ -20,7 +20,7 @@ export interface ContextItem {
   /** Human label shown on the chip. */
   label: string;
   /** Category — drives the chip icon. */
-  kind: "plan" | "file" | "message" | "activity" | "sessions" | "cost";
+  kind: "plan" | "file" | "message" | "activity" | "sessions" | "cost" | "annotation";
 }
 
 /** Render the canonical Cheers locator for references that have a lossless URI form. */
@@ -31,6 +31,9 @@ export function contextItemLocator(item: ContextItem): string | null {
   };
   if (item.verb === "channel.artifacts.read" && typeof item.params.artifact_id === "string") {
     return validLocator({ kind: "artifact", artifactId: item.params.artifact_id, inspectableId: typeof item.params.inspectable_id === "string" ? item.params.inspectable_id : undefined });
+  }
+  if (item.verb === "channel.stacks.get" && typeof item.params.stack_id === "string") {
+    return `cheers:stack/${item.params.stack_id}`;
   }
   if(item.verb==="resource.resolve"&&typeof item.params.uri==="string")return parseLocator(item.params.uri)?item.params.uri:null;
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, FileText, Plus, RefreshCw, Workflow } from "@/components/icons/actions/action-icons";
+import { ChevronRight, Copy, FileText, MessageSquarePlus, Plus, RefreshCw, Workflow } from "@/components/icons/actions/action-icons";
+import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { FileGlyph } from "@/components/ui/file-icon";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Button } from "@/components/ui/button";
@@ -9,6 +10,7 @@ import type { FloatingPanelAction } from "@/components/ui/floating-panel";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { isComposing } from "@/lib/ime";
+import { cn } from "@/lib/cn";
 import { Banner } from "@/components/ui/banner";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";
 import { SurfaceSpinner } from "@/components/ui/spinner";
@@ -18,10 +20,11 @@ import { ArtifactLens } from "../workbench/lens/ArtifactLens";
 import { formatOf } from "../workbench/renderers/formats";
 import { FileContentPreview } from "../FilePreviewModal";
 import { locatorToContextItem, useContextPickStore } from "../context/contextPick";
+import { cheersDragProps } from "../context/dragUri";
 import { parseLocator } from "../locator";
 import { artifactEditorClient, makeArtifactClient, type Artifact, type ArtifactContent } from "./client";
 import { ArtifactViewChanges } from "./ArtifactViewChanges";
-import { EMPTY_CANVAS, canvasPathFor } from "./newCanvas";
+import { artifactPathFor, isTextUploadFile } from "./newCanvas";
 import { artifactType, availabilityLabel } from "./presentation";
 
 export interface ArtifactLibraryChrome {
@@ -49,6 +52,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   const [canvasName, setCanvasName] = useState<string | null>(null);
   const createKey = useRef("");
   const [creating, setCreating] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
   const naming = canvasName !== null;
   const nameField = useRef<HTMLInputElement>(null);
   // The field opens because the person pressed "New canvas"; typing is the next step.
@@ -104,12 +108,12 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   }, [client]);
 
   const createCanvas = async () => {
-    const path = canvasPathFor(canvasName ?? "");
-    if (!path) { setCanvasName(null); return; }
+    const spec = artifactPathFor(canvasName ?? "", currentFolder);
+    if (!spec) { setCanvasName(null); return; }
     setCreating(true);
     setError(null);
     try {
-      const { artifact } = await client.create(path, EMPTY_CANVAS, `${createKey.current}:${path}`);
+      const { artifact } = await client.create(spec.path, spec.initialContent, `${createKey.current}:${spec.path}`);
       setCanvasName(null);
       // Supersede an open started while this create was in flight; that open no longer
       // clears its own spinner, so this does.
@@ -118,9 +122,38 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       setSelected(artifact);
       void refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not create the canvas");
+      setError(reason instanceof Error ? reason.message : "Could not create the artifact");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleDroppedFiles = async (fileList: FileList) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    setError(null);
+    const rejected: string[] = [];
+    const folder = currentFolder.trim().replace(/^\/+|\/+$/g, "");
+    let createdCount = 0;
+
+    for (const file of files) {
+      if (!isTextUploadFile(file)) {
+        rejected.push(file.name);
+        continue;
+      }
+      const path = folder ? `${folder}/${file.name}` : file.name;
+      try {
+        const text = await file.text();
+        await client.create(path, text, crypto.randomUUID());
+        createdCount += 1;
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : `Could not upload ${file.name}`);
+      }
+    }
+
+    if (createdCount > 0) void refresh();
+    if (rejected.length > 0) {
+      setError(`Only text files can be dropped into Artifacts for now (skipped: ${rejected.join(", ")}).`);
     }
   };
 
@@ -199,37 +232,12 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
               disabled={hasEdits}
               onClick={() => { openingGeneration.current++; setSelected(null); setOpening(false); }}
             />
-            <span className="min-w-0 truncate font-utility text-regular font-medium text-content-primary">{selected.title}</span>
+            <span className="min-w-0 truncate font-utility text-compact font-medium text-content-primary">
+              {selected.title}
+            </span>
           </div>
         ),
-        actions: [
-          {
-            id: "refresh",
-            label: "Refresh artifact",
-            priority: "secondary",
-            icon: RefreshCw,
-            disabled: hasEdits,
-            onSelect: () => { void refresh(); void open(selected.uri); },
-          },
-          {
-            id: "copy",
-            label: "Copy artifact link",
-            priority: "secondary",
-            icon: Copy,
-            onSelect: () => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); },
-          },
-          {
-            id: "add-context",
-            label: "Add artifact to context",
-            priority: "secondary",
-            control: (
-              <Button action="addContext" content="icon" variant="plain" controlSize="compact" aria-label="Add artifact to context" onClick={() => {
-                const item = locatorToContextItem(selected.uri, selected.title);
-                if (item) addContext(ctx.channelId, item);
-              }} />
-            ),
-          },
-        ],
+        actions: [],
       });
       return;
     }
@@ -253,7 +261,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       actions: [
         {
           id: "refresh",
-          label: "Refresh artifacts",
+          label: "Refresh",
           priority: "secondary",
           icon: RefreshCw,
           disabled: hasEdits,
@@ -261,13 +269,13 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
         },
         {
           id: "new-canvas",
-          label: "New canvas",
+          label: "New artifact",
           priority: "primary",
           icon: Plus,
           disabled: naming,
           control: (
             <IconButton
-              label="New canvas"
+              label="New artifact"
               controlSize="compact"
               disabled={naming}
               onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }}
@@ -298,7 +306,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           <ButtonGroup label="Artifact actions" controlSize="compact">
             <ActionButton action="copy" context="security" accessibleLabel="Copy artifact link"
               onClick={() => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); }} />
-            <Button action="addContext" content="icon" variant="plain" aria-label="Add artifact to context" onClick={() => {
+            <Button action="addContext" content="icon" variant="ghost" aria-label="Add artifact to context" onClick={() => {
               const item = locatorToContextItem(selected.uri, selected.title);
               if (item) addContext(ctx.channelId, item);
             }} />
@@ -311,7 +319,7 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
             <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh artifacts"
               disabled={hasEdits}
               onClick={() => { void refresh(); }} />
-            <ActionButton action="add" context="toolbar" accessibleLabel="New canvas"
+            <ActionButton action="add" context="toolbar" accessibleLabel="New artifact"
               disabled={naming}
               onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }} />
           </ButtonGroup>
@@ -331,11 +339,33 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           openInspectableId: targetLocator?.kind === "desk" || targetLocator?.kind === "artifact" ? targetLocator.inspectableId : undefined,
         }} />
       ) : <AttachmentContent key={selected.artifact_id} artifact={selected} ctx={ctx} />
-    ) : <div className="min-h-0 flex-1 overflow-y-auto p-3" aria-busy={loading}>
+    ) : <div
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto p-3 transition-colors",
+        dragActive && "rounded-sm bg-selected/20 ring-1 ring-inset ring-accent-400/60",
+      )}
+      aria-busy={loading}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        if (!dragActive) setDragActive(true);
+      }}
+      onDragLeave={(event) => {
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        setDragActive(false);
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files?.length) return;
+        event.preventDefault();
+        setDragActive(false);
+        void handleDroppedFiles(event.dataTransfer.files);
+      }}
+    >
       {naming && <div className="mb-3 flex items-center gap-2 px-1">
         <Workflow className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />
-        <Input ref={nameField} value={canvasName} disabled={creating} aria-label="New canvas name"
-          placeholder="Canvas name, e.g. roadmap" controlSize="compact" className="flex-1"
+        <Input ref={nameField} value={canvasName} disabled={creating} aria-label="New artifact name"
+          placeholder="File or canvas name, e.g. notes.md or roadmap" controlSize="compact" className="flex-1"
           onChange={(event) => setCanvasName(event.target.value)}
           onKeyDown={(event) => {
             if (isComposing(event)) return;
@@ -357,11 +387,21 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
               onClick={() => setCurrentFolder(folder.path)}
             />
           ))}
-          {directItems.map((item) => <WorkbenchItem key={item.artifact_id} title={item.title}
-            leading={artifactType(item) === "Canvas" ? <Workflow className="h-4 w-4" aria-hidden="true" /> : <FileGlyph name={item.title} size={18} />}
-            status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
-            trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
-            onClick={() => { void open(item.uri); }} />)}
+          {directItems.map((item) => (
+            <ArtifactListRow
+              key={item.artifact_id}
+              item={item}
+              onOpen={() => { void open(item.uri); }}
+              onCopyLink={() => {
+                void navigator.clipboard.writeText(item.uri).catch(() => setError("Could not copy the link"));
+              }}
+              onAddToContext={() => {
+                const picked = locatorToContextItem(item.uri, item.title);
+                if (picked) addContext(ctx.channelId, picked);
+              }}
+              onRefresh={() => { void refresh(); }}
+            />
+          ))}
         </ItemList>
       )}
       {loading ? <SurfaceSpinner /> : folders.length === 0 && directItems.length === 0 && !error ? (
@@ -374,6 +414,72 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       {next && <div className="mt-3 flex justify-center"><Button action="more" variant="secondary" disabled={loading} onClick={() => { void refresh(next); }}>Load more</Button></div>}
     </div>}
   </div>;
+}
+
+function ArtifactListRow({
+  item,
+  onOpen,
+  onCopyLink,
+  onAddToContext,
+  onRefresh,
+}: {
+  item: Artifact;
+  onOpen: () => void;
+  onCopyLink: () => void;
+  onAddToContext: () => void;
+  onRefresh: () => void;
+}) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const surface = useContextSurface({
+    surfaceRef: rowRef,
+    actions: (): ContextAction[] => [
+      {
+        id: "copy-link",
+        label: "Copy link",
+        icon: <Copy className="h-4 w-4" />,
+        group: "primary",
+        run: onCopyLink,
+      },
+      {
+        id: "add-context",
+        label: "Add to context",
+        icon: <MessageSquarePlus className="h-4 w-4" />,
+        group: "primary",
+        run: onAddToContext,
+      },
+      {
+        id: "refresh",
+        label: "Refresh",
+        icon: <RefreshCw className="h-4 w-4" />,
+        group: "secondary",
+        run: onRefresh,
+      },
+    ],
+  });
+
+  return (
+    <div
+      ref={rowRef}
+      {...surface}
+      {...cheersDragProps({
+        uri: item.uri,
+        label: item.title,
+        item: locatorToContextItem(item.uri, item.title) ?? undefined,
+      })}
+    >
+      <WorkbenchItem
+        title={item.title}
+        leading={
+          artifactType(item) === "Canvas"
+            ? <Workflow className="h-4 w-4" aria-hidden="true" />
+            : <FileGlyph name={item.title} size={18} />
+        }
+        status={item.availability === "ready" ? artifactType(item) : availabilityLabel[item.availability]}
+        trailing={<ChevronRight className="h-4 w-4 text-content-muted" aria-hidden="true" />}
+        onClick={onOpen}
+      />
+    </div>
+  );
 }
 
 function AttachmentContent({ artifact, ctx }: { artifact: Artifact; ctx: WorkbenchContext }) {

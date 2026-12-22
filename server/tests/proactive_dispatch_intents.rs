@@ -97,7 +97,7 @@ impl Fixture {
             .await
             .unwrap();
         for bot in [author, target] {
-            sqlx::query("INSERT INTO bot_accounts(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
+            sqlx::query("INSERT INTO bots(bot_id,username,external_processor,binding_config) VALUES($1,$2,FALSE,$3)")
                 .bind(bot.to_string()).bind(format!("proactive-{bot}")).bind(json!({"acp_security":{"require_capability":false}})).execute(db).await.unwrap();
             sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
                 .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
@@ -188,7 +188,7 @@ impl Fixture {
 
     async fn audit_count(&self, db: &PgPool) -> i64 {
         sqlx::query_scalar(
-            "SELECT COUNT(*) FROM acp_event_log WHERE channel_id=$1 AND name='dispatch'",
+            "SELECT COUNT(*) FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch'",
         )
         .bind(self.channel.to_string())
         .fetch_one(db)
@@ -217,9 +217,9 @@ async fn fault(db: &PgPool, producer: Producer, deferred: bool) {
             "message_mentions",
             "task_chains",
             "bot_runs",
-            "cheers_sessions",
+            "agent_sessions",
             "resource_idempotency_keys",
-            "acp_event_log",
+            "acp_event_logs",
         ] {
             let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
                 .fetch_one(db)
@@ -504,7 +504,7 @@ async fn both_producers_hide_foreign_attachment_metadata_but_keep_same_channel_u
                 "Private foreign synopsis",
             ),
         ] {
-            sqlx::query("INSERT INTO file_records(file_id,channel_id,uploader_id,original_path,original_filename,content_type,object_key,status,summary_3lines) VALUES($1,$2,$3,$4,$4,'text/plain',$4,'uploaded',$5)")
+            sqlx::query("INSERT INTO files(file_id,channel_id,uploader_id,original_path,original_filename,content_type,object_key,status,summary_3lines) VALUES($1,$2,$3,$4,$4,'text/plain',$4,'uploaded',$5)")
                 .bind(id.to_string()).bind(channel.to_string()).bind(user.to_string()).bind(name).bind(summary)
                 .execute(&db).await.unwrap();
         }

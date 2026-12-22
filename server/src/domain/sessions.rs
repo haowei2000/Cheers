@@ -89,7 +89,7 @@ pub async fn acquire_scope_session(
 
     let now = Utc::now();
     let session_id: String = sqlx::query_scalar!(
-        "INSERT INTO cheers_sessions (
+        "INSERT INTO agent_sessions (
             session_id, bot_id, provider, provider_account_id, provider_agent_id,
             provider_session_key, provider_session_id, current_scope_type, current_scope_id,
             status, metadata, last_used_at, created_at, updated_at
@@ -185,7 +185,7 @@ pub async fn create_channel_session(
     let now = Utc::now();
     let metadata = workspace_metadata(cwd, additional_dirs);
     sqlx::query!(
-        "INSERT INTO cheers_sessions (
+        "INSERT INTO agent_sessions (
             session_id, bot_id, provider, provider_account_id, provider_agent_id,
             provider_session_key, provider_session_id, current_scope_type, current_scope_id,
             status, metadata, last_used_at, created_at, updated_at
@@ -287,7 +287,7 @@ pub async fn ensure_primary_session_workspace_tx(
     // touch of `updated_at` so we still get the existing session_id back WITHOUT
     // overwriting the immutable `metadata.workspace`.
     let session_id: String = sqlx::query_scalar!(
-        "INSERT INTO cheers_sessions (
+        "INSERT INTO agent_sessions (
             session_id, bot_id, provider, provider_account_id, provider_agent_id,
             provider_session_key, provider_session_id, current_scope_type, current_scope_id,
             status, metadata, last_used_at, created_at, updated_at
@@ -320,8 +320,8 @@ pub async fn ensure_primary_session_workspace_tx(
     let has_live_primary: bool = sqlx::query_scalar!(
         r#"SELECT EXISTS(
             SELECT 1
-            FROM cheers_session_bindings b
-            JOIN cheers_sessions s ON s.session_id = b.session_id
+            FROM agent_session_bindings b
+            JOIN agent_sessions s ON s.session_id = b.session_id
             WHERE b.bot_id = $1 AND b.scope_type = $2 AND b.scope_id = $3
               AND b.role = 'primary'
               AND s.status NOT IN ('terminated', 'revoked', 'expired')
@@ -359,7 +359,7 @@ pub async fn ensure_primary_session_workspace_tx(
 /// its `default_cwd`). Best-effort: a DB error yields an empty list.
 pub async fn session_root_set(db: &PgPool, provider_session_key: &str) -> Vec<String> {
     let ws: Option<Value> = sqlx::query_scalar!(
-        "SELECT metadata->'workspace' FROM cheers_sessions WHERE provider_session_key = $1 LIMIT 1",
+        "SELECT metadata->'workspace' FROM agent_sessions WHERE provider_session_key = $1 LIMIT 1",
         provider_session_key,
     )
     .fetch_optional(db)
@@ -392,8 +392,8 @@ pub async fn channel_session_workdirs(
 ) -> Vec<(String, String)> {
     let rows = sqlx::query!(
         "SELECT s.session_id, s.metadata->'workspace'->>'cwd' AS cwd
-           FROM cheers_sessions s
-           JOIN cheers_session_bindings b ON b.session_id = s.session_id
+           FROM agent_sessions s
+           JOIN agent_session_bindings b ON b.session_id = s.session_id
           WHERE b.channel_id = $1 AND s.bot_id = $2
             AND s.status NOT IN ('terminated', 'revoked', 'expired')
           ORDER BY s.last_used_at DESC",
@@ -433,7 +433,7 @@ pub async fn set_session_additional_dirs(
     // Shallow-merge a rebuilt `workspace` object so `cwd` (and any other keys)
     // survive: keep the existing workspace, overwrite only `additional_dirs`.
     let updated: Option<String> = sqlx::query_scalar!(
-        "UPDATE cheers_sessions
+        "UPDATE agent_sessions
          SET metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object(
                  'workspace',
                  COALESCE(metadata->'workspace', '{}'::jsonb)
@@ -465,8 +465,8 @@ pub async fn resolve_primary_session(
 ) -> Result<Option<(Uuid, String)>, AppError> {
     let row = sqlx::query!(
         "SELECT s.session_id, s.provider_session_key
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.bot_id = $1 AND b.scope_type = $2 AND b.scope_id = $3
            AND b.role = 'primary'
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
@@ -494,8 +494,8 @@ pub async fn resolve_primary_session_tx(
 ) -> Result<Option<SessionHandle>, AppError> {
     let row = sqlx::query!(
         "SELECT b.binding_id, s.session_id, s.provider_session_key
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.bot_id = $1 AND b.scope_type = $2 AND b.scope_id = $3
            AND b.role = 'primary'
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
@@ -513,7 +513,7 @@ pub async fn resolve_primary_session_tx(
     // only the session above, then revalidate the exact selected binding; a
     // concurrent promotion must abort admission rather than silently retarget it.
     let binding = sqlx::query!(
-        "SELECT binding_id FROM cheers_session_bindings
+        "SELECT binding_id FROM agent_session_bindings
          WHERE binding_id=$1 AND session_id=$2 AND bot_id=$3
            AND scope_type=$4 AND scope_id=$5 AND role='primary' FOR SHARE",
         row.binding_id,
@@ -547,7 +547,7 @@ pub(crate) async fn ensure_live_dispatch_primary_tx(
 ) -> Result<Option<SessionHandle>, AppError> {
     let key = primary_provider_session_key(channel_id, bot_id);
     let status = sqlx::query_scalar!(
-        "SELECT status FROM cheers_sessions
+        "SELECT status FROM agent_sessions
          WHERE provider=$1 AND provider_account_id=$2 AND provider_session_key=$3 FOR UPDATE",
         PROVIDER,
         provider_account_id,
@@ -582,7 +582,7 @@ pub async fn set_primary_session(
     // Demote whatever holds the primary role now (skip if the target already does,
     // making a re-promote a no-op instead of a demote-then-fail).
     sqlx::query!(
-        "UPDATE cheers_session_bindings SET role = 'other'
+        "UPDATE agent_session_bindings SET role = 'other'
          WHERE bot_id = $1 AND scope_type = $2 AND scope_id = $3
            AND role = 'primary' AND session_id <> $4",
         bot_id.to_string(),
@@ -597,7 +597,7 @@ pub async fn set_primary_session(
     // the session isn't bound to this channel+bot; the tx rolls back on drop, so
     // the demote above never sticks without a new primary.
     let promoted: Option<String> = sqlx::query_scalar!(
-        "UPDATE cheers_session_bindings SET role = 'primary', detached_at = NULL
+        "UPDATE agent_session_bindings SET role = 'primary', detached_at = NULL
          WHERE bot_id = $1 AND scope_type = $2 AND scope_id = $3 AND session_id = $4
          RETURNING binding_id",
         bot_id.to_string(),
@@ -623,8 +623,8 @@ pub async fn list_channel_sessions(
 ) -> Result<Vec<Value>, AppError> {
     let rows = sqlx::query!(
         "SELECT s.session_id, b.role, s.status, s.provider_session_key, s.last_used_at, s.metadata
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.bot_id = $1 AND b.scope_type = $2 AND b.scope_id = $3
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
          ORDER BY (b.role = 'primary') DESC, s.last_used_at DESC",
@@ -672,8 +672,8 @@ pub async fn find_live_session_by_provider_id(
 ) -> Result<Option<(Uuid, Option<String>)>, AppError> {
     let row = sqlx::query!(
         r#"SELECT s.session_id, b.scope_id AS "channel_id?"
-         FROM cheers_sessions s
-         LEFT JOIN cheers_session_bindings b
+         FROM agent_sessions s
+         LEFT JOIN agent_session_bindings b
                 ON b.session_id = s.session_id AND b.scope_type = $3
          WHERE s.bot_id = $1 AND s.provider_session_id = $2
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
@@ -699,8 +699,8 @@ pub async fn resolve_channel_session(
 ) -> Result<(Uuid, String), AppError> {
     let row = sqlx::query!(
         "SELECT s.bot_id, s.provider_session_key
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.scope_type = $1 AND b.scope_id = $2
            AND b.session_id = $3
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
@@ -729,8 +729,8 @@ pub async fn resolve_channel_session_tx(
 ) -> Result<(Uuid, String), AppError> {
     let row = sqlx::query!(
         "SELECT b.binding_id, s.bot_id, s.provider_session_key
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.scope_type = $1 AND b.scope_id = $2 AND b.session_id = $3
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
          LIMIT 1 FOR SHARE OF s",
@@ -742,7 +742,7 @@ pub async fn resolve_channel_session_tx(
     .await?
     .ok_or(AppError::NotFound)?;
     let binding = sqlx::query!(
-        "SELECT binding_id FROM cheers_session_bindings
+        "SELECT binding_id FROM agent_session_bindings
          WHERE binding_id=$1 AND session_id=$2 AND scope_type=$3 AND scope_id=$4 FOR SHARE",
         row.binding_id,
         session_id.to_string(),
@@ -783,7 +783,7 @@ pub async fn close_channel_session(
     resolve_channel_session(db, channel_id, session_id).await?;
     let now = Utc::now();
     sqlx::query!(
-        "UPDATE cheers_sessions SET status = $1, updated_at = $2 WHERE session_id = $3",
+        "UPDATE agent_sessions SET status = $1, updated_at = $2 WHERE session_id = $3",
         SESSION_STATUS_TERMINATED,
         now,
         session_id.to_string(),
@@ -792,7 +792,7 @@ pub async fn close_channel_session(
     .await
     .map_err(AppError::Db)?;
     sqlx::query!(
-        "UPDATE cheers_session_bindings
+        "UPDATE agent_session_bindings
          SET detached_at = COALESCE(detached_at, $1),
              role = CASE WHEN role = 'primary' THEN 'other' ELSE role END
          WHERE session_id = $2",
@@ -833,7 +833,7 @@ where
     // `uq_cheers_session_binding_primary` (bot+scope, role='primary') still
     // guards against two different sessions racing to hold primary.
     sqlx::query!(
-        "INSERT INTO cheers_session_bindings (
+        "INSERT INTO agent_session_bindings (
             binding_id, session_id, bot_id, provider, provider_account_id, provider_agent_id,
             scope_type, scope_id, channel_id, task_id, role, created_at
         ) VALUES (
@@ -889,7 +889,7 @@ where
 {
     let now = Utc::now();
     sqlx::query!(
-        "UPDATE cheers_sessions
+        "UPDATE agent_sessions
          SET status = $1, last_used_at = $2, updated_at = $2
          WHERE session_id = $3",
         SESSION_STATUS_BUSY,
@@ -920,14 +920,14 @@ pub(crate) async fn finalize_session_without_active_turns_tx(
     session_id: Uuid,
 ) -> Result<(), AppError> {
     sqlx::query!(
-        "SELECT session_id FROM cheers_sessions WHERE session_id=$1 FOR UPDATE",
+        "SELECT session_id FROM agent_sessions WHERE session_id=$1 FOR UPDATE",
         session_id.to_string(),
     )
     .fetch_optional(&mut **tx)
     .await?;
     let now = Utc::now();
     let updated = sqlx::query!(
-        "UPDATE cheers_sessions s
+        "UPDATE agent_sessions s
          SET status=$1,last_used_at=$2,updated_at=$2
          WHERE s.session_id=$3 AND s.status NOT IN ('terminated','revoked','expired')
            AND NOT EXISTS (
@@ -943,7 +943,7 @@ pub(crate) async fn finalize_session_without_active_turns_tx(
     .await?;
     if updated.rows_affected() != 0 {
         sqlx::query!(
-            "UPDATE cheers_session_bindings
+            "UPDATE agent_session_bindings
          SET detached_at = COALESCE(detached_at, $1)
          WHERE session_id = $2 AND detached_at IS NULL",
             now,
@@ -962,7 +962,7 @@ pub async fn resolve_session_id_by_key(
     provider_session_key: &str,
 ) -> Result<Uuid, AppError> {
     sqlx::query!(
-        "SELECT session_id FROM cheers_sessions
+        "SELECT session_id FROM agent_sessions
          WHERE provider = $1
            AND provider_account_id = $2
            AND bot_id = $3
@@ -988,7 +988,7 @@ pub async fn resolve_session_id_by_provider_id(
     provider_session_id: &str,
 ) -> Result<Uuid, AppError> {
     sqlx::query!(
-        "SELECT session_id FROM cheers_sessions
+        "SELECT session_id FROM agent_sessions
          WHERE provider = $1
            AND provider_account_id = $2
            AND bot_id = $3
@@ -1050,7 +1050,7 @@ pub async fn apply_session_update(
     let metadata_json = metadata.map(|value| value.to_string());
 
     let updated: String = sqlx::query_scalar!(
-        "UPDATE cheers_sessions
+        "UPDATE agent_sessions
          SET provider_session_id = COALESCE($1, provider_session_id),
              metadata = CASE
                 WHEN $2::text IS NULL THEN metadata
@@ -1122,7 +1122,7 @@ pub async fn apply_runtime_session_ack(
     let metadata_json = metadata.map(|value| value.to_string());
 
     let updated: String = sqlx::query_scalar!(
-        "UPDATE cheers_sessions
+        "UPDATE agent_sessions
          SET provider_session_id = COALESCE($1, provider_session_id),
              provider_session_key = COALESCE($2, provider_session_key),
              metadata = CASE

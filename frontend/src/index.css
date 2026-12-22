@@ -13,7 +13,6 @@
      with translucent glass tokens and a crisp hairline edge, while honoring
      prefers-reduced-transparency. */
   .floating-control-surface {
-    --concentric-inset: 0.25rem;
     background-color: rgb(var(--surface-glass) / var(--glass-alpha-opaque));
     box-shadow: 0 0 0 1px rgb(var(--glass-edge) / var(--glass-edge-alpha));
   }
@@ -149,6 +148,12 @@ textarea::selection,
 .cm-editor ::selection {
   background: Highlight;
   color: HighlightText;
+}
+
+/* Keep CodeMirror's drawn selection clearly visible even while a right-click
+   menu is open or the editor temporarily loses focus. */
+.cm-editor .cm-selectionLayer .cm-selectionBackground {
+  background-color: rgb(var(--tone-ink-700, 70 72 80) / 0.85) !important;
 }
 
 /* Source Serif 4 is self-hosted under SIL OFL 1.1. One variable file supplies
@@ -465,13 +470,13 @@ textarea::selection,
   --surface-control: 44 45 49;
   --surface-control-hover: 58 60 66;
   --surface-control-active: 70 72 80;
-  --surface-glass: 78 80 88;
+  --surface-glass: 40 42 47;
 
   /* Floating material and window elevation. Dark mode reflects stone slate / carbon
      wash paper stacks with crisp edge definition and controlled elevation. */
-  --glass-alpha: 0.85;
+  --glass-alpha: 0.88;
   --glass-alpha-opaque: 0.96;
-  --glass-brightness: 1.02;
+  --glass-brightness: 1;
   --glass-edge: 255 255 255;
   --glass-edge-alpha: 0.12;
   --elevation-shadow: 0 0 0;
@@ -781,8 +786,7 @@ textarea::selection,
 /* Progressive enhancement: browsers without CSS corner-shape keep the same
    radii with the standard quarter-circle curve. */
 @supports (corner-shape: squircle) {
-  .rounded-sm,
-  .rounded-concentric {
+  .rounded-sm {
     corner-shape: squircle;
   }
 }

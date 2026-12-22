@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(\n                    (SELECT NULLIF(TRIM(bhb.agent_type), '')\n                     FROM bot_host_bindings bhb\n                     JOIN hosts uh ON uh.host_id = bhb.host_id\n                     WHERE bhb.bot_id = b.bot_id\n                       AND bhb.status = 'active' AND bhb.revoked_at IS NULL\n                       AND uh.status = 'active' AND uh.revoked_at IS NULL\n                     ORDER BY bhb.updated_at DESC\n                     LIMIT 1),\n                    NULLIF(TRIM(b.bridge_provider), ''),\n                    'generic'\n                ) AS agent_type\n         FROM bots b\n         WHERE b.bot_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "agent_type",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "61cf2293c9fae8459627a6671c88378b02eb42171432caefab9cb72518dfc200"
+}

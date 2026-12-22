@@ -154,7 +154,7 @@ pub async fn open_dm(
 /// status card.
 pub async fn owner_dm_channel(db: &PgPool, bot_id: Uuid) -> Result<Option<Uuid>, AppError> {
     let owner = sqlx::query!(
-        "SELECT created_by FROM bot_accounts WHERE bot_id = $1",
+        "SELECT created_by FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)

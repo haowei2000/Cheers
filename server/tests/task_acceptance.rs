@@ -39,7 +39,7 @@ impl Task {
         .execute(db)
         .await
         .unwrap();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,binding_type) VALUES($1,$2,'acp')")
+        sqlx::query("INSERT INTO bots(bot_id,username,binding_type) VALUES($1,$2,'acp')")
             .bind(task.bot.to_string())
             .bind(format!("acceptance-{}", task.bot))
             .execute(db)
@@ -239,13 +239,13 @@ async fn revoked_role_disabled_bot_and_cancelled_chain_block_the_grant(db: PgPoo
     assert_eq!(task.claim(&db, execution).await.status, Rejected);
     sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
         .bind(task.channel.to_string()).bind(task.bot.to_string()).execute(&db).await.unwrap();
-    sqlx::query("UPDATE bot_accounts SET is_disabled=TRUE WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET is_disabled=TRUE WHERE bot_id=$1")
         .bind(task.bot.to_string())
         .execute(&db)
         .await
         .unwrap();
     assert_eq!(task.claim(&db, execution).await.status, Rejected);
-    sqlx::query("UPDATE bot_accounts SET is_disabled=FALSE WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET is_disabled=FALSE WHERE bot_id=$1")
         .bind(task.bot.to_string())
         .execute(&db)
         .await
@@ -273,7 +273,7 @@ async fn revoked_role_disabled_bot_and_cancelled_chain_block_the_grant(db: PgPoo
         .await
         .unwrap();
     assert_eq!(task.claim(&db, execution).await.status, Granted);
-    sqlx::query("UPDATE bot_accounts SET is_disabled=TRUE WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET is_disabled=TRUE WHERE bot_id=$1")
         .bind(task.bot.to_string())
         .execute(&db)
         .await
@@ -361,6 +361,7 @@ async fn explicit_bot_preflight_rejects_unnegotiated_connectors_before_commit(db
         session_id: None,
         context_bundle: None,
         msg_id: None,
+        content_data: None,
     };
     let before: i64 = sqlx::query_scalar("SELECT next_seq FROM channels WHERE channel_id=$1")
         .bind(task.channel.to_string())
@@ -407,7 +408,7 @@ async fn explicit_bot_preflight_rejects_unnegotiated_connectors_before_commit(db
         .unwrap();
     assert!(control.try_recv().is_err());
     let sessions: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM cheers_sessions WHERE bot_id=$1 AND current_scope_id=$2",
+        "SELECT COUNT(*) FROM agent_sessions WHERE bot_id=$1 AND current_scope_id=$2",
     )
     .bind(task.bot.to_string())
     .bind(task.channel.to_string())

@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tags t\n         SET name = COALESCE($2, t.name),\n             color = COALESCE($3, t.color),\n             description = COALESCE($4, t.description),\n             updated_at = NOW()\n         WHERE t.tag_id = $1\n         RETURNING t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\", t.owner_user_id, t.workspace_id, t.name, t.color,\n                   t.description, t.created_at, t.updated_at,\n                   (SELECT COUNT(*)::bigint FROM tag_links tl WHERE tl.tag_id = t.tag_id) AS \"link_count!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tag_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "uri!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "owner_user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "workspace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "color",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "link_count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Varchar",
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "2651494e9a5372e64308db1d8c40d0e35a738deb39dd684555b2b2ff199bfdf9"
+}

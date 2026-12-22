@@ -137,14 +137,12 @@ impl Fixture {
             sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'user','member')")
                 .bind(channel.to_string()).bind(id.to_string()).execute(db).await.unwrap();
         }
-        sqlx::query(
-            "INSERT INTO bot_accounts(bot_id,username,external_processor) VALUES($1,$2,FALSE)",
-        )
-        .bind(bot.to_string())
-        .bind(format!("monitor-bot-{bot}"))
-        .execute(db)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO bots(bot_id,username,external_processor) VALUES($1,$2,FALSE)")
+            .bind(bot.to_string())
+            .bind(format!("monitor-bot-{bot}"))
+            .execute(db)
+            .await
+            .unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_bot_monitoring(channel_id,bot_id,mode,scope,debounce_seconds,min_interval_seconds,max_evaluations_per_hour,batch_size,confidence_threshold) VALUES($1,$2,'text','Initial responsibility',1,1,100,8,0.75)")
@@ -326,7 +324,7 @@ async fn removed_readonly_and_disabled_bots_cannot_consume_activity_even_if_tran
                 sqlx::query("UPDATE channel_memberships SET role='readonly' WHERE channel_id=$1 AND member_id=$2").bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(&db).await.unwrap();
             }
             "disabled" => {
-                sqlx::query("UPDATE bot_accounts SET is_disabled=TRUE WHERE bot_id=$1")
+                sqlx::query("UPDATE bots SET is_disabled=TRUE WHERE bot_id=$1")
                     .bind(fixture.bot.to_string())
                     .execute(&db)
                     .await
@@ -344,7 +342,7 @@ async fn removed_readonly_and_disabled_bots_cannot_consume_activity_even_if_tran
                 sqlx::query("UPDATE channel_memberships SET role='member' WHERE channel_id=$1 AND member_id=$2").bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(&db).await.unwrap();
             }
             "disabled" => {
-                sqlx::query("UPDATE bot_accounts SET is_disabled=FALSE WHERE bot_id=$1")
+                sqlx::query("UPDATE bots SET is_disabled=FALSE WHERE bot_id=$1")
                     .bind(fixture.bot.to_string())
                     .execute(&db)
                     .await
@@ -521,8 +519,13 @@ async fn external_ai_consent_is_current_and_specific_to_each_text_author_or_voic
     db: PgPool,
 ) {
     let fixture = Fixture::seed(&db).await;
-    sqlx::query("UPDATE bot_accounts SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1")
-        .bind(fixture.bot.to_string()).execute(&db).await.unwrap();
+    sqlx::query(
+        "UPDATE bots SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1",
+    )
+    .bind(fixture.bot.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
     sqlx::query("UPDATE channel_bot_monitoring SET mode='text_and_transcript' WHERE channel_id=$1 AND bot_id=$2")
         .bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(&db).await.unwrap();
     fixture.text(&db, fixture.user, 1, "Consented author").await;
@@ -674,8 +677,13 @@ async fn authorization_database_failure_rolls_back_the_reservation_and_retries_o
             "Keep this batch on an authorization DB outage",
         )
         .await;
-    sqlx::query("UPDATE bot_accounts SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1")
-        .bind(fixture.bot.to_string()).execute(&db).await.unwrap();
+    sqlx::query(
+        "UPDATE bots SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1",
+    )
+    .bind(fixture.bot.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
     fixture.consent(&db, fixture.user, "v2").await;
     sqlx::query("ALTER TABLE ai_data_consents RENAME TO unavailable_ai_data_consents")
         .execute(&db)
@@ -929,7 +937,7 @@ async fn fresh_claim_rechecks_monitoring_prompt_consent_and_bot_membership_after
             )
             .await;
         if revoked == "consent" {
-            sqlx::query("UPDATE bot_accounts SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1")
+            sqlx::query("UPDATE bots SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1")
                 .bind(fixture.bot.to_string()).execute(&db).await.unwrap();
             fixture.consent(&db, fixture.user, "v2").await;
         }
@@ -1177,7 +1185,7 @@ async fn deleting_a_locked_parent_bot_cannot_deadlock_scheduler_or_fresh_complet
             .fetch_one(&mut *blocker)
             .await
             .unwrap();
-        sqlx::query("SELECT bot_id FROM bot_accounts WHERE bot_id=$1 FOR UPDATE")
+        sqlx::query("SELECT bot_id FROM bots WHERE bot_id=$1 FOR UPDATE")
             .bind(fixture.bot.to_string())
             .execute(&mut *blocker)
             .await
@@ -1224,7 +1232,7 @@ async fn deleting_a_locked_parent_bot_cannot_deadlock_scheduler_or_fresh_complet
             .unwrap();
         tokio::time::timeout(
             Duration::from_secs(5),
-            sqlx::query("DELETE FROM bot_accounts WHERE bot_id=$1")
+            sqlx::query("DELETE FROM bots WHERE bot_id=$1")
                 .bind(fixture.bot.to_string())
                 .execute(&mut *blocker),
         )

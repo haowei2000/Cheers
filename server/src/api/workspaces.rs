@@ -294,7 +294,7 @@ pub async fn list_workspace_members(
          SELECT b.bot_id AS member_id, 'bot' AS member_type, b.username,
                 b.display_name, b.avatar_url, wbm.role, 'active' AS status
          FROM workspace_bot_memberships wbm
-         JOIN bot_accounts b ON b.bot_id = wbm.bot_id
+         JOIN bots b ON b.bot_id = wbm.bot_id
          WHERE wbm.workspace_id = $1
          ORDER BY status, username",
         &workspace_id,
@@ -391,7 +391,7 @@ pub async fn search_workspace_invitable(
          SELECT b.bot_id AS member_id, 'bot' AS member_type, b.username,
                 b.display_name, b.avatar_url,
                 CASE WHEN wbm.bot_id IS NULL THEN NULL ELSE 'active' END AS membership
-         FROM bot_accounts b
+         FROM bots b
          LEFT JOIN workspace_bot_memberships wbm
                 ON wbm.workspace_id = $1 AND wbm.bot_id = b.bot_id
          WHERE b.is_disabled = FALSE
@@ -499,7 +499,7 @@ async fn add_workspace_member_record(
                 ));
             }
             let bot = sqlx::query!(
-                "SELECT created_by, is_disabled FROM bot_accounts WHERE bot_id = $1",
+                "SELECT created_by, is_disabled FROM bots WHERE bot_id = $1",
                 member_id,
             )
             .fetch_optional(&state.db)

@@ -46,6 +46,8 @@ interface OpenRequest {
   anchor: DOMRect;
   source: SurfaceSource;
   restoreFocus?: HTMLElement | null;
+  /** Keep focus on the invoking editor/surface so custom selection highlights stay visible. */
+  preserveFocus?: boolean;
 }
 
 interface ContextActionsValue {
@@ -148,6 +150,9 @@ function ContextActionsOverlay({
       panel.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
       return;
     }
+    // Preserve visible text selection when opening a right-click menu over highlighted text.
+    if (request.preserveFocus) return;
+    if (window.getSelection && !window.getSelection()?.isCollapsed) return;
     panel.focus({ preventScroll: true });
   }, [isToolbar, readyToFocus, request]);
 
@@ -206,7 +211,7 @@ function ContextActionsOverlay({
           trailing={action.shortcut ? <kbd className="text-minimal text-content-muted">{action.shortcut}</kbd> : undefined}
           disabled={action.disabled}
           controlSize="regular"
-          onMouseDown={isToolbar ? (event) => event.preventDefault() : undefined}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => void run(action)}
           className={cn(
             isToolbar && "w-auto min-w-0 px-2",
@@ -233,8 +238,8 @@ function ContextActionsOverlay({
         "z-110 bg-zinc-900 font-utility text-regular shadow-xl shadow-black/40 focus:outline-none",
         isToolbar
           ? "flex items-center gap-1 rounded-sm p-1"
-          : "w-56 max-w-[calc(100vw-1rem)] rounded-concentric p-1 [--concentric-inset:0.25rem]",
-        isSheet && "fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] w-auto rounded-concentric p-2",
+          : "w-56 max-w-[calc(100vw-1rem)] rounded-sm p-1",
+        isSheet && "fixed inset-x-2 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] w-auto rounded-sm p-2",
       )}
       style={
         isSheet
@@ -332,6 +337,7 @@ export function useContextSurface({
   const selectionActionsRef = useRef(selectionActions);
   const longPressRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
+  const lastRightClickSelectionRef = useRef<SelectionActionContext | null>(null);
   const suppressClickRef = useRef(false);
   actionsRef.current = actions;
   selectionActionsRef.current = selectionActions;
@@ -361,10 +367,12 @@ export function useContextSurface({
       if (disabled || preservesNativeContextMenu(event.target)) return;
       const surface = surfaceRef.current;
       if (!surface) return;
-      const selection = selectionInSurface(surface);
-      const next = selection && selectionActionsRef.current
+      const selection = selectionInSurface(surface) ?? lastRightClickSelectionRef.current;
+      lastRightClickSelectionRef.current = null;
+      const selectionItems = selection && selectionActionsRef.current
         ? selectionActionsRef.current(selection)
-        : actionsRef.current();
+        : [];
+      const next = available(selectionItems).length ? selectionItems : actionsRef.current();
       if (!available(next).length) return;
       event.preventDefault();
       event.stopPropagation();
@@ -393,7 +401,13 @@ export function useContextSurface({
       open({ actions: next, anchor: surface.getBoundingClientRect(), source: "keyboard", restoreFocus: surface });
     },
     onPointerDown(event: ReactPointerEvent<HTMLElement>) {
-      if (disabled || event.pointerType === "mouse" || preservesNativeContextMenu(event.target)) return;
+      if (disabled || preservesNativeContextMenu(event.target)) return;
+      if (event.pointerType === "mouse") {
+        if (event.button === 2 && surfaceRef.current) {
+          lastRightClickSelectionRef.current = selectionInSurface(surfaceRef.current);
+        }
+        return;
+      }
       clearLongPress();
       startRef.current = { x: event.clientX, y: event.clientY };
       const target = event.currentTarget;

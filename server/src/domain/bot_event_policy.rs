@@ -212,7 +212,7 @@ pub(crate) async fn live_seers(
                 SELECT subject_id FROM unnest($3::text[]) refs(subject_id)
                 WHERE CASE
                     WHEN subject_id = 'friends' THEN EXISTS(
-                        SELECT 1 FROM bot_accounts owner JOIN friendships f
+                        SELECT 1 FROM bots owner JOIN friendships f
                           ON f.pair_key = CASE WHEN owner.created_by < viewer.user_id
                               THEN owner.created_by || ':' || viewer.user_id
                               ELSE viewer.user_id || ':' || owner.created_by END
@@ -612,19 +612,18 @@ pub(crate) async fn matched_groups_with_connection(
     Ok(out)
 }
 
-/// The bot's owning user (`bot_accounts.created_by`), if any. Public so the
+/// The bot's owning user (`bots.created_by`), if any. Public so the
 /// owner API can label the effective-matrix "you (bot owner)" column.
 pub async fn bot_owner_id<'a, E>(executor: E, bot_id: &str) -> Result<Option<String>, AppError>
 where
     E: Executor<'a, Database = Postgres>,
 {
-    Ok(sqlx::query!(
-        "SELECT created_by FROM bot_accounts WHERE bot_id = $1",
-        bot_id,
+    Ok(
+        sqlx::query!("SELECT created_by FROM bots WHERE bot_id = $1", bot_id,)
+            .fetch_optional(executor)
+            .await?
+            .and_then(|r| r.created_by),
     )
-    .fetch_optional(executor)
-    .await?
-    .and_then(|r| r.created_by))
 }
 
 async fn is_friend(connection: &mut PgConnection, a: &str, b: &str) -> Result<bool, sqlx::Error> {

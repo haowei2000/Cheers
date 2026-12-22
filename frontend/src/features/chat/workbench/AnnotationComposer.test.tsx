@@ -54,7 +54,7 @@ describe("AnnotationComposer", () => {
     expect(markup).toContain("elevation-overlay");
     expect(markup).toContain("bg-panel");
     expect(markup).toContain("ring-control/40");
-    expect(markup).toContain("rounded-concentric");
+    expect(markup).toContain("rounded-sm");
   });
 });
 

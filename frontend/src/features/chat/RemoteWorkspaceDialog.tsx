@@ -23,11 +23,12 @@ import {
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { addRecentWorkspace } from "@/lib/recentWorkspaces";
 import { GlanceRow, DetailLine } from "@/components/ui/glance-row";
+import { useWorkspacePrimaryView } from "./useWorkspacePrimaryView";
 import {
   ArrowLeft,
   ArrowUp,
   Bot,
-  Terminal as TerminalIcon,
+  Monitor,
   File,
   FolderTree,
   Download,
@@ -253,7 +254,7 @@ export function WorkspaceEntryRow({
       ref={surfaceRef}
       content="iconText"
       controlWidth="fill"
-      variant="plain"
+      variant="ghost"
       role="option"
       aria-selected={selected}
       selected={selected}
@@ -301,7 +302,7 @@ export function GitFileRow({
   return (
     <UiButton
       controlWidth="fill"
-      variant="plain"
+      variant="ghost"
       role="option"
       aria-selected={selected}
       selected={selected}
@@ -374,7 +375,6 @@ export function RemoteWorkspaceDialog({
   } | null;
 }) {
   const [bots, setBots] = useState<WorkspaceBot[] | null>(null);
-  const [terminalOpen,setTerminalOpen]=useState(false);
   const [treeOpen, setTreeOpen] = useState(false);
   const [botId, setBotId] = useState<string | null>(initialBotId ?? null);
   const [cwd, setCwd] = useState("");
@@ -430,7 +430,17 @@ export function RemoteWorkspaceDialog({
   const [git, setGit] = useState<GitStatus | null>(null);
   // Left pane: the file tree ("files"), the dirty-file list ("changes"), or the
   // commit log ("history").
-  const [leftView, setLeftView] = useState<"files" | "changes" | "history">("files");
+  const {
+    leftView,
+    setLeftView,
+    terminalOpen,
+    primaryNavigation,
+  } = useWorkspacePrimaryView({
+    botId,
+    hasGit: Boolean(git),
+    changeCount: git?.entries.length ?? 0,
+    onLeaveDiff: () => setDiff(null),
+  });
   // A diff shown in the RIGHT pane, overlaying the editor non-destructively.
   //   kind "file"   → a working-tree diff; `path` is repo-relative ("" = whole tree),
   //                   `staged` selects the index (true) vs worktree (false) diff.
@@ -1330,10 +1340,6 @@ export function RemoteWorkspaceDialog({
       ];
     },
   });
-  const selectPrimaryView = (view: "files" | "changes" | "history") => {
-    setLeftView(view);
-    if (view === "files") setDiff(null);
-  };
   // What the bot TRIGGER says: the name alone. Availability stays in the menu — a
   // trigger has to fit a corner, an option only has to fit a menu.
   const botLabel = bots === null
@@ -1400,12 +1406,12 @@ export function RemoteWorkspaceDialog({
   );
 
   const hasSecondaryLocationBar =
-    (!!botId && rootOptions.length > 1) ||
+    (!!botId && rootOptions.length > 0) ||
     (!!botId && !!sessionId) ||
     !!git ||
     (degraded && !err);
 
-  // Secondary scope/root/git bar when multiple roots, session scope, git, or degraded status apply.
+  // Secondary scope/root/git bar always shows the active root so single-root hosts aren't opaque.
   const workspaceLocationBar = hasSecondaryLocationBar ? (
     <div className="flex h-9 min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-control/80 px-2 font-utility text-compact font-medium">
       {botId && rootOptions.length > 1 && (
@@ -1421,6 +1427,16 @@ export function RemoteWorkspaceDialog({
           className="min-w-0 max-w-48 font-utility text-compact font-medium"
           menuClassName="max-w-96"
         />
+      )}
+      {botId && rootOptions.length === 1 && (
+        <HelpLabel
+          help="To add more directories, edit allowed_roots on this host (Cheers desktop app or local .toml)."
+        >
+          <span className="inline-flex min-w-0 items-center gap-1 text-compact text-content-secondary">
+            <FolderTree className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
+            <span className="truncate font-code">{basename(rootOptions[0].path)}</span>
+          </span>
+        </HelpLabel>
       )}
       {botId && sessionId && (
         <DropdownSelect
@@ -1463,8 +1479,9 @@ export function RemoteWorkspaceDialog({
   return (
     <>
     <FloatingPanel
-      title="Remote workspace"
-      icon={FolderTree}
+      title="Host"
+      chromeTitle="Host"
+      icon={Monitor}
       // Guard against silently discarding edits to a file on the bot's machine:
       // a dirty buffer must confirm before the panel closes (X, backdrop, Esc).
       onClose={() => {
@@ -1472,25 +1489,15 @@ export function RemoteWorkspaceDialog({
         onClose();
       }}
       storageKey="cheers.float.workspace"
-      // Widest card (it hosts a side-by-side tree + editor); default height fills
-      // most of the lane. Clamped to the lane's width/height by FloatingPanel.
-      // First open auto-fills / picks a free zone via spawnKind.
-      className="w-[1024px] h-[85%]"
+      className="w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
       spawnKind="workspace"
-      defaultPosClassName="top-6 left-6"
+      defaultPosClassName="top-2 right-2"
       // The panes stack (mobile) or sit side-by-side (desktop) and stretch — the
       // body must be a non-scrolling flex column in both cases.
       bodyClassName="relative flex flex-col overflow-hidden p-0 space-y-0"
-      primaryNavigation={git ? {
-        ariaLabel: "Workspace views",
-        items: [
-          { id: "files", label: "Files", icon: File, selected: leftView === "files", onSelect: () => selectPrimaryView("files") },
-          { id: "changes", label: "Changes", icon: GitCompare, badge: git.entries.length || undefined, selected: leftView === "changes", onSelect: () => selectPrimaryView("changes") },
-          { id: "history", label: "History", icon: History, selected: leftView === "history", onSelect: () => selectPrimaryView("history") },
-        ],
-      } : undefined}
+      primaryNavigation={primaryNavigation}
       panelContext={workspaceIdentityBar}
-      panelActions={[...(botId?[{id:"toggle-tree",label:treeOpen?"Collapse files":"Expand files",icon:FolderTree,priority:"secondary" as const,onSelect:()=>setTreeOpen(v=>!v),control:<IconButton label={treeOpen?"Collapse files":"Expand files"} controlSize="compact" selected={treeOpen} onClick={()=>setTreeOpen(v=>!v)}><FolderTree className="h-3.5 w-3.5"/></IconButton>},{id:"terminal",label:terminalOpen?"Return to files":"Open remote terminal",icon:TerminalIcon,priority:"secondary" as const,onSelect:()=>setTerminalOpen(open=>!open),control:<IconButton label={terminalOpen?"Return to files":"Open remote terminal"} controlSize="compact" selected={terminalOpen} onClick={()=>setTerminalOpen(open=>!open)}><TerminalIcon className="h-3.5 w-3.5"/></IconButton>}]:[]),{
+      panelActions={[...(botId&&!terminalOpen?[{id:"toggle-tree",label:treeOpen?"Collapse files":"Expand files",icon:FolderTree,priority:"secondary" as const,onSelect:()=>setTreeOpen(v=>!v),control:<IconButton label={treeOpen?"Collapse files":"Expand files"} controlSize="compact" selected={treeOpen} onClick={()=>setTreeOpen(v=>!v)}><FolderTree className="h-3.5 w-3.5"/></IconButton>}]:[]),{
         id: "refresh",
         label: "Refresh workspace",
         priority: "secondary",
@@ -1658,7 +1665,7 @@ export function RemoteWorkspaceDialog({
                           <span className="flex-1 truncate">
                             {text} <span className="tabular-nums">{items.length}</span>
                           </span>
-                          <UiButton action={isStaged ? "diffStaged" : "diffWorking"} content="icon" variant="plain"
+                          <UiButton action={isStaged ? "diffStaged" : "diffWorking"} content="icon" variant="ghost"
                             onClick={() => openDiff("", isStaged)}
                             selected={diff?.kind === "file" && diff.path === "" && diff.staged === isStaged}
                             title={isStaged ? "Diff everything staged (git diff --staged)" : "Diff the whole working tree (unstaged)"}
@@ -1689,7 +1696,7 @@ export function RemoteWorkspaceDialog({
                   {/* Commit detail: what changed in this commit, in the same rows as
                       the working-tree Changes list. Back returns to the log. */}
                   <div className="flex items-start gap-1 px-1 pb-2 border-b border-control/80 mb-1">
-                    <UiButton action="back" content="icon" variant="plain"
+                    <UiButton action="back" content="icon" variant="ghost"
                       onClick={() => setDiff(null)}
                       title="Back to history"
                       aria-label="Back to history"
@@ -1710,7 +1717,7 @@ export function RemoteWorkspaceDialog({
                     </div>
                   </div>
                   <div role="listbox" aria-label="Files in this commit">
-                    <UiButton controlWidth="fill" variant="plain" role="option"
+                    <UiButton controlWidth="fill" variant="ghost" role="option"
                       aria-selected={diff.path === null}
                       selected={diff.path === null}
                       onClick={() => void openCommit(diff.commit, null)}
@@ -1742,7 +1749,7 @@ export function RemoteWorkspaceDialog({
                   {log?.map((c) => {
                     const active = diff?.kind === "commit" && diff.commit.hash === c.hash;
                     return (
-                      <UiButton controlWidth="fill" variant="plain" role="option"
+                      <UiButton controlWidth="fill" variant="ghost" role="option"
                         key={c.hash}
                         onClick={() => openCommit(c)}
                         title={`${c.hash.slice(0, 7)} · ${c.author} · ${formatCommitDate(c.date)}\n${c.subject}`}
@@ -1765,7 +1772,7 @@ export function RemoteWorkspaceDialog({
                     <div className="px-2 py-3 font-utility text-compact text-content-muted">Loading…</div>
                   )}
                   {log !== null && log.length > 0 && !logDone && (
-                    <UiButton action="more" controlWidth="fill" variant="plain"
+                    <UiButton action="more" controlWidth="fill" variant="ghost"
                       onClick={() => void loadMoreLog()}
                       disabled={logBusy}
                       controlSize="compact" className="text-content-primary hover:text-content-strong hover:bg-control disabled:opacity-50"
@@ -1777,7 +1784,7 @@ export function RemoteWorkspaceDialog({
             ) : (
               <>
                 <div className="flex h-9 shrink-0 items-center gap-1 px-2 border-b border-control/80 font-utility text-compact text-content-muted">
-                  <UiButton variant="plain"
+                  <UiButton variant="ghost"
                     onClick={() => parent !== null && loadDir(parent)}
                     disabled={!cwd}
                     title="Go up one level"
@@ -1789,7 +1796,7 @@ export function RemoteWorkspaceDialog({
                   </UiButton>
                   <WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} />
                   {git && !!cwd && (
-                    <UiButton variant="plain"
+                    <UiButton variant="ghost"
                       onClick={() => openDiff(cwd, false)}
                       title="Diff this directory (working tree)"
                       aria-label="Diff this directory (working tree)"
@@ -1800,7 +1807,7 @@ export function RemoteWorkspaceDialog({
                     </UiButton>
                   )}
                   {canCreateSession && botId && cwd && (
-                    <UiButton action="add" variant="plain" content="icon"
+                    <UiButton action="add" variant="ghost" content="icon"
                       type="button"
                       aria-label="Create a new session in this directory"
                       title="Create a new session in this directory"
@@ -1882,7 +1889,7 @@ export function RemoteWorkspaceDialog({
                     </>
                   )}
                   {diffBusy && <Loader2 className="w-3.5 h-3.5 animate-spin text-content-muted" />}
-                  <UiButton action="close" content="icon" variant="plain"
+                  <UiButton action="close" content="icon" variant="ghost"
                     onClick={() => setDiff(null)}
                     title="Close diff and return to the file view"
                     aria-label="Close diff and return to the file view"
@@ -1918,7 +1925,7 @@ export function RemoteWorkspaceDialog({
                   {file.is_text &&
                     (canWrite ? (
                       dirty && (
-                        <UiButton variant="emphasis"
+                        <UiButton variant="primary"
                           onClick={() => doSave(etag ?? undefined)}
                           disabled={busy}
                           title="Save changes back to the bot's machine"
@@ -1938,7 +1945,7 @@ export function RemoteWorkspaceDialog({
                         <Lock className="w-3.5 h-3.5" />
                       </span>
                     ))}
-                  <UiButton variant="plain"
+                  <UiButton variant="ghost"
                     onClick={() => downloadWorkspaceFile(file)}
                     title="Download this file"
                     content="icon" controlSize="compact" className="shrink-0 flex items-center justify-center rounded-sm hover:bg-control text-content-primary"

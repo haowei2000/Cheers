@@ -34,7 +34,7 @@ describe("SuggestedQuestionsComposerBanner", () => {
     expect(markup).toContain('aria-label="Suggested questions"');
     expect(markup).toContain('aria-label="Dismiss suggestions"');
     expect(markup).not.toContain("建议追问");
-    expect(markup).toContain("font-serif");
+    expect(markup).toContain("font-utility");
     // First question should have data-selected="true"
     expect(markup).toContain('data-selected="true"');
   });

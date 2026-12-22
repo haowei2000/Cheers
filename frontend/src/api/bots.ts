@@ -139,6 +139,7 @@ export interface McpDeliveryReport {
 
 export interface ConnectorHost {
   host_id: string;
+  binding_id?: string;
   device_name: string;
   agent_type: string;
   credential_prefix: string;
@@ -257,6 +258,7 @@ export interface HostPairing {
   pairing_id: string;
   bot_id: string;
   host_id: string;
+  binding_id?: string;
   device_name: string;
   agent_type: string;
   status: "pending";
@@ -286,6 +288,7 @@ export async function createHost(
 export interface RedeemedHostPairing {
   bot_id: string;
   host_id: string;
+  binding_id?: string;
   device_name: string;
   account_id: string;
   agent_type: string;

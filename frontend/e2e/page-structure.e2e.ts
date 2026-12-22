@@ -132,12 +132,12 @@ test("bot auto-save preserves draft on failure and saves on retry", async ({ pag
   expect(state.errors).toEqual([]);
 });
 
-test("Activity page and dialog share the invitation view, and audit failure is not empty success", async ({ page }) => {
+test("Notifications page and dialog share the invitation view, and audit failure is not empty success", async ({ page }) => {
   const state = await installFixture(page);
-  await page.goto(fixture("/activity"));
+  await page.goto(fixture("/notifications"));
   await expect(page.getByRole("main").getByText("Workspace invite · Studio · from Lin", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Open Activity dialog" }).click();
-  await expect(page.getByRole("dialog", { name: "Activity", exact: true }).getByText("Workspace invite · Studio · from Lin", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Open Notifications dialog" }).click();
+  await expect(page.getByRole("dialog", { name: "Notifications", exact: true }).getByText("Workspace invite · Studio · from Lin", { exact: true })).toBeVisible();
   state.failures.add("/channels/channel-1/permissions/audit");
   await page.goto(fixture("/audit"));
   await expect(page.getByRole("alert")).toContainText("Temporarily unavailable");

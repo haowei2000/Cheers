@@ -4,7 +4,7 @@
 //! a renewed token only reaches `/mcp` if the Agent re-reads `mcpServers`
 //! headers on `session/load`. No ACP or MCP field says whether it does; the
 //! token it presents does. JWTs carry `iat`, so a newer token is a newer
-//! generation: after the Gateway mints a newer token for a host and channel,
+//! generation: after the Gateway mints a newer token for a binding and channel,
 //! an Agent still presenting the older one past [`RENEWAL_GRACE`] kept its
 //! old header, and one presenting the newer one re-read it.
 //!
@@ -24,11 +24,11 @@ pub const RENEWAL_GRACE: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct McpDeliveryTracker {
-    hosts: DashMap<Uuid, HostDelivery>,
+    bindings: DashMap<Uuid, BindingDelivery>,
     generations: DashMap<(Uuid, Uuid), Generation>,
 }
 
-struct HostDelivery {
+struct BindingDelivery {
     mode: McpDeliveryMode,
     /// `name@version` of the Agent this connection runs.
     agent: String,
@@ -60,11 +60,16 @@ impl McpDeliveryTracker {
     /// A connector reported `ready`: a new Agent process with its delivery
     /// mode. A connector that predates the report only ever injected headers,
     /// so it is `direct`.
-    pub fn record_ready(&self, host_id: Uuid, report: Option<&McpDeliveryReport>, agent: String) {
-        self.generations.retain(|(host, _), _| *host != host_id);
-        self.hosts.insert(
-            host_id,
-            HostDelivery {
+    pub fn record_ready(
+        &self,
+        binding_id: Uuid,
+        report: Option<&McpDeliveryReport>,
+        agent: String,
+    ) {
+        self.generations.retain(|(host, _), _| *host != binding_id);
+        self.bindings.insert(
+            binding_id,
+            BindingDelivery {
                 mode: report.map_or(McpDeliveryMode::Direct, |report| report.mode),
                 agent,
                 decided: false,
@@ -72,21 +77,21 @@ impl McpDeliveryTracker {
         );
     }
 
-    /// The delivery mode the host's current Agent process reported.
-    pub fn mode(&self, host_id: Uuid) -> Option<McpDeliveryMode> {
-        self.hosts.get(&host_id).map(|host| host.mode)
+    /// The delivery mode the binding's current Agent process reported.
+    pub fn mode(&self, binding_id: Uuid) -> Option<McpDeliveryMode> {
+        self.bindings.get(&binding_id).map(|host| host.mode)
     }
 
-    /// The Gateway minted a token for `(host, channel)` issued at `iat`.
-    pub fn record_mint(&self, host_id: Uuid, channel_id: Uuid, iat: u64, now: Instant) {
-        let mut generation = self
-            .generations
-            .entry((host_id, channel_id))
-            .or_insert(Generation {
-                newest: iat,
-                previous: None,
-                minted: now,
-            });
+    /// The Gateway minted a token for `(binding, channel)` issued at `iat`.
+    pub fn record_mint(&self, binding_id: Uuid, channel_id: Uuid, iat: u64, now: Instant) {
+        let mut generation =
+            self.generations
+                .entry((binding_id, channel_id))
+                .or_insert(Generation {
+                    newest: iat,
+                    previous: None,
+                    minted: now,
+                });
         if iat > generation.newest {
             generation.previous = Some(generation.newest);
             generation.newest = iat;
@@ -98,14 +103,14 @@ impl McpDeliveryTracker {
     /// Agent process, and only for `direct` delivery.
     pub fn observe(
         &self,
-        host_id: Uuid,
+        binding_id: Uuid,
         channel_id: Option<Uuid>,
         iat: u64,
         now: Instant,
     ) -> Option<Observation> {
         let channel_id = channel_id?;
         let refresh = {
-            let generation = self.generations.get(&(host_id, channel_id))?;
+            let generation = self.generations.get(&(binding_id, channel_id))?;
             header_refresh_verdict(
                 iat,
                 generation.newest,
@@ -113,7 +118,7 @@ impl McpDeliveryTracker {
                 now.saturating_duration_since(generation.minted),
             )?
         };
-        let mut host = self.hosts.get_mut(&host_id)?;
+        let mut host = self.bindings.get_mut(&binding_id)?;
         if host.mode != McpDeliveryMode::Direct || host.decided {
             return None;
         }

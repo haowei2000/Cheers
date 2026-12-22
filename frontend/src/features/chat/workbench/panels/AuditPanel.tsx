@@ -249,12 +249,12 @@ function AuditRow({
         trailing={<span className="text-minimal tabular-nums whitespace-nowrap">{fmtTime(e.created_at)}</span>}
         actions={<>
           {e.msg_id && onJump && (
-            <UiButton action="open" content="icon" variant="plain" type="button" aria-label="Jump to source message" title="Jump to source message" onClick={() => onJump(e.msg_id!, e.request_id)} className="text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active">
+            <UiButton action="open" content="icon" variant="ghost" type="button" aria-label="Jump to source message" title="Jump to source message" onClick={() => onJump(e.msg_id!, e.request_id)} className="text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active">
               <MessageSquareText className="h-3.5 w-3.5" />
             </UiButton>
           )}
           {hasDetails && (
-          <UiButton action={open ? "collapse" : "expand"} content="icon" variant="plain"
+          <UiButton action={open ? "collapse" : "expand"} content="icon" variant="ghost"
             type="button"
             aria-label={open ? "Hide audit details" : "Show audit details"}
             title={open ? "Hide audit details" : "Show audit details"}

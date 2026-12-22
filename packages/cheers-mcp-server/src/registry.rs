@@ -398,6 +398,29 @@ pub fn catalog() -> &'static [ResourceSpec] {
             ),
         ),
         db(
+            "channel.stacks.export",
+            read_tool(
+                "export_activity_graph",
+                "Export activity graph DSL",
+                "Export a channel's activity stacks, parent-child groups, content, related items, and edges as a canonical JSON DSL (version 1).",
+                CHANNEL_ONLY,
+            ),
+        ),
+        db(
+            "channel.stacks.apply",
+            write_tool(
+                "apply_activity_graph",
+                "Apply activity graph DSL",
+                "Idempotently apply a declarative JSON activity graph DSL (version 1) to create/update stacks, groups, content, related URIs, and edges. Pass dry_run=true to preview changes first.",
+                SCOPE_TASK_CLAIMS_WRITE,
+                &[
+                    Param::req("channel_id", ParamKind::String),
+                    Param::req("graph_json", ParamKind::String),
+                    Param::opt("dry_run", ParamKind::Boolean),
+                ],
+            ),
+        ),
+        db(
             "channel.context",
             read_tool(
                 "get_context",
@@ -739,7 +762,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
         ),
         db(
             "fs.ls",
-            read_tool(
+            compatibility_only(read_tool(
                 "desk_list",
                 "List Desk files",
                 "List Cheers Desk files under a path.",
@@ -747,11 +770,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::opt("path", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.read",
-            read_tool(
+            compatibility_only(read_tool(
                 "desk_read",
                 "Read a Desk file",
                 "Read a Cheers Desk file.",
@@ -759,11 +782,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::req("path", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.write",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_write",
                 "Write a Desk file",
                 "Legacy path/directory operation. For generated documents and pages use artifact_create or artifact_update and return artifact.uri.",
@@ -775,11 +798,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::opt("if_version", ParamKind::Integer),
                     Param::opt("is_dir", ParamKind::Boolean),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.edit",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_edit",
                 "Edit a Desk file",
                 "Legacy path-based exact replacement. Prefer artifact_read then artifact_update using the artifact ID and version.",
@@ -791,11 +814,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("new_string", ParamKind::String),
                     Param::opt("if_version", ParamKind::Integer),
                 ],
-            ),
+            )),
         ),
         db(
             "fs.append",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_append",
                 "Append to a Desk file",
                 "Legacy path-based append. Prefer artifact_read then artifact_update for generated content. Reuse one idempotency_key when retrying this legacy operation.",
@@ -806,11 +829,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("content", ParamKind::String),
                     Param::opt("idempotency_key", ParamKind::String),
                 ],
-            ),
+            )),
         ),
         destructive(
             "fs.rm",
-            Some(ToolBinding {
+            compatibility_only(Some(ToolBinding {
                 discoverable: true,
                 name: "desk_rm",
                 title: "Remove a Desk path",
@@ -826,11 +849,11 @@ pub fn catalog() -> &'static [ResourceSpec] {
                 ],
                 constants: &[],
                 shaping: Shaping::None,
-            }),
+            })),
         ),
         destructive(
             "fs.mv",
-            write_tool(
+            compatibility_only(write_tool(
                 "desk_mv",
                 "Move a Desk path",
                 "Move or rename a Desk file or subtree. On a person's task this needs their approval first: call request_approval with this tool and the same arguments, then pass the returned approval_id.",
@@ -840,6 +863,74 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("from", ParamKind::String),
                     Param::req("to", ParamKind::String),
                     Param::opt("approval_id", ParamKind::String),
+                ],
+            )),
+        ),
+        db(
+            "tags.list",
+            read_tool(
+                "tag_list",
+                "List tags",
+                "List personal and workspace tags/labels available for grouping Cheers entities.",
+                &[Param::opt("workspace_id", ParamKind::String)],
+            ),
+        ),
+        db(
+            "tags.items",
+            read_tool(
+                "tag_items",
+                "List items under a tag",
+                "List all CheersUri links attached to a tag.",
+                &[Param::req("tag_id", ParamKind::String)],
+            ),
+        ),
+        db(
+            "tags.by_target",
+            read_tool(
+                "tag_by_target",
+                "List tags for an entity",
+                "List all tags attached to a specific CheersUri (channel, message, artifact, bot, host, workspace).",
+                &[Param::req("target_uri", ParamKind::String)],
+            ),
+        ),
+        db(
+            "tags.create",
+            write_tool(
+                "tag_create",
+                "Create a tag",
+                "Create a new personal or workspace tag/label.",
+                SCOPE_WORKSPACE_WRITE,
+                &[
+                    Param::req("name", ParamKind::String),
+                    Param::opt("color", ParamKind::String),
+                    Param::opt("description", ParamKind::String),
+                    Param::opt("workspace_id", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "tags.attach",
+            write_tool(
+                "tag_attach",
+                "Attach a tag to an entity",
+                "Attach a tag to any Cheers entity by its CheersUri (`cheers:...`).",
+                SCOPE_WORKSPACE_WRITE,
+                &[
+                    Param::req("tag_id", ParamKind::String),
+                    Param::req("target_uri", ParamKind::String),
+                ],
+            ),
+        ),
+        db(
+            "tags.detach",
+            write_tool(
+                "tag_detach",
+                "Detach a tag from an entity",
+                "Remove a tag from a Cheers entity by its CheersUri (`cheers:...`).",
+                SCOPE_WORKSPACE_WRITE,
+                &[
+                    Param::req("tag_id", ParamKind::String),
+                    Param::req("target_uri", ParamKind::String),
                 ],
             ),
         ),
@@ -875,6 +966,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
         db("channel.voice.transcript", None),
         db("channel.voice.transcript.by-seq", None),
         db("channel.commands.read", None),
+        db("channel.annotations.read", None),
         db("ui.contract.read", read_tool("read_ui_contract", "Read interactive UI contract", "Read the supported Cheers A2UI version, component catalog, example, and authoring/action guide before creating an interactive Desk resource.", &[])),
         // Browser-WS only.
         db("fs.patch", None),

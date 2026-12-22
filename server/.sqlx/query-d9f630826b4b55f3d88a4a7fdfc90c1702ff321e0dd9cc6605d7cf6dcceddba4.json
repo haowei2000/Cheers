@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.workspace_id, c.name, c.type AS channel_type,\n                  m.msg_id, m.sender_id, m.sender_type, m.created_at,\n                  COALESCE(u.display_name, u.username, b.display_name, b.username, m.sender_id) AS \"sender_name!\",\n                  COALESCE(u.avatar_url, b.avatar_url) AS avatar_url,\n                  regexp_replace(m.content, '<#file:[^>]+>', '', 'g') AS \"body!\"\n           FROM unnest($1::text[]) WITH ORDINALITY AS wanted(id, position)\n           JOIN messages m ON m.msg_id = wanted.id AND m.channel_id = $2\n           JOIN channels c ON c.channel_id = m.channel_id\n           JOIN channel_memberships cm ON cm.channel_id = c.channel_id\n                AND cm.member_id = $3 AND cm.member_type = 'user'\n           LEFT JOIN users u ON m.sender_type = 'user' AND u.user_id = m.sender_id\n           LEFT JOIN bots b ON m.sender_type = 'bot' AND b.bot_id = m.sender_id\n           WHERE NOT m.is_deleted AND NOT m.is_partial AND NOT m.is_secret\n           ORDER BY wanted.position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workspace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "msg_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "sender_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "sender_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 7,
+        "name": "sender_name!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "avatar_url",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "body!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "d9f630826b4b55f3d88a4a7fdfc90c1702ff321e0dd9cc6605d7cf6dcceddba4"
+}

@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, agent_type, status, root_scope)\n         VALUES ($1, $2, $3, COALESCE($4, 'generic'), 'active', $5)\n         ON CONFLICT (bot_id, host_id) DO UPDATE SET\n             status = 'active',\n             revoked_at = NULL,\n             agent_type = COALESCE($4, bot_host_bindings.agent_type),\n             root_scope = COALESCE($5, bot_host_bindings.root_scope),\n             updated_at = NOW()\n         RETURNING binding_id, agent_type, status, root_scope",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "agent_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "root_scope",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "14b8e1c3500db1ec30b5bd05b77103297ad32c74294469ce7b186ac3010eb949"
+}

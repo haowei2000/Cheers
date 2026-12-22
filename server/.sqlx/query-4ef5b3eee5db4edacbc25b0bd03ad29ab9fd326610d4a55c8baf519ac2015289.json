@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bots SET status_last_auto_update_at = NOW() WHERE bot_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4ef5b3eee5db4edacbc25b0bd03ad29ab9fd326610d4a55c8baf519ac2015289"
+}

@@ -78,7 +78,7 @@ function AdaptiveItemControl({
   return (
     <Button
       type="button"
-      variant={item.variant ?? "plain"}
+      variant={item.variant ?? "ghost"}
       content={iconOnly ? "icon" : "text"}
       controlWidth="content"
       controlSize={controlSize}
@@ -116,7 +116,7 @@ function OverflowControl({
     <div ref={rootRef} className="relative inline-flex">
       <Button
         type="button"
-        variant="plain"
+        variant="ghost"
         content="icon"
         controlSize={controlSize}
         aria-label="More actions"

@@ -180,53 +180,71 @@ pub async fn list_hosts_all(
     // replacing a code in the setup wizard leaves one behind every time. The
     // management audit log keeps the trail.
     let rows = sqlx::query!(
-        "SELECT i.host_id, i.bot_id,
+        "SELECT uh.host_id, bhb.bot_id,
                 COALESCE(b.display_name, b.username) AS bot_name,
-                b.username AS bot_username, i.device_name, i.agent_type,
-                i.credential_prefix, i.status, i.connector_version,
-                i.last_seen_at, i.connected_at, i.created_at, i.revoked_at,
-                i.mcp_connection_state, i.mcp_state_updated_at,
-                i.mcp_connected_at, i.mcp_last_seen_at
-         FROM connector_hosts i
-         JOIN bot_accounts b ON b.bot_id = i.bot_id
-         WHERE ($1 OR b.created_by = $2)
-           AND NOT (i.status = 'pending' AND i.revoked_at IS NOT NULL)
-         ORDER BY i.created_at DESC",
+                b.username AS bot_username, uh.device_name, bhb.agent_type,
+                uh.credential_prefix,
+                CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
+                uh.connector_version,
+                uh.last_seen_at, uh.connected_at, uh.created_at,
+                COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
+                uh.mcp_connection_state, uh.mcp_state_updated_at,
+                uh.mcp_connected_at, uh.mcp_last_seen_at
+         FROM hosts uh
+         JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
+         JOIN bots b ON b.bot_id = bhb.bot_id
+         WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)
+           AND NOT (uh.status = 'pending' AND COALESCE(bhb.revoked_at, uh.revoked_at) IS NOT NULL)
+         ORDER BY uh.created_at DESC",
         admin,
-        &claims.sub,
+        &claims.sub
     )
     .fetch_all(&state.db)
     .await?;
 
     let mut hosts = Vec::with_capacity(rows.len());
     for row in rows {
-        let bot_id: String = row.bot_id.clone();
-        let status: String = row.status.clone();
-        let revoked_at = row.revoked_at.clone();
+        let host_id: String = row.host_id;
+        let bot_id: String = row.bot_id;
+        let bot_name: Option<String> = row.bot_name;
+        let bot_username: String = row.bot_username;
+        let device_name: String = row.device_name;
+        let agent_type: String = row.agent_type;
+        let credential_prefix: Option<String> = row.credential_prefix;
+        let status: String = row.status;
+        let connector_version: Option<String> = row.connector_version;
+        let last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.last_seen_at;
+        let connected_at: Option<chrono::DateTime<chrono::Utc>> = row.connected_at;
+        let created_at: chrono::DateTime<chrono::Utc> = row.created_at;
+        let revoked_at: Option<chrono::DateTime<chrono::Utc>> = row.revoked_at;
+        let mcp_connection_state: String = row.mcp_connection_state;
+        let mcp_state_updated_at: chrono::DateTime<chrono::Utc> = row.mcp_state_updated_at;
+        let mcp_connected_at: Option<chrono::DateTime<chrono::Utc>> = row.mcp_connected_at;
+        let mcp_last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.mcp_last_seen_at;
         let online = match Uuid::parse_str(&bot_id) {
             Ok(id) => state.bot_locator.is_online(id).await,
             Err(_) => false,
         } && status == "active"
             && revoked_at.is_none();
         hosts.push(json!({
-            "host_id": row.host_id.clone(),
+            "host_id": host_id,
             "bot_id": bot_id,
-            "bot_name": row.bot_name.clone().unwrap_or_default(),
-            "bot_username": row.bot_username.clone(),
-            "device_name": row.device_name.clone(),
-            "agent_type": row.agent_type.clone(),
-            "credential_prefix": row.credential_prefix.clone().unwrap_or_default(),
+            "bot_name": bot_name.unwrap_or_default(),
+            "bot_username": bot_username,
+            "device_name": device_name,
+            "agent_type": agent_type,
+            "credential_prefix": credential_prefix.unwrap_or_default(),
             "status": status,
             "online": online,
-            "connector_version": row.connector_version.clone(),
-            "last_seen_at": row.last_seen_at.clone(),
-            "connected_at": row.connected_at.clone(),
-            "created_at": Some(row.created_at.clone()),
+            "connector_version": connector_version,
+            "last_seen_at": last_seen_at,
+            "connected_at": connected_at,
+            "created_at": Some(created_at),
             "revoked_at": revoked_at,
-            "mcp_connection_state": row.mcp_connection_state.clone(),
-            "mcp_state_updated_at": Some(row.mcp_state_updated_at.clone()),
-            "mcp_connected_at": row.mcp_connected_at.clone(),
-            "mcp_last_seen_at": row.mcp_last_seen_at.clone(),
+            "mcp_connection_state": mcp_connection_state,
+            "mcp_state_updated_at": Some(mcp_state_updated_at),
+            "mcp_connected_at": mcp_connected_at,
+            "mcp_last_seen_at": mcp_last_seen_at,
         }));
     }
     Ok(Json(json!({ "hosts": hosts })))
@@ -242,11 +260,11 @@ pub async fn list_audit_all(
     // Each source contributes at most its newest `limit + 1` matching rows, read
     // in order from a (bot_id, created_at) index, and only then are the sources
     // merged. Sorting the whole union instead scanned every logged event of every
-    // bot (acp_event_log grows with all agent activity) on each Fleet load.
+    // bot (acp_event_logs grows with all agent activity) on each Fleet load.
     // Every filter is applied inside each source so the per-source cap stays exact.
     let rows = sqlx::query!(
         r#"WITH visible AS (
-           SELECT bot_id FROM bot_accounts
+           SELECT bot_id FROM bots
            WHERE ($1 OR created_by = $2) AND ($4::text IS NULL OR bot_id = $4)
          )
          SELECT source AS "source?", event_id AS "event_id?", event_type AS "event_type?",
@@ -255,9 +273,9 @@ pub async fn list_audit_all(
          FROM (
            (SELECT 'management'::text AS source, a.id AS event_id, a.event_type,
                    a.bot_id, a.host_id, a.actor_id, a.detail, a.created_at
-            FROM bot_management_audit a
+            FROM audit_bot_management a
             WHERE ($1 OR a.actor_id = $2 OR EXISTS (
-                    SELECT 1 AS present FROM bot_accounts b
+                    SELECT 1 AS present FROM bots b
                     WHERE b.bot_id = a.bot_id AND b.created_by = $2))
               AND ($3::timestamptz IS NULL OR a.created_at < $3)
               AND ($4::text IS NULL OR a.bot_id = $4)
@@ -286,7 +304,7 @@ pub async fn list_audit_all(
                      jsonb_build_object('home', l.home, 'channel_id', l.channel_id,
                      'session_id', l.session_id, 'payload', l.payload) AS detail,
                      l.created_at
-              FROM acp_event_log l
+              FROM acp_event_logs l
               WHERE l.bot_id = v.bot_id AND $5::text IS NULL
                 AND ($3::timestamptz IS NULL OR l.created_at < $3)
                 AND ($6::text IS NULL OR l.name = $6)
@@ -300,7 +318,7 @@ pub async fn list_audit_all(
                      a.bot_id, a.actor_id, jsonb_build_object('channel_id', a.channel_id,
                      'request_id', a.request_id, 'decision', a.decision,
                      'detail', a.detail) AS detail, a.created_at
-              FROM approval_audit a
+              FROM audit_approvals a
               WHERE a.bot_id = v.bot_id AND $5::text IS NULL
                 AND ($3::timestamptz IS NULL OR a.created_at < $3)
                 AND ($6::text IS NULL OR 'approval.' || a.event_type = $6)
@@ -414,7 +432,7 @@ async fn build_fleet(
         let catalog = sqlx::query!(
             "SELECT b.bot_id, COALESCE(b.display_name, b.username) AS bot_name,
                     b.username, b.created_by, b.is_disabled, b.status_text, b.status_emoji
-             FROM bot_accounts b
+             FROM bots b
              WHERE $2 OR b.created_by = $1 OR EXISTS (
                SELECT 1 AS present FROM channel_memberships bcm
                JOIN channel_memberships me ON me.channel_id = bcm.channel_id
@@ -427,17 +445,16 @@ async fn build_fleet(
         )
         .fetch_all(&state.db)
         .await?;
-        let host_counts: HashMap<String, i64> = sqlx::query!(
-            "SELECT i.bot_id, COUNT(*) FILTER (WHERE i.revoked_at IS NULL) AS count
-             FROM connector_hosts i JOIN bot_accounts b ON b.bot_id = i.bot_id
-             WHERE $2 OR b.created_by = $1 GROUP BY i.bot_id",
-            uid.to_string(),
-            admin,
-        )
+        let host_counts: HashMap<String, i64> = sqlx::query!("SELECT bhb.bot_id, COUNT(*) FILTER (WHERE COALESCE(bhb.revoked_at, uh.revoked_at) IS NULL) AS \"count!\"
+             FROM bot_host_bindings bhb
+             JOIN hosts uh ON uh.host_id = bhb.host_id
+             JOIN bots b ON b.bot_id = bhb.bot_id
+             WHERE $2 OR uh.owner_user_id = $1 OR b.created_by = $1
+             GROUP BY bhb.bot_id", uid.to_string(), admin)
         .fetch_all(&state.db)
         .await?
         .into_iter()
-        .filter_map(|row| Some((Some(row.bot_id.clone())?, row.count.clone().unwrap_or(0))))
+        .map(|row| (row.bot_id, row.count))
         .collect();
 
         let mut bot_rows: HashMap<Uuid, Vec<&crate::domain::fleet::FleetBotRow>> = HashMap::new();

@@ -111,7 +111,7 @@ describe("shared control geometry", () => {
     );
     expect(markup).toContain('aria-haspopup="listbox"');
     expect(markup).toContain("bg-control/60");
-    expect(markup).toContain("ring-transparent");
+    expect(markup).not.toContain("ring-1");
     expect(markup).toContain("focus-visible:ring-2");
   });
 
@@ -136,12 +136,12 @@ describe("shared control geometry", () => {
 
   it("keeps every icon+text label beside its icon, including surfaced and fill-width actions", () => {
     const label = (markup: string) => markup.match(/data-button-slot="label" class="([^"]+)"/)?.[1] ?? "";
-    for (const variant of ["primary", "emphasis", "secondary", "plain", "ghost", "danger", "destructive"] as const) {
+    for (const variant of ["primary", "secondary", "ghost", "danger", "destructive"] as const) {
       const markup = renderToStaticMarkup(<Button variant={variant} content="iconText" action="revoke"><span /></Button>);
       expect(label(markup)).toContain("justify-start");
       expect(label(markup)).not.toContain("justify-center");
     }
-    const fill = renderToStaticMarkup(<Button variant="plain" content="iconText" controlWidth="fill" label="Row"><span /></Button>);
+    const fill = renderToStaticMarkup(<Button variant="ghost" content="iconText" controlWidth="fill" label="Row"><span /></Button>);
     expect(label(fill)).toContain("justify-start");
   });
 

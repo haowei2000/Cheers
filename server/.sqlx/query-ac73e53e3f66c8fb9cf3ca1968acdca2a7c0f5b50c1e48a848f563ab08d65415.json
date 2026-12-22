@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.session_id, s.provider_session_key\n         FROM agent_session_bindings b\n         JOIN agent_sessions s ON s.session_id = b.session_id\n         WHERE b.bot_id = $1 AND b.scope_type = $2 AND b.scope_id = $3\n           AND b.role = 'primary'\n           AND s.status NOT IN ('terminated', 'revoked', 'expired')\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "provider_session_key",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ac73e53e3f66c8fb9cf3ca1968acdca2a7c0f5b50c1e48a848f563ab08d65415"
+}

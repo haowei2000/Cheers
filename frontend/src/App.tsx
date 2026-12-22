@@ -37,8 +37,9 @@ const ChatLayout = lazy(() => import("@/features/chat/ChatLayout"));
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 const FriendsPage = lazy(() => import("@/features/friends/FriendsPage"));
 const FleetPage = lazy(() => import("@/features/fleet/FleetPage"));
-const ActivityPage = lazy(() => import("@/features/activity/ActivityPage"));
+const NotificationsPage = lazy(() => import("@/features/notifications/NotificationsPage"));
 const PermissionsPage = lazy(() => import("@/features/permissions/PermissionsPage"));
+const TagsPage = lazy(() => import("@/features/tags/TagsPage"));
 
 function Spinner() {
   return (
@@ -209,8 +210,10 @@ export default function App() {
         <Route path="/settings/*" element={<ProtectedPage><SettingsPage /></ProtectedPage>} />
         <Route path="/friends/*" element={<ProtectedPage><FriendsPage /></ProtectedPage>} />
         <Route path="/fleet/*" element={<ProtectedPage><FleetPage /></ProtectedPage>} />
-        <Route path="/activity" element={<ProtectedPage><ActivityPage /></ProtectedPage>} />
+        <Route path="/notifications" element={<ProtectedPage><NotificationsPage /></ProtectedPage>} />
+        <Route path="/activity" element={<Navigate to="/notifications" replace />} />
         <Route path="/permissions" element={<ProtectedPage><PermissionsPage /></ProtectedPage>} />
+        <Route path="/tags" element={<ProtectedPage><TagsPage /></ProtectedPage>} />
         <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
         <SessionExpiredTakeover />

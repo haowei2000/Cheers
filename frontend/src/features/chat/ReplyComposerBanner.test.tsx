@@ -7,7 +7,7 @@ const message = { msg_id: "source", sender_id: "ada", sender_type: "bot" as cons
 describe("ReplyComposerBanner", () => {
   it("shows the selection instead of repeating the original message", () => {
     const markup = renderToStaticMarkup(<ReplyComposerBanner message={message} quote={"Selected line\nAnother line"} onCancel={vi.fn()} />);
-    expect(markup).toContain("Selected line\nAnother line</blockquote>");
+    expect(markup).toContain("Selected line\nAnother line");
     expect(markup).not.toContain(message.content);
     expect(markup).toContain('aria-label="Cancel reply"');
     expect(markup).toContain('aria-label="Replying to Ada"');

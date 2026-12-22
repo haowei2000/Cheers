@@ -1,0 +1,97 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH candidates AS (\n            SELECT id\n            FROM background_jobs\n            WHERE job_type = ANY($1)\n              AND (\n                (status = 'pending' AND run_at <= now())\n                OR (status = 'running' AND locked_until < now() AND attempts < max_attempts)\n              )\n            ORDER BY run_at ASC, created_at ASC\n            LIMIT $2\n            FOR UPDATE SKIP LOCKED\n        )\n        UPDATE background_jobs j\n        SET status = 'running',\n            attempts = j.attempts + 1,\n            locked_until = $3,\n            locked_by = $4,\n            updated_at = now()\n        FROM candidates c\n        WHERE j.id = c.id\n        RETURNING j.id, j.job_type, j.payload, j.idempotency_key, j.status,\n                  j.attempts, j.max_attempts, j.run_at, j.locked_until,\n                  j.locked_by, j.last_error, j.created_at, j.updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "job_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "payload",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 3,
+        "name": "idempotency_key",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 6,
+        "name": "max_attempts",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 7,
+        "name": "run_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "locked_until",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "locked_by",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "last_error",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Int8",
+        "Timestamptz",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "5d573fef0f56ff4b7f4f34bc2bde4553ea7bb8b72c9c006b358503e2d561d38b"
+}

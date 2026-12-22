@@ -253,7 +253,7 @@ pub async fn list_claims(
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
     let rows = sqlx::query_as!(
         ClaimDto,
-        r#"SELECT r.claim_id,r.evaluation_id,r.channel_id,r.bot_id,COALESCE(NULLIF(b.display_name,''),b.username) AS "bot_name!",r.summary,r.proposed_action,r.confidence::float8 AS "confidence!",r.impact,r.status,r.resolved_by,r.resolution_note,r.execution_msg_id,r.created_at,r.resolved_at,r.requester_id,r.source_message_id,r.confirmation_message_id FROM task_claim_requests r JOIN bot_accounts b ON b.bot_id=r.bot_id WHERE r.channel_id=$1 AND ($2::text IS NULL OR r.status=$2) ORDER BY r.created_at DESC LIMIT $3"#,
+        r#"SELECT r.claim_id,r.evaluation_id,r.channel_id,r.bot_id,COALESCE(NULLIF(b.display_name,''),b.username) AS "bot_name!",r.summary,r.proposed_action,r.confidence::float8 AS "confidence!",r.impact,r.status,r.resolved_by,r.resolution_note,r.execution_msg_id,r.created_at,r.resolved_at,r.requester_id,r.source_message_id,r.confirmation_message_id FROM task_claim_requests r JOIN bots b ON b.bot_id=r.bot_id WHERE r.channel_id=$1 AND ($2::text IS NULL OR r.status=$2) ORDER BY r.created_at DESC LIMIT $3"#,
         channel_id.to_string(),
         q.status.as_deref(),
         limit,

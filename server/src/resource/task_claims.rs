@@ -97,7 +97,7 @@ pub async fn handle_list(db: &PgPool, principal: &Principal, params: &Value) -> 
                   r.impact, r.status, r.resolved_by, r.resolution_note,
                   r.execution_msg_id, r.created_at, r.resolved_at
            FROM task_claim_requests r
-           JOIN bot_accounts b ON b.bot_id = r.bot_id
+           JOIN bots b ON b.bot_id = r.bot_id
            WHERE r.channel_id = $1 AND ($2::text IS NULL OR r.status = $2)
            ORDER BY r.created_at DESC LIMIT $3"#,
         channel_id.to_string(),

@@ -29,9 +29,9 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
     let rows = sqlx::query!(
         "SELECT s.session_id, b.bot_id, b.role, s.status, s.last_used_at, s.created_at,
                 s.metadata, COALESCE(ba.display_name, ba.username) AS bot_name
-         FROM cheers_session_bindings b
-         JOIN cheers_sessions s ON s.session_id = b.session_id
-         LEFT JOIN bot_accounts ba ON ba.bot_id = b.bot_id
+         FROM agent_session_bindings b
+         JOIN agent_sessions s ON s.session_id = b.session_id
+         LEFT JOIN bots ba ON ba.bot_id = b.bot_id
          WHERE b.scope_type = 'channel' AND b.scope_id = $1
            AND s.status NOT IN ('terminated', 'revoked', 'expired')
          ORDER BY b.bot_id, (b.role = 'primary') DESC, s.last_used_at DESC",
@@ -51,11 +51,24 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
                 .as_ref()
                 .and_then(|m| m.get("session_config").cloned())
                 .unwrap_or_else(|| json!({}));
-            // Per-session ACP root set (cwd + additional_dirs); absent → default cwd.
-            let workspace = metadata
+            // Per-session ACP root set (cwd + additional_dirs + optional branch).
+            // Fall back to top-level `cwd`/`branch` reported by older connectors.
+            let mut workspace = metadata
                 .as_ref()
                 .and_then(|m| m.get("workspace").cloned())
                 .unwrap_or_else(|| json!({}));
+            if let Some(obj) = workspace.as_object_mut() {
+                if obj.get("cwd").and_then(Value::as_str).is_none() {
+                    if let Some(cwd) = metadata.as_ref().and_then(|m| m.get("cwd")).cloned() {
+                        obj.insert("cwd".into(), cwd);
+                    }
+                }
+                if obj.get("branch").and_then(Value::as_str).is_none() {
+                    if let Some(branch) = metadata.as_ref().and_then(|m| m.get("branch")).cloned() {
+                        obj.insert("branch".into(), branch);
+                    }
+                }
+            }
             json!({
                 "session_id": r.session_id.clone(),
                 "bot_id": r.bot_id.clone(),

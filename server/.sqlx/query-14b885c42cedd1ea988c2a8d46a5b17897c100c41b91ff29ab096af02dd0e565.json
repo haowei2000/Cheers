@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT session_id FROM agent_sessions\n         WHERE provider = $1\n           AND provider_account_id = $2\n           AND bot_id = $3\n           AND provider_session_key = $4\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "14b885c42cedd1ea988c2a8d46a5b17897c100c41b91ff29ab096af02dd0e565"
+}

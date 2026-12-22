@@ -343,7 +343,7 @@ pub async fn create_dm(
     if is_bot {
         let visible: bool = sqlx::query_scalar!(
             r#"SELECT EXISTS(
-                SELECT 1 AS present FROM bot_accounts b
+                SELECT 1 AS present FROM bots b
                 WHERE b.bot_id = $1 AND b.is_disabled = FALSE AND (
                     $3::boolean OR b.created_by = $2 OR EXISTS (
                         SELECT 1 AS present FROM channel_memberships bm
@@ -473,7 +473,7 @@ pub async fn list_dms(
                      WHERE m.channel_id = c.channel_id AND m.member_type = 'user'
                        AND m.member_id <> $1 LIMIT 1),
                   (SELECT COALESCE(b.display_name, b.username) FROM channel_memberships m
-                     JOIN bot_accounts b ON b.bot_id = m.member_id
+                     JOIN bots b ON b.bot_id = m.member_id
                      WHERE m.channel_id = c.channel_id AND m.member_type = 'bot' LIMIT 1),
                   'Direct Message'
                 ) AS peer_name
@@ -594,7 +594,7 @@ pub async fn create_channel(
         Uuid::parse_str(bot_id)
             .map_err(|_| AppError::BadRequest("initial_bot_ids must contain bot uuids".into()))?;
         let bot = sqlx::query!(
-            "SELECT created_by, is_disabled FROM bot_accounts WHERE bot_id = $1",
+            "SELECT created_by, is_disabled FROM bots WHERE bot_id = $1",
             bot_id,
         )
         .fetch_optional(&mut *tx)
@@ -1060,7 +1060,7 @@ pub async fn list_channel_members(
                     AS can_receive_audio
          FROM channel_memberships cm
          LEFT JOIN users u ON cm.member_type = 'user' AND u.user_id = cm.member_id
-         LEFT JOIN bot_accounts b ON cm.member_type = 'bot' AND b.bot_id = cm.member_id
+         LEFT JOIN bots b ON cm.member_type = 'bot' AND b.bot_id = cm.member_id
          WHERE cm.channel_id = $1
          ORDER BY cm.member_type, username",
         &channel_id,
@@ -1147,7 +1147,7 @@ pub async fn list_channel_members(
                 b.avatar_url, b.description AS bio, b.status_text, b.status_emoji,
                 bci.cwd, bci.additional_dirs
          FROM bot_channel_invites bci
-         JOIN bot_accounts b ON b.bot_id = bci.bot_id
+         JOIN bots b ON b.bot_id = bci.bot_id
          WHERE bci.channel_id = $1
          ORDER BY b.username",
         &channel_id,
@@ -1339,7 +1339,7 @@ pub async fn add_channel_member(
     // authorization (it can only be chosen through an invite the caller may make).
     if body.member_type == "bot" {
         let bot = sqlx::query!(
-            "SELECT created_by, is_disabled FROM bot_accounts WHERE bot_id = $1",
+            "SELECT created_by, is_disabled FROM bots WHERE bot_id = $1",
             &body.member_id,
         )
         .fetch_optional(&state.db)
@@ -1777,7 +1777,7 @@ pub async fn accept_bot_channel_invite(
         "SELECT bci.role, bci.invited_by, bci.cwd, bci.additional_dirs,
                 b.is_disabled
          FROM bot_channel_invites bci
-         JOIN bot_accounts b ON b.bot_id = bci.bot_id
+         JOIN bots b ON b.bot_id = bci.bot_id
          WHERE bci.channel_id = $1 AND bci.bot_id = $2
            AND bci.owner_user_id = $3 AND b.created_by = $3",
         &channel_id,
@@ -1840,7 +1840,7 @@ pub async fn accept_bot_channel_invite(
         "SELECT bci.role, bci.invited_by, bci.cwd, bci.additional_dirs,
                 b.is_disabled
          FROM bot_channel_invites bci
-         JOIN bot_accounts b ON b.bot_id = bci.bot_id
+         JOIN bots b ON b.bot_id = bci.bot_id
          WHERE bci.channel_id = $1 AND bci.bot_id = $2
            AND bci.owner_user_id = $3 AND b.created_by = $3
          FOR UPDATE OF bci, b",

@@ -74,6 +74,9 @@ pub struct CreateMessageParams {
     /// (docs/design/RESOURCE_CONTEXT.md). Persisted on the row and threaded into
     /// any triggered bot's task frame via the frozen dispatch input and shared task-frame builder.
     pub context_bundle: Option<serde_json::Value>,
+    /// Optional structured payload for typed user messages (currently only
+    /// `msg_type == "forward"`).
+    pub content_data: Option<serde_json::Value>,
     /// Pre-chosen message id, for a caller that must be able to retry safely.
     ///
     /// Inbound integration events are the case this exists for: the delivery
@@ -321,8 +324,8 @@ pub async fn create_message(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
              is_partial, is_deleted, in_reply_to_msg_id, file_ids, created_at, channel_seq,
-             context_bundle)
-         VALUES ($1, $2, 'user', $3, $4, $5, FALSE, FALSE, $6, $7, $8, $9, $10)
+             context_bundle, content_data)
+         VALUES ($1, $2, 'user', $3, $4, $5, FALSE, FALSE, $6, $7, $8, $9, $10, $11)
          RETURNING thread_root_msg_id",
         msg_id.to_string(),
         params.channel_id.to_string(),
@@ -334,6 +337,7 @@ pub async fn create_message(
         now,
         seq,
         row_bundle.clone(),
+        params.content_data.clone()
     )
     .fetch_one(&mut *tx)
     .await
@@ -468,7 +472,7 @@ pub async fn create_message(
             .collect(),
         files: message_files,
         created_at: now,
-        content_data: None,
+        content_data: params.content_data.clone(),
         context_bundle: row_bundle.clone(),
         trace_count: Some(0),
         trace_has_failure: Some(false),
@@ -531,7 +535,8 @@ pub async fn create_message(
             "reply_to_msg_id": dto.reply_to_msg_id,
             "thread_root_msg_id": dto.thread_root_msg_id,
             "created_at": now,
-            // Context chips render live (and on reload via the DTO) without a refetch.
+            // Context chips and structured forward payloads ride the live frame too.
+            "content_data": dto.content_data,
             "context_bundle": dto.context_bundle,
         }),
     );
@@ -554,7 +559,7 @@ pub async fn resolve_provider_account_id_for_bot(
     bot_id: Uuid,
 ) -> Result<String, AppError> {
     let binding_config = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(db)
@@ -572,7 +577,7 @@ pub(crate) async fn resolve_provider_account_id_for_bot_tx(
     bot_id: Uuid,
 ) -> Result<String, AppError> {
     let row = sqlx::query!(
-        "SELECT binding_config FROM bot_accounts WHERE bot_id = $1",
+        "SELECT binding_config FROM bots WHERE bot_id = $1",
         bot_id.to_string(),
     )
     .fetch_optional(&mut **tx)
@@ -639,7 +644,7 @@ pub(crate) async fn validate_file_ids(
     for file_id in file_ids {
         let status = sqlx::query!(
             "SELECT status
-             FROM file_records
+             FROM files
              WHERE file_id = $1 AND channel_id = $2 AND uploader_id = $3",
             file_id,
             channel_id.to_string(),
@@ -1486,7 +1491,7 @@ async fn load_message_files_map(
         FileRow,
         "SELECT file_id, original_filename, content_type, size_bytes, status,
                 expires_at, summary_3lines
-         FROM file_records
+         FROM files
          WHERE file_id = ANY($1)",
         file_ids,
     )
@@ -1544,7 +1549,7 @@ async fn load_message_mentions(
          LEFT JOIN users u
                 ON mm.member_type = 'user'
                AND u.user_id = mm.member_id
-         LEFT JOIN bot_accounts ba
+         LEFT JOIN bots ba
                 ON mm.member_type = 'bot'
                AND ba.bot_id = mm.member_id
          WHERE mm.msg_id = ANY($1)",

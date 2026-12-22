@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE files\n         SET preview_object_key = $1, converted_at = NOW(), last_error = NULL\n         WHERE file_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e56ad5983f909b851510ce7a5ffd3dbf5fcf00bf262863a2de6b9f8a99aabcc"
+}

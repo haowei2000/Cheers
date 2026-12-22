@@ -136,7 +136,7 @@ impl Fixture {
         let id = Uuid::new_v4();
         let host = Uuid::new_v4();
         let credential = server::infra::crypto::generate_host_credential();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
+        sqlx::query("INSERT INTO bots(bot_id,username,created_by,external_processor,binding_config) VALUES($1,$2,$3,FALSE,$4)")
             .bind(id.to_string())
             .bind(format!("acceptance-{id}"))
             .bind(self.user.to_string())
@@ -144,9 +144,12 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(self.channel.to_string()).bind(id.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO connector_hosts(host_id,bot_id,device_name,status,credential_hash) VALUES($1,$2,'Receipt fixture','active',$3)")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Receipt fixture','active',$3 FROM bots WHERE bot_id = $2")
             .bind(host.to_string()).bind(id.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential))
+            .execute(db).await.unwrap();
+        sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
+            .bind(Uuid::new_v4().to_string()).bind(id.to_string()).bind(host.to_string())
             .execute(db).await.unwrap();
         Bot {
             id,
@@ -336,7 +339,7 @@ async fn real_startup_preserves_old_unaccepted_work_and_reoffers_the_exact_froze
     )
     .await
     .unwrap();
-    sqlx::query("UPDATE cheers_sessions SET metadata=metadata || $2 WHERE session_id=$1")
+    sqlx::query("UPDATE agent_sessions SET metadata=metadata || $2 WHERE session_id=$1")
         .bind(session.session_id.to_string())
         .bind(json!({"session_config":{"config_options":{"model":"original-model"}}}))
         .execute(&db)
@@ -378,7 +381,7 @@ async fn real_startup_preserves_old_unaccepted_work_and_reoffers_the_exact_froze
     age_unaccepted_intent(&db, &original).await;
     sqlx::query("UPDATE messages SET content='A later edit must not replace admitted work',context_bundle=NULL WHERE msg_id=$1")
         .bind(original["trigger_msg_id"].as_str().unwrap()).execute(&db).await.unwrap();
-    sqlx::query("UPDATE cheers_sessions SET metadata=$2 WHERE session_id=$1")
+    sqlx::query("UPDATE agent_sessions SET metadata=$2 WHERE session_id=$1")
         .bind(session.session_id.to_string())
         .bind(json!({"workspace":{"cwd":"/later-workspace"},"session_config":{"config_options":{"model":"later-model"}}}))
         .execute(&db).await.unwrap();
@@ -1056,7 +1059,7 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .as_str()
         .expect("HTTP dispatch binds a primary session");
     // A newer task could now own this session. An old receipt must be ACK-only.
-    sqlx::query("UPDATE cheers_sessions SET status='busy' WHERE session_id=$1")
+    sqlx::query("UPDATE agent_sessions SET status='busy' WHERE session_id=$1")
         .bind(session)
         .execute(&db)
         .await
@@ -1069,7 +1072,7 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .unwrap();
     assert_eq!(terminal_ack(&mut bridge.data, &result).await["ok"], true);
     let status: String =
-        sqlx::query_scalar("SELECT status FROM cheers_sessions WHERE session_id=$1")
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(&db)
             .await
@@ -1116,7 +1119,7 @@ async fn error_results_require_capability_authorization_and_keep_their_kind_duri
     db: PgPool,
 ) {
     let fixture = Fixture::start(&db).await;
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(&db).await.unwrap();
     let mut bridge = fixture.bridge(true).await;
     let task = fixture.dispatch(&mut bridge.control).await;
@@ -1154,7 +1157,7 @@ async fn error_results_require_capability_authorization_and_keep_their_kind_duri
 
     // Disabling the opt-in capability requirement takes effect on a newly
     // authenticated connection; the original granted execution stays the owner.
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','false') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','false') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(&db).await.unwrap();
     drop(bridge);
     let mut reconnected = fixture.bridge(true).await;
@@ -1315,7 +1318,7 @@ async fn committed_parent_and_pending_child_recover_together_after_a_real_gatewa
         .unwrap();
     assert_eq!(children, 1);
     let audits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM acp_event_log WHERE channel_id=$1 AND name='dispatch'",
+        "SELECT COUNT(*) FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch'",
     )
     .bind(fixture.channel.to_string())
     .fetch_one(&db)
@@ -1393,7 +1396,7 @@ async fn mcp_and_bridge_sends_share_one_idempotent_command_and_child(db: PgPool)
         .unwrap();
     assert_eq!(children, 1);
     let audits: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM acp_event_log WHERE channel_id=$1 AND name='dispatch'",
+        "SELECT COUNT(*) FROM acp_event_logs WHERE channel_id=$1 AND name='dispatch'",
     )
     .bind(fixture.channel.to_string())
     .fetch_one(&db)
@@ -1518,7 +1521,7 @@ async fn a_valid_signed_error_with_mentions_commits_without_admitting_child_work
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use ed25519_dalek::{Keypair, PublicKey, SecretKey, Signer};
     let fixture = Fixture::start(&db).await;
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(&db).await.unwrap();
     let child = fixture.seed_bot(&db).await;
     let mut child_control = fixture.socket(&child, "control").await;
@@ -2032,7 +2035,7 @@ async fn signed_stream(
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use ed25519_dalek::{Keypair, PublicKey, SecretKey};
     let fixture = Fixture::start(db).await;
-    sqlx::query("UPDATE bot_accounts SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
+    sqlx::query("UPDATE bots SET binding_config=jsonb_set(binding_config,'{acp_security,require_capability}','true') WHERE bot_id=$1")
         .bind(fixture.bot.id.to_string()).execute(db).await.unwrap();
     let mut bridge = fixture.bridge(true).await;
     let task = fixture.dispatch(&mut bridge.control).await;
@@ -2593,7 +2596,7 @@ async fn the_host_list_shows_how_the_agent_reaches_cheers_mcp(db: PgPool) {
     .await;
     assert_no_task_before_pong(&mut control).await;
     sqlx::query(
-        "UPDATE connector_hosts SET mcp_header_refresh = FALSE,
+        "UPDATE hosts SET mcp_header_refresh = FALSE,
              mcp_header_refresh_agent = 'codex-acp@2.2.2', mcp_header_refresh_at = NOW()
          WHERE host_id = $1",
     )
@@ -2626,4 +2629,161 @@ async fn the_host_list_shows_how_the_agent_reaches_cheers_mcp(db: PgPool) {
     assert_eq!(host["mcp_header_refresh"], false);
     assert_eq!(host["mcp_header_refresh_agent"], "codex-acp@2.2.2");
     assert!(host["mcp_header_refresh_at"].is_string());
+}
+
+#[sqlx::test]
+async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: PgPool) {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use sha2::{Digest, Sha256};
+
+    let f = Fixture::start(&db).await;
+    let sibling = f.seed_bot(&db).await;
+    let binding: String = sqlx::query_scalar(
+        "UPDATE bot_host_bindings SET host_id = $1 WHERE bot_id = $2 RETURNING binding_id",
+    )
+    .bind(f.bot.host.to_string())
+    .bind(sibling.id.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let ws = f.base.replacen("http:", "ws:", 1);
+    let mut sockets = Vec::new();
+    for stream in ["control", "data"] {
+        let url = format!("{ws}/ws/agent-bridge/{stream}?binding_id={binding}");
+        let (mut socket, _) = connect_async(url).await.unwrap();
+        send(&mut socket, json!({"type":"auth","token":f.bot.credential})).await;
+        let hello = next_type(&mut socket, "hello").await;
+        assert_eq!(hello["binding_id"], binding);
+        assert_eq!(hello["bot_id"], sibling.id.to_string());
+        sockets.push(socket);
+    }
+    let (mut ambiguous, _) = connect_async(format!("{ws}/ws/agent-bridge/control"))
+        .await
+        .unwrap();
+    send(
+        &mut ambiguous,
+        json!({"type":"auth","token":f.bot.credential}),
+    )
+    .await;
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(5), ambiguous.next())
+            .await
+            .unwrap(),
+        Some(Ok(Message::Close(_)))
+    ));
+
+    let meta: Value = f
+        .client
+        .get(format!(
+            "{}/.well-known/oauth-protected-resource/mcp",
+            f.base
+        ))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let token_url = format!("{}/oauth/token", f.base);
+    let mut client_grant = json!({
+        "grant_type":"client_credentials","client_id":f.bot.host,"client_secret":f.bot.credential,
+        "resource":meta["resource"],"scope":"cheers:read","cheers_channel":f.channel
+    });
+    let assert_identity = |token: &Value| {
+        let jwt = token["access_token"]
+            .as_str()
+            .expect("expected an access token");
+        let body = URL_SAFE_NO_PAD
+            .decode(jwt.split('.').nth(1).unwrap())
+            .unwrap();
+        let claims: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(claims["sub"], sibling.id.to_string());
+        assert_eq!(claims["binding_id"], binding);
+    };
+    assert_eq!(
+        f.client
+            .post(&token_url)
+            .json(&client_grant)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    client_grant["binding_id"] = json!(binding);
+    let access = f
+        .client
+        .post(&token_url)
+        .json(&client_grant)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_identity(&access);
+
+    let verifier = "v".repeat(64);
+    let code = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO mcp_oauth_authorization_codes
+         (code_id,code_hash,host_id,client_id,redirect_uri,scope,resource,code_challenge,created_by,expires_at,channel_id,binding_id)
+         VALUES ($1,$2,$3,'client','https://example.test/return','cheers:read',$4,$5,$6,NOW()+INTERVAL '1 minute',$7,$8)"
+    ).bind(Uuid::new_v4().to_string()).bind(server::infra::crypto::sha256_hex(&code))
+        .bind(f.bot.host.to_string()).bind(meta["resource"].as_str().unwrap())
+        .bind(URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes())))
+        .bind(f.user.to_string()).bind(f.channel.to_string()).bind(&binding).execute(&db).await.unwrap();
+    let exchange = json!({"grant_type":"authorization_code","code":code,"code_verifier":verifier,
+        "client_id":"client","redirect_uri":"https://example.test/return","resource":meta["resource"]});
+    let issued: Value = f
+        .client
+        .post(&token_url)
+        .json(&exchange)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_identity(&issued);
+    let mut refresh = json!({"grant_type":"refresh_token","client_id":"client","resource":meta["resource"],
+                              "refresh_token":issued["refresh_token"]});
+    let rotated: Value = f
+        .client
+        .post(&token_url)
+        .json(&refresh)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_identity(&rotated);
+    sqlx::query("UPDATE bot_host_bindings SET status = 'standby' WHERE binding_id=$1")
+        .bind(&binding)
+        .execute(&db)
+        .await
+        .unwrap();
+    refresh["refresh_token"] = rotated["refresh_token"].clone();
+    let rejected: Value = f
+        .client
+        .post(&token_url)
+        .json(&refresh)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(rejected["error"], "invalid_grant");
+    assert_eq!(
+        f.client
+            .post(&token_url)
+            .json(&client_grant)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
 }

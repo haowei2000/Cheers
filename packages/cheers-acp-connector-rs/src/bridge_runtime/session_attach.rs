@@ -344,7 +344,8 @@ impl RuntimeContext {
             .set(&self.account_id, key, native_id)
             .await?;
         self.reconcile_session_config(key, native_id).await?;
-        self.report_provider_session(key, native_id).await?;
+        self.report_provider_session(key, native_id, Some(cwd))
+            .await?;
         Ok(native_id.to_string())
     }
 }

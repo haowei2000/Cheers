@@ -129,7 +129,7 @@ pub async fn search_users(
                     TRUE AS is_bot,
                     COALESCE(b.visibility, 'public') AS visibility,
                     b.created_by
-             FROM bot_accounts b
+             FROM bots b
              WHERE b.is_disabled = FALSE
                AND (
                    (b.bot_id = $1 AND $1 <> '')
@@ -220,7 +220,7 @@ pub async fn list_friends(
                 (b.bot_id IS NOT NULL) AS is_bot
          FROM friendships f
          LEFT JOIN users u ON u.user_id = CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END
-         LEFT JOIN bot_accounts b ON b.bot_id = CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END
+         LEFT JOIN bots b ON b.bot_id = CASE WHEN f.user_id = $1 THEN f.friend_id ELSE f.user_id END
          WHERE (f.user_id = $1 OR f.friend_id = $1) AND f.status = 'accepted'
          ORDER BY username",
         &claims.sub,
@@ -263,7 +263,7 @@ pub async fn add_friend(
         sqlx::query!(
             "SELECT bot_id, created_by, COALESCE(friend_policy, 'open') AS friend_policy,
                     COALESCE(visibility, 'public') AS visibility, is_disabled, display_name
-             FROM bot_accounts WHERE bot_id = $1",
+             FROM bots WHERE bot_id = $1",
             &body.friend_id,
         )
         .fetch_optional(&state.db)
@@ -523,7 +523,7 @@ pub async fn delete_pending_friend_request(
            AND (
                user_id = $2
                OR friend_id = $2
-               OR friend_id IN (SELECT bot_id FROM bot_accounts WHERE created_by = $2)
+               OR friend_id IN (SELECT bot_id FROM bots WHERE created_by = $2)
            )
          RETURNING user_id, friend_id",
         friendship_id,
@@ -576,7 +576,7 @@ pub async fn list_friend_requests(
                 NULL::text AS target_bot_name
          FROM friendships f
          LEFT JOIN users u ON u.user_id = f.friend_id
-         LEFT JOIN bot_accounts b ON b.bot_id = f.friend_id
+         LEFT JOIN bots b ON b.bot_id = f.friend_id
          WHERE f.user_id = $1 AND f.status = 'pending'
          ORDER BY f.created_at DESC",
             &claims.sub,
@@ -593,7 +593,7 @@ pub async fn list_friend_requests(
                 b.display_name AS target_bot_name
          FROM friendships f
          JOIN users u ON u.user_id = f.user_id
-         LEFT JOIN bot_accounts b ON b.bot_id = f.friend_id
+         LEFT JOIN bots b ON b.bot_id = f.friend_id
          WHERE (f.friend_id = $1 OR (b.created_by = $1 AND b.friend_policy = 'require_approval'))
            AND f.status = 'pending'
          ORDER BY f.created_at DESC",
@@ -661,7 +661,7 @@ pub async fn accept_friend(
             sqlx::query_scalar!(
                 "SELECT f.friend_id
                  FROM friendships f
-                 JOIN bot_accounts b ON b.bot_id = f.friend_id
+                 JOIN bots b ON b.bot_id = f.friend_id
                  WHERE f.user_id = $1 AND b.created_by = $2 AND f.status = 'pending'
                  LIMIT 1",
                 &user_id,
@@ -674,7 +674,7 @@ pub async fn accept_friend(
 
     if let Some(bid) = bot_id {
         let owns = sqlx::query!(
-            "SELECT 1 AS present FROM bot_accounts WHERE bot_id = $1 AND created_by = $2",
+            "SELECT 1 AS present FROM bots WHERE bot_id = $1 AND created_by = $2",
             &bid,
             &claims.sub,
         )

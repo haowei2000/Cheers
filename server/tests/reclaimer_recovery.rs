@@ -53,7 +53,7 @@ impl Scenario {
             .await
             .unwrap();
         let bot = Uuid::new_v4();
-        sqlx::query("INSERT INTO bot_accounts(bot_id,username) VALUES($1,$2)")
+        sqlx::query("INSERT INTO bots(bot_id,username) VALUES($1,$2)")
             .bind(bot.to_string())
             .bind(format!("reclaimer-{bot}"))
             .execute(db)

@@ -525,7 +525,7 @@ export function ItemGallery() {
                     </IconButton>
                   }
                 />
-                <Button content="iconText" variant="plain" controlSize="regular" className="bg-zinc-800/60 text-content-primary">
+                <Button content="iconText" variant="ghost" controlSize="regular" className="bg-zinc-800/60 text-content-primary">
                   <MessageSquarePlus className="h-4 w-4" />
                   Add context
                 </Button>

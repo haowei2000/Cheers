@@ -38,6 +38,7 @@ registerRoute(
       /^\/settings(?:\/|$)/,
       /^\/friends(?:\/|$)/,
       /^\/fleet(?:\/|$)/,
+      /^\/notifications(?:\/|$)/,
       /^\/activity(?:\/|$)/,
     ],
   })

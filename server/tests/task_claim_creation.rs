@@ -90,7 +90,7 @@ impl Fixture {
         sqlx::query("INSERT INTO channels(channel_id,workspace_id,name,next_seq) VALUES($1,$2,'creation',1)")
             .bind(channel.to_string()).bind(workspace.to_string()).execute(db).await.unwrap();
         for id in [bot, other_bot] {
-            sqlx::query("INSERT INTO bot_accounts(bot_id,username,display_name,external_processor) VALUES($1,$2,'Claim worker',FALSE)")
+            sqlx::query("INSERT INTO bots(bot_id,username,display_name,external_processor) VALUES($1,$2,'Claim worker',FALSE)")
                 .bind(id.to_string()).bind(format!("creation-bot-{id}")).execute(db).await.unwrap();
             sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
                 .bind(channel.to_string()).bind(id.to_string()).execute(db).await.unwrap();
@@ -402,7 +402,7 @@ async fn both_adapters_reject_foreign_evaluations_and_nonvisible_or_nonhuman_sou
             }
             match corruption {
                 "bot_disabled" => {
-                    sqlx::query("UPDATE bot_accounts SET is_disabled=TRUE WHERE bot_id=$1")
+                    sqlx::query("UPDATE bots SET is_disabled=TRUE WHERE bot_id=$1")
                         .bind(fixture.bot.to_string())
                         .execute(&db)
                         .await
@@ -474,7 +474,7 @@ async fn both_adapters_reject_foreign_evaluations_and_nonvisible_or_nonhuman_sou
             sqlx::query("UPDATE messages SET sender_type='user',sender_id=$3,is_deleted=FALSE,is_secret=FALSE,is_partial=FALSE,content=$2 WHERE msg_id=$1")
                 .bind(fixture.source.to_string()).bind(Fixture::SOURCE).bind(fixture.user.to_string()).execute(&db).await.unwrap();
             if corruption == "bot_disabled" {
-                sqlx::query("UPDATE bot_accounts SET is_disabled=FALSE WHERE bot_id=$1")
+                sqlx::query("UPDATE bots SET is_disabled=FALSE WHERE bot_id=$1")
                     .bind(fixture.bot.to_string())
                     .execute(&db)
                     .await
@@ -565,8 +565,13 @@ async fn rejection_write_and_commit_failures_preserve_the_owned_reservation_for_
 async fn a_policy_database_failure_does_not_become_a_durable_rejection(db: PgPool) {
     let fixture = Fixture::seed(&db).await;
     let events = Events::default();
-    sqlx::query("UPDATE bot_accounts SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1")
-        .bind(fixture.bot.to_string()).execute(&db).await.unwrap();
+    sqlx::query(
+        "UPDATE bots SET external_processor=TRUE,processor_policy_version='v2' WHERE bot_id=$1",
+    )
+    .bind(fixture.bot.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO ai_data_consents(user_id,channel_id,bot_id,policy_version) VALUES($1,$2,$3,'v2')")
         .bind(fixture.user.to_string()).bind(fixture.channel.to_string()).bind(fixture.bot.to_string()).execute(&db).await.unwrap();
     let before = fixture.evaluation(&db).await;

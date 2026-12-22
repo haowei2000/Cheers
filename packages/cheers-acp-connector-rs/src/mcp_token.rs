@@ -102,6 +102,7 @@ fn key(channel_id: &str, execution_id: Option<&str>) -> TokenKey {
 pub(crate) struct McpTokenProvider {
     mcp_url: String,
     host_id: String,
+    binding_id: Option<String>,
     credential: String,
     http: reqwest::Client,
     /// One entry per channel. A bot works in many channels at once and each
@@ -140,11 +141,17 @@ impl McpTokenProvider {
         Ok(Self {
             mcp_url,
             host_id,
+            binding_id: None,
             credential,
             http,
             cached: Mutex::new(HashMap::new()),
             discovered: Mutex::new(None),
         })
+    }
+
+    pub(crate) fn with_binding(mut self, binding_id: Option<String>) -> Self {
+        self.binding_id = binding_id;
+        self
     }
 
     /// Returns a currently-valid access token narrowed to `channel_id`.
@@ -239,6 +246,9 @@ impl McpTokenProvider {
             // wide as it is today — never wider.
             ("cheers_channel", channel_id),
         ];
+        if let Some(id) = self.binding_id.as_deref() {
+            form.push(("binding_id", id));
+        }
         if let Some(execution_id) = execution_id {
             // Cheers extension: bind the token to this running task.
             form.push(("cheers_execution", execution_id));
@@ -554,13 +564,17 @@ mod tests {
             "host-42".to_string(),
             "credential-secret".to_string(),
         )
-        .unwrap();
+        .unwrap()
+        .with_binding(Some("binding-42".into()));
 
         provider.bearer("channel-a", Some("exec-1")).await.unwrap();
         provider.bearer("channel-a", Some("exec-1")).await.unwrap();
         provider.bearer("channel-a", None).await.unwrap();
         {
             let requests = gateway.token_requests.lock().await;
+            assert!(requests
+                .iter()
+                .all(|body| body.contains("binding_id=binding-42")));
             assert_eq!(requests.len(), 2, "one mint per (channel, execution)");
             assert!(
                 requests[0].contains("cheers_execution=exec-1"),
