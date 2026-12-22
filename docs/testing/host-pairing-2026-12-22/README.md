@@ -43,6 +43,20 @@ Physical lines include the new helper files. Peak complexity is the largest func
 
 The main Web wizard uses three local state hooks, down from 16. The iOS onboarding view uses five state declarations, down from 16. Both now delegate connection transitions to a dedicated model. The desktop group grew with local image decoding and camera lifecycle management. Swift duplicate rates stayed at zero in onboarding and Fleet, and changed from 1.62% to 1.61% in chat. The proposed complexity ceiling of 10 remains unmet outside iOS onboarding. The next candidates are the Web selection form, the desktop manager, Fleet detail rendering and the chat timeline row. There is no measured first-connection time or real-user success rate yet.
 
+## Follow-up after `17e4372a`
+
+Changing computers previously discarded the local Bot and agent selection. The wizard now carries both choices into remote setup. A retry in the desktop pairing dialog resumes installation, saving or launch from the last successful step because redemption consumes the code. Closing the dialog discards in-memory progress. A standby Mac offers host management even when its bridge is offline.
+
+| Source group | Lines before → after | Peak cyclomatic before → after | Peak cognitive before → after |
+|---|---:|---:|---:|
+| Web wizard, instructions and pairing hook | 563 → 481 | 34 → 10 | unmeasured |
+| Desktop group above plus LocalHostSetup and localHostConnection | 1,323 → 1,367 | 23 → 10 | unmeasured |
+| iOS ChatView and ComposerView | 2,431 → 2,425 | 24 → 17 | 25 → 16 |
+
+The desktop measurement includes the retry logic moved into localHostConnection. On iOS, the timeline row now takes a typed bubble model and exposes day separators as accessibility headings. Fleet and chat still exceed the proposed cyclomatic ceiling of 10.
+
+All 1,258 Vitest tests, 11 Chromium scenarios and 70 simulator tests passed. Type checking, design-system checks and the Web production build passed. Chromium used simulated Tauri commands and gateway responses for the new handoff, cancellation and standby checks. Physical scanning and VoiceOver remain unverified.
+
 ## Repeat the critical checks
 
 Use a local development PostgreSQL URL with permission for sqlx to create temporary databases. Supply isolated loopback origins for Playwright using `INTEGRATION_BASE_URL` and `E2E_GATEWAY_URL`. Run each group in its own directory.

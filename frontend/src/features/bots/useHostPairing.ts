@@ -1,9 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
+import { queryClient } from "@/lib/queryClient";
 import { useEffect, useReducer, useRef } from "react";
 import {
-  cancelHostPairing, createHost, listConnectorHosts,
+  cancelHostPairing, createHost, listAcpAgents, listConnectorHosts,
   type ConnectorHost, type HostPairing,
 } from "@/api/bots";
 import { messageOf } from "@/lib/notify";
+
+export function useAgentCatalog() {
+  return useQuery({ queryKey: ["acp", "agents"], queryFn: listAcpAgents }, queryClient);
+}
 
 type Observation = Pick<ConnectorHost, "host_id" | "revoked_at" | "online" | "status">;
 type Phase = "pending" | "connecting" | "standby" | "online" | "offline" | "unknown" | "revoked" | "missing";
@@ -58,8 +64,8 @@ export function pairingReducer(state: State, event: Event): State {
   }
 }
 
-export function useHostPairing(initial: HostPairing | null) {
-  const [state, dispatch] = useReducer(pairingReducer, initial, initialPairingState);
+export function useHostPairing() {
+  const [state, dispatch] = useReducer(pairingReducer, null, initialPairingState);
   const locked = useRef(false);
   const { pairing, busy, phase } = state;
   const watch = !busy && phase !== "revoked";
@@ -90,6 +96,9 @@ export function useHostPairing(initial: HostPairing | null) {
       if (next) {
         dispatch({ type: "begin" });
         const created = await createHost(next.botId, next.agent);
+        if (created.bot_id !== next.botId || created.agent_type !== next.agent) {
+          throw new Error("The returned code doesn’t match this bot and agent. Request a new code.");
+        }
         dispatch({ type: "reset", pairing: created });
       }
       return true;

@@ -4,6 +4,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { messageOf } from "@/lib/notify";
+import { connectPairedHost, type PairingProgress } from "./localHostConnection";
 import { validPairingCode } from "./pairingCode";
 
 function Camera({ onResult }: { onResult: (result: string | null) => void }) {
@@ -43,13 +44,15 @@ function Camera({ onResult }: { onResult: (result: string | null) => void }) {
   return <video muted playsInline ref={video} aria-label="Pairing code scanner" className="w-full max-h-64" />;
 }
 
-export function PairingCodeDialog({ close, redeem }: {
+export function PairingCodeDialog({ close, onStarted }: {
   close: () => void;
-  redeem: (code: string) => Promise<void>;
+  onStarted: () => void;
 }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"edit" | "camera" | "image" | "redeem">("edit");
   const [error, setError] = useState("");
+  const progress = useRef<PairingProgress | null>(null);
+  const [stage, setStage] = useState<PairingProgress["stage"] | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const busy = mode === "redeem" || mode === "image";
   const valid = validPairingCode(text);
@@ -79,16 +82,25 @@ export function PairingCodeDialog({ close, redeem }: {
   }
 
   async function confirm() {
-    if (!valid || mode !== "edit") return;
+    if (mode !== "edit" || (!valid && !progress.current)) return;
     setMode("redeem");
     setError("");
     try {
-      await redeem(text.trim());
+      await connectPairedHost(progress.current ?? text.trim(), step => {
+        progress.current = step;
+        setStage(step.stage);
+        setText("");
+      });
+      onStarted();
       close();
     } catch (cause) {
       setError(messageOf(cause));
       setMode("edit");
     }
+  }
+
+  if (stage) {
+    return <PairingProgressDialog stage={stage} busy={busy} error={error} retry={confirm} close={close} />;
   }
 
   return <Dialog title="Use pairing code" onClose={close} busy={busy} maxWidth="max-w-lg">
@@ -123,5 +135,24 @@ export function PairingCodeDialog({ close, redeem }: {
         <Button action="connect" onClick={confirm} loading={mode === "redeem"} disabled={mode !== "edit" || !valid} />
       </div>
     </div>
+  </Dialog>;
+}
+
+function PairingProgressDialog({ stage, busy, error, retry, close }: {
+  stage: PairingProgress["stage"];
+  busy: boolean;
+  error: string;
+  retry: () => void;
+  close: () => void;
+}) {
+  const saving = stage === "save";
+  const progress = saving ? "Preparing the agent and saving the configuration…" : "Starting the connector on this Mac…";
+  const recovery = saving
+    ? "Code accepted. Retry here to finish setup. Closing now requires a new code."
+    : "Configuration saved. Retry to start the connector without another code.";
+  return <Dialog title="Finish connecting this Mac" onClose={close} busy={busy} dirty={saving} maxWidth="max-w-lg">
+    <p role="status" className="text-regular text-content-secondary">{busy ? progress : recovery}</p>
+    {error && <p role="alert" className="text-compact text-danger-400">{error}</p>}
+    {!busy && <div className="flex justify-end"><Button action="retry" onClick={retry} /></div>}
   </Dialog>;
 }

@@ -9,6 +9,11 @@ export async function listBots(): Promise<BotItem[]> {
  *  `opencode`/`generic`) or an ACP registry id (`gemini`, `cline`, …). */
 export type AgentType = string;
 
+export function preferredAgent(bot?: BotItem) {
+  const id = bot?.bridge_provider;
+  return id && id !== "generic" && id !== "acp" ? id : "codex";
+}
+
 export interface AcpAgentInfo {
   id: string;
   name: string;

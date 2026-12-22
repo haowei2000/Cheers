@@ -1,59 +1,41 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { queryClient } from "@/lib/queryClient";
 import { messageOf } from "@/lib/notify";
 import { isTauri } from "@/lib/serverConfig";
 import { LocalHostSetup } from "@/features/desktop/LocalHostSetup";
 import { createDm } from "@/api/channels";
 import { useChatStore } from "@/stores/chatStore";
-import { listAcpAgents, type HostPairing, type PairingGuidance } from "@/api/bots";
+import { preferredAgent, type AcpAgentInfo } from "@/api/bots";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Stepper } from "@/components/ui/stepper";
 import { Button } from "@/components/ui/button";
-import { Tip } from "@/components/ui/tip";
 import type { BotItem } from "@/types";
-import { useHostPairing } from "./useHostPairing";
+import { useAgentCatalog, useHostPairing } from "./useHostPairing";
 import { PairingInstructions, useSecondsLeft } from "./PairingInstructions";
 
 function botLabel(bot: BotItem) {
   return `${bot.display_name || bot.username} (@${bot.username})`;
 }
 
-export function CreateHostWizard({
-  bots = [],
-  initialBotId,
-  initialStep = 0,
-  initialPairing = null,
-  initialGuidance = null,
-  onClose = () => undefined,
-  onDone,
-}: {
-  bots?: BotItem[];
+interface WizardProps {
+  bots: BotItem[];
   initialBotId?: string;
-  initialStep?: 0 | 1;
-  initialPairing?: HostPairing | null;
-  initialGuidance?: PairingGuidance | null;
-  onClose?: () => void;
+  onClose: () => void;
   onDone: () => void;
-}) {
-  const desktop = isTauri();
-  const [step, setStep] = useState<"local" | "select" | "connect">(
-    initialStep === 1 ? "connect" : desktop ? "local" : "select",
-  );
-  const [botId, setBotId] = useState(initialBotId ?? bots[0]?.bot_id ?? "");
-  const [agent, setAgent] = useState(initialPairing?.agent_type ?? "codex");
-  const bot = bots.find(item => item.bot_id === botId);
-  const catalog = useQuery({
-    queryKey: ["acp", "agents"],
-    queryFn: listAcpAgents,
-    enabled: step !== "local",
-  }, queryClient);
-  const agents = catalog.data ?? [];
-  const selected = agents.find(item => item.id === agent);
-  const flow = useHostPairing(step === "connect" && initialPairing?.bot_id === botId ? initialPairing : null);
+}
+
+type Choice = { botId: string; agent: string };
+type Flow = ReturnType<typeof useHostPairing>;
+
+export function CreateHostWizard({ bots, initialBotId, onClose, onDone }: WizardProps) {
+  const [step, setStep] = useState<"local" | "select" | "connect">(isTauri() ? "local" : "select");
+  const [choice, setChoice] = useState<Choice>(() => {
+    const bot = initialBotId ? bots.find(item => item.bot_id === initialBotId) : bots[0];
+    return { botId: initialBotId ?? bot?.bot_id ?? "", agent: preferredAgent(bot) };
+  });
+  const flow = useHostPairing();
 
   function finish() {
     onDone();
@@ -62,61 +44,75 @@ export function CreateHostWizard({
 
   if (step === "local") {
     return <Dialog title="Connect bot and project" onClose={onClose} maxWidth="max-w-2xl">
-      <LocalHostSetup
-        bots={bots}
-        initialBotId={botId}
-        initialAgent={agent}
-        onDone={finish}
-        footerLeading={
-          <Tip content="To run the agent on another computer, use a pairing code.">
-            <Button action="switch" variant="ghost" onClick={() => setStep("select")} aria-label="Set up on another computer">Another computer</Button>
-          </Tip>
-        }
-      />
+      <LocalHostSetup bots={bots} initialBotId={choice.botId} initialAgent={choice.agent} onDone={finish}
+        onRemote={(botId, agent) => { setChoice({ botId, agent }); setStep("select"); }} />
     </Dialog>;
   }
 
   function mint() {
-    if (!bot) return;
     setStep("connect");
-    void flow.change({ botId, agent });
+    void flow.change(choice);
   }
 
+  const bot = bots.find(item => item.bot_id === choice.botId);
   return (
     <Dialog title="Connect a device" onClose={finish} busy={flow.busy} maxWidth="max-w-2xl">
-      <Stepper currentStep={step === "select" ? 0 : 1}
-        steps={[initialBotId ? "Agent" : "Bot & agent", "Install & connect"]} />
-      {step === "select" && (
-        <div className="space-y-3">
-          <Field label="Bot" error={!bots.length ? "Create a bot before connecting a device." : undefined}>
-            {initialBotId ? <p>{bot ? botLabel(bot) : "Bot unavailable"}</p> : (
-              <DropdownSelect ariaLabel="Bot" controlWidth="fill"
-                label={bot ? botLabel(bot) : "Select bot"}
-                value={botId} options={bots.map(b => ({ value: b.bot_id, label: botLabel(b) }))}
-                onSelect={setBotId} />
-            )}
-          </Field>
-          <Field label="Agent" hint="Choose the agent that will run on the other computer."
-            error={catalog.error && `Couldn’t load agents. ${messageOf(catalog.error)}`}>
-            <DropdownSelect ariaLabel="Agent" controlWidth="fill"
-              label={selected?.name ?? (catalog.isLoading ? "Loading agents…" : "Select agent")}
-              value={agent} options={agents.map(item => ({ value: item.id, label: item.name }))}
-              onSelect={setAgent} />
-          </Field>
-          <div className="flex flex-wrap justify-end items-center gap-2">
-            {desktop && <Button action="installHere" variant="secondary" onClick={() => setStep("local")} />}
-            {catalog.error && <Button action="retry" onClick={() => void catalog.refetch()} loading={catalog.isFetching} />}
-            <Button action="continue" onClick={mint} disabled={!bot || !selected} />
-          </div>
-        </div>
-      )}
-      {step === "connect" && (
-        <ConnectionStep bot={bot} flow={flow} initialGuidance={initialGuidance} apiKeyVar={selected?.api_key_env}
-          mint={mint} finish={finish}
-          back={async () => { if (await flow.change()) setStep("select"); }} />
-      )}
+      <Stepper currentStep={step === "select" ? 0 : 1} steps={["Bot & agent", "Install & connect"]} />
+      {step === "select"
+        ? <Selection bots={bots} bot={bot} choice={choice} onChange={setChoice} mint={mint}
+            local={() => setStep("local")} />
+        : <ConnectionStep bot={bot} flow={flow} agent={choice.agent} mint={mint} finish={finish}
+            back={async () => { if (await flow.change()) setStep("select"); }} />}
     </Dialog>
   );
+}
+
+function Selection({ bots, bot, choice, onChange, mint, local }: {
+  bots: BotItem[];
+  bot?: BotItem;
+  choice: Choice;
+  onChange: (choice: Choice) => void;
+  mint: () => void;
+  local: () => void;
+}) {
+  const catalog = useAgentCatalog();
+  const agents = catalog.data ?? [];
+  const selected = agents.find(item => item.id === choice.agent);
+  function selectBot(botId: string) {
+    if (botId === choice.botId) return;
+    onChange({ botId, agent: preferredAgent(bots.find(item => item.bot_id === botId)) });
+  }
+  return <div className="space-y-3">
+    <Field label="Bot" error={!bots.length ? "Create a bot before connecting a device." : undefined}>
+      <DropdownSelect ariaLabel="Bot" controlWidth="fill" label={bot ? botLabel(bot) : "Select bot"}
+        value={choice.botId} options={bots.map(b => ({ value: b.bot_id, label: botLabel(b) }))}
+        onSelect={selectBot} />
+    </Field>
+    <AgentField catalog={catalog} selected={selected} onChange={agent => onChange({ ...choice, agent })} />
+    <div className="flex flex-wrap justify-end items-center gap-2">
+      {isTauri() && <Button action="installHere" variant="secondary" onClick={local} />}
+      <Button action="continue" onClick={mint} disabled={!bot || !selected} />
+    </div>
+  </div>;
+}
+
+function AgentField({ catalog, selected, onChange }: {
+  catalog: ReturnType<typeof useAgentCatalog>;
+  selected?: AcpAgentInfo;
+  onChange: (agent: string) => void;
+}) {
+  const agents = catalog.data ?? [];
+  if (catalog.isLoading) return <p role="status">Loading agents…</p>;
+  const unavailable = !agents.length;
+  const error = catalog.error ? messageOf(catalog.error) : "No agents are available.";
+  return <Field label="Agent" hint="Choose the agent that will run on the other computer."
+    error={unavailable && error}>
+    <DropdownSelect ariaLabel="Agent" controlWidth="fill"
+      label={selected ? selected.name : "Select agent"}
+      value={selected?.id ?? ""} options={agents.map(item => ({ value: item.id, label: item.name }))}
+      onSelect={onChange} />
+    {unavailable && <Button action="retry" onClick={() => void catalog.refetch()} loading={catalog.isFetching} />}
+  </Field>;
 }
 
 const messages = {
@@ -130,43 +126,62 @@ const messages = {
   missing: "This device is no longer listed. Checking again…",
 };
 
-function ConnectionStep({ bot, flow, mint, finish, back, initialGuidance, apiKeyVar }: {
+function pendingCode({ bot, flow, agent }: ConnectionProps) {
+  const { pairing } = flow;
+  if (flow.phase !== "pending" || !pairing || flow.busy) return null;
+  if (pairing.bot_id !== bot?.bot_id || pairing.agent_type !== agent) return null;
+  return pairing;
+}
+
+function connectionStatus(flow: Flow, seconds: number) {
+  if (flow.busy) return "Updating pairing code…";
+  if (flow.checkFailed) return "Couldn’t check this device. Retrying automatically…";
+  if (flow.phase === "pending" && !seconds) return "Code expired. Request a new code to continue.";
+  return flow.phase ? messages[flow.phase] : "No active code.";
+}
+
+interface ConnectionProps {
   bot?: BotItem;
-  flow: ReturnType<typeof useHostPairing>;
+  flow: Flow;
+  agent: string;
   mint: () => void;
   finish: () => void;
   back: () => void;
-  initialGuidance: PairingGuidance | null;
-  apiKeyVar?: string | null;
-}) {
-  const { pairing, phase, busy, error, checkFailed } = flow;
-  const secondsLeft = useSecondsLeft(phase === "pending" ? pairing?.expires_at : undefined);
-  const expired = phase === "pending" && secondsLeft <= 0;
-  const canIssue = !phase || phase === "missing" || phase === "revoked" || phase === "pending";
+}
+
+export function ConnectionStep(props: ConnectionProps) {
+  const { bot, flow, agent, back } = props;
+  const { busy, error } = flow;
+  const pairing = pendingCode(props);
+  const seconds = useSecondsLeft(pairing?.expires_at);
+  const pending = seconds > 0;
   return <div className="space-y-3">
     <p className="text-regular font-medium">{bot ? botLabel(bot) : "Bot unavailable"}</p>
     {error && <p role="alert" className="text-compact text-danger-400">{error}</p>}
-    <p role="status" className="text-regular text-content-secondary">
-      {busy ? "Updating pairing code…" : checkFailed ? "Couldn’t check this device. Retrying automatically…"
-        : expired ? "Code expired. Request a new code to continue." : phase ? messages[phase] : "No active code."}
-    </p>
-    {phase === "pending" && pairing && !expired && !busy && bot && (
-      <PairingInstructions key={pairing.host_id} pairing={pairing} secondsLeft={secondsLeft}
-        initialGuidance={initialGuidance} apiKeyVar={apiKeyVar} />
-    )}
+    <p role="status" className="text-regular text-content-secondary">{connectionStatus(flow, seconds)}</p>
+    {pending && !flow.checkFailed && pairing &&
+      <PairingInstructions key={pairing.host_id} pairing={pairing} secondsLeft={seconds} agent={agent} />}
     <div className="flex flex-wrap gap-2 justify-end">
       <Button action="back" variant="ghost" onClick={back} disabled={busy}
-        title={phase === "pending" ? "Go back and cancel this code" : "Back"} />
-      {phase === "pending" && !expired && (
-        <Button action="revoke" variant="secondary" onClick={() => void flow.change()} disabled={busy} />
-      )}
-      {canIssue && <Button action={pairing ? "replace" : "create"} onClick={mint} loading={busy} disabled={!bot}
-        variant={phase === "pending" && !expired ? "secondary" : "primary"}
-        aria-label={pairing ? "Replace pairing code" : "Create pairing code"}>New code</Button>}
-      {phase === "online" && !checkFailed && bot && <OpenChat bot={bot} finish={finish} />}
-      {!canIssue && <Button action="done" variant="secondary" onClick={finish} />}
+        title={pending ? "Go back and cancel this code" : "Back"} />
+      <ConnectionActions {...props} pending={pending} />
     </div>
   </div>;
+}
+
+function ConnectionActions({ flow, pending, bot, mint, finish }: ConnectionProps & { pending: boolean }) {
+  if ([null, "pending", "missing", "revoked"].includes(flow.phase)) {
+    return <>
+      {pending && <Button action="revoke" variant="secondary" onClick={() => void flow.change()} disabled={flow.busy} />}
+      <Button action={flow.pairing ? "replace" : "create"} onClick={mint} loading={flow.busy} disabled={!bot}
+        variant={pending ? "secondary" : "primary"}
+        aria-label={flow.pairing ? "Replace pairing code" : "Create pairing code"}>New code</Button>
+    </>;
+  }
+  return <>
+    {flow.phase === "online" && !flow.checkFailed && bot && <OpenChat bot={bot} finish={finish} />}
+    <Button action="done" variant="secondary" onClick={finish} />
+  </>;
 }
 
 function OpenChat({ bot, finish }: { bot: BotItem; finish: () => void }) {
