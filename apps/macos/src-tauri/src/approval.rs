@@ -49,12 +49,17 @@ pub struct PermissionContext {
 /// Run `/usr/bin/git -C <dir> <args…>` read-only and return trimmed stdout on
 /// success. Absolute git path (not PATH-resolved) so it can't be shadowed.
 fn git_in(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("/usr/bin/git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .ok()?;
+    #[cfg(target_os = "macos")]
+    let git_bin = "/usr/bin/git";
+    #[cfg(not(target_os = "macos"))]
+    let git_bin = "git";
+    let mut cmd = Command::new(git_bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd.arg("-C").arg(dir).args(args).output().ok()?;
     if !out.status.success() {
         return None;
     }

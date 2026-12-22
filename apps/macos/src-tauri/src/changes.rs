@@ -123,8 +123,13 @@ fn resolve_in_workdir(name: &str, relpath: &str) -> Result<(PathBuf, PathBuf), S
 
 /// `git -C <workdir> <args…>` collecting output (git is on the default PATH).
 fn git(workdir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    std::process::Command::new("git")
-        .arg("-C")
+    let mut cmd = std::process::Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.arg("-C")
         .arg(workdir)
         .args(args)
         .output()
@@ -353,12 +358,11 @@ pub fn connector_file_diff(name: String, path: String) -> Result<String, String>
     }
     // Untracked file: show its full content as additions (git diff --no-index
     // exits non-zero when there ARE differences, so read stdout regardless).
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(&workdir)
-        .args(["diff", "--no-index", "--", "/dev/null", &path])
-        .output()
-        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let null_dev = "NUL";
+    #[cfg(not(windows))]
+    let null_dev = "/dev/null";
+    let out = git(&workdir, &["diff", "--no-index", "--", null_dev, &path])?;
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -426,17 +430,23 @@ pub fn connector_open_pr(name: String) -> Result<(), String> {
         .filter(|b| !b.is_empty() && b != "HEAD")
         .ok_or("cannot open a PR from a detached HEAD")?;
     let compare = format!("{base}/compare/{branch}?expand=1");
-    std::process::Command::new("open")
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(&compare).status();
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &compare])
+        .status();
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let status = std::process::Command::new("xdg-open")
         .arg(&compare)
-        .status()
-        .map_err(|e| e.to_string())
-        .and_then(|s| {
-            if s.success() {
-                Ok(())
-            } else {
-                Err("could not open the compare URL".into())
-            }
-        })
+        .status();
+    status.map_err(|e| e.to_string()).and_then(|s| {
+        if s.success() {
+            Ok(())
+        } else {
+            Err("could not open the compare URL".into())
+        }
+    })
 }
 
 #[cfg(test)]

@@ -14,6 +14,7 @@ Cheers is a Slack-style collaboration hub for humans and AI agents. It combines 
 | --- | --- |
 | 🌐 **Use it in your browser** | **[www.tocheers.com/login](https://www.tocheers.com/login)** — public sign-up is open (email verification). Create an account, open a channel, `@`-mention an agent. On a phone, add it to your home screen as a **PWA** for Web Push notifications. |
 | 🖥️ **Download for macOS** | **[Latest `.dmg` →](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-macOS-AppleSilicon.dmg)** — signed with a Developer ID certificate and notarized by Apple (Apple Silicon). Also the GUI home for your local ACP connectors. |
+| 🪟 **Download for Windows** | **[Latest `.exe` →](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-Windows-x64-setup.exe)** · **[`.msi`](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-Windows-x64.msi)** — Windows 10/11 (x64), unsigned preview (SmartScreen may prompt on first launch). |
 | 📱 **iOS / Android** | Native SwiftUI and Kotlin&nbsp;+&nbsp;Compose clients. Not in the app stores yet — build from [`apps/ios`](apps/ios/README.md) or [`apps/android`](apps/android/README.md). |
 | 🏠 **Self-host it** | [Docker Compose](docs/help/docker-compose-deploy.md) or [Helm on Kubernetes](deploy/helm/cheers/README.md) — see [Quick Start](#quick-start). |
 

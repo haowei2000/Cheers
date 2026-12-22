@@ -338,6 +338,7 @@ pub struct ConnectorHealth {
 /// Parse `ps -o pid=,rss=,%cpu=,stat=` output: sum RSS (KiB→bytes) and %CPU,
 /// count rows, capture the leader's state (row whose pid == `pid`). Pure over
 /// the text so it's unit-testable without a live process.
+#[cfg(any(not(windows), test))]
 fn parse_ps_group(text: &str, pid: u32) -> Option<(f32, u64, u32, Option<String>)> {
     let mut cpu = 0.0f32;
     let mut mem: u64 = 0;
@@ -367,17 +368,25 @@ fn parse_ps_group(text: &str, pid: u32) -> Option<(f32, u64, u32, Option<String>
 /// macOS `ps`: `%cpu` is a decaying-average snapshot (non-zero without a second
 /// sample); `rss` is KiB. `=`-suffixed fields drop the header row.
 fn sample_group(pid: u32, pgid: Option<u32>) -> Option<(f32, u64, u32, Option<String>)> {
-    let mut cmd = std::process::Command::new("ps");
-    cmd.arg("-o").arg("pid=,rss=,%cpu=,stat=");
-    match pgid {
-        Some(g) => cmd.arg("-g").arg(g.to_string()),
-        None => cmd.arg("-p").arg(pid.to_string()),
-    };
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
+    #[cfg(windows)]
+    {
+        let _ = (pid, pgid);
         return None;
     }
-    parse_ps_group(&String::from_utf8_lossy(&out.stdout), pid)
+    #[cfg(not(windows))]
+    {
+        let mut cmd = std::process::Command::new("ps");
+        cmd.arg("-o").arg("pid=,rss=,%cpu=,stat=");
+        match pgid {
+            Some(g) => cmd.arg("-g").arg(g.to_string()),
+            None => cmd.arg("-p").arg(pid.to_string()),
+        };
+        let out = cmd.output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        parse_ps_group(&String::from_utf8_lossy(&out.stdout), pid)
+    }
 }
 
 fn classify_health(cpu_pct: f32, mem_bytes: u64, leader_state: Option<&str>) -> String {
@@ -462,29 +471,49 @@ pub async fn connector_start(
 /// homebrew/npm/cargo bins that a GUI-launched app never sees. Falls back to
 /// common locations if the shell can't be probed.
 fn login_path_dirs() -> Vec<PathBuf> {
-    // `command -v` printing $PATH via a login+interactive shell loads the
-    // user's real PATH (.zprofile/.zshrc). No user input is interpolated.
-    let out = login_shell("printf %s \"$PATH\"").ok();
-    let mut path_dirs: Vec<PathBuf> = out
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .map(|p| {
-            p.split(':')
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .collect()
-        })
-        .unwrap_or_default();
-    // Belt-and-suspenders: common install roots even if the probe missed them.
-    if let Some(home) = dirs::home_dir() {
-        for extra in [".local/bin", ".cargo/bin", ".bun/bin", ".npm-global/bin"] {
-            path_dirs.push(home.join(extra));
+    #[cfg(windows)]
+    {
+        let mut path_dirs: Vec<PathBuf> = env::var_os("PATH")
+            .map(|p| env::split_paths(&p).collect())
+            .unwrap_or_default();
+        if let Some(home) = dirs::home_dir() {
+            for extra in [
+                ".local\\bin",
+                ".cargo\\bin",
+                ".bun\\bin",
+                "AppData\\Roaming\\npm",
+            ] {
+                path_dirs.push(home.join(extra));
+            }
         }
+        return path_dirs;
     }
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-        path_dirs.push(PathBuf::from(extra));
+    #[cfg(not(windows))]
+    {
+        // `command -v` printing $PATH via a login+interactive shell loads the
+        // user's real PATH (.zprofile/.zshrc). No user input is interpolated.
+        let out = login_shell("printf %s \"$PATH\"").ok();
+        let mut path_dirs: Vec<PathBuf> = out
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .map(|p| {
+                p.split(':')
+                    .filter(|s| !s.is_empty())
+                    .map(PathBuf::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Belt-and-suspenders: common install roots even if the probe missed them.
+        if let Some(home) = dirs::home_dir() {
+            for extra in [".local/bin", ".cargo/bin", ".bun/bin", ".npm-global/bin"] {
+                path_dirs.push(home.join(extra));
+            }
+        }
+        for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
+            path_dirs.push(PathBuf::from(extra));
+        }
+        path_dirs
     }
-    path_dirs
 }
 
 /// Known first-class agents that are NOT (only) npx in the registry.
@@ -688,13 +717,31 @@ async fn run_login_shell_install(install_cmd: String) -> Result<String, String> 
     .map_err(|e| e.to_string())?
 }
 
+fn hide_console(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// Run `script` in the user's login+interactive shell (`$SHELL -lic`), which
 /// loads their real PATH (.zprofile/.zshrc).
 fn login_shell(script: &str) -> std::io::Result<std::process::Output> {
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    std::process::Command::new(&shell)
-        .args(["-lic", script])
-        .output()
+    #[cfg(windows)]
+    {
+        let mut cmd = std::process::Command::new("powershell");
+        cmd.args(["-NoProfile", "-Command", script]);
+        hide_console(&mut cmd).output()
+    }
+    #[cfg(not(windows))]
+    {
+        let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        std::process::Command::new(&shell)
+            .args(["-lic", script])
+            .output()
+    }
 }
 
 /// `<what> failed — <last stderr line>` for a failed login-shell step.
@@ -710,8 +757,12 @@ fn shell_failure(what: &str, out: &std::process::Output) -> String {
 fn install_uvx_agent(package: &str) -> Result<String, String> {
     if resolve_on_login_path("uvx").is_none() {
         // Official installer: https://docs.astral.sh/uv/getting-started/installation/
-        let out = login_shell("curl -LsSf https://astral.sh/uv/install.sh | sh")
-            .map_err(|e| format!("uv install failed to start: {e}"))?;
+        #[cfg(windows)]
+        let uv_install = "irm https://astral.sh/uv/install.ps1 | iex";
+        #[cfg(not(windows))]
+        let uv_install = "curl -LsSf https://astral.sh/uv/install.sh | sh";
+        let out =
+            login_shell(uv_install).map_err(|e| format!("uv install failed to start: {e}"))?;
         if !out.status.success() {
             return Err(shell_failure("uv install", &out));
         }
@@ -744,7 +795,11 @@ fn resolve_cheers_agent_bin(agent_id: &str, cmd: &str) -> Option<PathBuf> {
     }
     let candidate = cheers_agents_dir().ok()?.join(&safe).join(rel);
     if candidate.is_file() {
-        candidate.canonicalize().ok().or(Some(candidate))
+        let resolved = candidate.canonicalize().ok().unwrap_or(candidate);
+        #[cfg(target_os = "windows")]
+        return Some(strip_verbatim_prefix(&resolved));
+        #[cfg(not(target_os = "windows"))]
+        return Some(resolved);
     } else {
         None
     }
@@ -768,9 +823,11 @@ fn is_safe_https_archive_url(url: &str) -> bool {
         || host == "objects.githubusercontent.com"
         || host.ends_with(".githubusercontent.com")
         || host.ends_with(".github.com")
+        || (host == "storage.googleapis.com" && u.path().starts_with("/antigravity-public/"))
 }
 
-/// Download + extract a registry binary agent into `~/.cheers/agents/<id>/`.
+/// Download + extract (or place a raw `.exe`) registry binary agent into
+/// `~/.cheers/agents/<id>/`.
 fn install_binary_agent(launch: &crate::acp_registry::BinaryLaunch) -> Result<String, String> {
     let target = crate::acp_registry::binary_target_for_host(launch).ok_or_else(|| {
         format!(
@@ -787,41 +844,86 @@ fn install_binary_agent(launch: &crate::acp_registry::BinaryLaunch) -> Result<St
     }
     fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
 
-    let archive_name = if target.archive.contains(".zip") {
-        "agent.zip"
+    let url_path = url::Url::parse(target.archive.trim())
+        .map(|u| u.path().to_ascii_lowercase())
+        .unwrap_or_else(|_| target.archive.to_ascii_lowercase());
+    let is_raw_exe = url_path.ends_with(".exe");
+    let is_zip = url_path.ends_with(".zip");
+
+    let download_target = if is_raw_exe {
+        let cmd_name = Path::new(&target.cmd)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("agent.exe");
+        #[cfg(target_os = "windows")]
+        let cmd_name = sanitize_windows_filename(cmd_name);
+        dest.join(cmd_name)
+    } else if is_zip {
+        dest.join("agent.zip")
     } else {
-        "agent.tar.gz"
+        dest.join("agent.tar.gz")
     };
-    let archive_path = dest.join(archive_name);
-    // Quote URL for the shell; host already allowlisted.
-    let download = format!(
-        "curl -fsSL --retry 3 -o '{}' '{}'",
-        archive_path.display(),
-        target.archive.replace('\'', "'\\''")
-    );
-    let out = login_shell(&download).map_err(|e| format!("download failed to start: {e}"))?;
+
+    // Invoke curl.exe on Windows (PowerShell aliases `curl` to Invoke-WebRequest).
+    #[cfg(target_os = "windows")]
+    let curl_bin = "curl.exe";
+    #[cfg(not(target_os = "windows"))]
+    let curl_bin = "curl";
+    let mut curl_cmd = std::process::Command::new(curl_bin);
+    curl_cmd
+        .args(["-fsSL", "--retry", "3", "-o"])
+        .arg(&download_target)
+        .arg(target.archive.trim());
+    let out = hide_console(&mut curl_cmd)
+        .output()
+        .map_err(|e| format!("download failed to start: {e}"))?;
     if !out.status.success() {
         return Err(shell_failure("download", &out));
     }
 
-    let extract = if archive_name.ends_with(".zip") {
-        format!(
-            "ditto -x -k '{}' '{}'",
-            archive_path.display(),
-            dest.display()
-        )
-    } else {
-        format!(
-            "tar -xzf '{}' -C '{}'",
-            archive_path.display(),
-            dest.display()
-        )
-    };
-    let out = login_shell(&extract).map_err(|e| format!("extract failed to start: {e}"))?;
-    if !out.status.success() {
-        return Err(shell_failure("extract", &out));
+    if !is_raw_exe {
+        let out = if is_zip {
+            #[cfg(target_os = "macos")]
+            {
+                std::process::Command::new("ditto")
+                    .args(["-x", "-k"])
+                    .arg(&download_target)
+                    .arg(&dest)
+                    .output()
+            }
+            #[cfg(target_os = "windows")]
+            {
+                let src = download_target.to_string_lossy().replace('\'', "''");
+                let dst = dest.to_string_lossy().replace('\'', "''");
+                let mut cmd = std::process::Command::new("powershell");
+                cmd.args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!("Expand-Archive -LiteralPath '{src}' -DestinationPath '{dst}' -Force"),
+                ]);
+                hide_console(&mut cmd).output()
+            }
+            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+            {
+                std::process::Command::new("unzip")
+                    .arg("-o")
+                    .arg(&download_target)
+                    .arg("-d")
+                    .arg(&dest)
+                    .output()
+            }
+        } else {
+            let mut cmd = std::process::Command::new("tar");
+            cmd.arg("-xzf").arg(&download_target).arg("-C").arg(&dest);
+            hide_console(&mut cmd).output()
+        }
+        .map_err(|e| format!("extract failed to start: {e}"))?;
+        if !out.status.success() {
+            return Err(shell_failure("extract", &out));
+        }
+        let _ = fs::remove_file(&download_target);
     }
-    let _ = fs::remove_file(&archive_path);
 
     let bin = resolve_cheers_agent_bin(&launch.id, &target.cmd).ok_or_else(|| {
         format!(
@@ -830,12 +932,17 @@ fn install_binary_agent(launch: &crate::acp_registry::BinaryLaunch) -> Result<St
             dest.display()
         )
     })?;
-    let _ = std::process::Command::new("chmod")
-        .args(["+x", &bin.to_string_lossy()])
-        .status();
-    let _ = std::process::Command::new("xattr")
-        .args(["-cr", &dest.to_string_lossy()])
-        .status();
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("chmod")
+            .args(["+x", &bin.to_string_lossy()])
+            .status();
+        let _ = std::process::Command::new("xattr")
+            .args(["-cr", &dest.to_string_lossy()])
+            .status();
+    }
+    #[cfg(not(unix))]
+    let _ = bin;
     Ok("installed".to_string())
 }
 
@@ -990,15 +1097,44 @@ pub async fn check_agent_updates() -> Result<Vec<AgentUpdate>, String> {
 /// so changes.rs can locate `gh` for the open-PR flow (a GUI-launched app has a
 /// minimal PATH that doesn't include homebrew/npm bins).
 pub(crate) fn resolve_on_login_path(cmd: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let has_win_ext = {
+        let lower = cmd.to_ascii_lowercase();
+        lower.ends_with(".exe")
+            || lower.ends_with(".cmd")
+            || lower.ends_with(".bat")
+            || lower.ends_with(".com")
+    };
+    #[cfg(windows)]
+    let exts: &[&str] = if has_win_ext {
+        &[""]
+    } else {
+        // Never pick npm's extensionless POSIX `sh` wrapper on Windows.
+        &[".exe", ".cmd", ".bat"]
+    };
+    #[cfg(not(windows))]
+    let exts: &[&str] = &[""];
     for dir in login_path_dirs() {
-        let candidate = dir.join(cmd);
-        if candidate.is_file() {
-            // Executable bit check (best-effort).
-            let exec = fs::metadata(&candidate)
-                .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0)
-                .unwrap_or(true);
-            if exec {
-                return candidate.canonicalize().ok().or(Some(candidate));
+        for ext in exts {
+            let candidate = if ext.is_empty() {
+                dir.join(cmd)
+            } else {
+                dir.join(format!("{cmd}{ext}"))
+            };
+            if candidate.is_file() {
+                #[cfg(unix)]
+                let exec = fs::metadata(&candidate)
+                    .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0)
+                    .unwrap_or(true);
+                #[cfg(not(unix))]
+                let exec = true;
+                if exec {
+                    let resolved = candidate.canonicalize().ok().unwrap_or(candidate);
+                    #[cfg(target_os = "windows")]
+                    return Some(strip_verbatim_prefix(&resolved));
+                    #[cfg(not(target_os = "windows"))]
+                    return Some(resolved);
+                }
             }
         }
     }
@@ -1965,6 +2101,9 @@ pub fn open_remote_file(
         .map(|s| s.trim())
         .filter(|s| !s.is_empty() && *s != "." && *s != "..")
         .unwrap_or("download");
+    #[cfg(target_os = "windows")]
+    let base = sanitize_windows_filename(base);
+    #[cfg(not(target_os = "windows"))]
     let base: String = base.chars().take(200).collect();
 
     let dir = dirs::cache_dir()
@@ -1976,6 +2115,7 @@ pub fn open_remote_file(
     // The bytes are gateway-supplied and the file may be revealed in Finder,
     // so mark it quarantined: Gatekeeper then guards double-click execution of
     // an `evil.command`/`.app`/etc. (editors, which just read it, are unaffected).
+    #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("xattr")
         .args(["-w", "com.apple.quarantine", "0181;00000000;Cheers;"])
         .arg(&target)
@@ -2005,6 +2145,7 @@ const KNOWN_EDITORS: &[(&str, &str, &str)] = &[
 ];
 
 /// Is an app with this bundle id installed? Spotlight knows without launching it.
+#[cfg(target_os = "macos")]
 fn bundle_installed(bundle_id: &str) -> bool {
     std::process::Command::new("mdfind")
         .arg(format!("kMDItemCFBundleIdentifier == '{bundle_id}'"))
@@ -2013,6 +2154,101 @@ fn bundle_installed(bundle_id: &str) -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(any(target_os = "windows", test))]
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
+    let raw = path.to_string_lossy();
+    if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        PathBuf::from(rest)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn sanitize_windows_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if (c as u32) < 0x20 => '_',
+            c => c,
+        })
+        .take(200)
+        .collect();
+    let trimmed = cleaned.trim_end_matches(|c| c == '.' || c == ' ');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return "download".into();
+    }
+    let stem = trimmed.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let reserved = matches!(
+        stem.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if reserved {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn resolve_windows_editor(key: &str) -> Option<PathBuf> {
+    let (cmd, fallbacks): (&str, &[&str]) = match key {
+        "vscode" => (
+            "code",
+            &[
+                r"LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe",
+                r"ProgramFiles\Microsoft VS Code\Code.exe",
+            ],
+        ),
+        "cursor" => ("cursor", &[r"LOCALAPPDATA\Programs\cursor\Cursor.exe"]),
+        "zed" => ("zed", &[r"LOCALAPPDATA\Programs\Zed\Zed.exe"]),
+        "webstorm" => ("webstorm64", &[]),
+        "pycharm" => ("pycharm64", &[]),
+        "rustrover" => ("rustrover64", &[]),
+        "sublime" => ("subl", &[r"ProgramFiles\Sublime Text\subl.exe"]),
+        _ => return None,
+    };
+    if let Some(found) = resolve_on_login_path(cmd) {
+        return Some(strip_verbatim_prefix(&found));
+    }
+    for rel in fallbacks {
+        if let Some((var, rest)) = rel.split_once('\\') {
+            if let Some(base) = env::var_os(var) {
+                let candidate = PathBuf::from(base).join(rest);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
 fn editor_bundle(key: &str) -> Option<&'static str> {
     KNOWN_EDITORS
         .iter()
@@ -2020,16 +2256,30 @@ fn editor_bundle(key: &str) -> Option<&'static str> {
         .map(|(_, _, id)| *id)
 }
 
-/// The openers available on this machine: always Finder, plus every installed
+/// The openers available on this machine: always Finder/Explorer, plus every installed
 /// editor from KNOWN_EDITORS. The desktop UI renders one button per opener.
 #[tauri::command]
 pub fn available_openers() -> Vec<Opener> {
     let mut out = vec![Opener {
         key: "finder".into(),
-        label: "Finder".into(),
+        label: if cfg!(target_os = "windows") {
+            "Explorer".into()
+        } else {
+            "Finder".into()
+        },
     }];
+    #[cfg(target_os = "macos")]
     for (key, label, bundle_id) in KNOWN_EDITORS {
         if bundle_installed(bundle_id) {
+            out.push(Opener {
+                key: (*key).into(),
+                label: (*label).into(),
+            });
+        }
+    }
+    #[cfg(target_os = "windows")]
+    for (key, label, _) in KNOWN_EDITORS {
+        if resolve_windows_editor(key).is_some() {
             out.push(Opener {
                 key: (*key).into(),
                 label: (*label).into(),
@@ -2069,21 +2319,46 @@ pub fn open_path(name: String, path: String, opener: String) -> Result<(), Strin
 /// path is a trailing OsString arg, never a shell string, so it can't inject
 /// flags. Finder reveals (`-R`); editors open the folder/file by bundle id.
 fn run_opener(opener: &str, canon: &Path) -> Result<(), String> {
-    let mut cmd = std::process::Command::new("open");
-    if opener == "finder" {
-        cmd.arg("-R").arg(canon);
-    } else if let Some(bundle_id) = editor_bundle(opener) {
-        cmd.arg("-b").arg(bundle_id).arg(canon);
-    } else {
-        return Err(format!("unknown opener: {opener}"));
-    }
-    cmd.status().map_err(|e| e.to_string()).and_then(|s| {
-        if s.success() {
-            Ok(())
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = std::process::Command::new("open");
+        if opener == "finder" {
+            cmd.arg("-R").arg(canon);
+        } else if let Some(bundle_id) = editor_bundle(opener) {
+            cmd.arg("-b").arg(bundle_id).arg(canon);
         } else {
-            Err(format!("{opener} could not open the path"))
+            return Err(format!("unknown opener: {opener}"));
         }
-    })
+        return cmd.status().map_err(|e| e.to_string()).and_then(|s| {
+            if s.success() {
+                Ok(())
+            } else {
+                Err(format!("{opener} could not open the path"))
+            }
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let display_path = strip_verbatim_prefix(canon);
+        let mut cmd = if opener == "finder" {
+            let mut c = std::process::Command::new("explorer");
+            c.arg(format!("/select,{}", display_path.display()));
+            c
+        } else if let Some(bin) = resolve_windows_editor(opener) {
+            let mut c = std::process::Command::new(bin);
+            c.arg(&display_path);
+            c
+        } else {
+            return Err(format!("unknown opener or not installed: {opener}"));
+        };
+        cmd.spawn().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (opener, canon);
+        Err("opener is not supported on this platform".into())
+    }
 }
 
 #[tauri::command]
@@ -2498,5 +2773,43 @@ mod tests {
             .strip_prefix("cheers-daemon.")
             .and_then(|n| n.strip_suffix(".toml"))
             .is_none());
+    }
+
+    #[test]
+    fn strip_verbatim_prefix_handles_drive_and_unc() {
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\C:\Users\demo\file.txt")),
+            PathBuf::from(r"C:\Users\demo\file.txt")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"\\?\UNC\server\share\file.txt")),
+            PathBuf::from(r"\\server\share\file.txt")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(Path::new(r"C:\Users\demo\file.txt")),
+            PathBuf::from(r"C:\Users\demo\file.txt")
+        );
+    }
+
+    #[test]
+    fn sanitize_windows_filename_handles_forbidden_and_reserved() {
+        assert_eq!(sanitize_windows_filename("a:b*c?.txt"), "a_b_c_.txt");
+        assert_eq!(sanitize_windows_filename("CON.txt"), "_CON.txt");
+        assert_eq!(sanitize_windows_filename("nul"), "_nul");
+        assert_eq!(sanitize_windows_filename("trailing. ."), "trailing");
+        assert_eq!(sanitize_windows_filename("..."), "download");
+    }
+
+    #[test]
+    fn archive_url_allowlist_scopes_googleapis_to_antigravity_public() {
+        assert!(is_safe_https_archive_url(
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/windows-x64/cli_windows_x64.exe"
+        ));
+        assert!(!is_safe_https_archive_url(
+            "https://storage.googleapis.com/other-bucket/evil.exe"
+        ));
+        assert!(!is_safe_https_archive_url(
+            "http://storage.googleapis.com/antigravity-public/evil.exe"
+        ));
     }
 }

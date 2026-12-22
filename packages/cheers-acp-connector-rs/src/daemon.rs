@@ -249,7 +249,10 @@ pub async fn stop_daemon(
         return daemon_status(&name, home_dir).await;
     }
 
+    #[cfg(unix)]
     signal_daemon_process(&metadata, libc::SIGTERM);
+    #[cfg(not(unix))]
+    signal_daemon_process(&metadata, 15);
     let deadline = Instant::now() + timeout.unwrap_or_else(|| Duration::from_secs(10));
     while Instant::now() < deadline {
         if !daemon_process_is_running(&metadata) {
@@ -259,7 +262,10 @@ pub async fn stop_daemon(
         sleep(Duration::from_millis(250)).await;
     }
 
+    #[cfg(unix)]
     signal_daemon_process(&metadata, libc::SIGKILL);
+    #[cfg(not(unix))]
+    signal_daemon_process(&metadata, 9);
     sleep(Duration::from_millis(500)).await;
     remove_metadata(&paths).await?;
     daemon_status(&name, home_dir).await
@@ -399,7 +405,29 @@ fn pid_is_running(pid: u32) -> bool {
         err.raw_os_error() == Some(libc::EPERM)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .creation_flags(0x0800_0000)
+            .output();
+        match out {
+            Ok(o) if o.status.success() => {
+                let text = String::from_utf8_lossy(&o.stdout);
+                text.lines().any(|line| {
+                    // CSV format: "Image Name","PID","Session Name","Session#","Mem Usage"
+                    line.split("\",\"")
+                        .nth(1)
+                        .and_then(|s| s.trim_matches('"').parse::<u32>().ok())
+                        == Some(pid)
+                })
+            }
+            _ => false,
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
     {
         false
     }
@@ -413,7 +441,17 @@ fn signal_process(pid: u32, signal: i32) {
     unsafe {
         libc::kill(pid as i32, signal);
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("taskkill");
+        cmd.args(["/PID", &pid.to_string(), "/T"]);
+        if signal == 9 {
+            cmd.arg("/F");
+        }
+        let _ = cmd.creation_flags(0x0800_0000).output();
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = (pid, signal);
 }
 
@@ -425,7 +463,11 @@ fn signal_process_group(pid: u32, signal: i32) {
     unsafe {
         libc::kill(-(pid as i32), signal);
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        signal_process(pid, signal);
+    }
+    #[cfg(not(any(unix, windows)))]
     let _ = (pid, signal);
 }
 

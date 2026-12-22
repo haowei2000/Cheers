@@ -65,9 +65,11 @@ fn main() {
     }
     tauri::Builder::default()
         // Must be first: a second launch surfaces the existing window instead
-        // of racing plugin state.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        // of racing plugin state. On Windows/Linux, warm `cheers://` deep links
+        // also arrive here in `args`.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             surface_main_window(app);
+            deeplink::handle_args(app, &args);
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -155,8 +157,12 @@ fn main() {
             // owns the menu so tray_update_liveness can swap it in place.
             tray::build_tray(app.handle())?;
 
-            // ⌥⌘C: toggle the main window from anywhere.
-            let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyC);
+            // ⌥⌘C on macOS, Ctrl+Alt+C elsewhere: toggle the main window from anywhere.
+            #[cfg(target_os = "macos")]
+            let nav_mods = Modifiers::ALT | Modifiers::SUPER;
+            #[cfg(not(target_os = "macos"))]
+            let nav_mods = Modifiers::ALT | Modifiers::CONTROL;
+            let shortcut = Shortcut::new(Some(nav_mods), Code::KeyC);
             let handle = app.handle().clone();
             app.global_shortcut()
                 .on_shortcut(shortcut, move |_app, _sc, event| {
@@ -165,8 +171,8 @@ fn main() {
                     }
                 })?;
 
-            // ⌥⌘K: summon the quick panel from anywhere.
-            let qp = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyK);
+            // ⌥⌘K on macOS, Ctrl+Alt+K elsewhere: summon the quick panel from anywhere.
+            let qp = Shortcut::new(Some(nav_mods), Code::KeyK);
             let qp_handle = app.handle().clone();
             app.global_shortcut()
                 .on_shortcut(qp, move |_app, _sc, event| {
@@ -198,21 +204,22 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Cheers desktop")
-        .run(|app, event| {
+        .run(|_app, _event| {
             // macOS delivers Finder "Open With → Cheers" (and `open -a Cheers file`)
             // here; read each file in Rust and hand the bytes to the webview, which
             // uploads them to the CURRENT channel via the same gateway path the
             // composer uses.
-            if let tauri::RunEvent::Opened { urls } = event {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            if let tauri::RunEvent::Opened { urls } = _event {
                 use tauri::{Emitter, Manager};
-                let pending = app.state::<quicksend::PendingQuickAttach>();
+                let pending = _app.state::<quicksend::PendingQuickAttach>();
                 for url in urls {
                     if let Ok(path) = url.to_file_path() {
                         if let Ok(captured) = quicksend::read_opened_file(&path) {
                             // Emit live only if a composer is listening; otherwise
                             // stash for its next mount so a cold-start open isn't lost.
                             if pending.is_listening() {
-                                let _ = app.emit("cheers://quick-attach", captured);
+                                let _ = _app.emit("cheers://quick-attach", captured);
                             } else {
                                 pending.stash(captured);
                             }

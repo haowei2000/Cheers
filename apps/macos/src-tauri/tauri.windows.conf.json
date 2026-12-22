@@ -1,7 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "com.cheers.windows",
   "bundle": {
-    "targets": ["nsis"],
-    "icon": ["icons/icon.png"]
+    "targets": ["nsis", "msi"],
+    "createUpdaterArtifacts": false,
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
   }
 }
