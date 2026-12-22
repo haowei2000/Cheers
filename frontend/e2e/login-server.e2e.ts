@@ -16,6 +16,11 @@ test("switch gateways before signing in without losing input on cancel", async (
   await username.fill("alice");
   await trigger.click();
   await expect(address).toHaveValue(previous);
+  // The dialog defers focus restoration to the next frame. Opening it must
+  // keep keyboard focus inside even after that frame has run.
+  const dialog = page.getByRole("dialog");
+  await dialog.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await expect(dialog.locator(":focus")).toHaveCount(1);
   await address.fill("offline.example");
   await address.press("Enter");
   await expect(page.getByRole("alert")).toContainText("503");
