@@ -10,9 +10,9 @@
 ///   unbind         → 取消转发任务，DEL Redis 在线标记
 ///
 /// 在线标记（跨实例的 liveness 真相）: 每条 WS 一个 key
-///   cheers:bot:{bot_id}:online:control / :online:data，SET 1 EX 30，
+///   cheers:bot:{bot_id}:online:control / :online:data，SET host_id EX 30，
 ///   由持有连接的实例每 10s 续期（3 次续期窗口容忍瞬时抖动）。
-///   is_online = 两个 key 同时存在（与单实例「control + data 均绑定」语义对齐）；
+///   is_online = 两个 key 同时指向同一 host（与单实例「control + data 均绑定」语义对齐）；
 ///   派发前只查 control key（task 走 control WS）。
 ///   续期循环退出时不主动 DEL（新连接 supersede 旧连接时，旧循环的迟到 DEL 会把
 ///   刚上线的 bot 误标下线）——显式下线路径（unbind/kick）才 DEL，其余靠 TTL 过期。
@@ -94,13 +94,21 @@ impl BotLocator for RedisBotLocator {
         receivers > 0
     }
 
+    async fn online_host(&self, bot_id: Uuid) -> Option<Uuid> {
+        let (control, data): (String, String) = redis::cmd("MGET")
+            .arg(control_online_key(bot_id))
+            .arg(data_online_key(bot_id))
+            .query_async(&mut self.publisher.clone())
+            .await
+            .ok()?;
+        if control != data {
+            return None;
+        }
+        Uuid::parse_str(&control).ok()
+    }
+
     async fn is_online(&self, bot_id: Uuid) -> bool {
-        // 与单实例语义一致：control + data 双 WS 均在线才算在线。
-        keys_exist(
-            &self.publisher,
-            &[control_online_key(bot_id), data_online_key(bot_id)],
-        )
-        .await
+        self.online_host(bot_id).await.is_some()
     }
 }
 
@@ -144,13 +152,14 @@ impl BotRegistry for Arc<RedisBotRegistry> {
     fn bind_control(
         &self,
         bot_id: Uuid,
+        host_id: Uuid,
         conn_id: Uuid,
         task_tx: mpsc::Sender<Value>,
     ) -> oneshot::Receiver<()> {
-        (**self).bind_control(bot_id, conn_id, task_tx)
+        (**self).bind_control(bot_id, host_id, conn_id, task_tx)
     }
-    fn bind_data(&self, bot_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>) {
-        (**self).bind_data(bot_id, conn_id, data_tx)
+    fn bind_data(&self, bot_id: Uuid, host_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>) {
+        (**self).bind_data(bot_id, host_id, conn_id, data_tx)
     }
     fn set_task_acceptance(&self, bot_id: Uuid, conn_id: Uuid, enabled: bool) -> bool {
         (**self).set_task_acceptance(bot_id, conn_id, enabled)
@@ -179,6 +188,7 @@ impl BotRegistry for RedisBotRegistry {
     fn bind_control(
         &self,
         bot_id: Uuid,
+        host_id: Uuid,
         conn_id: Uuid,
         task_tx: mpsc::Sender<Value>,
     ) -> oneshot::Receiver<()> {
@@ -189,6 +199,7 @@ impl BotRegistry for RedisBotRegistry {
         tokio::spawn(refresh_online_loop(
             self.publisher.clone(),
             control_online_key(bot_id),
+            host_id,
             online_cancel_rx,
         ));
 
@@ -230,7 +241,7 @@ impl BotRegistry for RedisBotRegistry {
         supersede_rx
     }
 
-    fn bind_data(&self, bot_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>) {
+    fn bind_data(&self, bot_id: Uuid, host_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>) {
         let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
         let (online_cancel_tx, online_cancel_rx) = oneshot::channel::<()>();
         let client = self.client.clone();
@@ -238,6 +249,7 @@ impl BotRegistry for RedisBotRegistry {
         tokio::spawn(refresh_online_loop(
             self.publisher.clone(),
             data_online_key(bot_id),
+            host_id,
             online_cancel_rx,
         ));
 
@@ -391,12 +403,13 @@ async fn do_forward(
 async fn refresh_online_loop(
     mut conn: redis::aio::ConnectionManager,
     key: String,
+    host_id: Uuid,
     mut cancel: oneshot::Receiver<()>,
 ) {
     loop {
         let set: redis::RedisResult<()> = redis::cmd("SET")
             .arg(&key)
-            .arg(1)
+            .arg(host_id.to_string())
             .arg("EX")
             .arg(ONLINE_TTL_SECS)
             .query_async(&mut conn)

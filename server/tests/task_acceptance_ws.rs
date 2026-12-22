@@ -2582,6 +2582,79 @@ async fn a_connector_token_missing_a_scope_gets_an_actionable_tool_error(db: PgP
 }
 
 #[sqlx::test]
+async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: PgPool) {
+    let f = Fixture::start(&db).await;
+    let _old = f.bridge(true).await;
+    let path = format!("/bots/{}/hosts", f.bot.id);
+    let url = format!("{}/api/v1{path}", f.base);
+    let create = || f.post(&path, json!({"agent_type":"codex"}));
+    let cancel = |id: Uuid| {
+        f.client
+            .delete(format!("{url}/{id}/pairing"))
+            .bearer_auth(&f.token)
+    };
+    let list = || async {
+        let response: Value = f
+            .client
+            .get(&url)
+            .bearer_auth(&f.token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        response["hosts"].as_array().unwrap().clone()
+    };
+    let abandoned = create().await;
+    let id = abandoned["host_id"].as_str().unwrap().parse().unwrap();
+    assert!(cancel(id).send().await.unwrap().status().is_success());
+    let rejected = f
+        .client
+        .post(format!("{}/api/v1/hosts/redeem", f.base))
+        .json(&json!({"pairing_code":abandoned["pairing_code"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rejected.status(), 400);
+
+    let pending = create().await;
+    let before = list().await;
+    assert_eq!(before.len(), 2);
+    assert!(before
+        .iter()
+        .any(|h| h["host_id"] == f.bot.host.to_string() && h["online"] == true));
+    assert!(before.iter().any(|h| h["host_id"] == pending["host_id"]
+        && h["status"] == "pending"
+        && h["online"] == false));
+
+    let redeemed = f
+        .post(
+            "/hosts/redeem",
+            json!({"pairing_code":pending["pairing_code"]}),
+        )
+        .await;
+    let new = Bot {
+        id: f.bot.id,
+        host: pending["host_id"].as_str().unwrap().parse().unwrap(),
+        credential: redeemed["credential"].as_str().unwrap().into(),
+    };
+    assert_eq!(cancel(new.host).send().await.unwrap().status(), 409);
+    let _control = f.socket(&new, "control").await;
+    assert!(list().await.iter().all(|h| h["online"] == false));
+    let _data = f.socket(&new, "data").await;
+    let after = list().await;
+    assert!(after
+        .iter()
+        .any(|h| h["host_id"] == pending["host_id"] && h["online"] == true));
+    assert!(after.iter().any(|h| h["host_id"] == f.bot.host.to_string()
+        && h["status"] == "standby"
+        && h["online"] == false));
+}
+
+#[sqlx::test]
 async fn the_host_list_shows_how_the_agent_reaches_cheers_mcp(db: PgPool) {
     let fixture = Fixture::start(&db).await;
     let mut control = fixture.socket(&fixture.bot, "control").await;

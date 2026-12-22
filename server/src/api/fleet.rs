@@ -221,11 +221,11 @@ pub async fn list_hosts_all(
         let mcp_state_updated_at: chrono::DateTime<chrono::Utc> = row.mcp_state_updated_at;
         let mcp_connected_at: Option<chrono::DateTime<chrono::Utc>> = row.mcp_connected_at;
         let mcp_last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.mcp_last_seen_at;
-        let online = match Uuid::parse_str(&bot_id) {
-            Ok(id) => state.bot_locator.is_online(id).await,
-            Err(_) => false,
-        } && status == "active"
-            && revoked_at.is_none();
+        let live = match Uuid::parse_str(&bot_id) {
+            Ok(id) => state.bot_locator.online_host(id).await,
+            Err(_) => None,
+        };
+        let online = super::hosts::host_is_online(live, &host_id, &status, revoked_at.is_some());
         hosts.push(json!({
             "host_id": host_id,
             "bot_id": bot_id,

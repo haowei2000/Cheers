@@ -154,9 +154,10 @@ async fn handle_control(
     let (task_tx, mut task_rx) = mpsc::channel::<Value>(64);
 
     // A replacement control connection supersedes the old runtime.
-    let mut supersede_rx = state
-        .bot_registry
-        .bind_control(bot.bot_id, connection_id, task_tx);
+    let mut supersede_rx =
+        state
+            .bot_registry
+            .bind_control(bot.bot_id, bot.host_id, connection_id, task_tx);
 
     // ── 3. 发 hello 帧（membership snapshot）─────────────────────────────
     let memberships = load_memberships(&state.db, bot.bot_id).await;
@@ -736,7 +737,7 @@ async fn handle_data(
 
     state
         .bot_registry
-        .bind_data(bot.bot_id, connection_id, res_tx);
+        .bind_data(bot.bot_id, bot.host_id, connection_id, res_tx);
 
     // ── 3. 发 hello 帧 ──────────────────────────────────────────────────
     // last_event_seq: 最后一次事件的 seq（重连重放用，暂返回 0）

@@ -1597,22 +1597,12 @@ extension APIClient {
         )
     }
 
-    func revokeHost(botId: String, hostId: String) async throws {
-        try await deleteEmpty("/bots/\(botId)/hosts/\(hostId)")
+    func pairingHosts(botId: String) async throws -> PairingHosts {
+        try await getJSON("/bots/\(botId)/hosts", as: PairingHosts.self)
     }
 
-    func connectorConfig(botId: String, agentType: AgentType) async throws -> ConnectorConfigDto {
-        try await getJSON(
-            "/bots/\(botId)/connector-config",
-            query: [URLQueryItem(name: "agent_type", value: agentType.rawValue)],
-            as: ConnectorConfigDto.self
-        )
-    }
-
-    /// Issue/rotate the long-lived bot token. Destructive: it replaces any
-    /// previous token and kicks a connector already running with the old one.
-    func issueBotToken(botId: String) async throws -> IssuedTokenDto {
-        try await postJSON("/bots/\(botId)/token", body: [String: String](), as: IssuedTokenDto.self)
+    func cancelPairing(botId: String, hostId: String) async throws {
+        try await deleteEmpty("/bots/\(botId)/hosts/\(hostId)/pairing")
     }
 
     func pairingGuidance() async throws -> PairingGuidanceDto {

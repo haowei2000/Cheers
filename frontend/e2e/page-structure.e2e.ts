@@ -232,3 +232,50 @@ test("provider fields expose their visible labels through nested shared controls
   await expect(disclosure.getByLabel("Disclosure version", { exact: true })).toHaveValue("1");
   expect(state.errors).toEqual([]);
 });
+
+test("device pairing waits for the selected host, recovers and opens chat only when online", async ({ page }) => {
+  const state = await installFixture(page);
+  let phase: "pending" | "connecting" | "failed" | "online" = "pending";
+  let issued = 0;
+  await page.route("**/api/v1/channels/dm", route => route.fulfill({ json: { channel_id: "dm-1" } }));
+  await page.route("**/api/v1/acp/agents", route => route.fulfill({ json: { agents: [{ id: "codex", name: "Codex" }] } }));
+  await page.route("**/api/v1/hosts/guidance", route => route.fulfill({ json: {
+    prompt_template: "Pair {{code}}", pairing_code_placeholder: "{{code}}",
+  } }));
+  await page.route("**/api/v1/bots/bot-1/hosts", route => {
+    if (route.request().method() === "POST") {
+      issued++;
+      return route.fulfill({ json: {
+        bot_id: "bot-1", host_id: "B", agent_type: "codex", pairing_code: "fixture-code",
+        expires_at: new Date(Date.now() + 900000).toISOString(), reachability: { configured: true },
+      } });
+    }
+    if (phase === "failed") return route.fulfill({ status: 503, json: { detail: "Offline" } });
+    return route.fulfill({ json: { hosts: [
+      { host_id: "A", status: phase === "pending" ? "active" : "standby", online: phase === "pending" },
+      { host_id: "B", status: phase === "pending" ? "pending" : "active", online: phase === "online" },
+    ] } });
+  });
+  await page.goto(fixture("/fleet/bots"));
+  await page.getByRole("button", { name: "Create bot or host" }).click();
+  await page.getByText("Add host", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect a device" });
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const chat = dialog.getByRole("button", { name: "Open chat with this bot" });
+  await expect(dialog.getByText("fixture-code", { exact: true })).toBeVisible();
+  await expect(chat).toHaveCount(0);
+  phase = "failed";
+  await expect(dialog.getByText(/Retrying automatically/)).toBeVisible();
+  phase = "connecting";
+  await expect(dialog.getByText(/Waiting for the connector/)).toBeVisible();
+  await expect(dialog.getByText("fixture-code", { exact: true })).toHaveCount(0);
+  await expect(chat).toHaveCount(0);
+  phase = "online";
+  await expect(chat).toBeVisible();
+  const dm = page.waitForRequest("**/api/v1/channels/dm");
+  await chat.click();
+  expect((await dm).postDataJSON()).toEqual({ target_bot_id: "bot-1" });
+  await expect(dialog).toHaveCount(0);
+  expect(issued).toBe(1);
+  expect(state.errors).toEqual([]);
+});

@@ -82,10 +82,8 @@ final class ChatModel {
     var composerText = ""
     /// Bot turn whose suggestions the reader closed; a new turn shows its own.
     private(set) var dismissedSuggestionMsgId: String?
-    /// Explicit reset signal for the leaf composer. The draft deliberately
-    /// lives outside ChatModel while typing, so model text changes must not be
-    /// observed on every keystroke; this increments only after a confirmed send.
-    private(set) var composerClearTick = 0
+    /// Also acknowledges sends retried from the consent sheet.
+    private(set) var confirmedDraft: ConfirmedDraft?
     /// Ask the leaf composer to apply an external prefill and focus itself.
     private(set) var composerPrefillTick = 0
     /// Stable mention request consumed by the leaf composer against its live
@@ -674,9 +672,15 @@ final class ChatModel {
     func send(draft: String? = nil) async -> Bool {
         let interval = chatPerformanceSignposter.beginInterval("SendMessage")
         defer { chatPerformanceSignposter.endInterval("SendMessage", interval) }
-        if let draft { composerText = draft }
-        let text = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (!text.isEmpty || !pendingFiles.isEmpty), !isSending, let api = app?.api else { return false }
+        guard !isSending, let api = app?.api else { return false }
+        let submitted = draft ?? composerText
+        let text = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return false }
+        composerText = submitted
+        let submittedFiles = Set(pendingFiles)
+        let submittedContext = Set(pendingContext)
+        let submittedMentions = Set(pickedMentions)
+        let submittedReplyID = replyTo?.msgId
         isSending = true
         defer { isSending = false }
         // Only keep mentions whose "@label" token still survives in the text,
@@ -704,12 +708,13 @@ final class ChatModel {
                     contextBundle: contextBundle
                 )
             )
-            composerText = ""
-            composerClearTick += 1
-            pickedMentions = []
-            replyTo = nil
-            pendingFiles = []
-            pendingContext = []
+            let receipt = ConfirmedDraft(text: submitted)
+            receipt.apply(to: &composerText)
+            confirmedDraft = receipt
+            pickedMentions.removeAll { submittedMentions.contains($0) }
+            if replyTo?.msgId == submittedReplyID { replyTo = nil }
+            pendingFiles.removeAll { submittedFiles.contains($0) }
+            pendingContext.removeAll { submittedContext.contains($0) }
             upsert(sent)
             if channel.isDiscuss {
                 if isCreatingDiscussion {
@@ -1128,5 +1133,15 @@ final class ChatModel {
             return
         }
         errorMessage = error.localizedDescription
+    }
+}
+
+/// Two consecutive sends of identical text still need distinct acknowledgements.
+struct ConfirmedDraft: Equatable {
+    private let id = UUID()
+    let text: String
+
+    func apply(to liveText: inout String) {
+        if liveText == text { liveText = "" }
     }
 }

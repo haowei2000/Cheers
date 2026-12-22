@@ -1,3 +1,5 @@
+import { useSearchParams } from "react-router-dom";
+import { PairingCodeDialog } from "./PairingCodeDialog";
 import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
@@ -6,7 +8,6 @@ import {
   FolderOpen,
   GitBranch,
   History,
-  Loader2,
   Laptop,
   Play,
   Plus,
@@ -204,9 +205,7 @@ export function ConnectorManager() {
   // Host setup always starts from an existing bot identity.
   const [bots, setBots] = useState<BotItem[]>([]);
   const [existingBotId, setExistingBotId] = useState("");
-  const [pairingCode, setPairingCode] = useState("");
   const [agentType, setAgentType] = useState<AgentType>("codex");
-  const [onboarding, setOnboarding] = useState(false);
   // Advanced fallback: start straight from an existing .toml on disk.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -323,12 +322,15 @@ export function ConnectorManager() {
       .catch(() => {});
   }, []);
 
-  // Deep links from the Fleet create menu land directly in the pairing flow.
+  // Consume the intent even if Fleet → Hosts is already mounted.
+  const [params, setParams] = useSearchParams();
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("redeem")) {
-      setModal({ kind: "redeem" });
-    }
-  }, []);
+    if (!params.has("redeem")) return;
+    setModal({ kind: "redeem" });
+    const next = new URLSearchParams(params);
+    next.delete("redeem");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   async function act(
     name: string,
@@ -353,41 +355,27 @@ export function ConnectorManager() {
   // The bot already exists and someone else picked its agent; this Mac only
   // supplies the host. The adapter pre-flight therefore reads the agent type
   // out of the redeemed config rather than from this component's picker.
-  async function redeemCode() {
-    const code = pairingCode.trim();
-    if (!code) {
-      toast.error("Paste the code first");
-      return;
-    }
-    setOnboarding(true);
+  async function redeemCode(code: string) {
+    const redeemed = await redeemHostPairing(code, "Cheers Desktop");
     try {
-      const redeemed = await redeemHostPairing(code, "Cheers Desktop");
       if (isAgentType(redeemed.agent_type) && !(await ensureAdapterReady(redeemed.agent_type))) {
-        // The code is spent and the Host is active by now, so redemption
-        // can't be undone. Say so plainly instead of a bare "not installed",
-        // because the user's next step is to install and mint a fresh code.
-        toast.error(
-          `This bot needs the ${redeemed.agent_type} adapter. Install failed or isn't available — ask for a new code after installing.`
-        );
-        return;
+        throw new Error(`Install the ${redeemed.agent_type} adapter first.`);
       }
+      const name = `${redeemed.account_id}-${redeemed.host_id}`;
       const configPath = await invokeDesktop<string>("connector_write_onboarded", {
         accountId: redeemed.account_id,
         configToml: redeemed.config_toml,
         token: redeemed.credential,
         tokenFile: redeemed.credential_file,
+        instanceName: name,
       });
-      await invokeDesktop("connector_start", { name: redeemed.account_id, configPath });
-      toast.success(`Host "${redeemed.account_id}" is running`);
-      setPairingCode("");
-      setModal(null);
-      refresh();
-    } catch (e) {
-      toast.error(
-        typeof e === "string" ? e : e instanceof Error ? e.message : "couldn't use that code"
-      );
+      await invokeDesktop("connector_start", { name, configPath });
+      toast.success("Connector started. Check the device status in Hosts.");
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${reason} This code has been used. Get a new code after fixing the issue.`, { cause: error });
     } finally {
-      setOnboarding(false);
+      refresh();
     }
   }
 
@@ -631,37 +619,7 @@ export function ConnectorManager() {
 
       {/* ── Modals ── */}
       {modal?.kind === "redeem" && (
-        <Dialog title={<HelpLabel help={<>Paste the one-time code from wherever the bot was created — the
-              Cheers app on your phone, the web UI, or a teammate. This Mac
-              becomes the machine that runs it.</>}>{"I have a code"}</HelpLabel>} onClose={() => setModal(null)} maxWidth="max-w-lg">
-          <div className="space-y-3">
-
-            <Field label="Pairing code" htmlFor="connector-pairing-code" hint="Codes are single-use and expire after about 15 minutes.">
-            <Input
-              id="connector-pairing-code"
-              value={pairingCode}
-              onChange={(e) => setPairingCode(e.target.value)}
-              placeholder="agbpair_…"
-              spellCheck={false}
-              controlSize="regular"
-              className="font-code"
-            />
-            </Field>
-            <p className="text-compact text-content-muted">
-              Using this code activates this host, so the bot's previously active
-              host will stop.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button action="cancel" variant="secondary" onClick={() => setModal(null)}>
-                Cancel
-              </Button>
-              <Button action="setup" onClick={() => void redeemCode()} disabled={onboarding}>
-                {onboarding && <Loader2 className="w-4 h-4 animate-spin" />}
-                Set up & start
-              </Button>
-            </div>
-          </div>
-        </Dialog>
+        <PairingCodeDialog close={() => setModal(null)} redeem={redeemCode} />
       )}
 
       {modal?.kind === "onboard" && (

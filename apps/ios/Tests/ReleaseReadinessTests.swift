@@ -2,6 +2,53 @@ import XCTest
 @testable import Cheers
 
 final class ReleaseReadinessTests: XCTestCase {
+    func testTimelineAnchorsOnlyOnHistoryPrepend() {
+        let old = ["load-older", "day-b", "b", "c"]
+        func decision(_ new: [String]) -> TimelineScroll {
+            TimelineScroll.decide(old: old, new: new, jump: nil, bottom: false)
+        }
+        XCTAssertEqual(decision(["day-a", "a", "b"]), .preserveAnchor)
+        XCTAssertEqual(decision(["c", "d"]), .stay)
+        XCTAssertEqual(decision(["x", "y"]), .stay)
+        XCTAssertEqual(decision(["c", "b"]), .stay)
+        XCTAssertEqual(decision(["b", "c", "d"]), .stay)
+        XCTAssertEqual(decision([]), .stay)
+        XCTAssertEqual(TimelineScroll.decide(old: [], new: ["b"], jump: nil, bottom: true), .bottom)
+        XCTAssertEqual(TimelineScroll.decide(old: old, new: ["a", "b"], jump: "b", bottom: true), .jump("b"))
+    }
+
+    func testTimelineResolvesSystemRowsAndFoldedPermissions() {
+        let rows: Set<String> = ["sys-p", "m"]
+        XCTAssertEqual(TimelineScroll.target(messageID: "p", source: "m", rows: rows), "m")
+        XCTAssertEqual(TimelineScroll.target(messageID: "p", source: nil, rows: rows), "sys-p")
+        XCTAssertNil(TimelineScroll.target(messageID: "missing", source: nil, rows: rows))
+    }
+
+    func testChannelPanelQueuesConsentAndSeparatesFileDestinations() {
+        XCTAssertNil(ChannelPanel.presented(nil, needsConsent: false))
+        XCTAssertEqual(ChannelPanel.presented(.search, needsConsent: true), .search)
+        XCTAssertEqual(ChannelPanel.presented(nil, needsConsent: true), .consent)
+        XCTAssertNotEqual(ChannelPanel.workbench(reference: "cheers:inbox/document"), .workbench(reference: nil))
+        XCTAssertNotEqual(ChannelPanel.attachments, .workbench(reference: nil))
+    }
+
+    func testSendAcknowledgementPreservesDraftEditedWhileWaiting() {
+        let receipt = ConfirmedDraft(text: "first")
+        var live = "first, updated"
+        receipt.apply(to: &live)
+        XCTAssertEqual(live, "first, updated")
+        live = "first"
+        receipt.apply(to: &live)
+        XCTAssertEqual(live, "")
+        XCTAssertNotEqual(receipt, ConfirmedDraft(text: "first"))
+    }
+
+    func testFleetSearchFindsUsernameBehindDisplayName() {
+        XCTAssertTrue(FleetSearch.matches("@codex", name: "Helper", username: "Codex", status: nil))
+        XCTAssertTrue(FleetSearch.matches("ready", name: "Helper", username: nil, status: "Ready"))
+        XCTAssertFalse(FleetSearch.matches("other", name: "Helper", username: "Codex", status: nil))
+    }
+
     func testCompletedTraceFailureOverridesToolSymbol() {
         XCTAssertEqual(
             TraceRecordVisualState.resolve(
@@ -1108,5 +1155,127 @@ final class A2UILensTests: XCTestCase {
 
         let updated = A2UIPath.write(.string("Q1"), to: "/report/topic", in: surface.data)
         XCTAssertEqual(A2UIPath.read("/report/topic", from: .object(updated))?.stringValue, "Q1")
+    }
+}
+
+final class PairingPhaseTests: XCTestCase {
+    private func resolve(_ status: String, online: Bool = false, expired: Bool = false,
+                         revoked: String? = nil,
+                         botId: String = "bot", hostId: String = "new") -> PairingPhase {
+        let response = PairingHosts(botId: "bot", hosts: [
+            .init(hostId: "old", status: "active", online: true, revokedAt: nil),
+            .init(hostId: "new", status: status, online: online, revokedAt: revoked)
+        ])
+        return .resolve(response, botId: botId, hostId: hostId, expired: expired)
+    }
+
+    func testMatchBotAndDeviceBeforeReportingSuccess() {
+        XCTAssertEqual(resolve("pending"), .waiting)
+        XCTAssertEqual(resolve("active", online: true, botId: "different"), .unavailable)
+        XCTAssertEqual(resolve("active", online: true, hostId: "absent"), .unavailable)
+        XCTAssertEqual(resolve("active", online: true, revoked: "now"), .unavailable)
+        XCTAssertEqual(resolve("standby", online: true), .standby)
+        XCTAssertEqual(resolve("unknown", online: true), .unavailable)
+    }
+
+    func testExpiryOnlyAppliesToPendingDevices() {
+        XCTAssertEqual(resolve("pending", expired: true), .expired)
+        XCTAssertEqual(resolve("active", expired: true), .connecting)
+        XCTAssertEqual(resolve("active", online: true, expired: true), .online)
+    }
+
+    func testControlOnlyBridgeAndTransientFailure() throws {
+        let json = #"{"bot_id":"b","hosts":[{"host_id":"h","status":"active","online":false,"connected_at":"2026-01-01T10:00:00Z"}]}"#
+        let controlOnly = try JSONDecoder().decode(PairingHosts.self, from: Data(json.utf8))
+        let online = PairingHosts(botId: "b", hosts: [.init(hostId: "h", status: "active", online: true, revokedAt: nil)])
+        var progress = PairingPhase.Progress()
+        func observe(_ list: PairingHosts?) {
+            progress.update(list, botId: "b", hostId: "h", expired: false)
+        }
+        observe(controlOnly)
+        XCTAssertEqual(progress.phase, .connecting)
+        observe(online)
+        observe(nil)
+        XCTAssertTrue(progress.checkFailed)
+        XCTAssertEqual(progress.phase, .online)
+        observe(controlOnly)
+        XCTAssertFalse(progress.checkFailed)
+        XCTAssertEqual(progress.phase, .offline)
+        observe(controlOnly)
+        XCTAssertEqual(progress.phase, .offline)
+        observe(online)
+        XCTAssertEqual(progress.phase, .online)
+    }
+
+    func testDecodeScopedHosts() throws {
+        let json = #"{"bot_id":"b","hosts":[{"host_id":"h","status":"pending","online":false}]}"#
+        let list = try JSONDecoder().decode(PairingHosts.self, from: Data(json.utf8))
+        XCTAssertEqual(PairingPhase.resolve(list, botId: "b", hostId: "h", expired: false), .waiting)
+    }
+}
+
+private final class PairingStubProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        let status: Int
+        let body: String
+        switch (request.httpMethod, url.path) {
+        case ("GET", "/bots/b/hosts"):
+            status = 200
+            body = #"{"bot_id":"b","hosts":[{"host_id":"different","status":"active","online":true}]}"#
+        case ("POST", "/bots/b/hosts"):
+            status = 200
+            body = #"{"bot_id":"b","host_id":"h","pairing_code":"test","pairing_id":"p","ttl_secs":60}"#
+        case ("DELETE", "/bots/b/hosts/h/pairing"):
+            status = url.host == "race.test" ? 409 : 200
+            body = #"{}"#
+        default:
+            XCTFail("Unexpected request: \(request)")
+            status = 404
+            body = #"{}"#
+        }
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+extension PairingPhaseTests {
+    @MainActor
+    func testResumedPairingIgnoresAnotherOnlineDevice() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PairingStubProtocol.self]
+        let api = APIClient(baseURL: URL(string: "https://resume.test")!, token: "test",
+                            session: URLSession(configuration: config))
+        var observed: [PairingPhase?] = []
+        await PairingPhase.monitor(api, botId: "b", hostId: "h", expires: nil) { observed.append($0.phase) }
+        XCTAssertEqual(observed, [.unavailable])
+    }
+
+    @MainActor
+    func testBackOnlyCancelsPendingPairings() async throws {
+        for host in ["pending.test", "race.test"] {
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [PairingStubProtocol.self]
+            let api = APIClient(baseURL: URL(string: "https://\(host)")!, token: "test",
+                                session: URLSession(configuration: config))
+            let model = BotConnectionModel()
+            await model.prepare(api, botId: "b", agent: .claude, mode: .code)
+            XCTAssertEqual(model.pairing?.progress.phase, .waiting)
+            await model.revoke(api)
+            if host == "race.test" {
+                XCTAssertNotNil(model.error)
+                XCTAssertEqual(model.pairing?.code.hostId, "h")
+            } else {
+                XCTAssertNil(model.error)
+                XCTAssertNil(model.pairing)
+            }
+        }
     }
 }

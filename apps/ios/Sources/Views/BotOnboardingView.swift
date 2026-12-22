@@ -1,556 +1,137 @@
 import SwiftUI
 import CoreImage.CIFilterBuiltins
 
-/// Create a bot from the phone and hand it off to the machine that will run it.
-///
-/// Mirrors the host wizard while retaining iOS's compact combined UI:
-/// choose bot → pick a mode → connect. The steps are the same because the
-/// server contract is the same; what differs is the *carrier*. A phone has no
-/// terminal, so every mode here ends in something you can actually move off the
-/// device — a QR code, a share sheet, or the clipboard — rather than a shell
-/// block you're expected to run in place.
-///
-/// The bot is created when a mode is picked, not on "Continue": backing out of
-/// a half-finished wizard shouldn't leave an orphan bot the user has no way to
-/// delete from here.
 struct BotOnboardingView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
     let existingBots: [BotDto]
     var preselectedBot: BotDto? = nil
+    var onChat: ((ChannelDto) -> Void)? = nil
     var onDone: () -> Void
 
-    private enum Step { case choose, mode, connect }
-    private enum Mode: String, Identifiable {
-        case script, agent, manual
-        var id: String { rawValue }
+    private struct Draft {
+        var existingId = ""
+        var username = ""
+        var displayName = ""
+        var agent: AgentType = .claude
+        var created: [BotDto] = []
     }
 
-    @State private var step: Step = .choose
-    @State private var mode: Mode?
-
-    // Step 1 — choose bot
-    @State private var pickExisting = false
-    @State private var username = ""
-    @State private var displayName = ""
-    @State private var agentType: AgentType = .claude
-    @State private var existingId = ""
-
-    @State private var bot: BotDto?
-    @State private var busy = false
+    @State private var draft = Draft()
+    @State private var destination: (bot: BotDto, mode: BotSetupMode, agent: AgentType)?
+    @State private var creating = false
     @State private var error: String?
-
-    // Step 3 artifacts
-    @State private var code: HostPairingDto?
-    @State private var guidance: PairingGuidanceDto?
-    @State private var guidanceError: String?
-    @State private var config: ConnectorConfigDto?
-    @State private var token: IssuedTokenDto?
     @State private var discovery: ConnectorDiscoveryDto?
 
-    private var api: APIClient? { app.api }
+    private var bots: [BotDto] {
+        let ids = Set(draft.created.map(\.botId))
+        return draft.created + existingBots.filter { $0.canManage == true && !ids.contains($0.botId) }
+    }
+
+    private var selected: BotDto? {
+        preselectedBot ?? bots.first { $0.botId == draft.existingId }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    stepper
-                    if let error {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.danger)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                if let api = app.api {
+                    if let destination {
+                        BotSetupPanel(api: api, bot: destination.bot, agent: destination.agent,
+                                      mode: destination.mode, onChat: onChat) {
+                            self.destination = nil
+                        }
+                    } else {
+                        selection(api)
                     }
-                    switch step {
-                    case .choose: chooseStep
-                    case .mode: modeStep
-                    case .connect: connectStep
-                    }
+                } else {
+                    CheersBanner(severity: .error, message: "Sign in again to connect a bot.")
                 }
-                .padding(16)
             }
             .background(Theme.bgApp)
             .navigationTitle("Connect an agent")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { onDone(); dismiss() }
+                    if destination == nil { Button("Close") { dismiss() }.disabled(creating) }
                 }
             }
-            .onAppear {
-                if let preselectedBot {
-                    bot = preselectedBot
-                    existingId = preselectedBot.botId
-                    pickExisting = true
-                    step = .mode
-                }
-            }
+            .interactiveDismissDisabled(creating)
         }
         .task {
-            pickExisting = !manageableBots.isEmpty
-            existingId = manageableBots.first?.botId ?? ""
-            discovery = try? await api?.connectorDiscovery()
+            if let bot = preselectedBot, let agent = AgentType(rawValue: bot.bridgeProvider ?? "") {
+                draft.agent = agent
+            }
+            discovery = try? await app.api?.connectorDiscovery()
         }
+        .onDisappear(perform: onDone)
     }
 
-    private var manageableBots: [BotDto] { existingBots.filter { $0.canManage ?? false } }
-
-    // MARK: Stepper
-
-    private var stepper: some View {
-        let labels = ["Choose bot", "Pick a mode", "Connect"]
-        let index = step == .choose ? 0 : (step == .mode ? 1 : 2)
-        return HStack(spacing: 8) {
-            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
-                HStack(spacing: 5) {
-                    Text("\(i + 1)")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(i <= index ? .white : Theme.textSecondary)
-                        .frame(width: 19, height: 19)
-                        .background(i <= index ? Theme.accent : Theme.bgRaised)
-                        .clipShape(Circle())
-                    Text(label)
-                        .font(.caption)
-                        .foregroundStyle(i <= index ? Theme.textPrimary : Theme.textSecondary)
-                }
-                if i < labels.count - 1 {
-                    Rectangle().fill(Theme.border).frame(width: 14, height: 1)
+    private func selection(_ api: APIClient) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if preselectedBot == nil && !bots.isEmpty {
+                Picker("Bot", selection: Binding(get: { draft.existingId }, set: { id in
+                    draft.existingId = id
+                    draft.agent = AgentType(rawValue: selected?.bridgeProvider ?? "") ?? .claude
+                    error = nil
+                })) {
+                    Text("New bot").tag("")
+                    ForEach(bots) { bot in Text("@\(bot.username ?? bot.name)").tag(bot.botId) }
                 }
             }
-        }
-    }
-
-    // MARK: Step 1 — choose bot
-
-    private var chooseStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if !manageableBots.isEmpty {
-                Picker("", selection: $pickExisting) {
-                    Text("New bot").tag(false)
-                    Text("Existing bot").tag(true)
-                }
-                .pickerStyle(.segmented)
-            }
-
-            if pickExisting {
-                card {
-                    Picker("Bot", selection: $existingId) {
-                        ForEach(manageableBots) { b in
-                            Text("@\(b.username ?? b.name)").tag(b.botId)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
+            if let selected {
+                Text("Connect @\(selected.username ?? selected.name)").font(.headline)
+                Label("Pairing this computer places the previous active device on standby.",
+                      systemImage: "info.circle").foregroundStyle(Theme.textSecondary)
             } else {
-                card {
-                    VStack(alignment: .leading, spacing: 10) {
-                        field("Username", text: $username, placeholder: "codex-main")
-                        field("Display name (optional)", text: $displayName, placeholder: "Codex")
-                    }
-                }
+                field("Username", text: $draft.username, placeholder: "codex-main")
+                field("Display name (optional)", text: $draft.displayName, placeholder: "Codex")
             }
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("AGENT")
-                    .font(.caption.weight(.bold)).tracking(0.6)
-                    .foregroundStyle(Theme.textSecondary)
-                card {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Picker("Agent", selection: $agentType) {
-                            ForEach(AgentType.allCases) { a in Text(a.label).tag(a) }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .helpExplanation("Chosen for this Host. That machine will need \(agentType.adapterHint) installed.")
-
-                    }
-                }
+            Picker("Agent", selection: $draft.agent) {
+                ForEach(AgentType.allCases) { agent in Text(agent.label).tag(agent) }
             }
-
-            if let discovery, !discovery.isConfigured {
-                reachabilityNote(discovery)
+            .helpExplanation("Your computer needs \(draft.agent.adapterHint) installed.")
+            if discovery?.isConfigured == false {
+                Label("Ask your administrator to configure a public server address before pairing remotely.",
+                      systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
             }
-
-            CheersButton(title: "Continue", variant: .primary, fullWidth: true) {
-                validateAndAdvance()
+            if let error { CheersBanner(severity: .error, message: error) }
+            Text("How will you connect your computer?").font(.headline)
+            CheersButton(title: "Prepare agent instructions", systemImage: "sparkles", fullWidth: true) {
+                connect(api, mode: .agent)
             }
+            CheersButton(title: "Use a pairing code", systemImage: "qrcode", variant: .secondary, fullWidth: true) {
+                connect(api, mode: .code)
+            }
+            if creating { ProgressView("Creating bot…") }
         }
+        .disabled(creating)
+        .font(.subheadline)
+        .padding(16)
     }
 
-    private func validateAndAdvance() {
+    private func connect(_ api: APIClient, mode: BotSetupMode) {
+        guard !creating else { return }
         error = nil
-        if pickExisting {
-            guard manageableBots.contains(where: { $0.botId == existingId }) else {
-                error = "Pick a bot."
-                return
-            }
-            bot = manageableBots.first { $0.botId == existingId }
-        } else if username.trimmingCharacters(in: .whitespaces).isEmpty {
-            error = "Username is required."
-            return
+        if let selected { destination = (selected, mode, draft.agent); return }
+        guard draft.existingId.isEmpty else { error = "Choose an available bot."; return }
+        let username = draft.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !username.isEmpty else { error = "Username is required."; return }
+        let name = draft.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let agent = draft.agent
+        creating = true
+        Task {
+            defer { creating = false }
+            do {
+                let bot = try await api.createBot(username: username, displayName: name.isEmpty ? nil : name)
+                draft.created.append(bot)
+                draft.existingId = bot.botId
+                draft.username = ""
+                draft.displayName = ""
+                destination = (bot, mode, agent)
+            } catch { self.error = error.localizedDescription }
         }
-        step = .mode
-    }
-
-    // MARK: Step 2 — pick a mode
-
-    private var modeStep: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Connect @\(bot?.username ?? username.trimmingCharacters(in: .whitespaces))")
-                .helpExplanation("Connecting @\(bot?.username ?? username.trimmingCharacters(in: .whitespaces)). Pick how the connector gets onto the agent's machine.")
-
-            if preselectedBot != nil {
-                card {
-                    Picker("Agent for this Host", selection: $agentType) {
-                        ForEach(AgentType.allCases) { agent in
-                            Text(agent.label).tag(agent)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-
-            modeCard(
-                .script,
-                icon: "qrcode",
-                title: "Scan from the machine",
-                badge: "Easiest",
-                desc: "Shows a one-time code as a QR. Scan or type it on the Mac that will run the agent."
-            )
-            modeCard(
-                .agent,
-                icon: "sparkles",
-                title: "Let your agent connect itself",
-                desc: "Sends a prompt to your own agent; it runs the installer and keeps itself alive."
-            )
-            modeCard(
-                .manual,
-                icon: "doc.text",
-                title: "Manual",
-                desc: "Share the config file and a token to whoever sets the host up by hand."
-            )
-
-            backButton { step = .choose }
-        }
-    }
-
-    private func modeCard(_ m: Mode, icon: String, title: String, badge: String? = nil, desc: String) -> some View {
-        Button {
-            Task { await pickMode(m) }
-        } label: {
-            HStack(alignment: .top, spacing: 11) {
-                Image(systemName: icon)
-                    .font(.body)
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 34, height: 34)
-                    .background(Theme.botBadgeBg)
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                        if let badge {
-                            Text(badge)
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(Theme.botBadgeText)
-                                .padding(.horizontal, 5).padding(.vertical, 1.5)
-                                .background(Theme.botBadgeBg)
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
-                        }
-                    }
-                    Text(desc)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
-        .opacity(busy ? 0.5 : 1)
-    }
-
-    /// Creates the bot if needed, then enters the mode panel. This is the first
-    /// point the user has committed to connecting something, so it's the
-    /// earliest safe moment to create — see the type doc.
-    private func pickMode(_ m: Mode) async {
-        error = nil
-        busy = true
-        defer { busy = false }
-        do {
-            if bot == nil {
-                guard let api else { return }
-                let trimmedName = displayName.trimmingCharacters(in: .whitespaces)
-                bot = try await api.createBot(
-                    username: username.trimmingCharacters(in: .whitespaces),
-                    displayName: trimmedName.isEmpty ? nil : trimmedName
-                )
-                onDone()
-            }
-            mode = m
-            step = .connect
-        } catch {
-            self.error = friendly(error)
-        }
-    }
-
-    // MARK: Step 3 — connect
-
-    @ViewBuilder
-    private var connectStep: some View {
-        if let bot {
-            VStack(alignment: .leading, spacing: 14) {
-                switch mode {
-                case .script: scriptPanel(bot)
-                case .agent: agentPanel(bot)
-                case .manual: manualPanel(bot)
-                case nil: EmptyView()
-                }
-                ConnectionWatch(botId: bot.botId, username: bot.username ?? bot.name)
-                backButton {
-                    step = .mode
-                    mode = nil
-                }
-            }
-        }
-    }
-
-    // Mode A — QR. The phone's answer to the web's "paste this shell command":
-    // the code is short-lived and single-use, so showing it as a QR the target
-    // machine reads is both faster and safer than retyping 70 characters.
-    @ViewBuilder
-    private func scriptPanel(_ bot: BotDto) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pairing code")
-                .helpExplanation("Open Cheers on the machine that will run the agent, go to Fleet → Hosts → Use pairing code, and scan or type this.")
-
-            if let code {
-                card {
-                    VStack(spacing: 12) {
-                        if let image = qrImage(code.pairingCode) {
-                            Image(uiImage: image)
-                                .interpolation(.none)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxWidth: 220)
-                                .padding(10)
-                                .background(.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                                .accessibilityLabel("Pairing QR code")
-                        }
-                        Text(code.pairingCode)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(Theme.textBody)
-                            .multilineTextAlignment(.center)
-                            .textSelection(.enabled)
-                        if let ttl = code.ttlSecs {
-                            Text("Single-use, expires in about \(max(1, ttl / 60)) min.")
-                                .font(.caption).foregroundStyle(Theme.textMuted)
-                        }
-                        HStack(spacing: 10) {
-                            ShareLink(item: code.pairingCode) {
-                                Label("Share", systemImage: "square.and.arrow.up")
-                                    .font(.subheadline.weight(.medium))
-                            }
-                            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
-                                UIPasteboard.general.string = code.pairingCode
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-
-            HStack(spacing: 10) {
-                CheersButton(title: code == nil ? "Show code" : "New code", variant: .primary, isDisabled: busy) {
-                    Task { await mintCode(bot) }
-                }
-
-                if code != nil {
-                    CheersButton(title: "Revoke", variant: .destructive, isDisabled: busy) {
-                        Task { await revokeCodes(bot) }
-                    }
-                }
-            }
-        }
-    }
-
-    // Mode B — hand the job to the user's own agent.
-    @ViewBuilder
-    private func agentPanel(_ bot: BotDto) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Agent setup")
-                .helpExplanation("Paste this to an agent already running on the target machine. It installs the connector as a background service — otherwise @\(bot.username ?? bot.name) goes offline the moment that agent's turn ends.")
-
-            if let guidanceError {
-                VStack(alignment: .leading, spacing: 8) {
-                    CheersBanner(severity: .error, message: guidanceError)
-                    CheersButton(title: "Try again", variant: .plain) {
-                        Task { await loadGuidance() }
-                    }
-                }
-            }
-
-            if let code, let guidance {
-                let prompt = guidance.promptTemplate.replacingOccurrences(
-                    of: guidance.pairingCodePlaceholder, with: code.pairingCode
-                )
-                card {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(prompt)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(Theme.textBody)
-                            .textSelection(.enabled)
-                        HStack(spacing: 10) {
-                            ShareLink(item: prompt) {
-                                Label("Share", systemImage: "square.and.arrow.up")
-                                    .font(.subheadline.weight(.medium))
-                            }
-                            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
-                                UIPasteboard.general.string = prompt
-                            }
-                        }
-                    }
-                }
-            }
-
-            CheersButton(title: code == nil ? "Generate prompt" : "New code", variant: .primary, isDisabled: busy) {
-                Task {
-                    await mintCode(bot)
-                    if guidance == nil { await loadGuidance() }
-                }
-            }
-        }
-        .task { if guidance == nil { await loadGuidance() } }
-    }
-
-    // Mode C — config + token, shared as text. No downloads on a phone.
-    @ViewBuilder
-    private func manualPanel(_ bot: BotDto) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Two pieces: a settings file (safe to keep) and a token — that one is a password, so save it where only you can read it.")
-                .font(.subheadline).foregroundStyle(Theme.textSecondary)
-
-            if let config {
-                card {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Save as ~/.cheers/cheers-daemon.\(config.accountId).toml")
-                            .font(.caption).foregroundStyle(Theme.textSecondary)
-                        HStack(spacing: 10) {
-                            ShareLink(item: config.configToml) {
-                                Label("Share config", systemImage: "square.and.arrow.up")
-                                    .font(.subheadline.weight(.medium))
-                            }
-                            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
-                                UIPasteboard.general.string = config.configToml
-                            }
-                        }
-                    }
-                }
-            }
-
-            if let token, let config {
-                card {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Shown once. Issuing again replaces it and kicks any connector already using the old one.",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption).foregroundStyle(Theme.warning)
-                        Text(token.token)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(Theme.textBody)
-                            .textSelection(.enabled)
-                        Text("Write to ~/.cheers/\(config.tokenFile ?? "secrets/\(config.accountId).token")")
-                            .font(.caption).foregroundStyle(Theme.textSecondary)
-                        CheersButton(title: "Copy token", systemImage: "doc.on.doc", variant: .plain) {
-                            UIPasteboard.general.string = token.token
-                        }
-                    }
-                }
-            }
-
-            HStack(spacing: 10) {
-                CheersButton(title: config == nil ? "Generate config" : "Regenerate", variant: .secondary, isDisabled: busy) {
-                    Task { await loadConfig(bot) }
-                }
-
-                CheersButton(title: token == nil ? "Issue token" : "Rotate token", variant: .primary, isDisabled: busy) {
-                    Task { await issueToken(bot) }
-                }
-            }
-        }
-    }
-
-    // MARK: Actions
-
-    private func mintCode(_ bot: BotDto) async {
-        guard let api else { return }
-        error = nil
-        busy = true
-        defer { busy = false }
-        do {
-            if let code { try await api.revokeHost(botId: bot.botId, hostId: code.hostId) }
-            code = try await api.createHost(botId: bot.botId, agentType: agentType)
-        }
-        catch { self.error = friendly(error) }
-    }
-
-    private func revokeCodes(_ bot: BotDto) async {
-        guard let api else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            if let code { try await api.revokeHost(botId: bot.botId, hostId: code.hostId) }
-            code = nil
-        } catch { self.error = friendly(error) }
-    }
-
-    private func loadGuidance() async {
-        guard let api else { return }
-        guidanceError = nil
-        do { guidance = try await api.pairingGuidance() }
-        catch { guidanceError = "Couldn't load the agent prompt: \(friendly(error))" }
-    }
-
-    private func loadConfig(_ bot: BotDto) async {
-        guard let api else { return }
-        busy = true
-        defer { busy = false }
-        do { config = try await api.connectorConfig(botId: bot.botId, agentType: agentType) }
-        catch { self.error = friendly(error) }
-    }
-
-    private func issueToken(_ bot: BotDto) async {
-        guard let api else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            token = try await api.issueBotToken(botId: bot.botId)
-            if config == nil { config = try await api.connectorConfig(botId: bot.botId, agentType: agentType) }
-        } catch { self.error = friendly(error) }
-    }
-
-    private func friendly(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-    }
-
-    // MARK: Bits
-
-    private func card<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        content()
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.bgSurface)
-            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
     }
 
     private func field(_ label: String, text: Binding<String>, placeholder: String) -> some View {
@@ -559,27 +140,160 @@ struct BotOnboardingView: View {
             TextField(placeholder, text: text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.subheadline)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel(label)
+        }
+    }
+}
+
+private struct BotSetupPanel: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.dismiss) private var dismiss
+    let api: APIClient
+    let bot: BotDto
+    let agent: AgentType
+    let mode: BotSetupMode
+    let onChat: ((ChannelDto) -> Void)?
+    let back: () -> Void
+    @State private var model = BotConnectionModel()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("@\(bot.username ?? bot.name) · \(agent.label)").font(.headline)
+            pairingStatus
+            if model.pairing?.progress.phase == .waiting {
+                CheersButton(title: "Revoke code and go back", variant: .destructive) {
+                    Task {
+                        await model.revoke(api)
+                        if model.pairing == nil { back() }
+                    }
+                }
+            } else {
+                CheersButton(title: "Back", systemImage: "chevron.left", variant: .plain, action: back)
+            }
+        }
+        .font(.subheadline)
+        .padding(16)
+        .disabled(model.busy)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close") { dismiss() }.disabled(model.busy)
+            }
+        }
+        .interactiveDismissDisabled(model.busy)
+        .task { if model.pairing == nil { await prepare() } }
+        .task(id: scenePhase == .active ? model.pairing?.code.hostId : nil) {
+            guard scenePhase == .active, let code = model.pairing?.code else { return }
+            await model.watch(api, code: code)
         }
     }
 
-    private func backButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label("Back", systemImage: "chevron.left")
-                .font(.subheadline)
-                .foregroundStyle(Theme.textSecondary)
-        }
-        .buttonStyle(.plain)
+    private func prepare() async {
+        await model.prepare(api, botId: bot.botId, agent: agent, mode: mode)
     }
 
-    private func reachabilityNote(_ d: ConnectorDiscoveryDto) -> some View {
-        Label(
-            "This server has no public address configured yet, so a connector on another machine may not be able to reach it. Ask whoever runs the server to set one.",
-            systemImage: "exclamationmark.triangle.fill"
-        )
-        .font(.caption)
-        .foregroundStyle(Theme.warning)
-        .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var pairingStatus: some View {
+        if let error = model.error { CheersBanner(severity: .error, message: error) }
+        if model.busy { ProgressView() }
+        if let pairing = model.pairing {
+            if pairing.progress.checkFailed {
+                CheersBanner(severity: .error, message: "Can’t verify this device. Check your network. Retrying automatically…")
+            } else {
+                pairingPanel(pairing)
+            }
+        } else if !model.busy {
+            retry
+        }
+    }
+
+    private var retry: some View {
+        CheersButton(title: "Get a new code") { Task { await prepare() } }
+    }
+
+    @ViewBuilder private func pairingPanel(_ pairing: BotConnectionModel.Pairing) -> some View {
+        switch pairing.progress.phase {
+        case .waiting:
+            waitingPanel(pairing)
+        case .expired, .unavailable:
+            Text(pairing.progress.phase == .expired ? "This code expired." : "This pairing is no longer available.")
+            retry
+        case .connecting:
+            Text("Code accepted. Waiting for the connector to start on your computer. Check the installation there if it stalls.")
+        case .standby:
+            Text("Paired on standby. Select this device as active to use it.")
+        case .offline:
+            Text("Device offline. Restart the connector on your computer to reconnect.")
+        case .online:
+            onlinePanel
+        }
+    }
+
+    private func waitingPanel(_ pairing: BotConnectionModel.Pairing) -> some View {
+        TimelineView(.explicit([Date.now, pairing.expires])) { context in
+            if context.date < pairing.expires && Date.now < pairing.expires {
+                sharePairing(pairing, now: context.date)
+            } else {
+                Text("Checking whether the code was used…")
+            }
+        }
+    }
+
+    @ViewBuilder private var onlinePanel: some View {
+        Label("This device is connected.", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.online)
+        if let onChat {
+            CheersButton(title: "Start chat", fullWidth: true) {
+                Task {
+                    await model.perform {
+                        let channel = try await api.createDM(botId: bot.botId)
+                        dismiss()
+                        onChat(channel)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func sharePairing(_ pairing: BotConnectionModel.Pairing, now: Date) -> some View {
+        let code = pairing.code.pairingCode
+        if let guidance = model.guidance {
+            let prompt = guidance.promptTemplate.replacingOccurrences(of: guidance.pairingCodePlaceholder, with: code)
+            Text("Send these instructions only to your own agent on the computer you want to connect.")
+            share(prompt)
+            DisclosureGroup("Review instructions") { Text(prompt).font(.caption.monospaced()).textSelection(.enabled) }
+        } else {
+            Text("In Cheers Desktop, open Fleet → + → Use pairing code.")
+            if let image = qrImage(code) {
+                Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+                    .frame(maxWidth: 220).padding(12).background(.white)
+                    .frame(maxWidth: .infinity).accessibilityLabel("Pairing QR code")
+            }
+            share(code)
+            DisclosureGroup("Show text code") {
+                Text(verbatim: code).font(.caption.monospaced()).textSelection(.enabled)
+            }
+        }
+        actionLayout {
+            Text("Code expires in")
+            Text(timerInterval: now...pairing.expires, countsDown: true).monospacedDigit()
+        }
+        Text("After sharing, you can close this screen and check progress in Fleet → Registered hosts.")
+            .foregroundStyle(Theme.textSecondary)
+    }
+
+    private var actionLayout: AnyLayout {
+        typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+    }
+
+    private func share(_ value: String) -> some View {
+        actionLayout {
+            ShareLink(item: value) {
+                Label("Share", systemImage: "square.and.arrow.up").frame(minHeight: Theme.hitMin)
+            }
+            .buttonStyle(.borderedProminent)
+            CheersButton(title: "Copy", systemImage: "doc.on.doc", variant: .plain) {
+                UIPasteboard.general.string = value
+            }
+        }
     }
 
     private func qrImage(_ text: String) -> UIImage? {
@@ -587,53 +301,9 @@ struct BotOnboardingView: View {
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
-        // CIQRCodeGenerator emits roughly one pixel per module; scale up before
-        // rasterising or the QR renders as an unreadable blur.
+        // Scale the one-pixel modules before rasterizing to preserve sharp edges.
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let context = CIContext()
-        guard let cg = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        guard let cg = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
         return UIImage(cgImage: cg)
-    }
-}
-
-/// "Did it actually work?" — the gateway knows, so ask it instead of ending the
-/// wizard on a Done button that confirms nothing. Polls because the user's half
-/// of the setup happens on another machine and can land at any moment.
-private struct ConnectionWatch: View {
-    let botId: String
-    let username: String
-
-    @Environment(AppModel.self) private var app
-    @State private var online: Bool?
-
-    var body: some View {
-        HStack(spacing: 8) {
-            if online == true {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.online)
-                Text("@\(username) is online — the connector reached the gateway.")
-            } else {
-                ProgressView().controlSize(.small)
-                Text(online == nil
-                     ? "Checking whether @\(username) is connected…"
-                     : "Waiting for @\(username) to connect. This updates on its own.")
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.caption)
-        .foregroundStyle(online == true ? Theme.online : Theme.textSecondary)
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.bgRaised)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .task(id: botId) {
-            while !Task.isCancelled {
-                if let status = try? await app.api?.botStatus(botId: botId) {
-                    online = status.connected
-                }
-                // Keep the last known value on a transient failure rather than
-                // flapping to "offline", which reads as the connector dropping.
-                try? await Task.sleep(for: .seconds(3))
-            }
-        }
     }
 }

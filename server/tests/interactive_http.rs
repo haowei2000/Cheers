@@ -33,6 +33,7 @@ async fn post(
 
 #[sqlx::test]
 async fn interactive_http_rejects_forged_stale_requests_and_replays_accepted_receipt(db: PgPool) {
+    let test_host = uuid::Uuid::new_v4();
     let password = Uuid::new_v4().to_string();
     let (_gateway, base) = gateway::TestGateway::start(&db, "interactive-admin", &password).await;
     let client = Client::new();
@@ -166,9 +167,9 @@ async fn interactive_http_rejects_forged_stale_requests_and_replays_accepted_rec
     let (control_tx, mut control_rx) = tokio::sync::mpsc::channel(8);
     let (data_tx, _data_rx) = tokio::sync::mpsc::channel(8);
     let control_connection = Uuid::new_v4();
-    let _connection = locator.bind_control(bot, control_connection, control_tx);
+    let _connection = locator.bind_control(bot, test_host, control_connection, control_tx);
     assert!(locator.set_task_acceptance(bot, control_connection, true));
-    locator.bind_data(bot, Uuid::new_v4(), data_tx);
+    locator.bind_data(bot, test_host, Uuid::new_v4(), data_tx);
     let bot_locator: Arc<dyn BotLocator> = locator;
     let fanout: Arc<dyn Fanout> = InProcessFanout::new();
     let receipt = messages::create_message(

@@ -2129,36 +2129,22 @@ struct HostPairingDto: Decodable {
     }
 }
 
-/// Manual-mode config. The token is referenced by sidecar path, never inlined —
-/// issue it separately so the config itself stays safe to share.
-struct ConnectorConfigDto: Decodable {
+struct PairingHosts: Decodable {
     let botId: String
-    let accountId: String
-    let agentType: String?
-    let tokenFile: String?
-    let configToml: String
-    let reachability: ReachabilityDto?
+    let hosts: [Host]
 
-    enum CodingKeys: String, CodingKey {
-        case botId = "bot_id"
-        case accountId = "account_id"
-        case agentType = "agent_type"
-        case tokenFile = "token_file"
-        case configToml = "config_toml"
-        case reachability
+    struct Host: Decodable {
+        let hostId: String
+        let status: String
+        let online: Bool
+        let revokedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case hostId = "host_id", status, online, revokedAt = "revoked_at"
+        }
     }
-}
 
-struct IssuedTokenDto: Decodable {
-    let botId: String
-    let token: String
-    let tokenPrefix: String?
-
-    enum CodingKeys: String, CodingKey {
-        case botId = "bot_id"
-        case token
-        case tokenPrefix = "token_prefix"
-    }
+    enum CodingKeys: String, CodingKey { case botId = "bot_id", hosts }
 }
 
 /// Prompt template for "let your agent connect itself". The server never sees

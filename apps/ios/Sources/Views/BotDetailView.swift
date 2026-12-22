@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Bot detail / management sheet: edit profile, reconnect, enable/disable, delete.
 struct BotDetailView: View {
+    @Environment(ShellModel.self) private var shell
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
@@ -20,6 +21,7 @@ struct BotDetailView: View {
     @State private var showDeleteConfirm = false
     @State private var showDisableConfirm = false
     @State private var showReconnect = false
+    @State private var pendingChat: ChannelDto?
     @State private var errorText: String?
     @State private var avatarURL: URL?
     @State private var isUploadingAvatar = false
@@ -211,8 +213,12 @@ struct BotDetailView: View {
                     }
                 }
             }
-            .sheet(isPresented: $showReconnect) {
-                BotOnboardingView(existingBots: [bot], preselectedBot: bot) {
+            .sheet(isPresented: $showReconnect, onDismiss: {
+                guard let pendingChat else { return }
+                dismiss()
+                shell.openChat(pendingChat)
+            }) {
+                BotOnboardingView(existingBots: [bot], preselectedBot: bot, onChat: { pendingChat = $0 }) {
                     onChanged()
                     Task { await refreshStatus() }
                 }

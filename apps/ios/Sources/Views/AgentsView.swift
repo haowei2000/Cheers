@@ -8,56 +8,71 @@ struct FleetView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var activity: ActivityModel
     @State private var model = AgentsModel()
-    @State private var showOnboarding = false
-    @State private var selectedBot: BotDto?
-    @State private var selectedHost: FleetHostDto?
-    @State private var searchText = ""
-    @State private var searchPresented = false
-    @State private var expandedBotIds: Set<String> = []
-    @State private var expandedHostIds: Set<String> = []
-    @State private var expandedAuditIds: Set<String> = []
+    private enum Sheet: Identifiable {
+        case onboarding
+        case bot(BotDto)
+        case host(FleetHostDto)
 
-    private func animateToggle(_ update: () -> Void) {
-        if reduceMotion {
-            update()
-        } else {
-            withAnimation(.easeInOut(duration: 0.2), update)
+        var id: String {
+            switch self {
+            case .onboarding: "onboarding"
+            case .bot(let bot): "bot-\(bot.botId)"
+            case .host(let host): "host-\(host.hostId)"
+            }
         }
     }
 
+    @State private var sheet: Sheet?
+    @State private var searchText = ""
+    @State private var searchPresented = false
+    private enum Detail: Hashable {
+        case bot(String), host(String), audit(String)
+    }
+
+    @State private var expanded: Set<Detail> = []
+
+    private func toggle(_ detail: Detail) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            expanded.formSymmetricDifference([detail])
+        }
+    }
+
+    private var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     private var filteredBots: [BotDto] {
-        let source = effectiveBots
-        guard !searchText.isEmpty else { return source }
+        let source = model.bots
+        let query = self.query
+        guard !query.isEmpty else { return source }
         return source.filter { bot in
-            bot.name.localizedCaseInsensitiveContains(searchText)
-                || (bot.statusText?.localizedCaseInsensitiveContains(searchText) ?? false)
+            FleetSearch.matches(query, name: bot.name, username: bot.username, status: bot.statusText)
         }
     }
 
     private var filteredHosts: [FleetHostDto] {
-        let source = effectiveHosts
-        guard !searchText.isEmpty else { return source }
+        let source = model.hosts
+        let query = self.query
+        guard !query.isEmpty else { return source }
         return source.filter { host in
-            host.botName.localizedCaseInsensitiveContains(searchText)
-                || host.deviceName.localizedCaseInsensitiveContains(searchText)
-                || host.agentType.localizedCaseInsensitiveContains(searchText)
+            host.botName.localizedCaseInsensitiveContains(query)
+                || host.deviceName.localizedCaseInsensitiveContains(query)
+                || host.agentType.localizedCaseInsensitiveContains(query)
         }
     }
 
     private var filteredAuditEvents: [FleetAuditEventDto] {
-        let source = effectiveAuditEvents
-        guard !searchText.isEmpty else { return source }
+        let source = model.auditEvents
+        let query = self.query
+        guard !query.isEmpty else { return source }
         return source.filter { event in
-            event.eventType.localizedCaseInsensitiveContains(searchText)
-                || event.source.localizedCaseInsensitiveContains(searchText)
+            event.eventType.localizedCaseInsensitiveContains(query)
+                || event.source.localizedCaseInsensitiveContains(query)
         }
     }
 
-    private var effectiveBots: [BotDto] { model.bots }
-    private var effectiveHosts: [FleetHostDto] { model.hosts }
-    private var effectiveAuditEvents: [FleetAuditEventDto] { model.auditEvents }
-
     var body: some View {
+        let bots = filteredBots
+        let hosts = filteredHosts
+        let events = filteredAuditEvents
         List {
             if activity.pending.count > 0 {
                 Section {
@@ -74,71 +89,30 @@ struct FleetView: View {
                 }
             }
 
-            if !searchText.isEmpty && filteredBots.isEmpty && filteredHosts.isEmpty && filteredAuditEvents.isEmpty {
-                ContentUnavailableView.search(text: searchText)
+            if let message = model.errorMessage {
+                Section {
+                    Text(message).foregroundStyle(Theme.danger)
+                    CheersContentActionButton(action: .retry) {
+                        Task { await model.load() }
+                    }
+                }
+            }
+
+            if model.isLoading && model.bots.isEmpty {
+                ProgressView("Loading fleet…").frame(maxWidth: .infinity)
+            } else if !query.isEmpty && bots.isEmpty && hosts.isEmpty && events.isEmpty {
+                if model.errorMessage == nil {
+                    ContentUnavailableView.search(text: query)
+                    CheersButton(title: "Clear search", variant: .plain) { searchText = "" }
+                }
             } else {
-                Section {
-                    botList(Array(filteredBots.prefix(5)))
-                } header: {
-                    sectionDrillHeader("Bots") {
-                        List {
-                            botList(filteredBots)
-                        }
-                        .listStyle(.insetGrouped)
-                        .navigationTitle("Bots")
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
+                if model.bots.isEmpty && query.isEmpty && model.errorMessage == nil {
+                    Text("Use + to connect a bot, then finish setup on the computer running your agent.")
+                        .foregroundStyle(Theme.textSecondary)
                 }
-
-                Section {
-                    if filteredHosts.isEmpty {
-                        Text(effectiveHosts.isEmpty ? "No hosts registered" : "No matching hosts")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                    } else {
-                        ForEach(filteredHosts.prefix(3)) { hostRow($0) }
-                    }
-                } header: {
-                    sectionDrillHeader("Registered hosts") {
-                        List {
-                            if filteredHosts.isEmpty {
-                                Text("No hosts registered")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.textSecondary)
-                            } else {
-                                ForEach(filteredHosts) { hostRow($0) }
-                            }
-                        }
-                        .listStyle(.insetGrouped)
-                        .navigationTitle("Registered hosts")
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
-                }
-
-                Section {
-                    if filteredAuditEvents.isEmpty {
-                        Text(effectiveAuditEvents.isEmpty ? "No audit events" : "No matching events")
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.textSecondary)
-                    } else {
-                        ForEach(filteredAuditEvents.prefix(3)) { auditRow($0) }
-                    }
-                } header: {
-                    sectionDrillHeader("Audit timeline") {
-                        List {
-                            if filteredAuditEvents.isEmpty {
-                                Text("No audit events")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Theme.textSecondary)
-                            } else {
-                                ForEach(filteredAuditEvents) { auditRow($0) }
-                            }
-                        }
-                        .listStyle(.insetGrouped)
-                        .navigationTitle("Audit timeline")
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
-                }
+                fleetSection("Bots", items: bots, limit: 5, row: expandableBotCard)
+                fleetSection("Registered hosts", items: hosts, limit: 3, row: hostRow)
+                fleetSection("Audit timeline", items: events, limit: 3, row: auditRow)
             }
         }
         .listStyle(.insetGrouped)
@@ -148,8 +122,8 @@ struct FleetView: View {
         .modifier(OptionalListSearch(query: $searchText, isPresented: $searchPresented, prompt: "Search fleet"))
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("Add", systemImage: "plus") {
-                    showOnboarding = true
+                Button("Connect bot", systemImage: "plus") {
+                    sheet = .onboarding
                 }
                 .labelStyle(.iconOnly)
 
@@ -163,68 +137,65 @@ struct FleetView: View {
             model.attach(app)
             await model.loadIfNeeded()
         }
-        .sheet(isPresented: $showOnboarding) {
-            BotOnboardingView(existingBots: model.bots) {
-                Task { await model.load() }
-            }
-        }
-        .sheet(item: $selectedBot) { bot in
-            BotDetailView(bot: bot) {
-                Task { await model.load() }
-            }
-        }
-        .sheet(item: $selectedHost) { host in
-            HostDetailView(
-                host: host,
-                linkedBot: effectiveBots.first(where: { $0.botId == host.botId }),
-                onManageBot: { bot in
-                    selectedHost = nil
-                    selectedBot = bot
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .onboarding:
+                BotOnboardingView(existingBots: model.bots, onChat: { shell.openChat($0) }) {
+                    Task { await model.load() }
                 }
-            )
+            case .bot(let bot):
+                BotDetailView(bot: bot) { Task { await model.load() } }
+            case .host(let host):
+                HostDetailView(
+                    host: host,
+                    linkedBot: model.bots.first { $0.botId == host.botId },
+                    onManageBot: { sheet = .bot($0) }
+                )
+            }
         }
     }
 
+    /// Search shows every match. Only offer a drill-down when the preview hides rows.
     @ViewBuilder
-    private func botList(_ bots: [BotDto]) -> some View {
-        if model.isLoading && bots.isEmpty {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
-        } else if effectiveBots.isEmpty {
-            emptyState
-        } else if bots.isEmpty {
-            ContentUnavailableView.search(text: searchText)
-        } else {
-            ForEach(bots) { bot in
-                expandableBotCard(bot)
-            }
-        }
-    }
-
-    private func sectionDrillHeader<Destination: View>(
-        _ title: String,
-        @ViewBuilder destination: () -> Destination
+    private func fleetSection<Item: Identifiable, Row: View>(
+        _ title: String, items: [Item], limit: Int, row: @escaping (Item) -> Row
     ) -> some View {
-        NavigationLink(destination: destination) {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .textCase(nil)
-                Image(systemName: "chevron.right")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.textSecondary)
+        if !items.isEmpty {
+            let truncated = query.isEmpty && items.count > limit
+            Section {
+                ForEach(items.prefix(truncated ? limit : items.count), content: row)
+            } header: {
+                if truncated {
+                    NavigationLink {
+                        List(items, rowContent: row)
+                            .listStyle(.insetGrouped)
+                            .navigationTitle(title)
+                            .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        HStack {
+                            Text(title)
+                            Spacer()
+                            Text("See all (\(items.count))")
+                            Image(systemName: "chevron.right")
+                        }
+                        .frame(minHeight: Theme.hitMin)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(title)
+                }
             }
-            .padding(.bottom, 4)
+            .textCase(nil)
         }
-        .buttonStyle(.plain)
     }
 
     private func expandableBotCard(_ bot: BotDto) -> some View {
-        let isExpanded = expandedBotIds.contains(bot.botId)
-        let host = effectiveHosts.first(where: { $0.botId == bot.botId })
+        let isExpanded = expanded.contains(.bot(bot.botId))
+        let hosts = model.hosts.filter { $0.botId == bot.botId && $0.revokedAt == nil }
         return VStack(alignment: .leading, spacing: 6) {
             Button {
-                selectedBot = bot
+                sheet = .bot(bot)
             } label: {
                 HStack(alignment: .top, spacing: 14) {
                     AvatarView(
@@ -240,9 +211,11 @@ struct FleetView: View {
                             Text(bot.name)
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Theme.textPrimary)
-                            Text("BOT")
-                                .font(.caption2.bold())
-                                .foregroundStyle(Theme.botBadgeText)
+                            if let username = bot.username, bot.name != username {
+                                Text("@\(username)")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
@@ -265,7 +238,7 @@ struct FleetView: View {
                                         .font(.caption)
                                         .foregroundStyle(Theme.textMuted)
                                 }
-                                if let host {
+                                ForEach(hosts) { host in
                                     Text("Host: \(host.deviceName) · MCP \(host.mcpConnectionState.replacingOccurrences(of: "_", with: " "))")
                                         .font(.caption)
                                         .foregroundStyle(Theme.textMuted)
@@ -279,14 +252,12 @@ struct FleetView: View {
             }
             .buttonStyle(.borderless)
 
-            Button(isExpanded ? "Hide details" : "Show details") {
-                animateToggle {
-                    if isExpanded {
-                        expandedBotIds.remove(bot.botId)
-                    } else {
-                        expandedBotIds.insert(bot.botId)
-                    }
-                }
+            Button {
+                toggle(.bot(bot.botId))
+            } label: {
+                Text(isExpanded ? "Hide details" : "Show details")
+                    .frame(minHeight: Theme.hitMin)
+                    .contentShape(Rectangle())
             }
             .font(.subheadline)
             .foregroundStyle(Theme.accent)
@@ -296,18 +267,12 @@ struct FleetView: View {
         .padding(.vertical, 4)
         .contextMenu {
             Button {
-                selectedBot = bot
+                sheet = .bot(bot)
             } label: {
                 Label("Manage", systemImage: "slider.horizontal.3")
             }
             Button {
-                animateToggle {
-                    if isExpanded {
-                        expandedBotIds.remove(bot.botId)
-                    } else {
-                        expandedBotIds.insert(bot.botId)
-                    }
-                }
+                toggle(.bot(bot.botId))
             } label: {
                 Label(isExpanded ? "Hide details" : "Show details", systemImage: isExpanded ? "chevron.up" : "chevron.down")
             }
@@ -315,11 +280,11 @@ struct FleetView: View {
     }
 
     private func hostRow(_ host: FleetHostDto) -> some View {
-        let isExpanded = expandedHostIds.contains(host.hostId)
-        let linkedBot = effectiveBots.first(where: { $0.botId == host.botId })
+        let isExpanded = expanded.contains(.host(host.hostId))
+        let linkedBot = model.bots.first(where: { $0.botId == host.botId })
         return VStack(alignment: .leading, spacing: 6) {
             Button {
-                selectedHost = host
+                sheet = .host(host)
             } label: {
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: "laptopcomputer")
@@ -334,7 +299,7 @@ struct FleetView: View {
                                 .font(.body.weight(.semibold))
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer()
-                            Text(host.revokedAt != nil ? "Revoked" : host.online ? "Online" : host.status.capitalized)
+                            Text(host.connectionLabel)
                                 .font(.caption)
                                 .foregroundStyle(host.online ? Theme.online : Theme.textSecondary)
                             Image(systemName: "chevron.right")
@@ -370,14 +335,12 @@ struct FleetView: View {
             }
             .buttonStyle(.borderless)
 
-            Button(isExpanded ? "Hide details" : "Show details") {
-                animateToggle {
-                    if isExpanded {
-                        expandedHostIds.remove(host.hostId)
-                    } else {
-                        expandedHostIds.insert(host.hostId)
-                    }
-                }
+            Button {
+                toggle(.host(host.hostId))
+            } label: {
+                Text(isExpanded ? "Hide details" : "Show details")
+                    .frame(minHeight: Theme.hitMin)
+                    .contentShape(Rectangle())
             }
             .font(.subheadline)
             .foregroundStyle(Theme.accent)
@@ -388,19 +351,13 @@ struct FleetView: View {
         .contextMenu {
             if let linkedBot {
                 Button {
-                    selectedBot = linkedBot
+                    sheet = .bot(linkedBot)
                 } label: {
                     Label("Manage Bot", systemImage: "slider.horizontal.3")
                 }
             }
             Button {
-                animateToggle {
-                    if isExpanded {
-                        expandedHostIds.remove(host.hostId)
-                    } else {
-                        expandedHostIds.insert(host.hostId)
-                    }
-                }
+                toggle(.host(host.hostId))
             } label: {
                 Label(isExpanded ? "Hide details" : "Show details", systemImage: isExpanded ? "chevron.up" : "chevron.down")
             }
@@ -408,16 +365,10 @@ struct FleetView: View {
     }
 
     private func auditRow(_ event: FleetAuditEventDto) -> some View {
-        let isExpanded = expandedAuditIds.contains(event.id)
+        let isExpanded = expanded.contains(.audit(event.id))
         let headline = event.eventType.replacingOccurrences(of: ".", with: " · ").replacingOccurrences(of: "_", with: " ")
         return Button {
-            animateToggle {
-                if isExpanded {
-                    expandedAuditIds.remove(event.id)
-                } else {
-                    expandedAuditIds.insert(event.id)
-                }
-            }
+            toggle(.audit(event.id))
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 CheersOperationsItem(row: CheersItemRow(
@@ -454,86 +405,50 @@ struct FleetView: View {
         }
     }
 
-    private var emptyState: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let message = model.errorMessage {
-                Text(message).font(.subheadline).foregroundStyle(Theme.danger)
-            } else {
-                Text("No agents yet")
-                    .helpExplanation("Use + in the top right to create one, then connect it from the machine that will run it.")
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.textPrimary)
-            }
-        }
-        .padding(.vertical, 16)
-    }
-
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.caption.weight(.bold)).tracking(0.7)
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, 4).padding(.top, 12).padding(.bottom, 2)
-    }
-
-    private var summaryStrip: some View {
-        HStack(spacing: 7) {
-            summaryChip(dot: Theme.online, "\(model.onlineCount) online")
-            summaryChip(dot: Theme.textFaint, "\(model.offlineCount) offline")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func summaryChip(dot: Color, _ label: String) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(dot).frame(width: 8, height: 8)
-            Text(label).font(.caption.weight(.medium)).foregroundStyle(Theme.textSecondary)
-        }
-        .padding(.horizontal, 11).padding(.vertical, 7)
-        .background(Theme.bgRaised)
-        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-    }
-
-    private func botRow(_ bot: BotDto) -> some View {
-        CheersEntityItem(row: CheersItemRow(
-            title: bot.name,
-            subtitle: statusLine(bot),
-            leading: AnyView(ZStack(alignment: .bottomTrailing) {
-                AvatarView(
-                    seedId: bot.botId,
-                    name: bot.name,
-                    size: 44,
-                    imageURL: app.resolveServerResourceURL(bot.avatarUrl)
-                )
-                Circle()
-                    .fill(bot.isDisabled == true ? Theme.danger : (bot.online ? Theme.online : Theme.textFaint))
-                    .frame(width: 12, height: 12)
-                    .overlay(Circle().stroke(Theme.bgApp, lineWidth: 2.5))
-                    .offset(x: 1, y: 1)
-            }),
-            criticalStatus: bot.isDisabled == true ? AnyView(Text("OFF").font(.caption2.bold()).foregroundStyle(Theme.danger)) : nil,
-            status: AnyView(Text("BOT").font(.caption2.bold()).foregroundStyle(Theme.botBadgeText)),
-            trailing: AnyView(Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.textFaint))
-        ))
-        .accessibilityHint("Opens bot management")
-    }
-
     private func statusLine(_ bot: BotDto) -> String {
         if bot.isDisabled == true { return "Disabled" }
-        if let text = bot.statusText, !text.isEmpty {
-            if let emoji = bot.statusEmoji, !emoji.isEmpty { return "\(emoji) \(text)" }
-            return text
-        }
-        return bot.online ? "Online" : "Offline"
+        let connection = bot.online ? "Online" : "Offline"
+        guard let text = bot.statusText, !text.isEmpty else { return connection }
+        let status = [bot.statusEmoji, text].compactMap { $0 }.joined(separator: " ")
+        return "\(connection) · \(status)"
+    }
+}
+
+extension FleetHostDto {
+    var connectionLabel: String {
+        if revokedAt != nil { return "Revoked" }
+        if online { return "Online" }
+        return status == "active" ? "Not connected" : status.capitalized
     }
 }
 
 private struct HostDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var progress = PairingPhase.Progress()
     let host: FleetHostDto
     let linkedBot: BotDto?
     let onManageBot: (BotDto) -> Void
+
+    private var tracksPairing: Bool {
+        host.status == "pending" && host.revokedAt == nil && linkedBot?.canManage == true
+    }
+
+    private var status: String {
+        guard tracksPairing else {
+            return host.connectionLabel
+        }
+        if progress.checkFailed { return "Can’t verify this device. Retrying…" }
+        switch progress.phase {
+        case .waiting: return "Waiting for pairing"
+        case .online: return "Online"
+        case .standby: return "Standby"
+        case .offline: return "Offline"
+        case .connecting: return "Connecting"
+        case .expired, .unavailable: return "Pairing unavailable"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -542,18 +457,22 @@ private struct HostDetailView: View {
                     HStack(spacing: 14) {
                         Image(systemName: "laptopcomputer")
                             .font(.title2)
-                            .foregroundStyle(host.online ? Theme.online : Theme.textSecondary)
+                            .foregroundStyle((tracksPairing ? !progress.checkFailed && progress.phase == .online : host.online) ? Theme.online : Theme.textSecondary)
                             .frame(width: 48, height: 48)
                             .background(Theme.bgRaised, in: Circle())
                         VStack(alignment: .leading, spacing: 3) {
                             Text(host.deviceName)
                                 .font(.body.weight(.semibold))
-                            Text(host.revokedAt != nil ? "Revoked" : host.online ? "Online" : host.status.capitalized)
+                            Text(status)
                                 .font(.subheadline)
-                                .foregroundStyle(host.online ? Theme.online : Theme.textSecondary)
+                                .foregroundStyle((tracksPairing ? !progress.checkFailed && progress.phase == .online : host.online) ? Theme.online : Theme.textSecondary)
                         }
                     }
                     .padding(.vertical, 4)
+                }
+
+                if tracksPairing && progress.phase == .waiting {
+                    Text("Finish setup with the original code on your computer. If it expired, open the bot below to pair again.")
                 }
 
                 Section("Connection") {
@@ -613,6 +532,12 @@ private struct HostDetailView: View {
                     }
                 }
             }
+            .task(id: scenePhase) {
+                guard tracksPairing, scenePhase == .active, let api = app.api else { return }
+                await PairingPhase.monitor(api, botId: host.botId, hostId: host.hostId, expires: nil, initial: progress) {
+                    progress = $0
+                }
+            }
             .navigationTitle(host.deviceName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -621,5 +546,12 @@ private struct HostDetailView: View {
                 }
             }
         }
+    }
+}
+
+
+enum FleetSearch {
+    static func matches(_ query: String, name: String, username: String?, status: String?) -> Bool {
+        [name, username.map { "@\($0)" }, status].contains { $0?.localizedCaseInsensitiveContains(query) == true }
     }
 }

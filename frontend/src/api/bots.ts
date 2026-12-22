@@ -239,6 +239,11 @@ export async function reconnectConnectorHost(botId: string, hostId: string): Pro
   await apiJson(`/bots/${botId}/hosts/${hostId}/reconnect`, { method: "POST" });
 }
 
+/** Cancel only an unused code. A concurrent redemption must never revoke a live host. */
+export async function cancelHostPairing(botId: string, hostId: string): Promise<void> {
+  await apiJson(`/bots/${botId}/hosts/${hostId}/pairing`, { method: "DELETE" });
+}
+
 export async function revokeConnectorHost(botId: string, hostId: string): Promise<void> {
   await apiJson(`/bots/${botId}/hosts/${hostId}`, { method: "DELETE" });
 }

@@ -81,11 +81,15 @@ impl Scenario {
     }
 
     fn connect(&self) -> Uuid {
+        let test_host = uuid::Uuid::new_v4();
         let control = Uuid::new_v4();
         let (control_tx, _control_rx) = tokio::sync::mpsc::channel(1);
         let (data_tx, _data_rx) = tokio::sync::mpsc::channel(1);
-        let _supersede = self.locator.bind_control(self.bot, control, control_tx);
-        self.locator.bind_data(self.bot, Uuid::new_v4(), data_tx);
+        let _supersede = self
+            .locator
+            .bind_control(self.bot, test_host, control, control_tx);
+        self.locator
+            .bind_data(self.bot, test_host, Uuid::new_v4(), data_tx);
         control
     }
 

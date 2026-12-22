@@ -29,6 +29,7 @@ vi.mock("@/components/ui/dialog", () => ({
 
 vi.mock("@/api/bots", () => ({
   listBots: vi.fn().mockResolvedValue([]),
+  listAcpAgents: vi.fn().mockResolvedValue([]),
   createBot: vi.fn().mockResolvedValue({}),
   mintHostPairing: vi.fn().mockResolvedValue({
     pairing_code: "cp_live_48392019",
@@ -78,6 +79,7 @@ const mockPairing = {
   live_pairings: 1,
   bot_id: "bot-123",
   host_id: "host-456",
+  reachability: { configured: true, public_base: "https://cheers.example.com" },
 } as unknown as HostPairing;
 
 const mockGuidance = {
@@ -115,6 +117,22 @@ ${markup}
     fs.writeFileSync("/tmp/wizard-preview-step0-dark.html", htmlDark);
   });
 
+  it("hides every code and install action when expired or bound to another bot", () => {
+    for (const pairing of [
+      { ...mockPairing, expires_at: "2000-01-01T00:00:00Z" },
+      { ...mockPairing, bot_id: "other-bot" },
+    ]) {
+      const markup = renderToStaticMarkup(
+        <CreateHostWizard bots={[mockBot]} initialStep={1} initialPairing={pairing}
+          initialGuidance={mockGuidance} onDone={() => undefined} />,
+      );
+      expect(markup).not.toContain(mockPairing.pairing_code);
+      expect(markup).not.toContain("Copy command");
+      expect(markup).not.toContain("Copy prompt");
+      expect(markup).toContain(pairing.bot_id === mockBot.bot_id ? "Code expired" : "No active code");
+    }
+  });
+
   it("renders step 1 with unified installation cards when initialStep is 1", () => {
     const markup = renderToStaticMarkup(
       <CreateHostWizard
@@ -129,8 +147,11 @@ ${markup}
     );
 
     expect(markup).toContain("Run in terminal");
-    expect(markup).toContain("Ask an agent on the host");
-    expect(markup).toContain("Recommended · Easiest");
+    expect(markup).toContain("Ask your agent");
+    expect(markup).toContain("Recommended");
+    expect(markup.indexOf("Copy prompt")).toBeLessThan(markup.indexOf("Run in terminal"));
+    expect(markup).toMatch(/<button[^>]*bg-control [^>]*aria-label="Replace pairing code"/);
+    expect(markup).toMatch(/<button[^>]*bg-content-strong [^>]*title="Copy prompt"/);
     expect(markup).toContain('title="Copy command"');
     expect(markup).toContain('title="Copy prompt"');
     expect(markup).toContain("cp_live_48392019");

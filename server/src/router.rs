@@ -786,6 +786,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::hosts::check_host_mcp),
         )
         .route(
+            "/api/v1/bots/:bot_id/hosts/:host_id/pairing",
+            delete(api::hosts::cancel_pairing),
+        )
+        .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/record",
             delete(api::hosts::delete_host_record),
         )
