@@ -180,6 +180,34 @@ private struct ChannelMessageSearchSheet: View {
     }
 }
 
+struct TimelineBubble: Hashable {
+    let message: MessageDto
+    let traceEvents: [TraceEventDto]
+    let isOwn: Bool
+    let showAvatar: Bool
+    let isLastSibling: Bool
+    let hasReplyChildren: Bool
+    let formattedTime: String
+    let depth: Int
+
+    var nested: Bool { depth > 0 }
+    var indentation: CGFloat { CGFloat(depth) * Theme.space4 }
+
+    // A root with replies stays close to the first reply. Nested rows close
+    // their sibling group with the same wide gap as a standalone root.
+    var trailingGap: CGFloat {
+        let closesGroup = nested ? isLastSibling : !hasReplyChildren
+        return closesGroup ? Theme.messageGroupGap : Theme.messageReplyGap
+    }
+
+    var showsRecord: Bool {
+        guard message.isBot else { return false }
+        return message.isPartial == true || !traceEvents.isEmpty
+            || (message.traceCount ?? 0) > 0 || message.traceHasFailure == true
+            || message.contextBundle?.items.isEmpty == false
+    }
+}
+
 /// Immutable presentation records consumed by the UIKit timeline. Identity is
 /// stable by message id; equality includes the rendered content so the
 /// diffable data source reconfigures only rows that actually changed.
@@ -187,30 +215,14 @@ private enum ChatTimelineItem: Identifiable, Hashable {
     case loadOlder(isLoading: Bool)
     case day(label: String, key: String)
     case system(MessageDto)
-    case bubble(
-        MessageDto,
-        traceEvents: [TraceEventDto],
-        isOwn: Bool,
-        showAvatar: Bool,
-        /// Among siblings at this depth (roots or reply children): last one
-        /// gets the wide trailing gap / L-rail stop.
-        isLastSibling: Bool,
-        /// True when this message has nested reply children in the timeline.
-        hasReplyChildren: Bool,
-        formattedTime: String,
-        repliedTo: MessageDto?,
-        /// Nesting depth under a reply parent (0 = top-level root).
-        depth: Int,
-        /// Parent is in the loaded window — skip the quote strip.
-        hideReplyQuote: Bool
-    )
+    case bubble(TimelineBubble)
 
     var id: String {
         switch self {
         case .loadOlder: return "load-older"
         case .day(_, let key): return "day-\(key)"
         case .system(let message): return "sys-\(message.msgId)"
-        case .bubble(let message, _, _, _, _, _, _, _, _, _): return message.msgId
+        case .bubble(let bubble): return bubble.message.msgId
         }
     }
 }
@@ -859,22 +871,18 @@ struct ChatView: View {
                     && TimeFormat.sameDay(other.createdDate, message.createdDate)
             }
 
-            let isFirstInGroup = depth > 0 || !groupable(prevSibling)
-            let isLastSibling = nextSibling == nil
-            let parentInView = message.replyToMsgId.flatMap { tree.byId[$0] } != nil
-
-            result.append(.bubble(
-                message,
+            // The thread rail conveys the parent relationship. A parent outside
+            // this window has no message available to render as a quote.
+            result.append(.bubble(TimelineBubble(
+                message: message,
                 traceEvents: model.traceEvents(for: message.msgId),
                 isOwn: isOwn,
-                showAvatar: depth > 0 ? true : (!isOwn && isFirstInGroup),
-                isLastSibling: isLastSibling,
+                showAvatar: depth > 0 || (!isOwn && !groupable(prevSibling)),
+                isLastSibling: nextSibling == nil,
                 hasReplyChildren: !kids.isEmpty,
                 formattedTime: TimeFormat.time(message.createdDate),
-                repliedTo: parentInView ? nil : message.replyToMsgId.flatMap { tree.byId[$0] },
-                depth: depth,
-                hideReplyQuote: parentInView
-            ))
+                depth: depth
+            )))
 
             // Anchored pending approvals sit under the bot turn they belong to.
             for approval in approvalsBySource[message.msgId] ?? [] {
@@ -1203,86 +1211,72 @@ private struct ChatTimelineRow: View {
             .padding(.vertical, Theme.space1)
         case .day(let label, _):
             DaySeparatorView(label: label)
+                .accessibilityAddTraits(.isHeader)
         case .system(let message):
-            if message.msgType == "permission" {
-                ApprovalCardView(message: message)
-            } else if message.msgType == "auth_required" {
-                AuthRequiredCardView(message: message)
-            } else if message.msgType == "elicitation" {
-                ElicitationCardView(message: message)
-            } else {
-                SystemMessageView(message: message)
-            }
-        case .bubble(
-            let message,
-            let traceEvents,
-            let isOwn,
-            let showAvatar,
-            let isLastSibling,
-            let hasReplyChildren,
-            let time,
-            let repliedTo,
-            let depth,
-            let hideReplyQuote
-        ):
-            // Spacing scale: tight inside the unit, medium before replies,
-            // wide after a finished root/thread.
-            let trailingGap: CGFloat = {
-                if depth == 0 {
-                    return hasReplyChildren ? Theme.messageReplyGap : Theme.messageGroupGap
-                }
-                return isLastSibling ? Theme.messageGroupGap : Theme.messageReplyGap
-            }()
-            VStack(alignment: isOwn ? .trailing : .leading, spacing: Theme.messageInnerGap) {
-                MessageBubbleView(
-                    message: message,
-                    isOwn: isOwn,
-                    showAvatar: showAvatar,
-                    formattedTime: time,
-                    repliedTo: hideReplyQuote ? nil : repliedTo,
-                    nested: depth > 0,
-                    onReply: { onReply(message) },
-                    onMention: isOwn ? nil : { onMention(message) },
-                    onForward: { onForward(message) },
-                    onTapFile: onFile,
-                    onReport: { onReport(message) },
-                    onBlock: { onBlock(message) },
-                    onStop: message.isPartial == true ? { onStop(message) } : nil,
-                    recordAccessory: message.isBot && (
-                        message.isPartial == true
-                            || !traceEvents.isEmpty
-                            || (message.traceCount ?? 0) > 0
-                            || message.contextBundle?.items.isEmpty == false
-                            || message.traceHasFailure == true
-                    ) ? AnyView(
-                        BotTracePanelView(
-                            channelId: channelId,
-                            msgId: message.msgId,
-                            liveEvents: traceEvents,
-                            isRunning: message.isPartial == true,
-                            focusRequestId: focusTraceRequestId,
-                            contextBundle: message.contextBundle,
-                            reportedTraceCount: message.traceCount,
-                            reportedFailure: message.traceHasFailure == true
-                        )
-                    ) : nil
-                )
-                if message.msgType == "task_claim_confirmation" {
-                    TaskClaimConfirmationFooter(message: message, onResolve: onResolveTaskClaim)
-                        .id(message.msgId)
-                        .padding(.leading, 58 + CGFloat(depth) * 16)
-                }
-            }
-            .padding(.leading, depth > 0 ? 16 + CGFloat(depth - 1) * 16 : 0)
-            .overlay(alignment: .leading) {
-                if depth > 0 {
-                    ThreadCornerRail(isLastSibling: isLastSibling)
-                        .frame(width: 14)
-                        .padding(.leading, CGFloat(depth - 1) * 16 + 6)
-                }
-            }
-            .padding(.bottom, trailingGap)
+            systemRow(message)
+        case .bubble(let bubble):
+            bubbleRow(bubble)
         }
+    }
+
+    @ViewBuilder
+    private func systemRow(_ message: MessageDto) -> some View {
+        switch message.msgType {
+        case "permission": ApprovalCardView(message: message)
+        case "auth_required": AuthRequiredCardView(message: message)
+        case "elicitation": ElicitationCardView(message: message)
+        default: SystemMessageView(message: message)
+        }
+    }
+
+    private func bubbleRow(_ bubble: TimelineBubble) -> some View {
+        let message = bubble.message
+        return VStack(alignment: bubble.isOwn ? .trailing : .leading, spacing: Theme.messageInnerGap) {
+            MessageBubbleView(
+                message: message,
+                isOwn: bubble.isOwn,
+                showAvatar: bubble.showAvatar,
+                formattedTime: bubble.formattedTime,
+                nested: bubble.nested,
+                onReply: { onReply(message) },
+                onMention: bubble.isOwn ? nil : { onMention(message) },
+                onForward: { onForward(message) },
+                onTapFile: onFile,
+                onReport: { onReport(message) },
+                onBlock: { onBlock(message) },
+                onStop: message.isPartial == true ? { onStop(message) } : nil,
+                recordAccessory: recordAccessory(for: bubble)
+            )
+            if message.msgType == "task_claim_confirmation" {
+                TaskClaimConfirmationFooter(message: message, onResolve: onResolveTaskClaim)
+                    .id(message.msgId)
+                    .padding(.leading, 58 + bubble.indentation)
+            }
+        }
+        .padding(.leading, bubble.indentation)
+        .overlay(alignment: .leading) {
+            if bubble.nested {
+                ThreadCornerRail(isLastSibling: bubble.isLastSibling)
+                    .frame(width: 14)
+                    .padding(.leading, bubble.indentation - Theme.space4 + 6)
+            }
+        }
+        .padding(.bottom, bubble.trailingGap)
+    }
+
+    private func recordAccessory(for bubble: TimelineBubble) -> AnyView? {
+        guard bubble.showsRecord else { return nil }
+        let message = bubble.message
+        return AnyView(BotTracePanelView(
+            channelId: channelId,
+            msgId: message.msgId,
+            liveEvents: bubble.traceEvents,
+            isRunning: message.isPartial == true,
+            focusRequestId: focusTraceRequestId,
+            contextBundle: message.contextBundle,
+            reportedTraceCount: message.traceCount,
+            reportedFailure: message.traceHasFailure == true
+        ))
     }
 }
 

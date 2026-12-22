@@ -2,6 +2,45 @@ import XCTest
 @testable import Cheers
 
 final class ReleaseReadinessTests: XCTestCase {
+    private func timelineBubble(
+        _ message: MessageDto, events: [TraceEventDto] = [], depth: Int = 0,
+        last: Bool = false, children: Bool = false
+    ) -> TimelineBubble {
+        TimelineBubble(message: message, traceEvents: events, isOwn: false, showAvatar: true,
+                       isLastSibling: last, hasReplyChildren: children, formattedTime: "", depth: depth)
+    }
+
+    func testTimelineThreadSpacingTracksRootChildrenAndLastSibling() {
+        let message = MessageDto(msgId: "m", channelId: "c", senderType: "user", content: "Hi")
+        XCTAssertEqual(timelineBubble(message).trailingGap, Theme.messageGroupGap)
+        XCTAssertEqual(timelineBubble(message, children: true).trailingGap, Theme.messageReplyGap)
+        XCTAssertEqual(timelineBubble(message, depth: 1).trailingGap, Theme.messageReplyGap)
+        let nested = timelineBubble(message, depth: 2, last: true, children: true)
+        XCTAssertEqual(nested.trailingGap, Theme.messageGroupGap)
+        XCTAssertEqual(nested.indentation, 2 * Theme.space4)
+    }
+
+    func testTimelineRecordRequiresBotAndLiveOrPersistedEvidence() {
+        var message = MessageDto(msgId: "m", channelId: "c", senderType: "bot", content: "Hi")
+        XCTAssertFalse(timelineBubble(message).showsRecord)
+        let event = TraceEventDto(id: "e", msgId: "m", kind: "tool", phase: "start", createdAt: "")
+        XCTAssertTrue(timelineBubble(message, events: [event]).showsRecord)
+        message.isPartial = true
+        XCTAssertTrue(timelineBubble(message).showsRecord)
+        message.isPartial = false
+        message.traceCount = 1
+        XCTAssertTrue(timelineBubble(message).showsRecord)
+        message.traceCount = 0
+        message.traceHasFailure = true
+        XCTAssertTrue(timelineBubble(message).showsRecord)
+        message.traceHasFailure = false
+        let item = ResourceContextWireItem(verb: "read", params: [:], label: "Plan", kind: "plan")
+        message.contextBundle = ResourceContextBundle(origin: "chat", items: [item])
+        XCTAssertTrue(timelineBubble(message).showsRecord)
+        message.senderType = "user"
+        XCTAssertFalse(timelineBubble(message, events: [event]).showsRecord)
+    }
+
     func testTimelineAnchorsOnlyOnHistoryPrepend() {
         let old = ["load-older", "day-b", "b", "c"]
         func decision(_ new: [String]) -> TimelineScroll {
