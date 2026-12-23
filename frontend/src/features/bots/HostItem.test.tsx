@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import {
   HostItem,
@@ -24,7 +25,7 @@ const host: HostItemData = {
 describe("HostItem", () => {
   it("offers one accessible detail action and moves diagnostic text out of the row", () => {
     const html = renderToStaticMarkup(
-      <HostItem item={host} onChanged={() => {}} />,
+      <MemoryRouter><HostItem item={host} /></MemoryRouter>,
     );
     expect(html.match(/<button\b/g)).toHaveLength(1);
     expect(html).toContain("View host My Mac for OpenCode");
@@ -35,10 +36,7 @@ describe("HostItem", () => {
   });
   it("retains an actionable sign-in warning even in the compact row", () => {
     const html = renderToStaticMarkup(
-      <HostItem
-        item={{ ...host, mcp_connection_state: "refresh_failed" }}
-        onChanged={() => {}}
-      />,
+      <MemoryRouter><HostItem item={{ ...host, mcp_connection_state: "refresh_failed" }} /></MemoryRouter>,
     );
     expect(html).toContain('aria-label="Sign-in expired"');
     expect(html.match(/<button\b/g)).toHaveLength(1);

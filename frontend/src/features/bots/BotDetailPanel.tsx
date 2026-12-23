@@ -7,7 +7,6 @@ import {
   Activity,
   Ban,
   Check,
-  Copy,
   Info,
   Pencil,
   Power,
@@ -30,12 +29,11 @@ import { uploadBotAvatar } from "@/api/avatars";
 import { Avatar } from "@/components/ui/avatar";
 import { PresenceDot } from "@/components/ui/presence-dot";
 import { AvatarUpload } from "@/components/ui/AvatarUpload";
-import { Button } from "@/components/ui/button";
 import { ActionButton } from "@/components/icons";
 import { Input } from "@/components/ui/input";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, useDialogClose } from "@/components/ui/dialog";
+import { Dialog } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, SectionHead } from "@/components/ui/field";
@@ -87,9 +85,16 @@ function routeTab(value?: string): Tab {
   return "overview";
 }
 
+export function BotDetailTabs({ tab, onSelect }: { tab?: string; onSelect: (tab: Tab) => void }) {
+  return <PageSubTabs ariaLabel="Bot details" selected={routeTab(tab)} onSelect={onSelect}
+    controlSize="regular" items={TABS.map(({ id, label, icon: Icon }) => ({
+      id, label, leading: <Icon className="h-3.5 w-3.5" aria-hidden="true" />,
+    }))} />;
+}
+
 /**
- * Right-pane detail view for the selected bot — replaces the old nested BotPermissionsDialog
- * modal. Built on the shared identity-card anatomy (DESIGN.md §2.13–2.15): identity header →
+ * Bot detail content for Fleet and the inline manager. Built on the shared identity-card anatomy
+ * (DESIGN.md §2.13–2.15): identity header →
  * sectioned Overview (status editor, Details, Danger zone) → Permissions → Events.
  */
 export function BotDetailPanel({
@@ -98,8 +103,9 @@ export function BotDetailPanel({
   onChanged,
   onPoll,
   onAddHost,
+  onOpenHost,
   initialTab,
-  onClose,
+  tabsInPage = false,
   onEditorStateChange,
 }: {
   bot: BotItem;
@@ -109,11 +115,11 @@ export function BotDetailPanel({
   onPoll: () => void;
   /** Starts the shared setup flow with this bot already selected. */
   onAddHost: () => void;
+  onOpenHost?: (hostId: string, botId: string) => void;
   initialTab?: string;
-  onClose?: () => void;
+  tabsInPage?: boolean;
   onEditorStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }) {
-  const closeDialog = useDialogClose();
   const [tab, setTab] = useState<Tab>(() => routeTab(initialTab));
   const [toggling, setToggling] = useState(false);
   const [pendingDanger, setPendingDanger] = useState<"disable" | "delete" | null>(null);
@@ -283,22 +289,11 @@ export function BotDetailPanel({
               </Tip>
             </>
           )}
-          {onClose && <ActionButton action="close" context="windowChrome" accessibleLabel="Close bot details" onClick={closeDialog ?? onClose} />}
         </ButtonGroup>
       </div>
 
       {/* Tab strip */}
-      <PageSubTabs
-        ariaLabel="Bot details"
-        selected={tab}
-        onSelect={setTab}
-        controlSize="regular"
-        items={TABS.map(({ id, label, icon: Icon }) => ({
-          id,
-          label,
-          leading: <Icon className="h-3.5 w-3.5" aria-hidden="true" />,
-        }))}
-      />
+      {!tabsInPage && <BotDetailTabs tab={tab} onSelect={setTab} />}
 
       <div className="pt-4">
         <div hidden={tab !== "overview"}>
@@ -327,6 +322,7 @@ export function BotDetailPanel({
               botId={bot.bot_id}
               onError={onError}
               onAddHost={onAddHost}
+              onOpenHost={onOpenHost}
             />
           ) : (
             <p className="text-compact text-content-muted">Only the bot owner or an administrator can view hosts.</p>
@@ -381,10 +377,12 @@ function BotHostsSection({
   botId,
   onError,
   onAddHost,
+  onOpenHost,
 }: {
   botId: string;
   onError: (msg: string) => void;
   onAddHost: () => void;
+  onOpenHost?: (hostId: string, botId: string) => void;
 }) {
   const [items, setItems] = useState<ConnectorHost[]>([]);
 
@@ -428,7 +426,8 @@ function BotHostsSection({
         />
       )}
       <ItemList presentationLevel="medium" controlSize="regular">
-        {items.map((item) => <HostItem key={item.host_id} item={{ ...item, bot_id: botId }} onChanged={load} />)}
+        {items.map((item) => <HostItem key={item.host_id} item={{ ...item, bot_id: botId }}
+          onOpen={onOpenHost ? (host) => onOpenHost(host.host_id, host.bot_id) : undefined} />)}
       </ItemList>
     </section>
   );

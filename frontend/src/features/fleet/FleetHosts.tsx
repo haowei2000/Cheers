@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { SectionHead } from "@/components/ui/field";
 import { HelpLabel } from "@/components/ui/help-text";
-import { Laptop, Plus } from "@/components/icons/actions/action-icons";
+import { ChevronRight, Laptop, Plus } from "@/components/icons/actions/action-icons";
 
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, OperationsItem } from "@/components/ui/item";
-import { listMyHosts, rebindHostBot, type Host, type HostStatus } from "@/api/hosts";
+import { rebindHostBot, type Host, type HostStatus } from "@/api/hosts";
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
@@ -26,31 +26,20 @@ function hostTone(status: HostStatus): BadgeTone {
 
 export function FleetHosts({
   items,
+  myHosts,
   refresh,
   onAddHost,
+  onOpenHost,
 }: {
   items: FleetHost[];
+  myHosts: Host[];
   refresh: () => Promise<void>;
   onAddHost: () => void;
+  onOpenHost: (hostId: string) => void;
 }) {
-  const [myHosts, setMyHosts] = useState<Host[]>([]);
   const [rebindingKey, setRebindingKey] = useState<string | null>(null);
   const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   const hostTags = useEntityTags(myHosts.map((host) => host.uri));
-
-  useEffect(() => {
-    let active = true;
-    listMyHosts()
-      .then((rows) => {
-        if (active) setMyHosts(rows);
-      })
-      .catch(() => {
-        // Keep the existing bot-scoped host list usable if /me/hosts fails.
-      });
-    return () => {
-      active = false;
-    };
-  }, [items]);
 
   async function handleActivateBinding(hostId: string, botId: string) {
     const key = `${hostId}:${botId}`;
@@ -92,7 +81,10 @@ export function FleetHosts({
                       <TagList tags={hostTags[host.uri] ?? []} maxVisible={3} />
                     </div>
                   }
-                  actions={
+                  actions={<div className="flex items-center gap-1">
+                    <IconButton label={`Open ${host.device_name}`} controlSize="compact" onClick={() => onOpenHost(host.host_id)}>
+                      <ChevronRight className="size-4 text-content-muted" aria-hidden="true" />
+                    </IconButton>
                     <IconButton
                       label="Manage tags"
                       controlSize="compact"
@@ -100,7 +92,7 @@ export function FleetHosts({
                     >
                       <TagIcon className="size-4 text-content-muted" aria-hidden="true" />
                     </IconButton>
-                  }
+                  </div>}
                   preview={
                     host.bindings.length > 0 ? (
                       <div className="flex flex-wrap items-center gap-2">
@@ -148,7 +140,7 @@ export function FleetHosts({
         />
       ) : (
         <ItemList presentationLevel="medium" controlSize="regular">
-          {items.map((item) => <HostItem key={item.host_id} item={item} onChanged={refresh} />)}
+          {items.map((item) => <HostItem key={`${item.host_id}:${item.bot_id}`} item={item} />)}
         </ItemList>
       )}
       {isTauri() && (

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   Ban,
@@ -18,9 +19,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { Disclosure } from "@/components/ui/disclosure";
-import { FloatPage } from "@/components/ui/float-page";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { MetricCard } from "@/components/ui/metric-card";
 import { SettingsCardSection } from "@/components/ui/settings-card";
@@ -66,18 +65,18 @@ export function hostIndicator(item: HostLifecycleItem) {
  * so the entire host remains a keyboard-accessible button without nested buttons. */
 export function HostItem({
   item,
-  onChanged,
+  onOpen,
 }: {
   item: HostItemData;
-  onChanged: () => void | Promise<void>;
+  onOpen?: (item: HostItemData) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
   const { Icon, label, tone } = hostIndicator(item);
   const needsSignIn =
     !item.revoked_at && mcpStateTone(item.mcp_connection_state) === "warning";
   return (
-    <>
-      <OperationsItem
+    <OperationsItem
         title={item.device_name}
         aria-label={`View host ${item.device_name}${item.bot_name ? ` for ${item.bot_name}` : ""}. ${hostStatusLabel(item)}${needsSignIn ? `. ${mcpStateLabel(item.mcp_connection_state)}` : ""}`}
         leading={
@@ -129,26 +128,16 @@ export function HostItem({
             aria-hidden="true"
           />
         }
-        onClick={() => setOpen(true)}
-      />
-      {open && (
-        <HostDetailDialog
-          item={item}
-          onClose={() => setOpen(false)}
-          onChanged={onChanged}
-        />
-      )}
-    </>
+        onClick={() => onOpen ? onOpen(item) : navigate(`/fleet/hosts/${item.host_id}/${item.bot_id}`, { state: { from: location.pathname } })}
+    />
   );
 }
 
-export function HostDetailDialog({
+export function HostDetailPanel({
   item,
-  onClose,
   onChanged,
 }: {
   item: HostItemData;
-  onClose: () => void;
   onChanged: () => void | Promise<void>;
 }) {
   const [details, setDetails] = useState<ConnectorHost | null>(null);
@@ -181,7 +170,6 @@ export function HostDetailDialog({
     };
   }, [item.bot_id, item.host_id, revision]);
   const host = { ...item, ...details };
-  const status = hostIndicator(host);
   const statusBadgeTone =
     host.revoked_at
       ? "neutral"
@@ -232,13 +220,7 @@ export function HostDetailDialog({
     }
   };
   return (
-    <FloatPage
-      title="Host details"
-      icon={Laptop}
-      storageKey="cheers.host-details"
-      onClose={onClose}
-    >
-      <div className="space-y-4">
+    <div className="space-y-4">
         <div className="flex items-start gap-3 pb-1">
           <Laptop
             className="mt-1 h-5 w-5 shrink-0 text-content-muted"
@@ -400,8 +382,7 @@ export function HostDetailDialog({
             />
           </SettingsCardSection>
         )}
-      </div>
-    </FloatPage>
+    </div>
   );
 }
 

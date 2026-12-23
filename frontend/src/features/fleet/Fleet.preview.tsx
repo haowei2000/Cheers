@@ -8,8 +8,12 @@ import { SectionNav } from "@/components/ui/section-nav";
 import { SettingsSection } from "@/components/ui/settings-card";
 import { ThemeProvider } from "@/components/ui/theme";
 import type { FleetBot, FleetHost } from "@/api/fleet";
+import type { Host } from "@/api/hosts";
+import type { BotItem } from "@/types";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
+import { FleetHostDetail } from "./FleetHostDetail";
+import { BotDetailPanel, BotDetailTabs } from "@/features/bots/BotDetailPanel";
 import "@/index.css";
 
 const SAMPLE_BOTS: FleetBot[] = [
@@ -91,8 +95,38 @@ const SAMPLE_HOSTS: FleetHost[] = [
   },
 ];
 
+const SAMPLE_DEVICE: Host = {
+  host_id: "device-1",
+  uri: "cheers:host/device-1",
+  device_name: "Local Mac",
+  credential_prefix: null,
+  status: "active",
+  connector_version: "0.1.61",
+  capabilities: null,
+  allowed_roots: ["/workspace/project"],
+  last_seen_at: null,
+  connected_at: null,
+  created_at: "2026-12-01T10:00:00Z",
+  updated_at: "2026-12-01T10:00:00Z",
+  bindings: [],
+};
+const SAMPLE_BOT_DETAIL: BotItem = {
+  bot_id: "bot-1",
+  username: "code_reviewer",
+  display_name: "Code Reviewer",
+  status_text: "Reviewing PR #832",
+  is_online: true,
+  can_manage: true,
+  description: "Reviews code changes and summarizes findings.",
+};
+
 function FleetPreviewApp() {
   const [section, setSection] = useState<"bots" | "hosts">("bots");
+  const [detailHost, setDetailHost] = useState<string | null>(null);
+  const [detailBot, setDetailBot] = useState<string | null>(null);
+  const [botTab, setBotTab] = useState("overview");
+  const detailOpen = Boolean(detailBot || detailHost);
+  const closeDetail = () => { setDetailBot(null); setDetailHost(null); };
   return (
     <MemoryRouter>
       <ThemeProvider>
@@ -101,12 +135,17 @@ function FleetPreviewApp() {
             title="Fleet"
             icon={FleetIcon}
             sectionLabel={section === "bots" ? "Bots" : "Hosts"}
+            subSectionLabel={detailBot ? SAMPLE_BOT_DETAIL.display_name : detailHost ? SAMPLE_DEVICE.device_name : undefined}
             onRootClick={() => setSection("bots")}
+            onSectionClick={closeDetail}
+            onBack={detailOpen ? closeDetail : undefined}
+            backLabel={detailBot ? "Back to bots" : detailHost ? "Back to hosts" : undefined}
+            subNavigation={detailBot && <BotDetailTabs tab={botTab} onSelect={setBotTab} />}
             navigation={
               <SectionNav
                 ariaLabel="Fleet sections"
                 selected={section}
-                onSelect={setSection}
+                onSelect={(next) => { setSection(next); closeDetail(); }}
                 items={[
                   { id: "bots", label: "Bots", icon: BotIcon },
                   { id: "hosts", label: "Hosts", icon: Laptop },
@@ -114,16 +153,18 @@ function FleetPreviewApp() {
               />
             }
           >
-            <SettingsSection
+            {detailBot ? <BotDetailPanel bot={SAMPLE_BOT_DETAIL} initialTab={botTab} tabsInPage
+              onError={() => {}} onChanged={() => {}} onPoll={() => {}} onAddHost={() => {}} />
+              : detailHost ? <FleetHostDetail host={SAMPLE_DEVICE} bindings={[]} onChanged={() => {}} /> : <SettingsSection
               title={section === "bots" ? "Bots" : "Hosts"}
               icon={section === "bots" ? BotIcon : Laptop}
             >
               {section === "bots" ? (
-                <FleetBots bots={SAMPLE_BOTS} onOpenBot={() => {}} onCreateBot={() => {}} />
+                <FleetBots bots={SAMPLE_BOTS} onOpenBot={(id) => { setDetailBot(id); setBotTab("overview"); }} onCreateBot={() => {}} />
               ) : (
-                <FleetHosts items={SAMPLE_HOSTS} refresh={async () => {}} onAddHost={() => {}} />
+                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={setDetailHost} />
               )}
-            </SettingsSection>
+            </SettingsSection>}
           </PageLayout>
         </div>
       </ThemeProvider>
