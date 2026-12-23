@@ -55,12 +55,38 @@ pub struct ConnectorRoots {
 #[derive(Debug, Clone, Serialize)]
 pub struct ConnectorInstance {
     pub name: String,
+    /// Binding encoded in this instance's bridge URL, when it has exactly one account.
+    pub binding_id: Option<String>,
     pub running: bool,
     pub pid: Option<u32>,
     pub started_at: Option<String>,
     pub config_path: Option<String>,
     pub stdout_log: Option<String>,
     pub start_with_app: bool,
+}
+
+fn instance_binding_id(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    binding_id_from_config(&text)
+}
+
+fn binding_id_from_config(text: &str) -> Option<String> {
+    let config: toml::Value = toml::from_str(text).ok()?;
+    let accounts = config.get("accounts")?.as_table()?;
+    if accounts.len() != 1 {
+        return None;
+    }
+    let control_url = accounts
+        .values()
+        .next()?
+        .get("bridge")?
+        .get("control_url")?
+        .as_str()?;
+    url::Url::parse(control_url)
+        .ok()?
+        .query_pairs()
+        .find(|(key, value)| key == "binding_id" && !value.is_empty())
+        .map(|(_, value)| value.into_owned())
 }
 
 /// Instances the app currently expects to be running: marked start-with-app
@@ -224,6 +250,7 @@ async fn read_instances(app: &tauri::AppHandle) -> Result<Vec<ConnectorInstance>
             Some(m) => {
                 out.push(ConnectorInstance {
                     start_with_app: settings.start_with_app.contains(&name),
+                    binding_id: instance_binding_id(&m.config_path),
                     name,
                     running: status.running,
                     pid: status.running.then_some(m.pid),
@@ -238,6 +265,9 @@ async fn read_instances(app: &tauri::AppHandle) -> Result<Vec<ConnectorInstance>
                     .map(|p| p.to_string_lossy().into_owned());
                 out.push(ConnectorInstance {
                     start_with_app: settings.start_with_app.contains(&name),
+                    binding_id: config_path
+                        .as_deref()
+                        .and_then(|path| instance_binding_id(Path::new(path))),
                     name,
                     running: false,
                     pid: None,
@@ -270,6 +300,7 @@ async fn read_instances(app: &tauri::AppHandle) -> Result<Vec<ConnectorInstance>
                 }
                 out.push(ConnectorInstance {
                     start_with_app: settings.start_with_app.contains(name),
+                    binding_id: instance_binding_id(&path),
                     name: name.to_string(),
                     running: false,
                     pid: None,
@@ -1651,12 +1682,18 @@ pub async fn connector_add_allowed_roots(
     state: tauri::State<'_, SupervisorState>,
     name: String,
     roots: Vec<String>,
+    expected_binding_id: Option<String>,
 ) -> Result<(), String> {
     let status = validated_daemon_status(&app, &name).await?;
     let running = status.running;
     let meta = status.metadata.ok_or("connector not found")?;
     let p = meta.config_path.clone();
     guard_config_path(&p)?;
+    if let Some(expected) = expected_binding_id {
+        if instance_binding_id(&p).as_deref() != Some(expected.as_str()) {
+            return Err("The local connector no longer matches this host binding".into());
+        }
+    }
     let text = fs::read_to_string(&p).map_err(|e| e.to_string())?;
     let mut doc = crate::host_config::parse_document(&text)?;
 
@@ -1679,6 +1716,7 @@ pub async fn connector_add_allowed_roots(
         .unwrap_or_default();
 
     let mut added: Vec<String> = Vec::new();
+    let mut valid_directory = false;
     for raw in roots {
         // Only real directories on THIS machine become roots; Finder can drop
         // files too. Canonicalize so symlinks / `..` don't produce a dup.
@@ -1686,6 +1724,7 @@ pub async fn connector_add_allowed_roots(
             Ok(c) if c.is_dir() => c,
             _ => continue,
         };
+        valid_directory = true;
         let s = canon.to_string_lossy().into_owned();
         if merged.iter().any(|e| e == &s) || added.contains(&s) {
             continue;
@@ -1693,6 +1732,9 @@ pub async fn connector_add_allowed_roots(
         added.push(s);
     }
     if added.is_empty() {
+        if !valid_directory {
+            return Err("The folder does not exist or cannot be accessed on this Mac".into());
+        }
         return Ok(()); // all dupes or non-dirs — leave the file untouched
     }
     merged.extend(added.iter().cloned());
@@ -2243,6 +2285,22 @@ pub fn spawn_supervisor(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connector_binding_requires_one_explicitly_bound_account() {
+        let bound = "[accounts.codex.bridge]\ncontrol_url = 'wss://example.test/control?binding_id=host-binding'\n";
+        assert_eq!(
+            binding_id_from_config(bound).as_deref(),
+            Some("host-binding")
+        );
+        assert_eq!(
+            binding_id_from_config(
+                "[accounts.codex.bridge]\ncontrol_url = 'wss://example.test/control'\n"
+            ),
+            None
+        );
+        assert_eq!(binding_id_from_config(&format!("{bound}[accounts.other.bridge]\ncontrol_url = 'wss://example.test/control?binding_id=other'\n")), None);
+    }
 
     #[test]
     fn supervisor_inventory_requires_the_cli_identity_decision() {

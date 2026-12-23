@@ -21,7 +21,6 @@ import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
 import { DateTimeText, formatDateTime } from "@/components/ui/date-time-text";
 import { Banner } from "@/components/ui/banner";
-import { Disclosure } from "@/components/ui/disclosure";
 import { MetaRow } from "@/components/ui/field";
 import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
 import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
@@ -265,22 +264,16 @@ export function HostDetailPanel({
             {host.revoked_at && (
               <MetaRow label="Revoked">{dateLabel(host.revoked_at)}</MetaRow>
             )}
-          </div>
-          <div className="mt-3">
-            <Disclosure label="Identifiers" controlSize="compact">
-              <div className="space-y-3">
-                {(["host", "bot"] as const).map((key) => {
-                  const value = key === "host" ? host.host_id : host.bot_id;
-                  const label = key === "host" ? "Host ID" : "Bot ID";
-                  return <MetaRow key={key} label={label}>
-                    <Tip content={value}><span className="font-code">{value.slice(0, 8)}</span></Tip>
-                    <ActionButton action="copy" context="resourceCard" controlSize="compact"
-                      accessibleLabel={copiedKey === key ? `${label} copied` : `Copy ${label}`}
-                      onClick={() => copyValue(key, label, value)} />
-                  </MetaRow>;
-                })}
-              </div>
-            </Disclosure>
+            {(["host", "bot"] as const).map((key) => {
+              const value = key === "host" ? host.host_id : host.bot_id;
+              const label = key === "host" ? "Host ID" : "Bot ID";
+              return <MetaRow key={key} label={label}>
+                <Tip content={value}><span className="font-code">{value.slice(0, 8)}</span></Tip>
+                <ActionButton action="copy" context="resourceCard" controlSize="compact"
+                  accessibleLabel={copiedKey === key ? `${label} copied` : `Copy ${label}`}
+                  onClick={() => copyValue(key, label, value)} />
+              </MetaRow>;
+            })}
           </div>
         </SettingsCardSection>}
 
@@ -298,17 +291,13 @@ export function HostDetailPanel({
             />
           }
         >
-          <MetaRow label="Last seen">{dateLabel(host.last_seen_at)}</MetaRow>
-          {(host.connected_at || host.mcp_state_updated_at || host.mcp_connected_at || host.mcp_last_seen_at) && <div className="mt-3">
-            <Disclosure label="Connection timestamps" controlSize="compact">
-              <div className="space-y-3">
-                <MetaRow label="Last connected">{dateLabel(host.connected_at)}</MetaRow>
-                <MetaRow label="Sign-in updated">{dateLabel(host.mcp_state_updated_at)}</MetaRow>
-                <MetaRow label="Last sign-in">{dateLabel(host.mcp_connected_at)}</MetaRow>
-                <MetaRow label="Last request">{dateLabel(host.mcp_last_seen_at)}</MetaRow>
-              </div>
-            </Disclosure>
-          </div>}
+          <div className="space-y-3">
+            <MetaRow label="Last seen">{dateLabel(host.last_seen_at)}</MetaRow>
+            {host.connected_at && <MetaRow label="Last connected">{dateLabel(host.connected_at)}</MetaRow>}
+            {host.mcp_state_updated_at && <MetaRow label="Sign-in updated">{dateLabel(host.mcp_state_updated_at)}</MetaRow>}
+            {host.mcp_connected_at && <MetaRow label="Last sign-in">{dateLabel(host.mcp_connected_at)}</MetaRow>}
+            {host.mcp_last_seen_at && <MetaRow label="Last request">{dateLabel(host.mcp_last_seen_at)}</MetaRow>}
+          </div>
           {!host.revoked_at &&
             host.mcp_connection_state !== "connected" &&
             details?.agent_profile?.login_hint && (

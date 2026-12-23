@@ -5,7 +5,7 @@
 // These are kept OUT of lib/desktop.ts on purpose: that file is the generic
 // desktop bridge, this one is the connector feature surface. Everything here is
 // a thin call through invokeDesktop and is only valid inside the desktop shell —
-// callers already live under ConnectorManager, which is Tauri-only.
+// callers gate these commands on the desktop shell.
 //
 // The types below mirror the Rust serde structs EXACTLY (changes.rs / audit.rs /
 // connector.rs in the desktop crate) — field names and shapes are the wire
@@ -145,9 +145,10 @@ export async function onConnectorChanges(
 /** Append absolute directory paths to a connector's `allowed_roots` (reusing the
  *  structure-preserving toml_edit write) and RESTART its daemon. Takes the
  *  connector NAME (the Rust side resolves its config from daemon.json and
- *  restarts internally — do not call connectorRestart separately). */
-export async function connectorAddAllowedRoots(name: string, roots: string[]): Promise<void> {
-  await invokeDesktop("connector_add_allowed_roots", { name, roots });
+ *  restarts internally — do not call connectorRestart separately). A session
+ *  grant supplies its binding ID for a second identity check at write time. */
+export async function connectorAddAllowedRoots(name: string, roots: string[], expectedBindingId?: string): Promise<void> {
+  await invokeDesktop("connector_add_allowed_roots", { name, roots, expectedBindingId });
 }
 
 /** A native OS file/folder drop onto the window (Finder → webview). With Tauri

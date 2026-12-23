@@ -7,6 +7,7 @@ import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { FilePathText } from "@/components/ui/file-path-text";
 import { messageOf } from "@/lib/notify";
 import { hostDisplayName } from "@/lib/hostName";
 
@@ -121,13 +122,16 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, mode = "ch
         {!loading && hosts.length === 0 && <p className="font-utility text-regular text-content-muted">No connected hosts</p>}
         {!loading && host && sessions.length === 0 && !error && <p className="font-utility text-regular text-content-muted">No sessions found</p>}
         {sessions.length > 0 && (
-          <ItemList presentationLevel="medium" controlSize="regular" aria-label="Host sessions">
+          <ItemList presentationLevel="max" controlSize="regular" aria-label="Host sessions">
             {sessions.map((session) => {
               const blocked = session.already_attached || !session.cwd_allowed;
               const reason = session.already_attached ? "Already attached" : "Folder unavailable";
               return <OperationsItem key={session.session_id}
                 title={<span title={session.cwd}>{session.title || session.session_id} · {session.cwd.split("/").filter(Boolean).at(-1) || session.cwd}</span>}
-                criticalStatus={blocked ? <span title={session.cwd_error ?? reason} className="text-warning-400">{reason}</span> : undefined}
+                subtitle={session.cwd ? <FilePathText value={session.cwd} /> : undefined}
+                criticalStatus={blocked ? <span title={session.cwd_error === "cwd is outside local allowed workspace roots"
+                  ? "Allow this folder on the host device in Fleet > Hosts > Sessions."
+                  : session.cwd_error ?? reason} className="text-warning-400">{reason}</span> : undefined}
                 actions={<Button action={mode === "attach" ? "attach" : "choose"} content="text" variant="secondary" controlSize="compact"
                   disabled={blocked || Boolean(busyId)} loading={busyId === session.session_id}
                   onClick={() => void choose(session)} aria-label={`${mode === "attach" ? "Attach" : "Choose"} ${session.title || session.session_id}`} />}
