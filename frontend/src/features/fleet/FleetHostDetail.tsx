@@ -129,6 +129,28 @@ function HostBindingSessions({ binding, localConnector, showBotName, selectedSes
     : !session.already_attached && session.cwd_allowed && onOpenSession ?
       <Button action="open" content="text" variant="secondary" controlSize="compact"
         onClick={() => onOpenSession(binding, session)}>Open as channel</Button> : undefined;
+  const sessionItems = sessions.map((session) => <OperationsItem key={session.session_id}
+    title={session.title || session.session_id}
+    subtitle={(session.cwd || session.updated_at) && <span className="flex min-w-0 items-center gap-2">
+      {session.cwd && <span className="min-w-0 flex-1"><FilePathText value={session.cwd} /></span>}
+      {session.updated_at && <span className="shrink-0"><DateTimeText value={session.updated_at} /></span>}
+    </span>}
+    criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle}
+      title={session.cwd_error === ROOTS_ERROR
+        ? "This folder is outside the connector's allowed roots."
+        : session.cwd_error ?? undefined}>Folder unavailable</Badge> : undefined}
+    status={<Badge tone={session.already_attached ? "success" : "neutral"}
+      icon={session.already_attached ? Check : undefined}>
+      {session.already_attached ? "Attached" : "Not attached"}
+    </Badge>}
+    aria-label={`View ${session.title || session.session_id}`}
+    onClick={(event) => {
+      if (event.detail === 0 || ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType !== "mouse")) {
+        onSelectSession(session);
+      }
+    }}
+    onDoubleClick={() => onSelectSession(session)}
+  />);
 
   return <div className="space-y-3">
     {!binding.online ? <p className="font-utility text-regular text-content-muted">Agent offline. Its sessions will appear when it reconnects.</p>
@@ -155,25 +177,10 @@ function HostBindingSessions({ binding, localConnector, showBotName, selectedSes
             <p className="font-utility text-regular text-content-muted">This agent did not report the requested session.</p>
           </SettingsCard>
         : sessions.length === 0 ? <p className="font-utility text-regular text-content-muted">No sessions reported by this agent.</p>
-          : <ItemSection label={showBotName ? binding.bot_name : "Discovered sessions"}
-              presentationLevel="max" controlSize="regular">
-            {sessions.map((session) => <OperationsItem key={session.session_id}
-              title={session.title || session.session_id}
-              subtitle={session.cwd ? <FilePathText value={session.cwd} /> : "Working directory unavailable"}
-              metadata={session.updated_at ? <>Updated <DateTimeText value={session.updated_at} /></> : undefined}
-              criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle}
-                title={session.cwd_error === ROOTS_ERROR
-                  ? "This folder is outside the connector's allowed roots."
-                  : session.cwd_error ?? undefined}>Folder unavailable</Badge> : undefined}
-              status={<Badge tone={session.already_attached ? "success" : "neutral"}
-                icon={session.already_attached ? Check : undefined}>
-                {session.already_attached ? "Attached to Cheers" : "Not attached"}
-              </Badge>}
-              actions={<Button action="open" content="text" variant="secondary" controlSize="compact"
-                aria-label={`Open details for ${session.title || session.session_id}`}
-                onClick={() => onSelectSession(session)} />}
-            />)}
-          </ItemSection>}
+          : showBotName ? <ItemSection label={binding.bot_name} presentationLevel="max" controlSize="regular">
+              {sessionItems}
+            </ItemSection>
+            : <ItemList presentationLevel="max" controlSize="regular">{sessionItems}</ItemList>}
         {!selectedSessionId && moreError && <p role="alert" className="font-utility text-compact text-danger-400">{moreError}</p>}
         {!selectedSessionId && cursor && <Button action="more" content="text" variant="ghost" controlSize="regular"
           loading={loadingMore} onClick={() => void loadMore()} aria-label={`Load more ${binding.bot_name} sessions`}>Load more</Button>}
@@ -287,7 +294,7 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
       </ItemList>
     </SettingsCard>}
 
-    {tab === "sessions" && <SettingsSection title="Agent sessions" actions={<>
+    {tab === "sessions" && <SettingsSection title="Sessions" actions={<>
       {onWorkspaceCreated && <ActionButton action="create" context="form" accessibleLabel="Create workspace from host"
         title={workspaceReady ? "Create workspace from this host" : "All active bots must be online and manageable"}
         controlSize="compact" disabled={!workspaceReady} onClick={() => setWorkspaceOpen(true)} />}
