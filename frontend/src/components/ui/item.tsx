@@ -3,7 +3,7 @@ import { useNearbyContentActions } from "./content-action-scope";
 import { ButtonGroup } from "./button-group";
 import { ChevronDown, ChevronRight } from "@/components/icons/actions/action-icons";
 import { Children, useId, useRef, useState } from "react";
-import type { ButtonHTMLAttributes, ComponentType, HTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ComponentType, HTMLAttributes, MouseEventHandler, ReactNode } from "react";
 import { ControlTrigger } from "./control-trigger";
 import { cn } from "@/lib/cn";
 import { selectedClasses, verticalTabSelectedClasses } from "./selection";
@@ -30,7 +30,8 @@ export type ItemKind =
   | "feedback";
 
 interface ItemRowBaseProps
-  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick"> {
+  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick" | "onDoubleClick"> {
+  onDoubleClick?: MouseEventHandler<HTMLElement>;
   kind: ItemKind;
   title: ReactNode;
   leading?: ReactNode;
@@ -84,6 +85,7 @@ export function ItemRow({
   containerRole = "listitem",
   className,
   onClick,
+  onDoubleClick,
   disabled,
   ...buttonProps
 }: ItemRowProps) {
@@ -139,7 +141,9 @@ export function ItemRow({
     size === "compact" ? "py-1" : size === "regular" ? "py-1" : "py-2",
     selected
       ? verticalTabSelectedClasses
-      : "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
+      : onClick
+        ? "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
+        : "bg-transparent text-content-primary",
     disabled && "pointer-events-none opacity-50",
     className
   );
@@ -158,6 +162,7 @@ export function ItemRow({
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-700/60 dark:focus-visible:ring-zinc-300/60"
         )}
         onClick={onClick}
+        onDoubleClick={onDoubleClick}
         disabled={disabled}
         {...buttonProps}
         aria-describedby={describedBy}
@@ -167,6 +172,7 @@ export function ItemRow({
     );
   }
 
+  /* eslint-disable jsx-a11y/no-static-element-interactions -- Composite rows retain separate keyboard-accessible action buttons. */
   return (
     <div
       role={containerRole}
@@ -176,10 +182,12 @@ export function ItemRow({
       className={classes}
       aria-label={buttonProps["aria-label"]}
       aria-describedby={describedBy}
+      onDoubleClick={onDoubleClick}
     >
       {content}
     </div>
   );
+  /* eslint-enable jsx-a11y/no-static-element-interactions */
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

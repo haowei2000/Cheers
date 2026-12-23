@@ -1,6 +1,8 @@
 import { SettingsSection } from "@/components/ui/settings-card";
 import { AsyncContent } from "@/components/ui/async-content";
-import { PageLayout } from "@/components/ui/page-layout";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { ErrorState } from "@/components/ui/error-state";
+import { PageLayout, PageSubTabs } from "@/components/ui/page-layout";
 import { SectionNav } from "@/components/ui/section-nav";
 import { ContentActionScope } from "@/components/ui/content-action-scope";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
@@ -13,7 +15,6 @@ import {
 import toast from "react-hot-toast";
 import { isTauri } from "@/lib/serverConfig";
 import { ActionButton } from "@/components/icons/actions/action-button";
-import { Dialog } from "@/components/ui/dialog";
 import { BotIcon, FleetIcon } from "@/components/icons/features/editorial-icons";
 import { MenuOption } from "@/components/ui/menu-option";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
@@ -22,17 +23,26 @@ import {
   type FleetAuditEvent, type FleetBot, type FleetHost,
 } from "@/api/fleet";
 import { listBots } from "@/api/bots";
+import { listMyHosts, type Host } from "@/api/hosts";
+import { getPersonalWorkspace } from "@/api/workspaces";
+import type { HostSession } from "@/api/sessionControl";
+import { NewChannelDialog } from "@/features/chat/NewChannelDialog";
+import { messageOf, notify } from "@/lib/notify";
+import { hostDisplayName } from "@/lib/hostName";
 import { useFleetLive } from "./useFleetLive";
 import { CreateBotDialog } from "@/features/bots/CreateBotDialog";
 import { CreateHostWizard } from "@/features/bots/CreateHostWizard";
-import { BotDetailPanel } from "@/features/bots/BotDetailPanel";
+import { BotDetailPanel, BotDetailTabs } from "@/features/bots/BotDetailPanel";
 import type { BotItem } from "@/types";
 import { FleetAudit } from "./FleetAudit";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
+import { FleetHostDetail } from "./FleetHostDetail";
+import { useChatStore } from "@/stores/chatStore";
 
 const POLL_MS = 30_000;
 type Section = "bots" | "hosts" | "audit";
+type NavigationTarget = { path: string; from?: string; addHostBotId?: string };
 
 const sections: Array<{ id: Section; label: string; icon: ComponentType<{ className?: string }> }> = [
   { id: "bots", label: "Bots", icon: BotIcon },
@@ -47,6 +57,24 @@ function sectionFromPath(pathname: string): Section {
 function botRoute(pathname: string): { botId?: string; tab?: string } {
   const [, , section, botId, tab] = pathname.split("/");
   return section === "bots" && botId ? { botId, tab } : {};
+}
+type HostTab = "device" | "agent" | "connection" | "sessions";
+const hostTabs = [
+  { id: "device", label: "Device" },
+  { id: "agent", label: "Agent" },
+  { id: "connection", label: "Connection" },
+  { id: "sessions", label: "Sessions" },
+] as const;
+function hostRoute(pathname: string): { hostId?: string; botId?: string; tab: HostTab; selectedSession?: { botId: string; sessionId: string } } {
+  const [, , section, hostId, segment, sessionBotId, sessionId] = pathname.split("/");
+  if (section !== "hosts" || !hostId) return { tab: "device" };
+  if (segment === "sessions" && sessionBotId && sessionId) {
+    return { hostId, tab: "sessions", selectedSession: { botId: sessionBotId, sessionId: decodeURIComponent(sessionId) } };
+  }
+  if (segment === "device" || segment === "agent" || segment === "connection" || segment === "sessions") {
+    return { hostId, tab: segment };
+  }
+  return { hostId, botId: segment, tab: segment ? "connection" : "device" };
 }
 
 function AddMenu({
@@ -76,16 +104,24 @@ export default function FleetPage() {
   const location = useLocation();
   const section = sectionFromPath(location.pathname);
   const route = botRoute(location.pathname);
+  const hostDetail = hostRoute(location.pathname);
   const [bots, setBots] = useState<FleetBot[]>([]);
   const [hosts, setHosts] = useState<FleetHost[]>([]);
+  const [myHosts, setMyHosts] = useState<Host[]>([]);
   const [audit, setAudit] = useState<FleetAuditEvent[]>([]);
   const [catalog, setCatalog] = useState<BotItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [botEditorState, setBotEditorState] = useState({ dirty: false, busy: false });
+  const [pendingNavigation, setPendingNavigation] = useState<NavigationTarget | null>(null);
+  const [hostsLoaded, setHostsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [hostsError, setHostsError] = useState<string | null>(null);
+  const [myHostsError, setMyHostsError] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [createBotOpen, setCreateBotOpen] = useState(false);
   const [hostBotId, setHostBotId] = useState<string | undefined>();
+  const [sessionChannel, setSessionChannel] = useState<{ workspaceId: string; binding: FleetHost; session: HostSession } | null>(null);
 
   const applyFleet = useCallback((fleet: Awaited<ReturnType<typeof getAllFleet>>) => {
     setBots(fleet.bots);
@@ -97,6 +133,7 @@ export default function FleetPage() {
     // when they land instead of holding the whole page on the slowest request.
     const extras = Promise.allSettled([
       getFleetHosts().then(setHosts),
+      listMyHosts().then(setMyHosts),
       getFleetAudit({ limit: 100 }).then((result) => setAudit(result.events)),
     ]);
     try {
@@ -106,9 +143,13 @@ export default function FleetPage() {
       setLoadError(null);
     } catch (error) { setLoadError(error instanceof Error ? error.message : "Couldn't load Fleet"); }
     finally { setLoading(false); }
-    const extraResults = await extras;
-    const extraFailure = extraResults.find(result => result.status === "rejected");
-    if (extraFailure?.status === "rejected") setLoadError(extraFailure.reason instanceof Error ? extraFailure.reason.message : "Couldn't load hosts or audit history");
+    const [fleetHostsResult, myHostsResult, auditResult] = await extras;
+    setHostsLoaded(true);
+    setHostsError(fleetHostsResult.status === "rejected"
+      ? fleetHostsResult.reason instanceof Error ? fleetHostsResult.reason.message : "Couldn't load hosts" : null);
+    setMyHostsError(myHostsResult.status === "rejected"
+      ? myHostsResult.reason instanceof Error ? myHostsResult.reason.message : "Couldn't load your hosts" : null);
+    setAuditError(auditResult.status === "rejected" ? auditResult.reason instanceof Error ? auditResult.reason.message : "Couldn't load audit history" : null);
     if (!quiet) setRefreshing(false);
   }, [applyFleet]);
 
@@ -127,10 +168,56 @@ export default function FleetPage() {
   const liveChannelIds = useMemo(() => [...new Set(bots.flatMap((bot) => bot.channels?.map((item) => item.channel_id) ?? (bot.channel_id ? [bot.channel_id] : [])))], [bots]);
   useFleetLive(liveChannelIds, () => void refreshLive());
   const selectedBot = catalog.find((bot) => bot.bot_id === route.botId);
+  const selectedHost = hosts.find((host) => host.host_id === hostDetail.hostId && host.bot_id === hostDetail.botId);
+  const ownedHost = myHosts.find((host) => host.host_id === hostDetail.hostId);
+  const hostBindings = hosts.filter((host) => host.host_id === hostDetail.hostId);
+  const activeHostBinding = hostDetail.botId ? selectedHost : hostBindings.find((host) => host.status === "active") ?? hostBindings[0];
+  const hostDetailError = activeHostBinding || ownedHost ? null : hostsError ?? myHostsError ?? loadError;
   const manageableBots = catalog.filter((bot) => bot.can_manage);
+  const detailOpen = Boolean(route.botId || hostDetail.hostId);
+  const backToList = section === "hosts" ? "/fleet/hosts" : "/fleet/bots";
+  const returnPath = (location.state as { from?: unknown } | null)?.from;
+  const detailBack = typeof returnPath === "string" && (returnPath.startsWith("/fleet/") || returnPath.startsWith("/settings"))
+    ? returnPath : backToList;
+  const backLabel = detailBack.startsWith("/settings") ? "settings"
+    : detailBack.startsWith("/fleet/bots") ? "bots" : "hosts";
 
-  function openBot(botId: string, tab = "overview") { navigate(`/fleet/bots/${botId}/${tab}`); }
+  useEffect(() => {
+    if (!botEditorState.dirty && !botEditorState.busy) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [botEditorState.dirty, botEditorState.busy]);
+
+  useEffect(() => {
+    if (!pendingNavigation || botEditorState.dirty || botEditorState.busy) return;
+    setPendingNavigation(null);
+    navigate(pendingNavigation.path, pendingNavigation.from ? { state: { from: pendingNavigation.from } } : undefined);
+    if (pendingNavigation.addHostBotId) setHostBotId(pendingNavigation.addHostBotId);
+  }, [pendingNavigation, botEditorState.dirty, botEditorState.busy, navigate]);
+
+  function commitNavigation(target: NavigationTarget) {
+    navigate(target.path, target.from ? { state: { from: target.from } } : undefined);
+    if (target.addHostBotId) openHost(target.addHostBotId);
+  }
+  function navigateFromDetail(target: NavigationTarget) {
+    if (route.botId && (botEditorState.dirty || botEditorState.busy)) {
+      setPendingNavigation(target);
+      return;
+    }
+    commitNavigation(target);
+  }
+
+  function openBot(botId: string, tab = "overview") { navigate(`/fleet/bots/${botId}/${tab}`, { state: { from: location.pathname } }); }
   function openHost(botId?: string) { setHostBotId(botId ?? ""); }
+  async function openSessionAsChannel(binding: FleetHost, session: HostSession) {
+    try {
+      const workspace = await getPersonalWorkspace();
+      setSessionChannel({ workspaceId: workspace.workspace_id, binding, session });
+    } catch (error) {
+      notify.error(messageOf(error));
+    }
+  }
 
   const headerActions = (
     <>
@@ -150,30 +237,87 @@ export default function FleetPage() {
   );
 
   const activeSection = sections.find((item) => item.id === section);
+  const detailName = section === "bots"
+    ? selectedBot?.display_name || selectedBot?.username || "Bot details"
+    : hostDetail.hostId
+      ? hostDisplayName(activeHostBinding?.device_name || ownedHost?.device_name, hostDetail.hostId,
+        ownedHost?.status === "pending" || activeHostBinding?.status === "pending")
+      : "Host details";
 
-  return <PageLayout title="Fleet" icon={FleetIcon} description="Personal bot cockpit" sectionLabel={activeSection?.label} onRootClick={() => navigate("/fleet")} navigation={<SectionNav
+  return <PageLayout title="Fleet" icon={FleetIcon} description="Personal bot cockpit"
+      sectionLabel={activeSection?.label} subSectionLabel={detailOpen ? detailName : undefined}
+      onRootClick={() => navigateFromDetail({ path: "/fleet" })}
+      onSectionClick={() => navigateFromDetail({ path: backToList })}
+      onBack={detailOpen ? () => navigateFromDetail({ path: detailBack }) : undefined}
+      backLabel={detailOpen ? `Back to ${backLabel}` : undefined}
+      subNavigation={route.botId && selectedBot ? <BotDetailTabs tab={route.tab}
+        onSelect={(tab) => navigate(`/fleet/bots/${selectedBot.bot_id}/${tab}`, { state: location.state })} />
+        : hostDetail.hostId ? <PageSubTabs ariaLabel="Host details" items={hostTabs} selected={hostDetail.tab}
+          onSelect={(tab) => navigate(`/fleet/hosts/${hostDetail.hostId}/${tab}`, { state: location.state })} /> : undefined}
+      navigation={<SectionNav
         ariaLabel="Fleet sections"
         items={sections}
         selected={section}
-        onSelect={(id) => navigate(id === "bots" ? "/fleet" : `/fleet/${id}`)}
+        onSelect={(id) => navigateFromDetail({ path: id === "bots" ? "/fleet" : `/fleet/${id}` })}
       />}>
 <ContentActionScope>
+        {detailOpen ? (
+          <AsyncContent loading={section === "bots" ? loading : !hostsLoaded}
+            error={section === "bots" ? loadError : hostDetailError}
+            onRetry={() => void refresh()}>
+            {section === "bots" ? (
+              selectedBot ? <BotDetailPanel key={selectedBot.bot_id} bot={selectedBot}
+                initialTab={route.tab} tabsInPage onEditorStateChange={setBotEditorState}
+                onError={(message) => toast.error(message)} onChanged={() => void refresh(true)} onPoll={() => void refresh(true)}
+                onAddHost={() => navigateFromDetail({ path: "/fleet/hosts", addHostBotId: selectedBot.bot_id })}
+                onOpenHost={(hostId, botId) => navigateFromDetail({ path: `/fleet/hosts/${hostId}/${botId}`, from: location.pathname })} />
+                : <ErrorState title="Bot unavailable" description="This bot may have been removed or you may no longer have access."
+                    action={{ label: "Back to bots", onClick: () => navigate("/fleet/bots") }} />
+            ) : activeHostBinding || ownedHost ? (
+              <FleetHostDetail key={hostDetail.hostId} host={ownedHost} binding={activeHostBinding} tab={hostDetail.tab}
+                bindings={hostBindings} selectedSession={hostDetail.selectedSession}
+                manageableBotIds={new Set(catalog.filter((bot) => bot.can_manage).map((bot) => bot.bot_id))}
+                onSelectSession={(item, session) => navigate(session
+                  ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
+                  : `/fleet/hosts/${item.host_id}/sessions`, { state: location.state })}
+                onWorkspaceCreated={(workspace, channel) => {
+                  const store = useChatStore.getState();
+                  store.setWorkspaces([...store.workspaces.filter((item) => item.workspace_id !== workspace.workspace_id), workspace]);
+                  store.selectWorkspace(workspace.workspace_id);
+                  if (channel) {
+                    store.upsertChannel(channel);
+                    store.selectChannel(channel.channel_id);
+                  }
+                  navigate(channel ? `/chat/${workspace.workspace_id}/${channel.channel_id}` : `/chat/${workspace.workspace_id}`);
+                }}
+                onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)} />
+            ) : <ErrorState title="Host unavailable" description="This host may have been removed or you may no longer have access."
+                action={{ label: "Back to hosts", onClick: () => navigate("/fleet/hosts") }} />}
+          </AsyncContent>
+        ) : (
         <SettingsSection title={activeSection?.label ?? "Fleet"} icon={activeSection?.icon} actions={headerActions}>
         <div className="space-y-7">
-        <AsyncContent loading={loading} error={loadError} onRetry={() => void refresh()}>
+        <AsyncContent loading={loading} error={loadError ?? (section === "hosts" ? hostsError : section === "audit" ? auditError : null)} onRetry={() => void refresh()}>
         {section === "bots" ? (
           <FleetBots bots={bots} onOpenBot={openBot} onCreateBot={() => setCreateBotOpen(true)} />
         ) : section === "hosts" ? (
-          <FleetHosts items={hosts} refresh={async () => { await refresh(true); }} onAddHost={() => openHost()} />
+          <FleetHosts items={hosts} myHosts={myHosts} refresh={async () => { await refresh(true); }}
+            onAddHost={() => openHost()} onOpenHost={(hostId) => navigate(`/fleet/hosts/${hostId}`, { state: { from: location.pathname } })} />
         ) : (
           <FleetAudit events={audit} bots={bots} />
         )}
         </AsyncContent>
         </div>
         </SettingsSection>
+        )}
         </ContentActionScope>
 
-    {selectedBot && <Dialog dirty={botEditorState.dirty} busy={botEditorState.busy} ariaLabel={`${selectedBot.display_name || selectedBot.username} — Bot details`} onClose={() => navigate("/fleet/bots")} maxWidth="max-w-3xl"><BotDetailPanel onEditorStateChange={setBotEditorState} onClose={() => navigate("/fleet/bots")} key={selectedBot.bot_id} bot={selectedBot} initialTab={route.tab} onError={(message) => toast.error(message)} onChanged={() => void refresh(true)} onPoll={() => void refresh(true)} onAddHost={() => { navigate("/fleet/hosts"); openHost(selectedBot.bot_id); }} /></Dialog>}
+    {sessionChannel && <NewChannelDialog
+      workspaceId={sessionChannel.workspaceId}
+      initialSession={{ botId: sessionChannel.binding.bot_id, hostId: sessionChannel.binding.host_id, session: sessionChannel.session }}
+      onClose={() => setSessionChannel(null)}
+      onCreated={(channelId) => navigate(`/chat/${sessionChannel.workspaceId}/${channelId}`)}
+    />}
     {createBotOpen && <CreateBotDialog onClose={() => setCreateBotOpen(false)} onCreated={(bot) => {
       setCreateBotOpen(false);
       // Seed from the POST response (it carries can_manage) rather than waiting
@@ -185,6 +329,16 @@ export default function FleetPage() {
       void refresh(true);
     }} />}
     {hostBotId !== undefined && <CreateHostWizard bots={manageableBots} initialBotId={hostBotId || undefined} onClose={() => setHostBotId(undefined)} onDone={() => void refresh()} />}
+    {pendingNavigation && <ConfirmDialog title="Leave bot details?" confirmAction="discard"
+      busy={botEditorState.busy}
+      onClose={() => setPendingNavigation(null)} onConfirm={() => {
+        if (botEditorState.busy) return;
+        const target = pendingNavigation;
+        setPendingNavigation(null);
+        commitNavigation(target);
+      }}>
+      {botEditorState.busy ? "Saving the bot description before leaving…" : "Unsaved description changes will be lost."}
+    </ConfirmDialog>}
 
 </PageLayout>;
 }

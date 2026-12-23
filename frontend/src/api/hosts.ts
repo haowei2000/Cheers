@@ -33,6 +33,7 @@ export interface Host {
   connected_at: string | null;
   created_at: string;
   updated_at: string;
+  revoked_at: string | null;
   bindings: BotHostBinding[];
 }
 
@@ -40,6 +41,11 @@ export interface Host {
 export async function listMyHosts(): Promise<Host[]> {
   const result = await apiJson<{ hosts: Host[] }>("/me/hosts");
   return result.hosts ?? [];
+}
+
+/** DELETE /api/v1/me/hosts/:host_id — revoke and remove an owned device. */
+export async function deleteMyHost(hostId: string): Promise<void> {
+  await apiJson(`/me/hosts/${hostId}`, { method: "DELETE" });
 }
 
 /** POST /api/v1/bots/:bot_id/hosts/:host_id/reconnect */

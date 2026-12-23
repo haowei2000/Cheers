@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { useChatStore } from "@/stores/chatStore";
 import type { Channel, VoicePresenceSnapshot, Workspace } from "@/types";
 import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { EntityItem, ItemGroup, ItemRow } from "@/components/ui/item";
 import { IconButton } from "@/components/ui/icon-button";
 import { controlIconClasses, controlTextClasses } from "@/components/ui/control-size";
@@ -17,7 +18,7 @@ import { CHANNEL_FEATURE_VOICE, hasChannelFeature } from "./channelFeatures";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { createTagContextAction } from "@/features/tags/tagContextAction";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
-import { TagList } from "@/features/tags/TagList";
+import { tagTone } from "@/features/tags/TagList";
 import { useEntityTags } from "@/features/tags/useEntityTags";
 import type { Tag } from "@/api/tags";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -107,18 +108,22 @@ function ChannelItem({ channel, selected, onClick, voicePresence, tags = [], onS
           </span>
         ) : undefined}
         criticalStatus={unread}
+        trailing={tags.length > 0 ? (
+          <Badge
+            tone={tagTone(tags[0].color)}
+            indicator
+            className="max-w-28"
+            title={tags.map((tag) => tag.name).join(", ")}
+            aria-label={`Tags: ${tags.map((tag) => tag.name).join(", ")}`}
+          >
+            {tags[0].name}{tags.length > 1 ? ` +${tags.length - 1}` : ""}
+          </Badge>
+        ) : undefined}
         className={cn(
           "border-b-0 transition-all duration-100",
           !selected && "hover:bg-control/30"
         )}
       />
-      {tags.length > 0 && (
-        <TagList
-          tags={tags}
-          maxVisible={2}
-          className="flex flex-wrap items-center gap-1 pb-1 pl-7 pr-2"
-        />
-      )}
       {voiceEnabled && participants.length > 0 && (
         <div className="space-y-1 pb-1 pl-7 pr-1">
           {participants.map((participant) => (

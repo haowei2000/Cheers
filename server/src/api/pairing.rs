@@ -131,7 +131,10 @@ pub async fn create_host(
     let pairing_id = Uuid::new_v4().to_string();
     let host_id = Uuid::new_v4().to_string();
     let binding_id = Uuid::new_v4().to_string();
-    let device_name = normalize_device_name(body.device_name.as_deref())?;
+    let device_name = normalize_device_name(
+        body.device_name.as_deref(),
+        &format!("Pending host {}", &host_id[..8]),
+    )?;
 
     // Cap check + insert run in one transaction guarded by a per-owner advisory
     // lock (audit follow-up L1): previously the two COUNT(*)s and the INSERT were
@@ -269,11 +272,15 @@ pub struct RedeemPairingRequest {
     pub device_name: Option<String>,
 }
 
-fn normalize_device_name(raw: Option<&str>) -> Result<String, AppError> {
+fn normalize_device_name(raw: Option<&str>, fallback: &str) -> Result<String, AppError> {
     let name = raw
         .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .unwrap_or("Unnamed terminal");
+        .filter(|v| {
+            !v.is_empty()
+                && !["unnamed terminal", "unnamed", "unknown"]
+                    .contains(&v.to_ascii_lowercase().as_str())
+        })
+        .unwrap_or(fallback);
     if name.chars().count() > 128 || name.chars().any(char::is_control) {
         return Err(AppError::BadRequest(
             "device_name must be 1-128 printable characters".into(),
@@ -310,8 +317,6 @@ pub async fn redeem_host_pairing(
         return Err(opaque());
     }
     let code_hash = hash_pairing_code(code);
-    let device_name = normalize_device_name(body.device_name.as_deref())?;
-
     let credential = generate_host_credential();
     let credential_hash = hash_host_credential(&credential);
     let credential_prefix = credential[..credential.len().min(13)].to_string();
@@ -335,6 +340,10 @@ pub async fn redeem_host_pairing(
     };
     let bot_id: String = row.bot_id.clone();
     let host_id: String = row.host_id.clone().ok_or_else(opaque)?;
+    let device_name = normalize_device_name(
+        body.device_name.as_deref(),
+        &format!("Host {}", &host_id[..8]),
+    )?;
     let created_by: Option<String> = Some(row.created_by.clone());
     let agent_type = normalize_agent_type(row.agent_type.clone().as_deref());
 
@@ -812,11 +821,19 @@ mod host_tests {
     #[test]
     fn device_name_is_bounded_and_rejects_controls() {
         assert_eq!(
-            normalize_device_name(Some("  build host  ")).unwrap(),
+            normalize_device_name(Some("  build host  "), "Host 12345678").unwrap(),
             "build host"
         );
-        assert!(normalize_device_name(Some("bad\nname")).is_err());
-        assert!(normalize_device_name(Some(&"x".repeat(129))).is_err());
+        assert_eq!(
+            normalize_device_name(None, "Host 12345678").unwrap(),
+            "Host 12345678"
+        );
+        assert_eq!(
+            normalize_device_name(Some("Unknown"), "Host 12345678").unwrap(),
+            "Host 12345678"
+        );
+        assert!(normalize_device_name(Some("bad\nname"), "Host 12345678").is_err());
+        assert!(normalize_device_name(Some(&"x".repeat(129)), "Host 12345678").is_err());
     }
 
     #[test]

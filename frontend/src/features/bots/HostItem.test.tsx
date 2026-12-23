@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import {
   HostItem,
+  HostDetailPanel,
   headerRefreshLabel,
   hostIndicator,
   mcpDeliveryLabel,
@@ -24,7 +26,7 @@ const host: HostItemData = {
 describe("HostItem", () => {
   it("offers one accessible detail action and moves diagnostic text out of the row", () => {
     const html = renderToStaticMarkup(
-      <HostItem item={host} onChanged={() => {}} />,
+      <MemoryRouter><HostItem item={host} /></MemoryRouter>,
     );
     expect(html.match(/<button\b/g)).toHaveLength(1);
     expect(html).toContain("View host My Mac for OpenCode");
@@ -35,10 +37,7 @@ describe("HostItem", () => {
   });
   it("retains an actionable sign-in warning even in the compact row", () => {
     const html = renderToStaticMarkup(
-      <HostItem
-        item={{ ...host, mcp_connection_state: "refresh_failed" }}
-        onChanged={() => {}}
-      />,
+      <MemoryRouter><HostItem item={{ ...host, mcp_connection_state: "refresh_failed" }} /></MemoryRouter>,
     );
     expect(html).toContain('aria-label="Sign-in expired"');
     expect(html.match(/<button\b/g)).toHaveLength(1);
@@ -66,5 +65,16 @@ describe("HostItem", () => {
       mcp_header_refresh_at: "2026-11-01T10:00:00Z",
     });
     expect(verdict).toMatch(/^Keeps old tokens · codex-acp@2\.2\.2 · /);
+  });
+
+  it("shows only known facts while a host is waiting for pairing", () => {
+    const html = renderToStaticMarkup(<MemoryRouter><HostDetailPanel
+      item={{ ...host, status: "pending", device_name: "Unnamed terminal", credential_prefix: "" }}
+      view="connection" onChanged={() => undefined} /></MemoryRouter>);
+    expect(html).toContain("Pair this device to see sign-in and connection details.");
+    expect(html).not.toContain("Key prefix");
+    expect(html).not.toContain("Key rotated");
+    expect(html).not.toContain("Agent sign-in");
+    expect(html).toContain("Identifiers");
   });
 });
