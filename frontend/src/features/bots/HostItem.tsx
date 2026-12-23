@@ -21,8 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Banner } from "@/components/ui/banner";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ItemList, OperationsItem } from "@/components/ui/item";
-import { MetricCard } from "@/components/ui/metric-card";
-import { SettingsCardSection } from "@/components/ui/settings-card";
+import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { messageOf, notify } from "@/lib/notify";
@@ -135,9 +134,11 @@ export function HostItem({
 
 export function HostDetailPanel({
   item,
+  view = "connection",
   onChanged,
 }: {
   item: HostItemData;
+  view?: "agent" | "connection";
   onChanged: () => void | Promise<void>;
 }) {
   const [details, setDetails] = useState<ConnectorHost | null>(null);
@@ -204,13 +205,6 @@ export function HostDetailPanel({
       : details.mcp_header_refresh === false
         ? "Keeps old tokens"
         : "Not tested";
-  const tokenRefreshTone =
-    details?.mcp_header_refresh === true
-      ? "success"
-      : details?.mcp_header_refresh === false
-        ? "warning"
-        : "neutral";
-
   const refresh = async () => {
     setRevision((value) => value + 1);
     try {
@@ -220,73 +214,61 @@ export function HostDetailPanel({
     }
   };
   return (
-    <div className="space-y-4">
-        <div className="flex items-start gap-3 pb-1">
-          <Laptop
-            className="mt-1 h-5 w-5 shrink-0 text-content-muted"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1 space-y-2">
-            <h2 className="wrap-break-word font-utility text-comfortable font-semibold text-content-primary">
-              {host.device_name}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={statusBadgeTone} indicator>
-                {hostStatusLabel(host)}
-              </Badge>
-              <Tip content={`Host ID: ${host.host_id}`}>
-                <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
-                  <span>{copiedKey === "host" ? "Copied Host" : `Host ${host.host_id.slice(0, 8)}`}</span>
-                  <ActionButton
-                    action="copy"
-                    context="resourceCard"
-                    controlSize="compact"
-                    accessibleLabel="Copy Host ID"
-                    onClick={() => copyValue("host", "Host ID", host.host_id)}
-                  />
-                </span>
-              </Tip>
-              <Tip content={`Bot ID: ${host.bot_id}`}>
-                <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
-                  <span>{copiedKey === "bot" ? "Copied Bot" : `Bot ${host.bot_id.slice(0, 8)}`}</span>
-                  <ActionButton
-                    action="copy"
-                    context="resourceCard"
-                    controlSize="compact"
-                    accessibleLabel="Copy Bot ID"
-                    onClick={() => copyValue("bot", "Bot ID", host.bot_id)}
-                  />
-                </span>
-              </Tip>
-            </div>
-          </div>
-          {!error && (
-            <div className="shrink-0">
-              <HostActions item={host} presentation="primary" onChanged={refresh} />
-            </div>
-          )}
+    <SettingsCard
+      title={view === "agent" ? "Agent" : "Cheers connection"}
+      icon={Laptop}
+      status={
+        <div className="flex flex-wrap items-center gap-2">
+          {item.bot_name && <span className="font-utility text-regular text-content-secondary">{item.bot_name}</span>}
+          {view === "connection" && <>
+          <Badge tone={statusBadgeTone} indicator>
+            {hostStatusLabel(host)}
+          </Badge>
+          <Tip content={`Host ID: ${host.host_id}`}>
+            <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
+              <span>{copiedKey === "host" ? "Copied Host" : `Host ${host.host_id.slice(0, 8)}`}</span>
+              <ActionButton
+                action="copy"
+                context="resourceCard"
+                controlSize="compact"
+                accessibleLabel="Copy Host ID"
+                onClick={() => copyValue("host", "Host ID", host.host_id)}
+              />
+            </span>
+          </Tip>
+          <Tip content={`Bot ID: ${host.bot_id}`}>
+            <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
+              <span>{copiedKey === "bot" ? "Copied Bot" : `Bot ${host.bot_id.slice(0, 8)}`}</span>
+              <ActionButton
+                action="copy"
+                context="resourceCard"
+                controlSize="compact"
+                accessibleLabel="Copy Bot ID"
+                onClick={() => copyValue("bot", "Bot ID", host.bot_id)}
+              />
+            </span>
+          </Tip>
+          </>}
         </div>
-
+      }
+      actions={view === "connection" && !error && <HostActions item={host} presentation="primary" onChanged={refresh} />}
+    >
+      <div className="space-y-4">
         {error && <Banner severity="error">{error}</Banner>}
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <MetricCard
-            label="Agent sign-in"
-            value={mcpStateLabel(host.mcp_connection_state)}
-            tone={mcpBadgeTone === "warning" ? "warning" : mcpBadgeTone === "success" ? "success" : "neutral"}
-          />
-          <MetricCard
-            label={`Connector · ${agentLabel}`}
-            value={host.connector_version ? `v${host.connector_version}` : "Unknown"}
-          />
-          <MetricCard
-            label="Token refresh"
-            value={tokenRefreshSummary}
-            tone={tokenRefreshTone}
-          />
-        </div>
+        {view === "agent" && <ItemList presentationLevel="medium" controlSize="regular">
+          <OperationsItem title="Agent type" status={agentLabel} />
+          <OperationsItem title="Connector version" status={host.connector_version ? `v${host.connector_version}` : "Unknown"} />
+          <OperationsItem title="Token refresh" status={tokenRefreshSummary} />
+          {details?.agent_profile?.verified_version_range && <OperationsItem title="Verified versions" status={details.agent_profile.verified_version_range} />}
+          {details && <OperationsItem title="MCP delivery" status={mcpDeliveryLabel(details.mcp_delivery)} />}
+        </ItemList>}
 
-        <SettingsCardSection title="Device & credentials" className="border-t-0 pt-1">
+        {view === "connection" && <ItemList presentationLevel="medium" controlSize="regular">
+          <OperationsItem title="Agent sign-in" status={<Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge>} />
+        </ItemList>}
+
+        {view === "connection" && <SettingsCardSection title="Device & credentials">
           <ItemList presentationLevel="medium" controlSize="regular">
             {item.bot_name && <OperationsItem title="Bot" status={item.bot_name} />}
             <OperationsItem
@@ -304,9 +286,9 @@ export function HostDetailPanel({
               <OperationsItem title="Revoked" status={dateLabel(host.revoked_at)} />
             )}
           </ItemList>
-        </SettingsCardSection>
+        </SettingsCardSection>}
 
-        <SettingsCardSection
+        {view === "connection" && <SettingsCardSection
           title="Connection"
           actions={
             <ActionButton
@@ -371,9 +353,9 @@ export function HostDetailPanel({
                 </span>
               </Banner>
             )}
-        </SettingsCardSection>
+        </SettingsCardSection>}
 
-        {!host.revoked_at && (
+        {view === "agent" && !host.revoked_at && (
           <SettingsCardSection title="MCP check">
             <McpCheckSection
               botId={host.bot_id}
@@ -382,7 +364,8 @@ export function HostDetailPanel({
             />
           </SettingsCardSection>
         )}
-    </div>
+      </div>
+    </SettingsCard>
   );
 }
 

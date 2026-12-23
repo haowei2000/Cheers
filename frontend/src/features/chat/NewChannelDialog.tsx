@@ -37,20 +37,24 @@ export function NewChannelDialog({
   workspaceId,
   onClose,
   onPicked,
+  onCreated,
+  initialSession,
 }: {
   workspaceId: string;
   onClose: () => void;
   /** Notified after the new channel is selected (mobile pushes the chat screen). */
   onPicked?: () => void;
+  onCreated?: (channelId: string) => void;
+  initialSession?: PickedHostSession;
 }) {
   const upsertChannel = useChatStore((s) => s.upsertChannel);
   const selectChannel = useChatStore((s) => s.selectChannel);
-  const [name, setName] = useState("");
-  const [type, setType] = useState<"public" | "private">("public");
-  const [channelType, setChannelType] = useState<"chat" | "discuss" | "code">("chat");
+  const [name, setName] = useState(initialSession?.session.title?.trim() || "");
+  const [type, setType] = useState<"public" | "private">(initialSession ? "private" : "public");
+  const [channelType, setChannelType] = useState<"chat" | "discuss" | "code">(initialSession ? "code" : "chat");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [sourceMode, setSourceMode] = useState<"local" | "github" | "session">("local");
-  const [pickedSession, setPickedSession] = useState<PickedHostSession | null>(null);
+  const [sourceMode, setSourceMode] = useState<"local" | "github" | "session">(initialSession ? "session" : "local");
+  const [pickedSession, setPickedSession] = useState<PickedHostSession | null>(initialSession ?? null);
   const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const [hosts, setHosts] = useState<FleetHost[]>([]);
   const [targetHostId, setTargetHostId] = useState("");
@@ -190,6 +194,7 @@ export function NewChannelDialog({
       upsertChannel(ch);
       selectChannel(ch.channel_id);
       onPicked?.();
+      onCreated?.(ch.channel_id);
       onClose();
     } catch (e) {
       // Surface the API's human detail (duplicate name, permission, network),
@@ -211,6 +216,7 @@ export function NewChannelDialog({
           upsertChannel(incompleteChannel);
           selectChannel(incompleteChannel.channel_id);
           onPicked?.();
+          onCreated?.(incompleteChannel.channel_id);
           onClose();
           toast.error(`Channel created, but GitHub setup is incomplete — ${detail}`);
           return;
@@ -219,6 +225,7 @@ export function NewChannelDialog({
         upsertChannel(createdChannel);
         selectChannel(createdChannel.channel_id);
         onPicked?.();
+        onCreated?.(createdChannel.channel_id);
         onClose();
         toast.error(sourceMode === "session"
           ? `Channel created, but session attach needs retry — ${detail}`

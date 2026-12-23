@@ -5,15 +5,18 @@ import { ActionButton } from "@/components/icons/actions/action-button";
 import { listHostSessions, type HostSession } from "@/api/sessionControl";
 import { AsyncContent } from "@/components/ui/async-content";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
-import { SettingsSection } from "@/components/ui/settings-card";
+import { SettingsCard } from "@/components/ui/settings-card";
 import { messageOf } from "@/lib/notify";
 import type { FleetHost } from "@/api/fleet";
 import type { Host } from "@/api/hosts";
 import { HostDetailPanel } from "@/features/bots/HostItem";
 
-function HostBindingSessions({ binding, showBotName }: { binding: FleetHost; showBotName: boolean }) {
+function HostBindingSessions({ binding, showBotName, onOpenSession }: {
+  binding: FleetHost;
+  showBotName: boolean;
+  onOpenSession?: (binding: FleetHost, session: HostSession) => void;
+}) {
   const [sessions, setSessions] = useState<HostSession[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(binding.online);
@@ -65,7 +68,7 @@ function HostBindingSessions({ binding, showBotName }: { binding: FleetHost; sho
 
   return <div className="space-y-3">
     {showBotName && <h3 className="font-utility text-regular font-medium text-content-primary">{binding.bot_name}</h3>}
-    {!binding.online ? <p className="font-utility text-regular text-content-muted">Agent offline. Sessions are available when this binding reconnects.</p>
+    {!binding.online ? <p className="font-utility text-regular text-content-muted">Agent offline. Its sessions will appear when it reconnects.</p>
       : <AsyncContent loading={loading} error={error} onRetry={() => setRevision((value) => value + 1)}>
         {sessions.length === 0 ? <p className="font-utility text-regular text-content-muted">No sessions reported by this agent.</p>
           : <ItemList presentationLevel="max" controlSize="regular" aria-label={`${binding.bot_name} sessions`}>
@@ -74,7 +77,10 @@ function HostBindingSessions({ binding, showBotName }: { binding: FleetHost; sho
               subtitle={session.cwd || "Working directory unavailable"}
               metadata={session.updated_at ? `Updated ${new Date(session.updated_at).toLocaleString()}` : undefined}
               criticalStatus={!session.cwd_allowed ? <span className="text-warning-400" title={session.cwd_error ?? undefined}>Folder unavailable</span> : undefined}
-              status={session.already_attached ? "Attached" : undefined}
+              status={session.already_attached ? "Attached to Cheers" : "Not attached"}
+              actions={!session.already_attached && session.cwd_allowed && onOpenSession ?
+                <Button action="open" content="text" variant="secondary" controlSize="compact"
+                  onClick={() => onOpenSession(binding, session)}>Open as channel</Button> : undefined}
             />)}
           </ItemList>}
         {moreError && <p role="alert" className="font-utility text-compact text-danger-400">{moreError}</p>}
@@ -84,44 +90,62 @@ function HostBindingSessions({ binding, showBotName }: { binding: FleetHost; sho
   </div>;
 }
 
-export function FleetHostDetail({ host, binding, bindings, onChanged }: {
+export function FleetHostDetail({ host, binding, bindings, tab = "device", onOpenSession, onChanged }: {
   host?: Host;
   binding?: FleetHost;
   bindings: FleetHost[];
+  tab?: "device" | "agent" | "connection" | "sessions";
+  onOpenSession?: (binding: FleetHost, session: HostSession) => void;
   onChanged: () => void | Promise<void>;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [sessionsRevision, setSessionsRevision] = useState(0);
 
-  return <div className="space-y-6">
-    {host && <SettingsSection title="Device" icon={Laptop}>
+  const activeBindings = bindings.filter((item) => item.status === "active");
+  return <div className="space-y-4">
+    {tab === "device" && host && <SettingsCard title="Device" icon={Laptop}
+      description="Operating system permissions are managed on the device. Allowed roots reflect connector policy, not macOS privacy grants.">
       <ItemList presentationLevel="medium" controlSize="regular">
         <OperationsItem title="Name" status={host.device_name} />
-        <OperationsItem title="Status" status={host.status} />
-        <OperationsItem title="Allowed roots" status={host.allowed_roots.length} />
+        <OperationsItem title="Status" status={host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Standby"} />
+        <OperationsItem title="Connector version" status={host.connector_version || "Not reported"} />
+        <OperationsItem title="Allowed roots" status={host.allowed_roots.length || "None reported"} />
+        <OperationsItem title="System permissions" status="Managed on device" />
+        <OperationsItem title="Last seen" status={host.last_seen_at ? new Date(host.last_seen_at).toLocaleString() : "Not yet connected"} />
         <OperationsItem title="Registered" status={new Date(host.created_at).toLocaleString()} />
       </ItemList>
-    </SettingsSection>}
+    </SettingsCard>}
 
-    {bindings.length > 1 && <SettingsSection title="Bot bindings">
+    {tab === "agent" && binding && <SettingsCard title="Agent configuration">
+      <ItemList presentationLevel="medium" controlSize="regular">
+        <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
+          onClick={() => navigate(`/fleet/bots/${binding.bot_id}/agent`, { state: { from: location.pathname } })} />
+        <OperationsItem title="Skills" status="Not reported by connector" />
+      </ItemList>
+    </SettingsCard>}
+
+    {tab === "agent" && bindings.length > 1 && <SettingsCard title="Bot bindings">
       <ItemList presentationLevel="medium" controlSize="regular">
         {bindings.map((item) => <NavigationItem key={item.bot_id} title={item.bot_name}
           subtitle={item.agent_type} status={item.status} selected={item.bot_id === binding?.bot_id}
           onClick={() => navigate(`/fleet/hosts/${item.host_id}/${item.bot_id}`, { state: location.state })} />)}
       </ItemList>
-    </SettingsSection>}
+    </SettingsCard>}
 
-    <SettingsSection title="Agent sessions" actions={bindings.some((item) => item.status === "active" && item.online) ?
+    {tab === "sessions" && <SettingsCard title="Agent sessions" description="Sessions reported by the host agent, including conversations started outside Cheers." actions={activeBindings.some((item) => item.online) ?
       <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh agent sessions"
         controlSize="compact" onClick={() => setSessionsRevision((value) => value + 1)} /> : undefined}>
-      {bindings.some((item) => item.status === "active") ? <div className="space-y-6">
-        {bindings.filter((item) => item.status === "active").map((item) =>
-          <HostBindingSessions key={`${item.bot_id}:${sessionsRevision}`} binding={item} showBotName={bindings.length > 1} />)}
-      </div> : <p className="font-utility text-regular text-content-muted">No active bot binding on this device.</p>}
-    </SettingsSection>
+      {activeBindings.length > 0 ? <div className="space-y-4">
+        {activeBindings.map((item) =>
+          <HostBindingSessions key={`${item.bot_id}:${sessionsRevision}`} binding={item} showBotName={bindings.length > 1} onOpenSession={onOpenSession} />)}
+      </div> : <p className="font-utility text-regular text-content-muted">No active agent connection. Pair this host and activate a bot to browse its sessions.</p>}
+    </SettingsCard>}
 
-    {binding ? <HostDetailPanel key={binding.bot_id} item={binding} onChanged={onChanged} />
-      : <EmptyState icon={Laptop} title="No bot bound" hint="Connect a bot to this device to see its runtime details." />}
+    {(tab === "agent" || tab === "connection") && (binding
+      ? <HostDetailPanel key={binding.bot_id} item={binding} view={tab} onChanged={onChanged} />
+      : <SettingsCard title={tab === "agent" ? "Agent" : "Connection"}>
+          <p className="font-utility text-regular text-content-muted">Pair this host and bind a bot to view its {tab} details.</p>
+        </SettingsCard>)}
   </div>;
 }

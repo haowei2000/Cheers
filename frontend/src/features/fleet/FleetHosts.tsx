@@ -70,6 +70,10 @@ export function FleetHosts({
               return (
                 <OperationsItem
                   key={host.host_id}
+                  onDoubleClick={(event) => {
+                    if ((event.target as Element).closest("button, a, [data-item-actions]")) return;
+                    onOpenHost(host.host_id);
+                  }}
                   leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
                   title={host.device_name}
                   subtitle={`${host.uri} · ${rootsLabel} · ${host.bindings.length} bound (${activeBindings} active)`}

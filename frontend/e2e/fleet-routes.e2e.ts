@@ -69,3 +69,36 @@ test("Fleet details have durable routes and return to the invoking page", async 
   await expect(page).toHaveURL(/\/fleet\/bots$/);
   expect(description).toBe("Updated description");
 });
+
+test("An external host session opens as a private Code channel", async ({ page }) => {
+  const requests: string[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice("/api/v1".length);
+    if (route.request().method() !== "GET") requests.push(`${route.request().method()} ${path}`);
+    const data: Record<string, unknown> = {
+      "/auth/refresh": { access_token: "test-token", user_id: "user-1", username: "tester", role: "user" },
+      "/fleet": { approvals: [], bots: [fleetBot] },
+      "/bots": [bot],
+      "/fleet/hosts": { hosts: [host] },
+      "/me/hosts": { hosts: [device] },
+      "/fleet/audit": { events: [], next_cursor: null },
+      "/bots/bot-1/sessions/discover": { source: "codex", sessions: [{ session_id: "native-1", title: "Existing work",
+        cwd: "/workspace/project", updated_at: "2026-12-01T10:00:00Z", cwd_allowed: true, cwd_error: null,
+        already_attached: false }], next_cursor: null },
+      "/workspaces/personal": { workspace_id: "workspace-1", name: "Personal", kind: "personal" },
+      "/channels": { channel_id: "channel-1", workspace_id: "workspace-1", name: "Existing work", type: "private" },
+      "/channels/channel-1/bots/bot-1/sessions/attach": { session_id: "cheers-1", title: "Existing work", cwd: "/workspace/project" },
+    };
+    await route.fulfill({ json: data[path] ?? {} });
+  });
+
+  await page.goto("/fleet/hosts/host-1/sessions");
+  await expect(page.getByRole("tab", { name: "Sessions" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Open as channel" }).click();
+  await expect(page.getByRole("textbox", { name: "Channel name" })).toHaveValue("Existing work");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat\/workspace-1\/channel-1$/);
+  expect(requests).toContain("POST /channels/channel-1/bots/bot-1/sessions/attach");
+  expect(requests).toContain("POST /channels/channel-1/bots/bot-1/sessions/cheers-1/primary");
+});
