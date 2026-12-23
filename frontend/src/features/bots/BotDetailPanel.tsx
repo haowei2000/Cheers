@@ -209,10 +209,11 @@ export function BotDetailPanel({
   const name = bot.display_name || bot.username;
 
   return (
-    <div className="rounded-sm bg-panel">
+    <div className={tabsInPage ? "space-y-4" : "rounded-sm bg-panel"}>
       {/* Identity header — the avatar is the upload entry (managers); presence dot
           per §2.7 sits on it, with the online/offline pill carrying the text. */}
-      <div className="flex items-start gap-3 pb-4 border-b border-control/80">
+      <div className={cn("flex items-start gap-3", tabsInPage
+        ? "rounded-sm bg-panel p-6 max-md:p-4" : "pb-4 border-b border-control/80")}>
         <div className="relative shrink-0">
           {bot.can_manage ? (
             <AvatarUpload
@@ -295,7 +296,7 @@ export function BotDetailPanel({
       {/* Tab strip */}
       {!tabsInPage && <BotDetailTabs tab={tab} onSelect={setTab} />}
 
-      <div className="pt-4">
+      <div className={tabsInPage ? "rounded-sm bg-panel p-6 max-md:p-4" : "pt-4"}>
         <div hidden={tab !== "overview"}>
           <BotOverview
             bot={bot}

@@ -123,7 +123,7 @@ export function FleetHosts({
                           );
                         })}
                       </div>
-                    ) : undefined
+                    ) : <div className="flex items-center"><Badge tone="neutral">No bot bound</Badge></div>
                   }
                 />
               );

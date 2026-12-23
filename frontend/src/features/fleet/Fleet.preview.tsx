@@ -66,11 +66,11 @@ const SAMPLE_BOTS: FleetBot[] = [
 
 const SAMPLE_HOSTS: FleetHost[] = [
   {
-    host_id: "host-1",
+    host_id: "device-1",
     bot_id: "bot-1",
     bot_name: "Code Reviewer",
     bot_username: "code_reviewer",
-    device_name: "Haoweis-MacBook-Pro.local",
+    device_name: "Local Mac",
     agent_type: "claude-code",
     credential_prefix: "chr_live_9a2f",
     status: "active",
@@ -93,6 +93,19 @@ const SAMPLE_HOSTS: FleetHost[] = [
     created_at: new Date().toISOString(),
     mcp_connection_state: "auth_required",
   },
+  {
+    host_id: "device-1",
+    bot_id: "bot-2",
+    bot_name: "Research Assistant",
+    bot_username: "researcher",
+    device_name: "Local Mac",
+    agent_type: "codex",
+    credential_prefix: "chr_live_6e12",
+    status: "active",
+    online: true,
+    created_at: new Date().toISOString(),
+    mcp_connection_state: "connected",
+  },
 ];
 
 const SAMPLE_DEVICE: Host = {
@@ -108,6 +121,16 @@ const SAMPLE_DEVICE: Host = {
   connected_at: null,
   created_at: "2026-12-01T10:00:00Z",
   updated_at: "2026-12-01T10:00:00Z",
+  bindings: [
+    { binding_id: "binding-1", bot_id: "bot-1", bot_uri: "cheers:bot/bot-1", username: "code_reviewer", display_name: "Code Reviewer", avatar_url: null, agent_type: "claude-code", status: "active", root_scope: null },
+    { binding_id: "binding-2", bot_id: "bot-2", bot_uri: "cheers:bot/bot-2", username: "researcher", display_name: "Research Assistant", avatar_url: null, agent_type: "codex", status: "active", root_scope: null },
+  ],
+};
+const SAMPLE_EMPTY_DEVICE: Host = {
+  ...SAMPLE_DEVICE,
+  host_id: "device-2",
+  uri: "cheers:host/device-2",
+  device_name: "Spare Mac",
   bindings: [],
 };
 const SAMPLE_BOT_DETAIL: BotItem = {
@@ -126,6 +149,8 @@ function FleetPreviewApp() {
   const [detailBot, setDetailBot] = useState<string | null>(null);
   const [botTab, setBotTab] = useState("overview");
   const detailOpen = Boolean(detailBot || detailHost);
+  const selectedHost = [SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE].find((host) => host.host_id === detailHost);
+  const selectedBindings = SAMPLE_HOSTS.filter((host) => host.host_id === detailHost);
   const closeDetail = () => { setDetailBot(null); setDetailHost(null); };
   return (
     <MemoryRouter>
@@ -135,7 +160,7 @@ function FleetPreviewApp() {
             title="Fleet"
             icon={FleetIcon}
             sectionLabel={section === "bots" ? "Bots" : "Hosts"}
-            subSectionLabel={detailBot ? SAMPLE_BOT_DETAIL.display_name : detailHost ? SAMPLE_DEVICE.device_name : undefined}
+            subSectionLabel={detailBot ? SAMPLE_BOT_DETAIL.display_name : selectedHost?.device_name}
             onRootClick={() => setSection("bots")}
             onSectionClick={closeDetail}
             onBack={detailOpen ? closeDetail : undefined}
@@ -155,14 +180,14 @@ function FleetPreviewApp() {
           >
             {detailBot ? <BotDetailPanel bot={SAMPLE_BOT_DETAIL} initialTab={botTab} tabsInPage
               onError={() => {}} onChanged={() => {}} onPoll={() => {}} onAddHost={() => {}} />
-              : detailHost ? <FleetHostDetail host={SAMPLE_DEVICE} bindings={[]} onChanged={() => {}} /> : <SettingsSection
+              : detailHost ? <FleetHostDetail host={selectedHost} binding={selectedBindings[0]} bindings={selectedBindings} onChanged={() => {}} /> : <SettingsSection
               title={section === "bots" ? "Bots" : "Hosts"}
               icon={section === "bots" ? BotIcon : Laptop}
             >
               {section === "bots" ? (
                 <FleetBots bots={SAMPLE_BOTS} onOpenBot={(id) => { setDetailBot(id); setBotTab("overview"); }} onCreateBot={() => {}} />
               ) : (
-                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={setDetailHost} />
+                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={setDetailHost} />
               )}
             </SettingsSection>}
           </PageLayout>
