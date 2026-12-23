@@ -29,14 +29,15 @@ import { TagList } from "@/features/tags/TagList";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
 import { useEntityTags } from "@/features/tags/useEntityTags";
 
-interface LocalConnector { name: string; binding_id: string | null; config_path: string | null }
+interface LocalConnector { name: string; binding_id: string; config_path: string; runtime: "service" | "daemon" | "configuration" }
 const ROOTS_ERROR = "cwd is outside local allowed workspace roots";
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
-function HostBindingSessions({ binding, bindingId, localConnector, showBotName, selectedSessionId, onSelectSession, onOpenSession }: {
+function HostBindingSessions({ binding, bindingId, localConnector, localInventoryError, showBotName, selectedSessionId, onSelectSession, onOpenSession }: {
   binding: FleetHost;
   bindingId?: string;
   localConnector?: LocalConnector;
+  localInventoryError?: string | null;
   showBotName: boolean;
   selectedSessionId?: string;
   onSelectSession: (session: HostSession | null) => void;
@@ -59,7 +60,7 @@ function HostBindingSessions({ binding, bindingId, localConnector, showBotName, 
     setGrantBusy(true);
     setGrantError(null);
     try {
-      await connectorAddAllowedRoots(localConnector.name, [grantSession.cwd], localConnector.binding_id ?? undefined);
+      await connectorAddAllowedRoots(localConnector.name, [grantSession.cwd], localConnector.binding_id);
       setGrantSession(null);
       setRevision((value) => value + 1);
     } catch (cause) {
@@ -199,11 +200,12 @@ function HostBindingSessions({ binding, bindingId, localConnector, showBotName, 
           : <>This folder is outside <strong className="text-content-primary">{binding.bot_name}</strong>'s allowed roots on its host device:</>}</p>
         <FilePathText value={grantSession.cwd} wrap className="rounded-sm bg-zinc-800 p-2" />
         {localConnector?.config_path
-          ? <p>This expands the local connector's allowed roots and restarts it. macOS may still require separate file access permission.</p>
+          ? <p>This updates the local connector's allowed roots. The change takes effect when the connector starts or restarts. macOS may still require separate file access permission.</p>
           : <>
             {folderCommand && <CodeBlock code={folderCommand} copyable copyLabel="Copy folder access command" wrap={false} />}
+            {localInventoryError && <p role="alert" className="text-danger-400">Could not check local connectors: {localInventoryError}</p>}
             <p>{folderCommand
-              ? "Run this on the host in a terminal with connector 0.1.62 or newer. It adds this folder to allowed roots and restarts the installed service."
+              ? "Run this on the host in a terminal with connector 0.1.62 or newer. It adds this folder to allowed roots; restart is automatic when an installed service is present."
               : <>Open Cheers desktop on the host to approve this folder, or add it to <code>allowed_roots</code> in the local connector config and restart the service.</>}
               {" "}A browser cannot change the host's filesystem policy.</p>
           </>}
@@ -239,12 +241,13 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [localConnectors, setLocalConnectors] = useState<LocalConnector[]>([]);
+  const [localInventoryError, setLocalInventoryError] = useState<string | null>(null);
   useEffect(() => {
     if (!isTauri() || tab !== "sessions") return;
     let active = true;
-    invokeDesktop<LocalConnector[]>("connector_list")
-      .then((items) => { if (active) setLocalConnectors(items); })
-      .catch(() => { if (active) setLocalConnectors([]); });
+    invokeDesktop<LocalConnector[]>("connector_local_list")
+      .then((items) => { if (active) { setLocalConnectors(items); setLocalInventoryError(null); } })
+      .catch((cause) => { if (active) { setLocalConnectors([]); setLocalInventoryError(messageOf(cause)); } });
     return () => { active = false; };
   }, [tab]);
   const hostUri = host?.uri ?? (binding ? `cheers:host/${binding.host_id}` : "");
@@ -317,8 +320,9 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
         {sessionBindings.map((item) =>
           <HostBindingSessions key={`${item.bot_id}:${sessionsRevision}`} binding={item}
             bindingId={host?.bindings.find((entry) => entry.bot_id === item.bot_id)?.binding_id}
-            localConnector={localConnectors.find((connector) => host?.bindings.some((entry) =>
+            localConnector={localConnectors.find((connector) => connector.runtime !== "configuration" && host?.bindings.some((entry) =>
               entry.bot_id === item.bot_id && entry.binding_id === connector.binding_id))}
+            localInventoryError={localInventoryError}
             showBotName={bindings.length > 1} selectedSessionId={selectedSession?.sessionId}
             onSelectSession={(session) => onSelectSession?.(item, session)} onOpenSession={onOpenSession} />)}
       </div> : <p className="font-utility text-regular text-content-muted">{selectedSession

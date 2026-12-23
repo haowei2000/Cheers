@@ -142,11 +142,8 @@ export async function onConnectorChanges(
 
 // ── A3: drag-to-grant allowed_roots ──
 
-/** Append absolute directory paths to a connector's `allowed_roots` (reusing the
- *  structure-preserving toml_edit write) and RESTART its daemon. Takes the
- *  connector NAME (the Rust side resolves its config from daemon.json and
- *  restarts internally — do not call connectorRestart separately). A session
- *  grant supplies its binding ID for a second identity check at write time. */
+/** Grant local folders through the connector CLI for a desktop daemon or an
+ *  installed service. The Rust side resolves the config from the binding ID. */
 export async function connectorAddAllowedRoots(name: string, roots: string[], expectedBindingId?: string): Promise<void> {
   await invokeDesktop("connector_add_allowed_roots", { name, roots, expectedBindingId });
 }

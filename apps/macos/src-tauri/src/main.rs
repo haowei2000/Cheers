@@ -86,6 +86,7 @@ fn main() {
         .manage(quicksend::PendingQuickAttach::default())
         .invoke_handler(tauri::generate_handler![
             connector::connector_list,
+            connector::connector_local_list,
             connector::connector_start,
             connector::connector_stop,
             connector::connector_restart,

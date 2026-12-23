@@ -11,7 +11,7 @@ use crate::daemon::{
     daemon_logs, daemon_status, list_daemons, restart_daemon, start_daemon, stop_daemon,
     DaemonStatusReport, StartDaemonOptions,
 };
-use crate::folder_access::allow_root;
+use crate::folder_access::{allow_roots, list_local};
 
 #[derive(Debug, Parser)]
 #[command(name = "cce-acp-connector")]
@@ -50,13 +50,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// List locally configured connectors, including system services.
+    LocalList {
+        #[arg(long)]
+        json: bool,
+    },
     Logs,
-    /// Allow a local folder for the installed connector with this host binding.
+    /// Allow local folders for the connector with this host binding.
     AllowRoot {
         #[arg(long)]
         binding_id: String,
-        #[arg(long)]
-        path: PathBuf,
+        #[arg(long, required = true)]
+        path: Vec<PathBuf>,
     },
 }
 
@@ -172,6 +177,17 @@ pub async fn run() -> anyhow::Result<()> {
             }
             Ok(())
         }
+        Command::LocalList { json } => {
+            let instances = list_local(args.home.as_deref()).await?;
+            if json {
+                println!("{}", serde_json::to_string(&instances)?);
+            } else {
+                for instance in instances.instances {
+                    println!("{}: {}", instance.name, instance.runtime);
+                }
+            }
+            Ok(())
+        }
         Command::Logs => {
             println!(
                 "{}",
@@ -179,7 +195,9 @@ pub async fn run() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Command::AllowRoot { binding_id, path } => allow_root(&binding_id, &path).await,
+        Command::AllowRoot { binding_id, path } => {
+            allow_roots(&binding_id, &path, args.home.as_deref()).await
+        }
     }
 }
 
@@ -250,6 +268,11 @@ mod tests {
         assert!(matches!(args.command, Some(Command::Status { json: true })));
         let args = Args::try_parse_from(["cce-acp-connector", "list", "--json"]).unwrap();
         assert!(matches!(args.command, Some(Command::List { json: true })));
+        let args = Args::try_parse_from(["cce-acp-connector", "local-list", "--json"]).unwrap();
+        assert!(matches!(
+            args.command,
+            Some(Command::LocalList { json: true })
+        ));
         let args = Args::try_parse_from(["cce-acp-connector", "status"]).unwrap();
         assert!(matches!(
             args.command,
