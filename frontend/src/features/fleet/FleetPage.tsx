@@ -38,6 +38,7 @@ import { FleetAudit } from "./FleetAudit";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
 import { FleetHostDetail } from "./FleetHostDetail";
+import { useChatStore } from "@/stores/chatStore";
 
 const POLL_MS = 30_000;
 type Section = "bots" | "hosts" | "audit";
@@ -64,9 +65,12 @@ const hostTabs = [
   { id: "connection", label: "Connection" },
   { id: "sessions", label: "Sessions" },
 ] as const;
-function hostRoute(pathname: string): { hostId?: string; botId?: string; tab: HostTab } {
-  const [, , section, hostId, segment] = pathname.split("/");
+function hostRoute(pathname: string): { hostId?: string; botId?: string; tab: HostTab; selectedSession?: { botId: string; sessionId: string } } {
+  const [, , section, hostId, segment, sessionBotId, sessionId] = pathname.split("/");
   if (section !== "hosts" || !hostId) return { tab: "device" };
+  if (segment === "sessions" && sessionBotId && sessionId) {
+    return { hostId, tab: "sessions", selectedSession: { botId: sessionBotId, sessionId: decodeURIComponent(sessionId) } };
+  }
   if (segment === "device" || segment === "agent" || segment === "connection" || segment === "sessions") {
     return { hostId, tab: segment };
   }
@@ -271,7 +275,22 @@ export default function FleetPage() {
                     action={{ label: "Back to bots", onClick: () => navigate("/fleet/bots") }} />
             ) : activeHostBinding || ownedHost ? (
               <FleetHostDetail key={hostDetail.hostId} host={ownedHost} binding={activeHostBinding} tab={hostDetail.tab}
-                bindings={hostBindings} onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)} />
+                bindings={hostBindings} selectedSession={hostDetail.selectedSession}
+                manageableBotIds={new Set(catalog.filter((bot) => bot.can_manage).map((bot) => bot.bot_id))}
+                onSelectSession={(item, session) => navigate(session
+                  ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
+                  : `/fleet/hosts/${item.host_id}/sessions`, { state: location.state })}
+                onWorkspaceCreated={(workspace, channel) => {
+                  const store = useChatStore.getState();
+                  store.setWorkspaces([...store.workspaces.filter((item) => item.workspace_id !== workspace.workspace_id), workspace]);
+                  store.selectWorkspace(workspace.workspace_id);
+                  if (channel) {
+                    store.upsertChannel(channel);
+                    store.selectChannel(channel.channel_id);
+                  }
+                  navigate(channel ? `/chat/${workspace.workspace_id}/${channel.channel_id}` : `/chat/${workspace.workspace_id}`);
+                }}
+                onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)} />
             ) : <ErrorState title="Host unavailable" description="This host may have been removed or you may no longer have access."
                 action={{ label: "Back to hosts", onClick: () => navigate("/fleet/hosts") }} />}
           </AsyncContent>

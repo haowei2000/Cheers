@@ -16,6 +16,7 @@ import { FleetHostDetail } from "./FleetHostDetail";
 import { BotDetailPanel, BotDetailTabs } from "@/features/bots/BotDetailPanel";
 import "@/index.css";
 import { hostDisplayName } from "@/lib/hostName";
+import type { HostSession } from "@/api/sessionControl";
 
 const SAMPLE_BOTS: FleetBot[] = [
   {
@@ -177,6 +178,7 @@ function FleetPreviewApp() {
   const [detailBot, setDetailBot] = useState<string | null>(null);
   const [botTab, setBotTab] = useState("overview");
   const [hostTab, setHostTab] = useState<"device" | "agent" | "connection" | "sessions">("device");
+  const [selectedSession, setSelectedSession] = useState<{ botId: string; sessionId: string } | undefined>();
   const detailOpen = Boolean(detailBot || detailHost);
   const selectedHost = [SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE].find((host) => host.host_id === detailHost);
   const selectedBindings = SAMPLE_HOSTS.filter((host) => host.host_id === detailHost);
@@ -196,7 +198,7 @@ function FleetPreviewApp() {
             onBack={detailOpen ? closeDetail : undefined}
             backLabel={detailBot ? "Back to bots" : detailHost ? "Back to hosts" : undefined}
             subNavigation={detailBot ? <BotDetailTabs tab={botTab} onSelect={setBotTab} /> : detailHost ?
-              <PageSubTabs ariaLabel="Host details" selected={hostTab} onSelect={setHostTab}
+              <PageSubTabs ariaLabel="Host details" selected={hostTab} onSelect={(tab) => { setHostTab(tab); setSelectedSession(undefined); }}
                 items={[{ id: "device", label: "Device" }, { id: "agent", label: "Agent" },
                   { id: "connection", label: "Connection" }, { id: "sessions", label: "Sessions" }]} /> : undefined}
             navigation={
@@ -213,14 +215,18 @@ function FleetPreviewApp() {
           >
             {detailBot ? <BotDetailPanel bot={SAMPLE_BOT_DETAIL} initialTab={botTab} tabsInPage
               onError={() => {}} onChanged={() => {}} onPoll={() => {}} onAddHost={() => {}} />
-              : detailHost ? <FleetHostDetail host={selectedHost} binding={selectedBindings[0]} bindings={selectedBindings} tab={hostTab} onChanged={() => {}} onOpenSession={() => {}} /> : <SettingsSection
+              : detailHost ? <FleetHostDetail host={selectedHost} binding={selectedBindings[0]} bindings={selectedBindings}
+                tab={hostTab} selectedSession={selectedSession} onChanged={() => {}} onOpenSession={() => {}}
+                manageableBotIds={new Set(["bot-1", "bot-2"])} onWorkspaceCreated={() => setDetailHost(null)}
+                onSelectSession={(binding, session: HostSession | null) => setSelectedSession(session
+                  ? { botId: binding.bot_id, sessionId: session.session_id } : undefined)} /> : <SettingsSection
               title={section === "bots" ? "Bots" : "Hosts"}
               icon={section === "bots" ? BotIcon : Laptop}
             >
               {section === "bots" ? (
                 <FleetBots bots={SAMPLE_BOTS} onOpenBot={(id) => { setDetailBot(id); setBotTab("overview"); }} onCreateBot={() => {}} />
               ) : (
-                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={(id) => { setHostTab("device"); setDetailHost(id); }} />
+                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={(id) => { setHostTab("device"); setSelectedSession(undefined); setDetailHost(id); }} />
               )}
             </SettingsSection>}
           </PageLayout>

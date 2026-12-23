@@ -8,7 +8,7 @@ import { ChevronRight, Laptop, Plus } from "@/components/icons/actions/action-ic
 
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ItemList, OperationsItem } from "@/components/ui/item";
+import { ItemGroup, ItemList, NavigationItem } from "@/components/ui/item";
 import { rebindHostBot, type Host, type HostStatus } from "@/api/hosts";
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
@@ -65,73 +65,44 @@ export function FleetHosts({
               My hosts
             </HelpLabel>
           </SectionHead>
-          <ItemList presentationLevel="max" controlSize="regular">
+          <ItemList presentationLevel="medium" controlSize="regular">
             {myHosts.map((host) => {
               const deviceName = hostDisplayName(host.device_name, host.host_id, host.status === "pending");
               const activeBindings = host.bindings.filter((b) => b.status === "active").length;
               return (
-                <OperationsItem
-                  key={host.host_id}
-                  onDoubleClick={(event) => {
-                    if ((event.target as Element).closest("button, a, [data-item-actions]")) return;
-                    onOpenHost(host.host_id);
-                  }}
-                  leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
-                  title={deviceName}
-                  subtitle={`${host.uri} · ${host.bindings.length} bound (${activeBindings} active)`}
-                  metadata={
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={host.revoked_at ? "neutral" : hostTone(host.status)} indicator>
-                        {host.revoked_at ? "Revoked" : host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Disabled"}
-                      </Badge>
-                      <TagList tags={hostTags[host.uri] ?? []} maxVisible={3} />
-                    </div>
-                  }
-                  actions={<div className="flex items-center gap-1">
-                    <IconButton label={`Open ${deviceName}`} controlSize="compact" onClick={() => onOpenHost(host.host_id)}>
-                      <ChevronRight className="size-4 text-content-muted" aria-hidden="true" />
-                    </IconButton>
-                    <IconButton
-                      label="Manage tags"
-                      controlSize="compact"
-                      onClick={() => setTagTargetUri(host.uri)}
-                    >
+                <ItemGroup key={host.host_id}>
+                  <div className="flex min-w-0 items-center">
+                    <NavigationItem
+                      className="flex-1"
+                      onClick={() => onOpenHost(host.host_id)}
+                      aria-label={`Open ${deviceName}`}
+                      leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
+                      title={deviceName}
+                      subtitle={`${host.uri} · ${host.bindings.length} bound (${activeBindings} active)`}
+                      status={<div className="flex items-center gap-1">
+                        <Badge tone={host.revoked_at ? "neutral" : hostTone(host.status)} indicator>
+                          {host.revoked_at ? "Revoked" : host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Disabled"}
+                        </Badge>
+                        <TagList tags={hostTags[host.uri] ?? []} maxVisible={1} className="flex items-center gap-1" />
+                      </div>}
+                      trailing={<ChevronRight className="size-4 text-content-muted" aria-hidden="true" />}
+                    />
+                    <IconButton label={`Manage tags for ${deviceName}`} controlSize="compact"
+                      onClick={() => setTagTargetUri(host.uri)}>
                       <TagIcon className="size-4 text-content-muted" aria-hidden="true" />
                     </IconButton>
-                  </div>}
-                  preview={
-                    host.bindings.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {host.bindings.map((binding) => {
-                          const label = binding.display_name || binding.username;
-                          const isBusy = rebindingKey === `${host.host_id}:${binding.bot_id}`;
-                          if (binding.status === "standby" && host.status === "active") {
-                            return (
-                              <Button
-                                key={binding.binding_id}
-                                action="activate"
-                                variant="secondary"
-                                controlSize="compact"
-                                disabled={isBusy}
-                                label={isBusy ? `Activating ${label}...` : `Use ${label}`}
-                                onClick={() => void handleActivateBinding(host.host_id, binding.bot_id)}
-                              />
-                            );
-                          }
-                          return (
-                            <Badge
-                              key={binding.binding_id}
-                              tone={host.status === "pending" ? "warning" : binding.status === "active" ? "success" : "neutral"}
-                              indicator
-                            >
-                              {label} · {host.status === "pending" ? "Waiting for pairing" : binding.status === "active" ? "Active" : binding.status === "disabled" ? "Disabled" : "Standby"}
-                            </Badge>
-                          );
-                        })}
-                      </div>
-                    ) : <div className="flex items-center"><Badge tone="neutral">{host.revoked_at ? "Connections revoked" : "No bot bound"}</Badge></div>
-                  }
-                />
+                  </div>
+                  {host.status === "active" && host.bindings.some((binding) => binding.status === "standby") &&
+                    <div className="flex flex-wrap gap-2 pl-7">
+                      {host.bindings.filter((binding) => binding.status === "standby").map((binding) => {
+                        const label = binding.display_name || binding.username;
+                        const isBusy = rebindingKey === `${host.host_id}:${binding.bot_id}`;
+                        return <Button key={binding.binding_id} action="activate" variant="secondary" controlSize="compact"
+                          disabled={isBusy} label={isBusy ? `Activating ${label}...` : `Use ${label}`}
+                          onClick={() => void handleActivateBinding(host.host_id, binding.bot_id)} />;
+                      })}
+                    </div>}
+                </ItemGroup>
               );
             })}
           </ItemList>

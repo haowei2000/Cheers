@@ -33,11 +33,9 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await expect(page.getByText("Local Mac", { exact: true })).toHaveCount(1);
   await expect(page.getByText("Pending host device-3", { exact: true })).toHaveCount(1);
   const rowHeight = async (name: string) => page.getByRole("button", { name: `Open ${name}` })
-    .locator('xpath=ancestor::div[@data-item-kind="operations"]')
     .evaluate((row) => row.getBoundingClientRect().height);
   expect(await rowHeight("Local Mac")).toBe(await rowHeight("Spare Mac"));
-  await page.locator('[data-item-kind="operations"]').filter({ has: page.getByRole("button", { name: "Open Local Mac" }) })
-    .getByText("Local Mac", { exact: true }).dblclick();
+  await page.getByRole("button", { name: "Open Local Mac" }).getByText("Local Mac", { exact: true }).click();
   await expect(page.getByRole("tablist", { name: "Host details" })).toBeVisible();
 
   for (const width of [390, 768, 1280]) {
@@ -61,6 +59,12 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   }
 
   await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "Open details for Code Reviewer session" }).click();
+  await expect(page.getByText("Code Reviewer-first", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open as channel" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.screenshot({ path: testInfo.outputPath("host-session-detail-mobile.png"), fullPage: true });
+  await page.getByRole("button", { name: "Back to sessions" }).click();
   await page.getByRole("button", { name: "Load more Code Reviewer sessions" }).click();
   await expect(page.getByText("Code Reviewer follow-up")).toBeVisible();
   await expect(page.getByText("Attached to Cheers", { exact: true })).toBeVisible();
@@ -108,6 +112,99 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath("pending-host-connection-mobile.png"), fullPage: true, animations: "disabled" });
+});
+
+test("Blocked host sessions explain folder access without granting it in a browser", async ({ page }) => {
+  await page.route(/\/api\/v1\/bots\/bot-[12]\/sessions\/discover/, (route) => route.fulfill({ json: {
+    source: "codex", sessions: [{ session_id: "external-1", title: "External work",
+      cwd: "/Users/example/project", updated_at: "2026-12-23T06:04:30Z",
+      cwd_allowed: false, cwd_error: "cwd is outside local allowed workspace roots", already_attached: false }],
+    next_cursor: null,
+  } }));
+  await page.goto("/dev/fleet-preview.html");
+  await page.getByRole("button", { name: "Hosts", exact: true }).click();
+  await page.getByRole("button", { name: "Open Local Mac" }).click();
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "Open details for External work" }).first().click();
+  await page.getByRole("button", { name: "Folder access" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Folder access" });
+  await expect(dialog).toContainText("/Users/example/project");
+  await expect(dialog).toContainText("A browser cannot change the host's filesystem policy.");
+  await expect(dialog.getByRole("button", { name: "Allow folder" })).toHaveCount(0);
+});
+
+test("Create workspace from a host imports each eligible session", async ({ page }, testInfo) => {
+  const calls: string[] = [];
+  let failSecond = true;
+  await page.route(/\/api\/v1\/bots\/bot-[12]\/sessions\/discover/, (route) => {
+    const url = new URL(route.request().url());
+    const bot = url.pathname.includes("bot-1") ? "bot-1" : "bot-2";
+    const second = url.searchParams.has("cursor");
+    return route.fulfill({ json: {
+      source: "codex",
+      sessions: bot === "bot-1" && !second ? [
+        { session_id: "one", title: "First", cwd: "/workspace/one", updated_at: null,
+          cwd_allowed: true, cwd_error: null, already_attached: false },
+      ] : bot === "bot-1" ? [
+        { session_id: "blocked", title: "Blocked", cwd: "/private", updated_at: null,
+          cwd_allowed: false, cwd_error: "cwd is outside local allowed workspace roots", already_attached: false },
+        { session_id: "attached", title: "Attached", cwd: "/workspace/old", updated_at: null,
+          cwd_allowed: true, cwd_error: null, already_attached: true },
+      ] : [
+        { session_id: "two", title: "Second", cwd: "/workspace/two", updated_at: null,
+          cwd_allowed: true, cwd_error: null, already_attached: false },
+      ],
+      next_cursor: bot === "bot-1" && !second ? "page-2" : null,
+    } });
+  });
+  await page.route(/\/api\/v1\/workspaces$/, (route) => {
+    calls.push("workspace");
+    return route.fulfill({ json: { workspace_id: "ws-1", name: "Local Mac" } });
+  });
+  await page.route(/\/api\/v1\/workspaces\/ws-1\/members$/, (route) => {
+    calls.push(`workspace-bot:${route.request().postDataJSON().member_id}`);
+    return route.fulfill({ json: { status: "active" } });
+  });
+  await page.route(/\/api\/v1\/channels$/, (route) => {
+    calls.push("channel");
+    return route.fulfill({ json: { channel_id: "ch-1", workspace_id: "ws-1", name: "Sessions" } });
+  });
+  await page.route(/\/api\/v1\/channels\/ch-1\/members$/, (route) => {
+    calls.push(`channel-bot:${route.request().postDataJSON().member_id}`);
+    return route.fulfill({ json: { status: "active" } });
+  });
+  await page.route(/\/api\/v1\/channels\/ch-1\/bots\/bot-[12]\/sessions\/attach$/, (route) => {
+    const ref = route.request().postDataJSON().ref;
+    calls.push(`attach:${ref}`);
+    if (ref === "two" && failSecond) {
+      failSecond = false;
+      return route.fulfill({ status: 500, json: { detail: "Temporary attach failure" } });
+    }
+    return route.fulfill({ json: { session_id: "new-session", title: null, cwd: "/workspace" } });
+  });
+
+  await page.goto("/dev/fleet-preview.html");
+  await page.getByRole("button", { name: "Hosts", exact: true }).click();
+  await page.getByRole("button", { name: "Open Local Mac" }).click();
+  await page.getByRole("tab", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "Create workspace from host" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create workspace from host" });
+  await expect(dialog.getByText("2 ready to import")).toBeVisible();
+  await expect(dialog.getByText("2 unavailable or already attached")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.screenshot({ path: testInfo.outputPath("host-workspace-mobile.png"), fullPage: true });
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect.poll(() => calls).toEqual([
+    "workspace", "workspace-bot:bot-1", "workspace-bot:bot-2", "channel",
+    "channel-bot:bot-1", "channel-bot:bot-2", "attach:one", "attach:two",
+  ]);
+  await expect(dialog.getByRole("alert")).toContainText("Temporary attach failure");
+  await expect(dialog.getByText("Imported", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Retry" }).click();
+  await expect.poll(() => calls.filter((call) => call === "attach:two").length).toBe(2);
+  expect(calls.filter((call) => call === "workspace")).toHaveLength(1);
+  expect(calls.filter((call) => call === "channel")).toHaveLength(1);
+  expect(calls.filter((call) => call === "attach:one")).toHaveLength(1);
 });
 
 test("Fleet bot detail uses page tabs across widths", async ({ page }, testInfo) => {

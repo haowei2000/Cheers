@@ -31,6 +31,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { controlHeightClasses, controlIconClasses, ControlSizeProvider, type ControlSize } from "./control-size";
 import type { ContentSize } from "./content-size";
 import { DataTable, type DataTableColumn } from "./data-table";
+import { DateTimeText } from "./date-time-text";
 import { Dialog } from "./dialog";
 import { Disclosure } from "./disclosure";
 import { DropdownSelect } from "./dropdown-select";
@@ -38,6 +39,7 @@ import { EditorialIcon } from "@/components/icons/features/editorial-icons";
 import { EmptyState } from "./empty-state";
 import { ErrorState } from "./error-state";
 import { Field } from "./field";
+import { FilePathText } from "./file-path-text";
 import { FloatPage } from "./float-page";
 import { FloatingPanel } from "./floating-panel";
 import { HelpLabel } from "./help-text";
@@ -277,7 +279,7 @@ export function UiPyramidGallery() {
           {show("primitives") && (
             <LayerBlock
               title="2. Primitives · 基础元素层"
-              subtitle="Button（变体与三种内容形态）、ActionButton、IconButton、Input、Select、Textarea、Badge、Avatar、PresenceDot、EditorialIcon、Spinner、Skeleton、Separator、HelpLabel。"
+              subtitle="Button（变体与三种内容形态）、ActionButton、IconButton、Input、Select、Textarea、Badge、Avatar、PresenceDot、EditorialIcon、Spinner、Skeleton、Separator、HelpLabel、FilePathText、DateTimeText。"
             >
               <div className="space-y-3 rounded-sm bg-panel p-4">
                 <p className="text-compact font-medium text-content-secondary">
@@ -332,6 +334,18 @@ export function UiPyramidGallery() {
               <div className="grid gap-4 sm:grid-cols-2 items-center">
                 <ProgressBar value={64} label="Upload progress" />
                 <Skeleton className={`${controlHeightClasses[controlSize]} w-full`} />
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="min-w-0 space-y-2 rounded-sm bg-panel p-4">
+                  <p className="text-compact font-medium text-content-secondary">FilePathText · truncated / wrapped</p>
+                  <FilePathText value="/Users/example/Projects/AgentNexus/GrantNexus.optim-sql/packages/connector/src/session.rs" />
+                  <FilePathText value="/Users/example/Projects/AgentNexus/GrantNexus.optim-sql/packages/connector/src/session.rs" wrap />
+                </div>
+                <div className="min-w-0 space-y-2 rounded-sm bg-panel p-4">
+                  <p className="text-compact font-medium text-content-secondary">DateTimeText · local / invalid</p>
+                  <DateTimeText value="2026-12-23T06:04:30Z" />
+                  <DateTimeText value="invalid" />
+                </div>
               </div>
               <Separator />
             </LayerBlock>
