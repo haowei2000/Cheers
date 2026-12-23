@@ -30,6 +30,8 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   });
   await page.goto("/dev/fleet-preview.html");
   await page.getByRole("button", { name: "Hosts", exact: true }).click();
+  await expect(page.getByText("Local Mac", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Pending host device-3", { exact: true })).toHaveCount(1);
   const rowHeight = async (name: string) => page.getByRole("button", { name: `Open ${name}` })
     .locator('xpath=ancestor::div[@data-item-kind="operations"]')
     .evaluate((row) => row.getBoundingClientRect().height);
@@ -40,7 +42,10 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
 
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(page.getByText("Allowed roots")).toBeVisible();
+    await expect(page.getByText("Allowed roots")).toHaveCount(0);
+    await expect(page.getByText("System permissions")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Delete host" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Manage host tags" })).toBeVisible();
     await expect(page.getByText("Name", { exact: true }).locator("xpath=..").locator("button")).toHaveCount(0);
     await expect(page.locator('[data-badge-tone="success"]').getByText("Active", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -61,18 +66,30 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await expect(page.getByText("Attached to Cheers", { exact: true })).toBeVisible();
 
   await page.getByRole("tab", { name: "Agent" }).click();
-  await expect(page.getByText("Skills")).toBeVisible();
+  await expect(page.getByText("Skills")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Bot settings" })).toBeVisible();
-  await expect(page.getByText("MCP check")).toBeVisible();
-  await expect(page.getByText("v0.4.2")).toBeVisible();
+  await expect(page.getByText("MCP check")).toHaveCount(0);
+  await expect(page.getByText("Claude Code")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("active-host-agent.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("tab", { name: "Connection" }).click();
   await expect(page.getByText("Device & credentials")).toBeVisible();
+  await expect(page.getByText("MCP check")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("active-host-connection.png"), fullPage: true, animations: "disabled" });
 
   await page.getByRole("button", { name: "Back to hosts" }).click();
   await expect(page.getByRole("button", { name: "Open Local Mac" })).toBeVisible();
   await page.getByRole("button", { name: "Open Spare Mac" }).click();
+  await page.getByRole("button", { name: "Delete host" }).click();
+  await expect(page.getByText("Delete this host?")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  let deletedHostId: string | null = null;
+  await page.route(/\/api\/v1\/me\/hosts\/device-2$/, async (route) => {
+    deletedHostId = route.request().method() === "DELETE" ? "device-2" : null;
+    await route.fulfill({ json: { host_id: "device-2", deleted: true } });
+  });
+  await page.getByRole("button", { name: "Delete host" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect.poll(() => deletedHostId).toBe("device-2");
   await page.getByRole("tab", { name: "Sessions" }).click();
   await expect(page.getByText("No active agent connection.", { exact: false })).toBeVisible();
 
@@ -80,7 +97,7 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await page.getByRole("button", { name: "Open Pending host device-3" }).click();
   await page.getByRole("tab", { name: "Agent" }).click();
   await expect(page.getByRole("tab", { name: "Agent" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("Pair this device to see its version, capabilities, and MCP checks.")).toBeVisible();
+  await expect(page.getByText("Agent type")).toBeVisible();
   await expect(page.getByText("Unknown", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("pending-host-agent.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("tab", { name: "Connection" }).click();

@@ -23,7 +23,7 @@ import { DateTimeText, formatDateTime } from "@/components/ui/date-time-text";
 import { Banner } from "@/components/ui/banner";
 import { Disclosure } from "@/components/ui/disclosure";
 import { MetaRow } from "@/components/ui/field";
-import { OperationsItem } from "@/components/ui/item";
+import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
 import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
@@ -141,10 +141,12 @@ export function HostDetailPanel({
   item,
   view = "connection",
   onChanged,
+  onOpenBotSettings,
 }: {
   item: HostItemData;
   view?: "agent" | "connection";
   onChanged: () => void | Promise<void>;
+  onOpenBotSettings?: () => void;
 }) {
   const [details, setDetails] = useState<ConnectorHost | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -231,26 +233,25 @@ export function HostDetailPanel({
 
         {view === "agent" && <div className="space-y-3">
           <MetaRow label="Agent type">{agentLabel}</MetaRow>
-          {!pending && !loading && !error && <>
-          <MetaRow label="Connector version">{host.connector_version ? `v${host.connector_version}` : "Not reported"}</MetaRow>
-          <MetaRow label="Token refresh"><Badge
-            tone={tokenRefreshStatus === true ? "success" : tokenRefreshStatus === false ? "warning" : "neutral"}
-            icon={tokenRefreshStatus === true ? Check : tokenRefreshStatus === false ? AlertTriangle : undefined}>
-            {tokenRefreshStatus === true ? "Healthy" : tokenRefreshStatus === false ? "Keeps old tokens" : "Not tested"}
-          </Badge></MetaRow>
           {details?.agent_profile?.verified_version_range && <MetaRow label="Verified versions">{details.agent_profile.verified_version_range}</MetaRow>}
-          <MetaRow label="MCP delivery">{details?.mcp_delivery
-            ? <Tip content={mcpDeliveryLabel(details.mcp_delivery)}><Badge tone="info">
-                {details.mcp_delivery.mode === "acp" ? "Via ACP" : details.mcp_delivery.mode === "gateway" ? "Gateway" : "Direct"}
-              </Badge></Tip>
-            : "Not reported"}</MetaRow>
-          </>}
+          {onOpenBotSettings && <ItemList presentationLevel="medium" controlSize="regular">
+            <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
+              trailing={<ChevronRight className="size-4 text-content-muted" aria-hidden="true" />}
+              onClick={onOpenBotSettings} />
+          </ItemList>}
         </div>}
-        {view === "agent" && pending && <Banner severity="info">Pair this device to see its version, capabilities, and MCP checks.</Banner>}
 
-        {view === "connection" && !pending && <MetaRow label="Agent sign-in">
-          <Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge>
-        </MetaRow>}
+        {view === "connection" && !pending && <div className="space-y-3">
+          <MetaRow label="Agent sign-in"><Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge></MetaRow>
+          {tokenRefreshStatus != null && <MetaRow label="Token refresh"><Badge
+            tone={tokenRefreshStatus ? "success" : "warning"}
+            icon={tokenRefreshStatus ? Check : AlertTriangle}>
+            {tokenRefreshStatus ? "Healthy" : "Keeps old tokens"}
+          </Badge></MetaRow>}
+          {details?.mcp_delivery && <MetaRow label="MCP delivery"><Tip content={mcpDeliveryLabel(details.mcp_delivery)}><Badge tone="info">
+            {details.mcp_delivery.mode === "acp" ? "Via ACP" : details.mcp_delivery.mode === "gateway" ? "Gateway" : "Direct"}
+          </Badge></Tip></MetaRow>}
+        </div>}
         {view === "connection" && pending && <Banner severity="info">Pair this device to see sign-in and connection details.</Banner>}
 
         {view === "connection" && <SettingsCardSection title="Device & credentials">
@@ -319,7 +320,7 @@ export function HostDetailPanel({
             )}
         </SettingsCardSection>}
 
-        {view === "agent" && !pending && !host.revoked_at && (
+        {view === "connection" && !pending && !host.revoked_at && (
             <McpCheckSection
               botId={host.bot_id}
               hostId={host.host_id}

@@ -41,6 +41,9 @@ export function FleetHosts({
   const [rebindingKey, setRebindingKey] = useState<string | null>(null);
   const [tagTargetUri, setTagTargetUri] = useState<string | null>(null);
   const hostTags = useEntityTags(myHosts.map((host) => host.uri));
+  const ownedIds = new Set(myHosts.map((host) => host.host_id));
+  const managedHosts = [...new Map(items.filter((item) => !ownedIds.has(item.host_id))
+    .map((item) => [item.host_id, item])).values()];
 
   async function handleActivateBinding(hostId: string, botId: string) {
     const key = `${hostId}:${botId}`;
@@ -66,9 +69,6 @@ export function FleetHosts({
             {myHosts.map((host) => {
               const deviceName = hostDisplayName(host.device_name, host.host_id, host.status === "pending");
               const activeBindings = host.bindings.filter((b) => b.status === "active").length;
-              const rootsCount = Array.isArray(host.allowed_roots) ? host.allowed_roots.length : 0;
-              const rootsLabel =
-                rootsCount > 0 ? `${rootsCount} root${rootsCount === 1 ? "" : "s"}` : "roots pending";
               return (
                 <OperationsItem
                   key={host.host_id}
@@ -78,11 +78,11 @@ export function FleetHosts({
                   }}
                   leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
                   title={deviceName}
-                  subtitle={`${host.uri} · ${rootsLabel} · ${host.bindings.length} bound (${activeBindings} active)`}
+                  subtitle={`${host.uri} · ${host.bindings.length} bound (${activeBindings} active)`}
                   metadata={
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone={hostTone(host.status)} indicator>
-                        {host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Disabled"}
+                      <Badge tone={host.revoked_at ? "neutral" : hostTone(host.status)} indicator>
+                        {host.revoked_at ? "Revoked" : host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Disabled"}
                       </Badge>
                       <TagList tags={hostTags[host.uri] ?? []} maxVisible={3} />
                     </div>
@@ -129,7 +129,7 @@ export function FleetHosts({
                           );
                         })}
                       </div>
-                    ) : <div className="flex items-center"><Badge tone="neutral">No bot bound</Badge></div>
+                    ) : <div className="flex items-center"><Badge tone="neutral">{host.revoked_at ? "Connections revoked" : "No bot bound"}</Badge></div>
                   }
                 />
               );
@@ -137,17 +137,20 @@ export function FleetHosts({
           </ItemList>
         </div>
       )}
-      {items.length === 0 ? (
+      {myHosts.length === 0 && managedHosts.length === 0 ? (
         <EmptyState
           icon={Laptop}
           title="No hosts yet"
           hint="Choose a bot and connect the device that will run it."
           action={<Button action="add" content="iconText" variant="secondary" label="Add host" onClick={onAddHost}><Plus aria-hidden="true" /></Button>}
         />
-      ) : (
+      ) : managedHosts.length > 0 && (
+        <div className="space-y-3">
+        <SectionHead>Managed hosts</SectionHead>
         <ItemList presentationLevel="medium" controlSize="regular">
-          {items.map((item) => <HostItem key={`${item.host_id}:${item.bot_id}`} item={item} />)}
+          {managedHosts.map((item) => <HostItem key={`${item.host_id}:${item.bot_id}`} item={item} />)}
         </ItemList>
+        </div>
       )}
       {isTauri() && (
         <div className="space-y-3">

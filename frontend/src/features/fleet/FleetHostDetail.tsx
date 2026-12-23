@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AlertTriangle, Check, ChevronRight, Clock3, Laptop, PauseCircle } from "@/components/icons/actions/action-icons";
+import { AlertTriangle, Check, Clock3, Laptop, PauseCircle, Tag as TagIcon } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { listHostSessions, type HostSession } from "@/api/sessionControl";
 import { AsyncContent } from "@/components/ui/async-content";
 import { Badge } from "@/components/ui/badge";
 import { DateTimeText } from "@/components/ui/date-time-text";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { MetaRow } from "@/components/ui/field";
+import { IconButton } from "@/components/ui/icon-button";
 import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
-import { SettingsCard } from "@/components/ui/settings-card";
-import { messageOf } from "@/lib/notify";
+import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
+import { messageOf, notify } from "@/lib/notify";
 import { hostDisplayName } from "@/lib/hostName";
 import type { FleetHost } from "@/api/fleet";
-import type { Host } from "@/api/hosts";
+import { deleteMyHost, type Host } from "@/api/hosts";
 import { HostDetailPanel } from "@/features/bots/HostItem";
+import { TagList } from "@/features/tags/TagList";
+import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { useEntityTags } from "@/features/tags/useEntityTags";
 
 function HostBindingSessions({ binding, showBotName, onOpenSession }: {
   binding: FleetHost;
@@ -108,33 +113,53 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", onOpe
   const navigate = useNavigate();
   const location = useLocation();
   const [sessionsRevision, setSessionsRevision] = useState(0);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const hostUri = host?.uri ?? (binding ? `cheers:host/${binding.host_id}` : "");
+  const tags = useEntityTags(hostUri ? [hostUri] : []);
+
+  async function removeHost() {
+    if (!host) return;
+    setDeleting(true);
+    try {
+      await deleteMyHost(host.host_id);
+      notify.success(`${host.device_name} deleted`);
+      await onChanged();
+      setConfirmDelete(false);
+      navigate("/fleet/hosts");
+    } catch (cause) {
+      notify.error(messageOf(cause));
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   const activeBindings = bindings.filter((item) => item.status === "active");
   return <div className="space-y-4">
     {tab === "device" && host && <SettingsCard title="Device" icon={Laptop}
-      description="Operating system permissions are managed on the device. Allowed roots reflect connector policy, not macOS privacy grants.">
+      actions={<Button action="delete" content="text" variant="danger" controlSize="regular"
+        onClick={() => setConfirmDelete(true)}>Delete host</Button>}
+      description="Device identity and lifecycle reported by Cheers.">
       <div className="space-y-3">
         <MetaRow label="Name">{hostDisplayName(host.device_name, host.host_id, host.status === "pending")}</MetaRow>
-        <MetaRow label="Status">{host.status === "pending"
+        <MetaRow label="Status">{host.revoked_at
+          ? <Badge tone="neutral">Revoked</Badge>
+          : host.status === "pending"
           ? <Badge tone="warning" icon={Clock3}>Waiting for pairing</Badge>
           : host.status === "active"
             ? <Badge tone="success" icon={Check}>Active</Badge>
             : <Badge tone="neutral" icon={PauseCircle}>Disabled</Badge>}</MetaRow>
-        <MetaRow label="Connector version">{host.connector_version || "Not reported"}</MetaRow>
-        <MetaRow label="Allowed roots">{host.allowed_roots.length || "None reported"}</MetaRow>
-        <MetaRow label="System permissions">Managed on device</MetaRow>
-        <MetaRow label="Last seen">{host.last_seen_at ? <DateTimeText value={host.last_seen_at} /> : "Not yet connected"}</MetaRow>
+        {host.connector_version && <MetaRow label="Connector version">{host.connector_version}</MetaRow>}
+        {host.last_seen_at && <MetaRow label="Last seen"><DateTimeText value={host.last_seen_at} /></MetaRow>}
+        {host.connected_at && <MetaRow label="Last connected"><DateTimeText value={host.connected_at} /></MetaRow>}
         <MetaRow label="Registered"><DateTimeText value={host.created_at} /></MetaRow>
       </div>
-    </SettingsCard>}
-
-    {tab === "agent" && binding && <SettingsCard title="Agent configuration">
-      <ItemList presentationLevel="medium" controlSize="regular">
-        <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
-          trailing={<ChevronRight className="size-4 text-content-muted" aria-hidden="true" />}
-          onClick={() => navigate(`/fleet/bots/${binding.bot_id}/agent`, { state: { from: location.pathname } })} />
-      </ItemList>
-      <div className="mt-3"><MetaRow label="Skills">{host?.status === "pending" ? "Available after connection" : "Not reported by connector"}</MetaRow></div>
+      <SettingsCardSection title="Tags" className="mt-4" actions={<IconButton label="Manage host tags" controlSize="compact"
+        onClick={() => setTagPickerOpen(true)}><TagIcon className="size-4" aria-hidden="true" /></IconButton>}>
+        <TagList tags={tags[hostUri] ?? []} />
+        {!tags[hostUri]?.length && <p className="text-caption text-content-muted">No tags</p>}
+      </SettingsCardSection>
     </SettingsCard>}
 
     {tab === "agent" && bindings.length > 1 && <SettingsCard title="Bot bindings">
@@ -153,13 +178,19 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", onOpe
       {activeBindings.length > 0 ? <div className="space-y-4">
         {activeBindings.map((item) =>
           <HostBindingSessions key={`${item.bot_id}:${sessionsRevision}`} binding={item} showBotName={bindings.length > 1} onOpenSession={onOpenSession} />)}
-      </div> : <p className="font-utility text-regular text-content-muted">No active agent connection. Pair this host and activate a bot to browse its sessions.</p>}
+      </div> : <p className="font-utility text-regular text-content-muted">No active agent connection. Bind and activate a bot to browse its sessions.</p>}
     </SettingsCard>}
 
     {(tab === "agent" || tab === "connection") && (binding
-      ? <HostDetailPanel key={binding.bot_id} item={binding} view={tab} onChanged={onChanged} />
+      ? <HostDetailPanel key={binding.bot_id} item={binding} view={tab} onChanged={onChanged}
+          onOpenBotSettings={() => navigate(`/fleet/bots/${binding.bot_id}/agent`, { state: { from: location.pathname } })} />
       : <SettingsCard title={tab === "agent" ? "Agent" : "Connection"}>
-          <p className="font-utility text-regular text-content-muted">Pair this host and bind a bot to view its {tab} details.</p>
+          <p className="font-utility text-regular text-content-muted">Bind a bot to view its {tab} details.</p>
         </SettingsCard>)}
+    {confirmDelete && host && <ConfirmDialog title="Delete this host?" confirmAction="delete" busy={deleting}
+      onClose={() => setConfirmDelete(false)} onConfirm={() => void removeHost()}>
+      <p><strong className="text-content-primary">{hostDisplayName(host.device_name, host.host_id, host.status === "pending")}</strong> will lose its connection and be removed from your hosts. Pair it again to reconnect it.</p>
+    </ConfirmDialog>}
+    {tagPickerOpen && hostUri && <TagPickerDialog targetUri={hostUri} title="Host tags" onClose={() => setTagPickerOpen(false)} />}
   </div>;
 }

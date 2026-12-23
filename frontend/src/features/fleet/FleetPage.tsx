@@ -168,6 +168,7 @@ export default function FleetPage() {
   const ownedHost = myHosts.find((host) => host.host_id === hostDetail.hostId);
   const hostBindings = hosts.filter((host) => host.host_id === hostDetail.hostId);
   const activeHostBinding = hostDetail.botId ? selectedHost : hostBindings.find((host) => host.status === "active") ?? hostBindings[0];
+  const hostDetailError = activeHostBinding || ownedHost ? null : hostsError ?? myHostsError ?? loadError;
   const manageableBots = catalog.filter((bot) => bot.can_manage);
   const detailOpen = Boolean(route.botId || hostDetail.hostId);
   const backToList = section === "hosts" ? "/fleet/hosts" : "/fleet/bots";
@@ -258,7 +259,7 @@ export default function FleetPage() {
 <ContentActionScope>
         {detailOpen ? (
           <AsyncContent loading={section === "bots" ? loading : !hostsLoaded}
-            error={loadError ?? (section === "hosts" ? hostsError ?? (!activeHostBinding ? myHostsError : null) : null)}
+            error={section === "bots" ? loadError : hostDetailError}
             onRetry={() => void refresh()}>
             {section === "bots" ? (
               selectedBot ? <BotDetailPanel key={selectedBot.bot_id} bot={selectedBot}
@@ -268,7 +269,7 @@ export default function FleetPage() {
                 onOpenHost={(hostId, botId) => navigateFromDetail({ path: `/fleet/hosts/${hostId}/${botId}`, from: location.pathname })} />
                 : <ErrorState title="Bot unavailable" description="This bot may have been removed or you may no longer have access."
                     action={{ label: "Back to bots", onClick: () => navigate("/fleet/bots") }} />
-            ) : (hostDetail.botId ? selectedHost : activeHostBinding || ownedHost) ? (
+            ) : activeHostBinding || ownedHost ? (
               <FleetHostDetail key={hostDetail.hostId} host={ownedHost} binding={activeHostBinding} tab={hostDetail.tab}
                 bindings={hostBindings} onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)} />
             ) : <ErrorState title="Host unavailable" description="This host may have been removed or you may no longer have access."

@@ -135,6 +135,7 @@ const SAMPLE_DEVICE: Host = {
   connected_at: null,
   created_at: "2026-12-01T10:00:00Z",
   updated_at: "2026-12-01T10:00:00Z",
+  revoked_at: null,
   bindings: [
     { binding_id: "binding-1", bot_id: "bot-1", bot_uri: "cheers:bot/bot-1", username: "code_reviewer", display_name: "Code Reviewer", avatar_url: null, agent_type: "claude-code", status: "active", root_scope: null },
     { binding_id: "binding-2", bot_id: "bot-2", bot_uri: "cheers:bot/bot-2", username: "researcher", display_name: "Research Assistant", avatar_url: null, agent_type: "codex", status: "active", root_scope: null },

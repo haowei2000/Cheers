@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT host_id, device_name, credential_prefix, status, connector_version,\n                capabilities, allowed_roots, last_seen_at, connected_at,\n                created_at, updated_at, revoked_at\n         FROM hosts\n         WHERE owner_user_id = $1\n           AND revoked_at IS NULL\n         ORDER BY created_at DESC",
+  "query": "SELECT host_id, device_name, credential_prefix, status, connector_version,\n                capabilities, allowed_roots, last_seen_at, connected_at,\n                created_at, updated_at, revoked_at\n         FROM hosts\n         WHERE owner_user_id = $1\n         ORDER BY created_at DESC",
   "describe": {
     "columns": [
       {
@@ -84,5 +84,5 @@
       true
     ]
   },
-  "hash": "8bb4bf4ae03d332cd38103c5b5b77181dccaf793616d455ff72c89ce715f1b89"
+  "hash": "1dd5a9a70c929b07e12ded8356dd99c9d8845137a79844b414d41140b7d88c54"
 }
