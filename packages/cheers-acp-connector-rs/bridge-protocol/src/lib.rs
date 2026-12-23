@@ -1134,9 +1134,20 @@ pub enum DataInbound {
         /// Agent's own `session/list`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session_ref: Option<session_ref::SessionRef>,
+        /// `op == "session_list"`: opaque ACP pagination cursor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
     },
     #[serde(other)]
     Unknown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SessionHistoryEntry {
+    pub role: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1273,9 +1284,7 @@ pub enum DataOutbound {
         content_type: Option<String>,
         data_b64: String,
     },
-    /// Connector → gateway: the conversation an `attach` loaded, captured from
-    /// the Agent's `session/load` replay and rendered as Markdown. The gateway
-    /// stores it as a channel file for the attached Cheers session.
+    /// Connector → gateway: the conversation an `attach` loaded from ACP replay.
     #[serde(rename = "session_history")]
     SessionHistory {
         #[serde(default = "default_bridge_protocol_version")]
@@ -1286,6 +1295,8 @@ pub enum DataOutbound {
         provider_session_id: String,
         filename: String,
         markdown: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<SessionHistoryEntry>,
         /// Signed like `send`: it writes content into the channel.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         acp_capability: Option<AcpCapabilityEnvelope>,

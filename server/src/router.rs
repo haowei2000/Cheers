@@ -619,6 +619,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             post(api::session_attach::resolve_session),
         )
         .route(
+            "/api/v1/bots/:bot_id/sessions/discover",
+            get(api::session_attach::list_host_sessions),
+        )
+        .route(
             "/api/v1/channels/:channel_id/bots/:bot_id/sessions/attach",
             post(api::session_attach::attach_session),
         )

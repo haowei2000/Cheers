@@ -310,7 +310,7 @@ export function MessageList({
   function renderChatMessage(msg: Message, previous: Message | null) {
     const showDayLabel = !previous || !sameDay(previous.created_at, msg.created_at);
     const isConsecutive =
-      !showDayLabel && !!previous && isVisuallyConsecutive(previous, msg);
+      !showDayLabel && !!previous && previous.msg_type !== "imported" && msg.msg_type !== "imported" && isVisuallyConsecutive(previous, msg);
     return (
       <div key={msg.msg_id} className={isConsecutive ? "-mt-3" : undefined}>
         {showDayLabel && renderDayLabel(msg)}

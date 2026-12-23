@@ -428,6 +428,7 @@ pub(crate) struct WorkspaceReqExtra {
     commit_path: Option<String>,
     watch_id: Option<String>,
     session_ref: Option<proto::session_ref::SessionRef>,
+    cursor: Option<String>,
 }
 
 /// Parse the caller-supplied op-specific fields. `Null` (the documented "this
@@ -468,6 +469,7 @@ pub(crate) fn workspace_req_frame(
         commit_path: extra.commit_path,
         watch_id: extra.watch_id,
         session_ref: extra.session_ref,
+        cursor: extra.cursor,
     })
 }
 

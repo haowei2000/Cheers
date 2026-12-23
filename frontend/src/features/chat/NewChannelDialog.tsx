@@ -1,6 +1,6 @@
 import { InputWithLeadingIcon } from "@/components/ui/input-with-leading-icon";
 import { useEffect, useState } from "react";
-import { FolderGit2, GitFork, Hash, Link2, Lock, MessagesSquare, Server, Volume2 } from "@/components/icons/actions/action-icons";
+import { FolderGit2, GitFork, Hash, Layers, Link2, Lock, MessagesSquare, Server, Volume2 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { addChannelMember, createChannel, deleteChannel } from "@/api/channels";
 import { putCodeProfile } from "@/api/channelProfiles";
@@ -28,7 +28,8 @@ import { invokeDesktop } from "@/lib/desktop";
 import { isTauri } from "@/lib/serverConfig";
 import { getFleetHosts, type FleetHost } from "@/api/fleet";
 import { listHostRepositories, type HostRepository } from "@/api/bots";
-import { createChannelBotSession, setPrimaryChannelBotSession } from "@/api/sessionControl";
+import { attachSessionReference, createChannelBotSession, setPrimaryChannelBotSession } from "@/api/sessionControl";
+import { HostSessionPicker, type PickedHostSession } from "./HostSessionPicker";
 
 // Create a channel in the given workspace, then add it to the store and select it
 // (it opens in the normal chat view). Mirrors the NewDmDialog pattern.
@@ -48,7 +49,9 @@ export function NewChannelDialog({
   const [type, setType] = useState<"public" | "private">("public");
   const [channelType, setChannelType] = useState<"chat" | "discuss" | "code">("chat");
   const [voiceEnabled, setVoiceEnabled] = useState(false);
-  const [sourceMode, setSourceMode] = useState<"local" | "github">("local");
+  const [sourceMode, setSourceMode] = useState<"local" | "github" | "session">("local");
+  const [pickedSession, setPickedSession] = useState<PickedHostSession | null>(null);
+  const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const [hosts, setHosts] = useState<FleetHost[]>([]);
   const [targetHostId, setTargetHostId] = useState("");
   const [hostRepositories, setHostRepositories] = useState<HostRepository[]>([]);
@@ -90,7 +93,7 @@ export function NewChannelDialog({
 
   useEffect(() => {
     const host = hosts.find((item) => item.host_id === targetHostId);
-    if (profile !== "code" || !host?.online) {
+    if (profile !== "code" || sourceMode !== "local" || !host?.online) {
       setHostRepositories([]);
       setCheckoutPath("");
       return;
@@ -104,7 +107,7 @@ export function NewChannelDialog({
         setHostRepositories([]);
         setCheckoutPath("");
       });
-  }, [hosts, profile, targetHostId]);
+  }, [hosts, profile, sourceMode, targetHostId]);
 
   async function connectGitHub() {
     if (connectBusy) return;
@@ -129,19 +132,25 @@ export function NewChannelDialog({
     setBusy(true);
     let createdChannel: Awaited<ReturnType<typeof createChannel>> | null = null;
     let codeProfileCreated = false;
+    let sessionAttached = false;
     try {
-      const target = hosts.find((item) => item.host_id === targetHostId);
+      const target = hosts.find((item) => item.host_id === (sourceMode === "session" ? pickedSession?.hostId : targetHostId));
       const ch = await createChannel({
         workspace_id: workspaceId,
         name: trimmed,
-        type,
+        type: profile === "code" && sourceMode === "session" ? "private" : type,
         kind: "text",
         features: voiceEnabled ? ["voice"] : [],
         conversation_mode: conversationMode,
+        initial_bot_ids: sourceMode === "session" && pickedSession ? [pickedSession.botId] : undefined,
       });
       createdChannel = ch;
       if (profile === "code") {
-        if (target) {
+        if (sourceMode === "session" && pickedSession) {
+          const attached = await attachSessionReference(ch.channel_id, pickedSession.botId, pickedSession.session.session_id);
+          sessionAttached = true;
+          await setPrimaryChannelBotSession(ch.channel_id, pickedSession.botId, attached.session_id);
+        } else if (target) {
           await addChannelMember(ch.channel_id, {
             member_id: target.bot_id,
             member_type: "bot",
@@ -171,7 +180,9 @@ export function NewChannelDialog({
             repository: repository.external_id,
             branch: repository.detail.default_branch || "main",
           } : undefined,
-          execution_target: target ? { bot_id: target.bot_id, host_id: target.host_id } : undefined,
+          execution_target: sourceMode === "session" && pickedSession
+            ? { bot_id: pickedSession.botId, host_id: pickedSession.hostId }
+            : target ? { bot_id: target.bot_id, host_id: target.host_id } : undefined,
         });
         codeProfileCreated = true;
         if (repository) await initializeChannelIntegration(ch.channel_id);
@@ -190,7 +201,7 @@ export function NewChannelDialog({
       } catch {
         /* not JSON — use raw */
       }
-      if (createdChannel && profile === "code" && !codeProfileCreated) {
+      if (createdChannel && profile === "code" && sourceMode !== "session" && !codeProfileCreated && !sessionAttached) {
         const incompleteChannel = createdChannel;
         try {
           await deleteChannel(incompleteChannel.channel_id);
@@ -204,18 +215,30 @@ export function NewChannelDialog({
           toast.error(`Channel created, but GitHub setup is incomplete — ${detail}`);
           return;
         }
-      } else if (createdChannel && codeProfileCreated) {
+      } else if (createdChannel && (codeProfileCreated || sessionAttached || sourceMode === "session")) {
         upsertChannel(createdChannel);
         selectChannel(createdChannel.channel_id);
         onPicked?.();
         onClose();
-        toast.error(`Channel created, but project setup needs retry — ${detail}`);
+        toast.error(sourceMode === "session"
+          ? `Channel created, but session attach needs retry — ${detail}`
+          : `Channel created, but project setup needs retry — ${detail}`);
         return;
       }
       toast.error(`Couldn't create channel — ${detail}`);
     } finally {
       setBusy(false);
     }
+  }
+
+  if (hostPickerOpen) {
+    return <HostSessionPicker initialHostId={pickedSession?.hostId}
+      onClose={() => setHostPickerOpen(false)}
+      onSelect={async (selected) => {
+        setPickedSession(selected);
+        setTargetHostId(selected.hostId);
+        if (!name.trim()) setName(selected.session.title?.trim() || "Imported session");
+      }} />;
   }
 
   return (
@@ -237,7 +260,7 @@ export function NewChannelDialog({
             value={type}
             onChange={setType}
             options={[
-              { value: "public", label: "Public", leading: <Hash /> },
+              { value: "public", label: "Public", leading: <Hash />, disabled: profile === "code" && sourceMode === "session" },
               { value: "private", label: "Private", leading: <Lock /> },
             ]}
           />
@@ -269,10 +292,12 @@ export function NewChannelDialog({
               <ChoiceGroup
                 ariaLabel="Repository source"
                 value={sourceMode}
-                onChange={setSourceMode}
+                onChange={(mode) => { setSourceMode(mode); if (mode === "session") setType("private"); }}
+                className="grid-cols-3"
                 options={[
                   { value: "local", label: "Local", leading: <FolderGit2 /> },
                   { value: "github", label: "GitHub", leading: <GitHubMark /> },
+                  { value: "session", label: "Session", leading: <Layers /> },
                 ]}
               />
             </Field>
@@ -304,7 +329,19 @@ export function NewChannelDialog({
               </div>
             )}
 
-            <span className="block text-compact text-content-muted">Execution target</span>
+            {sourceMode === "session" && (
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate font-utility text-regular text-content-secondary"
+                  title={pickedSession?.session.cwd}>
+                  {pickedSession?.session.title || pickedSession?.session.session_id || "No session selected"}
+                </span>
+                <Button action="choose" content="iconText" variant="secondary" controlSize="regular"
+                  label="Choose" onClick={() => setHostPickerOpen(true)}>
+                  <Layers aria-hidden="true" />
+                </Button>
+              </div>
+            )}
+            {sourceMode !== "session" && <><span className="block text-compact text-content-muted">Execution target</span>
             <Select aria-label="Execution target" controlSize="regular" value={targetHostId}
               onChange={(event) => { setTargetHostId(event.target.value); setCheckoutPath(""); }}>
               <option value="">Set up later</option>
@@ -314,7 +351,8 @@ export function NewChannelDialog({
                 </option>
               ))}
             </Select>
-            {hostRepositories.length > 0 && (
+            </>}
+            {sourceMode === "local" && hostRepositories.length > 0 && (
               <>
                 <span className="block text-compact text-content-muted">Repository checkout</span>
                 <Select aria-label="Repository checkout" controlSize="regular" value={checkoutPath}
@@ -327,7 +365,7 @@ export function NewChannelDialog({
                 </Select>
               </>
             )}
-            {hosts.length === 0 && (
+            {sourceMode !== "session" && hosts.length === 0 && (
               <p className="inline-flex items-center gap-2 text-compact text-content-muted">
                 <Server className="h-4 w-4" /> No connected Bot Hosts
               </p>
@@ -340,7 +378,7 @@ export function NewChannelDialog({
           <ActionButton
             action="create"
             context="form"
-            disabled={!name.trim() || busy || (profile === "code" && sourceMode === "github" && (!installationId || !repositoryId))}
+            disabled={!name.trim() || busy || (profile === "code" && sourceMode === "github" && (!installationId || !repositoryId)) || (profile === "code" && sourceMode === "session" && !pickedSession)}
             loading={busy}
             onClick={() => void submit()}
           />

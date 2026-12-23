@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Extension, Json,
 };
 use cheers_bridge_protocol as proto;
@@ -17,19 +17,73 @@ use cheers_bridge_protocol::session_ref::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     api::{middleware::Claims, session_control::ensure_channel_member},
     app_state::AppState,
-    domain::{sessions, two_factor},
+    domain::{channel_seq, sessions, two_factor},
     errors::AppError,
     gateway::bridge_frames::runtime_session_control_frame,
+    gateway::realtime::frame::WireFrame,
 };
 
 /// `session/load` replays the whole history before answering, so a long
 /// thread can take a while; past this the attach is abandoned and undone.
 const ATTACH_ACK_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[derive(Default, Deserialize)]
+pub struct ListHostSessionsQuery {
+    cursor: Option<String>,
+}
+
+/// A bot has one active host. Only its owner may browse that Agent's session
+/// metadata; the connector applies the same load-policy gate as attach.
+pub async fn list_host_sessions(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(bot_id): Path<Uuid>,
+    Query(query): Query<ListHostSessionsQuery>,
+) -> Result<Json<Value>, AppError> {
+    crate::api::bots::ensure_bot_owner_or_admin(&state, &claims, &bot_id.to_string()).await?;
+    two_factor::ensure_2fa_for_remote_agent_access(
+        &state.db,
+        &claims.sub,
+        state.config.require_2fa_for_remote_agent_access,
+    )
+    .await?;
+    if query
+        .cursor
+        .as_ref()
+        .is_some_and(|cursor| cursor.len() > 4096)
+    {
+        return Err(AppError::BadRequest("session cursor is too long".into()));
+    }
+    let mut page = crate::api::workspace::workspace_call(
+        &state,
+        bot_id,
+        "session_list",
+        "",
+        None,
+        json!({ "cursor": query.cursor }),
+        None,
+        &[],
+    )
+    .await?;
+    if let Some(items) = page.get_mut("sessions").and_then(Value::as_array_mut) {
+        for item in items {
+            let Some(native_id) = item.get("session_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let attached = sessions::find_live_session_by_provider_id(&state.db, bot_id, native_id)
+                .await?
+                .is_some();
+            item["already_attached"] = json!(attached);
+        }
+    }
+    Ok(Json(page))
+}
 
 #[derive(Deserialize)]
 pub struct ResolveSessionRequest {
@@ -348,6 +402,72 @@ pub async fn attach_session(
 /// Upper bound accepted for an imported transcript; the connector already
 /// trims to 4 MiB, this guards against a misbehaving one.
 const MAX_HISTORY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_HISTORY_ENTRIES: usize = 2000;
+
+async fn persist_history_entries(
+    db: &PgPool,
+    channel_id: &str,
+    session_id: Uuid,
+    bot_id: Uuid,
+    provider_session_id: &str,
+    entries: &[proto::SessionHistoryEntry],
+) -> Result<Vec<Value>, AppError> {
+    let channel_uuid = Uuid::parse_str(channel_id)
+        .map_err(|_| AppError::BadRequest("invalid channel_id".into()))?;
+    let mut tx = db.begin().await?;
+    let mut published = Vec::new();
+    let inserted = sqlx::query(
+        "INSERT INTO imported_session_histories
+         (session_id, channel_id, bot_id, provider_session_id)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (session_id) DO NOTHING",
+    )
+    .bind(session_id.to_string())
+    .bind(channel_id)
+    .bind(bot_id.to_string())
+    .bind(provider_session_id)
+    .execute(&mut *tx)
+    .await?;
+    if inserted.rows_affected() != 0 {
+        let imported_at = chrono::Utc::now();
+        for (index, entry) in entries.iter().enumerate() {
+            if entry.content.trim().is_empty() {
+                continue;
+            }
+            let seq = channel_seq::allocate(&mut tx, channel_uuid).await?;
+            let created_at = imported_at + chrono::Duration::microseconds(index as i64);
+            let source = json!({ "imported_session": {
+                "session_id": session_id.to_string(),
+                "provider_session_id": provider_session_id,
+                "role": entry.role,
+                "message_id": entry.message_id,
+            }});
+            let msg_id = Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO messages
+                 (msg_id, channel_id, sender_type, sender_id, content, msg_type,
+                  is_partial, is_deleted, created_at, channel_seq, content_data)
+                 VALUES ($1, $2, 'external', $3, $4, 'imported', FALSE, FALSE, $5, $6, $7)",
+            )
+            .bind(&msg_id)
+            .bind(channel_id)
+            .bind(bot_id.to_string())
+            .bind(&entry.content)
+            .bind(created_at)
+            .bind(seq)
+            .bind(&source)
+            .execute(&mut *tx)
+            .await?;
+            published.push(json!({
+                "msg_id": msg_id, "channel_id": channel_id,
+                "channel_seq": seq, "sender_type": "external", "sender_id": bot_id.to_string(),
+                "content": entry.content, "msg_type": "imported", "content_data": source,
+                "created_at": created_at, "is_partial": false, "is_deleted": false,
+            }));
+        }
+    }
+    tx.commit().await?;
+    Ok(published)
+}
 
 /// Store the transcript a connector captured while attaching (`session_history`
 /// data frame) as a channel file delivered by the bot. Only for a live session
@@ -362,8 +482,10 @@ pub(crate) async fn store_session_history(
         session_id,
         channel_id,
         provider_session_key,
+        provider_session_id,
         filename,
         markdown,
+        entries,
         ..
     } = serde_json::from_value(frame.clone())
         .map_err(|error| AppError::BadRequest(format!("invalid session_history: {error}")))?
@@ -373,6 +495,20 @@ pub(crate) async fn store_session_history(
     if markdown.len() > MAX_HISTORY_BYTES {
         return Err(AppError::PayloadTooLarge(
             "session history too large".into(),
+        ));
+    }
+    if entries.len() > MAX_HISTORY_ENTRIES
+        || entries
+            .iter()
+            .map(|entry| entry.content.len())
+            .sum::<usize>()
+            > MAX_HISTORY_BYTES
+        || entries
+            .iter()
+            .any(|entry| !matches!(entry.role.as_str(), "user" | "agent"))
+    {
+        return Err(AppError::BadRequest(
+            "invalid session history entries".into(),
         ));
     }
     let session_id: Uuid = session_id
@@ -391,6 +527,31 @@ pub(crate) async fn store_session_history(
         on_behalf_of: None,
         task: None,
     };
+    let channel_uuid = Uuid::parse_str(&channel_id)
+        .map_err(|_| AppError::BadRequest("invalid channel_id".into()))?;
+    crate::resource::authorize_channel_write(&state.db, &principal, channel_uuid)
+        .await
+        .map_err(|(code, message)| AppError::Forbidden(format!("{code}: {message}")))?;
+    if !entries.is_empty() {
+        let published = persist_history_entries(
+            &state.db,
+            &channel_id,
+            session_id,
+            bot_id,
+            &provider_session_id,
+            &entries,
+        )
+        .await?;
+        for message in published {
+            state
+                .fanout
+                .broadcast_channel(
+                    channel_uuid,
+                    WireFrame::channel(channel_uuid, "message", message),
+                )
+                .await;
+        }
+    }
     use base64::Engine as _;
     let params = json!({
         "channel_id": channel_id,
@@ -406,6 +567,71 @@ pub(crate) async fn store_session_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[sqlx::test]
+    async fn history_import_commits_once_with_channel_sequence(db: PgPool) {
+        let workspace = Uuid::new_v4();
+        let channel = Uuid::new_v4();
+        let bot = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        sqlx::query("INSERT INTO workspaces (workspace_id, name) VALUES ($1, 'test')")
+            .bind(workspace.to_string())
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO channels (channel_id, workspace_id, name) VALUES ($1, $2, 'test')",
+        )
+        .bind(channel.to_string())
+        .bind(workspace.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+        let entries = vec![
+            proto::SessionHistoryEntry {
+                role: "user".into(),
+                content: "question".into(),
+                message_id: Some("one".into()),
+            },
+            proto::SessionHistoryEntry {
+                role: "agent".into(),
+                content: "answer".into(),
+                message_id: Some("two".into()),
+            },
+        ];
+        let first = persist_history_entries(
+            &db,
+            &channel.to_string(),
+            session,
+            bot,
+            "native-1",
+            &entries,
+        )
+        .await
+        .unwrap();
+        let replay = persist_history_entries(
+            &db,
+            &channel.to_string(),
+            session,
+            bot,
+            "native-1",
+            &entries,
+        )
+        .await
+        .unwrap();
+        assert_eq!(first.len(), 2);
+        assert!(replay.is_empty());
+        let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as(
+            "SELECT sender_type, msg_type, channel_seq FROM messages WHERE channel_id=$1 ORDER BY channel_seq",
+        ).bind(channel.to_string()).fetch_all(&db).await.unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("external".into(), "imported".into(), Some(1)),
+                ("external".into(), "imported".into(), Some(2)),
+            ]
+        );
+    }
 
     #[test]
     fn session_history_fixture_parses_as_the_stored_frame() {
