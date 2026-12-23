@@ -80,8 +80,8 @@ export function MetaRow({
 }) {
   return (
     <div className={cn("flex items-center gap-3 text-caption", className)}>
-      <span className="w-24 shrink-0">{label}</span>
-      <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>
+      <span className="w-28 shrink-0 text-content-muted">{label}</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2 text-content-primary">{children}</span>
     </div>
   );
 }

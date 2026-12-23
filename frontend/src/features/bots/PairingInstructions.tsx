@@ -97,7 +97,8 @@ function manualSetupCommand(code: string, base: string, hostId: string): string 
   return [
     "set -e",
     "umask 077",
-    `REDEEMED=$(curl -fsS -X POST '${base}/api/v1/hosts/redeem' -H 'Content-Type: application/json' -d "$(jq -nc --arg code '${code}' '{pairing_code:$code}')")`,
+    'HOST_NAME=$(hostname 2>/dev/null || true)',
+    `REDEEMED=$(curl -fsS -X POST '${base}/api/v1/hosts/redeem' -H 'Content-Type: application/json' -d "$(jq -nc --arg code '${code}' --arg device "$HOST_NAME" '{pairing_code:$code,device_name:$device}')")`,
     'CONFIG_DIR="$HOME/.cheers"',
     'TOKEN_FILE=$(printf \'%s\' "$REDEEMED" | jq -r .credential_file)',
     'mkdir -p "$CONFIG_DIR/$(dirname "$TOKEN_FILE")"',

@@ -15,6 +15,7 @@ import { FleetHosts } from "./FleetHosts";
 import { FleetHostDetail } from "./FleetHostDetail";
 import { BotDetailPanel, BotDetailTabs } from "@/features/bots/BotDetailPanel";
 import "@/index.css";
+import { hostDisplayName } from "@/lib/hostName";
 
 const SAMPLE_BOTS: FleetBot[] = [
   {
@@ -106,6 +107,19 @@ const SAMPLE_HOSTS: FleetHost[] = [
     created_at: new Date().toISOString(),
     mcp_connection_state: "connected",
   },
+  {
+    host_id: "device-3",
+    bot_id: "bot-3",
+    bot_name: "Ops Runner",
+    bot_username: "ops_runner",
+    device_name: "Unnamed terminal",
+    agent_type: "codex",
+    credential_prefix: "",
+    status: "pending",
+    online: false,
+    created_at: "2026-12-23T06:04:30Z",
+    mcp_connection_state: "unconfigured",
+  },
 ];
 
 const SAMPLE_DEVICE: Host = {
@@ -133,6 +147,19 @@ const SAMPLE_EMPTY_DEVICE: Host = {
   device_name: "Spare Mac",
   bindings: [],
 };
+const SAMPLE_PENDING_DEVICE: Host = {
+  ...SAMPLE_DEVICE,
+  host_id: "device-3",
+  uri: "cheers:host/device-3",
+  device_name: "Unnamed terminal",
+  status: "pending",
+  connector_version: null,
+  allowed_roots: [],
+  created_at: "2026-12-23T06:04:30Z",
+  bindings: [
+    { binding_id: "binding-3", bot_id: "bot-3", bot_uri: "cheers:bot/bot-3", username: "ops_runner", display_name: "Ops Runner", avatar_url: null, agent_type: "codex", status: "standby", root_scope: null },
+  ],
+};
 const SAMPLE_BOT_DETAIL: BotItem = {
   bot_id: "bot-1",
   username: "code_reviewer",
@@ -150,7 +177,7 @@ function FleetPreviewApp() {
   const [botTab, setBotTab] = useState("overview");
   const [hostTab, setHostTab] = useState<"device" | "agent" | "connection" | "sessions">("device");
   const detailOpen = Boolean(detailBot || detailHost);
-  const selectedHost = [SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE].find((host) => host.host_id === detailHost);
+  const selectedHost = [SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE].find((host) => host.host_id === detailHost);
   const selectedBindings = SAMPLE_HOSTS.filter((host) => host.host_id === detailHost);
   const closeDetail = () => { setDetailBot(null); setDetailHost(null); };
   return (
@@ -161,7 +188,8 @@ function FleetPreviewApp() {
             title="Fleet"
             icon={FleetIcon}
             sectionLabel={section === "bots" ? "Bots" : "Hosts"}
-            subSectionLabel={detailBot ? SAMPLE_BOT_DETAIL.display_name : selectedHost?.device_name}
+            subSectionLabel={detailBot ? SAMPLE_BOT_DETAIL.display_name : selectedHost
+              ? hostDisplayName(selectedHost.device_name, selectedHost.host_id, selectedHost.status === "pending") : undefined}
             onRootClick={() => setSection("bots")}
             onSectionClick={closeDetail}
             onBack={detailOpen ? closeDetail : undefined}
@@ -191,7 +219,7 @@ function FleetPreviewApp() {
               {section === "bots" ? (
                 <FleetBots bots={SAMPLE_BOTS} onOpenBot={(id) => { setDetailBot(id); setBotTab("overview"); }} onCreateBot={() => {}} />
               ) : (
-                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={(id) => { setHostTab("device"); setDetailHost(id); }} />
+                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={(id) => { setHostTab("device"); setDetailHost(id); }} />
               )}
             </SettingsSection>}
           </PageLayout>

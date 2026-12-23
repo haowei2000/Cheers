@@ -16,6 +16,7 @@ import { ConnectorManager } from "@/features/desktop/ConnectorManager";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
 import { TagList } from "@/features/tags/TagList";
 import { useEntityTags } from "@/features/tags/useEntityTags";
+import { hostDisplayName } from "@/lib/hostName";
 import { Tag as TagIcon } from "@/components/icons/actions/action-icons";
 
 function hostTone(status: HostStatus): BadgeTone {
@@ -63,6 +64,7 @@ export function FleetHosts({
           </SectionHead>
           <ItemList presentationLevel="max" controlSize="regular">
             {myHosts.map((host) => {
+              const deviceName = hostDisplayName(host.device_name, host.host_id, host.status === "pending");
               const activeBindings = host.bindings.filter((b) => b.status === "active").length;
               const rootsCount = Array.isArray(host.allowed_roots) ? host.allowed_roots.length : 0;
               const rootsLabel =
@@ -75,18 +77,18 @@ export function FleetHosts({
                     onOpenHost(host.host_id);
                   }}
                   leading={<Laptop className="size-4 text-content-muted" aria-hidden="true" />}
-                  title={host.device_name}
+                  title={deviceName}
                   subtitle={`${host.uri} · ${rootsLabel} · ${host.bindings.length} bound (${activeBindings} active)`}
                   metadata={
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={hostTone(host.status)} indicator>
-                        {host.status}
+                        {host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Disabled"}
                       </Badge>
                       <TagList tags={hostTags[host.uri] ?? []} maxVisible={3} />
                     </div>
                   }
                   actions={<div className="flex items-center gap-1">
-                    <IconButton label={`Open ${host.device_name}`} controlSize="compact" onClick={() => onOpenHost(host.host_id)}>
+                    <IconButton label={`Open ${deviceName}`} controlSize="compact" onClick={() => onOpenHost(host.host_id)}>
                       <ChevronRight className="size-4 text-content-muted" aria-hidden="true" />
                     </IconButton>
                     <IconButton
@@ -119,10 +121,10 @@ export function FleetHosts({
                           return (
                             <Badge
                               key={binding.binding_id}
-                              tone={binding.status === "active" ? "success" : "neutral"}
+                              tone={host.status === "pending" ? "warning" : binding.status === "active" ? "success" : "neutral"}
                               indicator
                             >
-                              {label} · {binding.status}
+                              {label} · {host.status === "pending" ? "Waiting for pairing" : binding.status === "active" ? "Active" : binding.status === "disabled" ? "Disabled" : "Standby"}
                             </Badge>
                           );
                         })}

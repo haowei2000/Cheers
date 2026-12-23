@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import {
   HostItem,
+  HostDetailPanel,
   headerRefreshLabel,
   hostIndicator,
   mcpDeliveryLabel,
@@ -64,5 +65,16 @@ describe("HostItem", () => {
       mcp_header_refresh_at: "2026-11-01T10:00:00Z",
     });
     expect(verdict).toMatch(/^Keeps old tokens · codex-acp@2\.2\.2 · /);
+  });
+
+  it("shows only known facts while a host is waiting for pairing", () => {
+    const html = renderToStaticMarkup(<MemoryRouter><HostDetailPanel
+      item={{ ...host, status: "pending", device_name: "Unnamed terminal", credential_prefix: "" }}
+      view="connection" onChanged={() => undefined} /></MemoryRouter>);
+    expect(html).toContain("Pair this device to see sign-in and connection details.");
+    expect(html).not.toContain("Key prefix");
+    expect(html).not.toContain("Key rotated");
+    expect(html).not.toContain("Agent sign-in");
+    expect(html).toContain("Identifiers");
   });
 });

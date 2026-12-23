@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AlertTriangle, Check, Clock3, Laptop, PauseCircle } from "@/components/icons/actions/action-icons";
+import { AlertTriangle, Check, ChevronRight, Clock3, Laptop, PauseCircle } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { listHostSessions, type HostSession } from "@/api/sessionControl";
 import { AsyncContent } from "@/components/ui/async-content";
 import { Badge } from "@/components/ui/badge";
+import { DateTimeText } from "@/components/ui/date-time-text";
 import { Button } from "@/components/ui/button";
+import { MetaRow } from "@/components/ui/field";
 import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { messageOf } from "@/lib/notify";
+import { hostDisplayName } from "@/lib/hostName";
 import type { FleetHost } from "@/api/fleet";
 import type { Host } from "@/api/hosts";
 import { HostDetailPanel } from "@/features/bots/HostItem";
@@ -76,7 +79,7 @@ function HostBindingSessions({ binding, showBotName, onOpenSession }: {
             {sessions.map((session) => <OperationsItem key={session.session_id}
               title={session.title || session.session_id}
               subtitle={session.cwd || "Working directory unavailable"}
-              metadata={session.updated_at ? `Updated ${new Date(session.updated_at).toLocaleString()}` : undefined}
+              metadata={session.updated_at ? <>Updated <DateTimeText value={session.updated_at} /></> : undefined}
               criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle} title={session.cwd_error ?? undefined}>Folder unavailable</Badge> : undefined}
               status={<Badge tone={session.already_attached ? "success" : "neutral"}
                 icon={session.already_attached ? Check : undefined}>
@@ -110,27 +113,28 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", onOpe
   return <div className="space-y-4">
     {tab === "device" && host && <SettingsCard title="Device" icon={Laptop}
       description="Operating system permissions are managed on the device. Allowed roots reflect connector policy, not macOS privacy grants.">
-      <ItemList presentationLevel="medium" controlSize="regular">
-        <OperationsItem title="Name" status={host.device_name} />
-        <OperationsItem title="Status" status={host.status === "pending"
+      <div className="space-y-3">
+        <MetaRow label="Name">{hostDisplayName(host.device_name, host.host_id, host.status === "pending")}</MetaRow>
+        <MetaRow label="Status">{host.status === "pending"
           ? <Badge tone="warning" icon={Clock3}>Waiting for pairing</Badge>
           : host.status === "active"
             ? <Badge tone="success" icon={Check}>Active</Badge>
-            : <Badge tone="neutral" icon={PauseCircle}>Disabled</Badge>} />
-        <OperationsItem title="Connector version" status={host.connector_version || <Badge tone="neutral">Not reported</Badge>} />
-        <OperationsItem title="Allowed roots" status={host.allowed_roots.length || <Badge tone="neutral">None reported</Badge>} />
-        <OperationsItem title="System permissions" status={<Badge tone="neutral">Managed on device</Badge>} />
-        <OperationsItem title="Last seen" status={host.last_seen_at ? new Date(host.last_seen_at).toLocaleString() : <Badge tone="neutral">Not yet connected</Badge>} />
-        <OperationsItem title="Registered" status={new Date(host.created_at).toLocaleString()} />
-      </ItemList>
+            : <Badge tone="neutral" icon={PauseCircle}>Disabled</Badge>}</MetaRow>
+        <MetaRow label="Connector version">{host.connector_version || "Not reported"}</MetaRow>
+        <MetaRow label="Allowed roots">{host.allowed_roots.length || "None reported"}</MetaRow>
+        <MetaRow label="System permissions">Managed on device</MetaRow>
+        <MetaRow label="Last seen">{host.last_seen_at ? <DateTimeText value={host.last_seen_at} /> : "Not yet connected"}</MetaRow>
+        <MetaRow label="Registered"><DateTimeText value={host.created_at} /></MetaRow>
+      </div>
     </SettingsCard>}
 
     {tab === "agent" && binding && <SettingsCard title="Agent configuration">
       <ItemList presentationLevel="medium" controlSize="regular">
         <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
+          trailing={<ChevronRight className="size-4 text-content-muted" aria-hidden="true" />}
           onClick={() => navigate(`/fleet/bots/${binding.bot_id}/agent`, { state: { from: location.pathname } })} />
-        <OperationsItem title="Skills" status={<Badge tone="neutral">Not reported by connector</Badge>} />
       </ItemList>
+      <div className="mt-3"><MetaRow label="Skills">{host?.status === "pending" ? "Available after connection" : "Not reported by connector"}</MetaRow></div>
     </SettingsCard>}
 
     {tab === "agent" && bindings.length > 1 && <SettingsCard title="Bot bindings">

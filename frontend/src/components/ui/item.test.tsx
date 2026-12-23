@@ -66,6 +66,13 @@ describe("ItemRow presentation levels", () => {
     expect(markup).toContain('data-item-kind="identity"');
   });
 
+  it("reserves hover feedback for clickable rows", () => {
+    const staticRow = renderToStaticMarkup(<OperationsItem title="Registered" status="Today" />);
+    const clickableRow = renderToStaticMarkup(<NavigationItem title="Bot settings" onClick={() => undefined} />);
+    expect(staticRow).not.toContain("hover:bg-control-hover");
+    expect(clickableRow).toContain("hover:bg-control-hover");
+  });
+
   it("keeps composite actions outside a full-row button", () => {
     const markup = renderToStaticMarkup(
       <OperationsItem title="Approval" actions={<button type="button">Approve</button>} />
@@ -187,7 +194,7 @@ describe("ItemRow resting foreground", () => {
   });
 
   it("lifts rather than dims the title on hover", () => {
-    const markup = renderToStaticMarkup(<OperationsItem title="Password" />);
+    const markup = renderToStaticMarkup(<OperationsItem title="Password" onClick={() => undefined} />);
     expect(markup).toContain("hover:text-content-strong");
     expect(markup).not.toContain("hover:text-content-secondary");
   });
@@ -195,7 +202,7 @@ describe("ItemRow resting foreground", () => {
   // bg-zinc-900/70 is white/70 once the light theme remaps the scale, so the
   // hover state simply vanished there. Surfaces come from the semantic tokens.
   it("uses a themed hover surface instead of a dark-only fill", () => {
-    const markup = renderToStaticMarkup(<OperationsItem title="Password" />);
+    const markup = renderToStaticMarkup(<OperationsItem title="Password" onClick={() => undefined} />);
     expect(markup).toContain("hover:bg-control");
     expect(markup).not.toContain("hover:bg-zinc-900/70");
   });

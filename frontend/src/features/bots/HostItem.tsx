@@ -19,13 +19,16 @@ import {
 import { Avatar } from "@/components/ui/avatar";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
+import { DateTimeText, formatDateTime } from "@/components/ui/date-time-text";
 import { Banner } from "@/components/ui/banner";
 import { Disclosure } from "@/components/ui/disclosure";
-import { ItemList, OperationsItem } from "@/components/ui/item";
+import { MetaRow } from "@/components/ui/field";
+import { OperationsItem } from "@/components/ui/item";
 import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { messageOf, notify } from "@/lib/notify";
+import { hostDisplayName } from "@/lib/hostName";
 import {
   HostActions,
   hostStatusLabel,
@@ -73,12 +76,13 @@ export function HostItem({
   const navigate = useNavigate();
   const location = useLocation();
   const { Icon, label, tone } = hostIndicator(item);
+  const deviceName = hostDisplayName(item.device_name, item.host_id, item.status === "pending");
   const needsSignIn =
     !item.revoked_at && mcpStateTone(item.mcp_connection_state) === "warning";
   return (
     <OperationsItem
-        title={item.device_name}
-        aria-label={`View host ${item.device_name}${item.bot_name ? ` for ${item.bot_name}` : ""}. ${hostStatusLabel(item)}${needsSignIn ? `. ${mcpStateLabel(item.mcp_connection_state)}` : ""}`}
+        title={deviceName}
+        aria-label={`View host ${deviceName}${item.bot_name ? ` for ${item.bot_name}` : ""}. ${hostStatusLabel(item)}${needsSignIn ? `. ${mcpStateLabel(item.mcp_connection_state)}` : ""}`}
         leading={
           <Tip
             content={`${item.bot_name ?? item.agent_type} · ${item.agent_type}`}
@@ -172,6 +176,8 @@ export function HostDetailPanel({
     };
   }, [item.bot_id, item.host_id, revision]);
   const host = { ...item, ...details };
+  const pending = host.status === "pending";
+  const deviceName = hostDisplayName(host.device_name, host.host_id, pending);
   const statusBadgeTone =
     host.revoked_at
       ? "neutral"
@@ -215,79 +221,69 @@ export function HostDetailPanel({
       status={
         <div className="flex flex-wrap items-center gap-2">
           {item.bot_name && <span className="font-utility text-regular text-content-secondary">{item.bot_name}</span>}
-          {view === "connection" && <>
-          <Badge tone={statusBadgeTone} indicator>
-            {hostStatusLabel(host)}
-          </Badge>
-          <Tip content={`Host ID: ${host.host_id}`}>
-            <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
-              <span>{copiedKey === "host" ? "Copied Host" : `Host ${host.host_id.slice(0, 8)}`}</span>
-              <ActionButton
-                action="copy"
-                context="resourceCard"
-                controlSize="compact"
-                accessibleLabel="Copy Host ID"
-                onClick={() => copyValue("host", "Host ID", host.host_id)}
-              />
-            </span>
-          </Tip>
-          <Tip content={`Bot ID: ${host.bot_id}`}>
-            <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
-              <span>{copiedKey === "bot" ? "Copied Bot" : `Bot ${host.bot_id.slice(0, 8)}`}</span>
-              <ActionButton
-                action="copy"
-                context="resourceCard"
-                controlSize="compact"
-                accessibleLabel="Copy Bot ID"
-                onClick={() => copyValue("bot", "Bot ID", host.bot_id)}
-              />
-            </span>
-          </Tip>
-          </>}
+          {view === "connection" && <Badge tone={statusBadgeTone} indicator>{hostStatusLabel(host)}</Badge>}
         </div>
       }
-      actions={view === "connection" && !error && <HostActions item={host} presentation="primary" onChanged={refresh} />}
+      actions={view === "connection" && !error && <HostActions item={{ ...host, device_name: deviceName }} presentation="primary" onChanged={refresh} />}
     >
       <div className="space-y-4">
         {error && <Banner severity="error">{error}</Banner>}
 
-        {view === "agent" && <ItemList presentationLevel="medium" controlSize="regular">
-          <OperationsItem title="Agent type" status={agentLabel} />
-          <OperationsItem title="Connector version" status={host.connector_version ? `v${host.connector_version}` : "Unknown"} />
-          <OperationsItem title="Token refresh" status={<Badge
+        {view === "agent" && <div className="space-y-3">
+          <MetaRow label="Agent type">{agentLabel}</MetaRow>
+          {!pending && !loading && !error && <>
+          <MetaRow label="Connector version">{host.connector_version ? `v${host.connector_version}` : "Not reported"}</MetaRow>
+          <MetaRow label="Token refresh"><Badge
             tone={tokenRefreshStatus === true ? "success" : tokenRefreshStatus === false ? "warning" : "neutral"}
             icon={tokenRefreshStatus === true ? Check : tokenRefreshStatus === false ? AlertTriangle : undefined}>
             {tokenRefreshStatus === true ? "Healthy" : tokenRefreshStatus === false ? "Keeps old tokens" : "Not tested"}
-          </Badge>} />
-          {details?.agent_profile?.verified_version_range && <OperationsItem title="Verified versions" status={details.agent_profile.verified_version_range} />}
-          {details && <OperationsItem title="MCP delivery" status={mcpDeliveryLabel(details.mcp_delivery)} />}
-        </ItemList>}
+          </Badge></MetaRow>
+          {details?.agent_profile?.verified_version_range && <MetaRow label="Verified versions">{details.agent_profile.verified_version_range}</MetaRow>}
+          <MetaRow label="MCP delivery">{details?.mcp_delivery
+            ? <Tip content={mcpDeliveryLabel(details.mcp_delivery)}><Badge tone="info">
+                {details.mcp_delivery.mode === "acp" ? "Via ACP" : details.mcp_delivery.mode === "gateway" ? "Gateway" : "Direct"}
+              </Badge></Tip>
+            : "Not reported"}</MetaRow>
+          </>}
+        </div>}
+        {view === "agent" && pending && <Banner severity="info">Pair this device to see its version, capabilities, and MCP checks.</Banner>}
 
-        {view === "connection" && <ItemList presentationLevel="medium" controlSize="regular">
-          <OperationsItem title="Agent sign-in" status={<Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge>} />
-        </ItemList>}
+        {view === "connection" && !pending && <MetaRow label="Agent sign-in">
+          <Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge>
+        </MetaRow>}
+        {view === "connection" && pending && <Banner severity="info">Pair this device to see sign-in and connection details.</Banner>}
 
         {view === "connection" && <SettingsCardSection title="Device & credentials">
-          <ItemList presentationLevel="medium" controlSize="regular">
-            {item.bot_name && <OperationsItem title="Bot" status={item.bot_name} />}
-            <OperationsItem
-              title="Key prefix"
-              status={<span className="font-code">{host.credential_prefix}</span>}
-            />
-            <OperationsItem title="Registered" status={dateLabel(host.created_at)} />
-            {details?.credential_rotated_at && (
-              <OperationsItem
-                title="Key rotated"
-                status={dateLabel(details.credential_rotated_at)}
-              />
+          <div className="space-y-3">
+            {item.bot_name && <MetaRow label="Bot">{item.bot_name}</MetaRow>}
+            {host.credential_prefix && <MetaRow label="Key prefix"><span className="font-code">{host.credential_prefix}</span></MetaRow>}
+            <MetaRow label="Registered">{dateLabel(host.created_at)}</MetaRow>
+            {host.credential_prefix && details?.credential_rotated_at && (
+              <MetaRow label="Credential updated">{dateLabel(details.credential_rotated_at)}</MetaRow>
             )}
             {host.revoked_at && (
-              <OperationsItem title="Revoked" status={dateLabel(host.revoked_at)} />
+              <MetaRow label="Revoked">{dateLabel(host.revoked_at)}</MetaRow>
             )}
-          </ItemList>
+          </div>
+          <div className="mt-3">
+            <Disclosure label="Identifiers" controlSize="compact">
+              <div className="space-y-3">
+                {(["host", "bot"] as const).map((key) => {
+                  const value = key === "host" ? host.host_id : host.bot_id;
+                  const label = key === "host" ? "Host ID" : "Bot ID";
+                  return <MetaRow key={key} label={label}>
+                    <Tip content={value}><span className="font-code">{value.slice(0, 8)}</span></Tip>
+                    <ActionButton action="copy" context="resourceCard" controlSize="compact"
+                      accessibleLabel={copiedKey === key ? `${label} copied` : `Copy ${label}`}
+                      onClick={() => copyValue(key, label, value)} />
+                  </MetaRow>;
+                })}
+              </div>
+            </Disclosure>
+          </div>
         </SettingsCardSection>}
 
-        {view === "connection" && <SettingsCardSection
+        {view === "connection" && !pending && <SettingsCardSection
           title="Connection"
           actions={
             <ActionButton
@@ -301,48 +297,17 @@ export function HostDetailPanel({
             />
           }
         >
-          <ItemList presentationLevel="medium" controlSize="regular">
-            <OperationsItem title="Last seen" status={dateLabel(host.last_seen_at)} />
-            {details && (
-              <OperationsItem
-                title="MCP delivery"
-                subtitle={details.mcp_delivery?.reason}
-                status={
-                  <Badge tone={details.mcp_delivery ? "accent" : "neutral"}>
-                    {mcpDeliveryLabel(details.mcp_delivery)}
-                  </Badge>
-                }
-              />
-            )}
-            {details?.agent_profile?.verified_version_range && (
-              <OperationsItem
-                title="Verified versions"
-                status={details.agent_profile.verified_version_range}
-              />
-            )}
-          </ItemList>
-          <div className="mt-3">
+          <MetaRow label="Last seen">{dateLabel(host.last_seen_at)}</MetaRow>
+          {(host.connected_at || host.mcp_state_updated_at || host.mcp_connected_at || host.mcp_last_seen_at) && <div className="mt-3">
             <Disclosure label="Connection timestamps" controlSize="compact">
-              <ItemList presentationLevel="medium" controlSize="compact">
-                <OperationsItem
-                  title="Last connected"
-                  status={dateLabel(host.connected_at)}
-                />
-                <OperationsItem
-                  title="Sign-in updated"
-                  status={dateLabel(host.mcp_state_updated_at)}
-                />
-                <OperationsItem
-                  title="Last sign-in"
-                  status={dateLabel(host.mcp_connected_at)}
-                />
-                <OperationsItem
-                  title="Last request"
-                  status={dateLabel(host.mcp_last_seen_at)}
-                />
-              </ItemList>
+              <div className="space-y-3">
+                <MetaRow label="Last connected">{dateLabel(host.connected_at)}</MetaRow>
+                <MetaRow label="Sign-in updated">{dateLabel(host.mcp_state_updated_at)}</MetaRow>
+                <MetaRow label="Last sign-in">{dateLabel(host.mcp_connected_at)}</MetaRow>
+                <MetaRow label="Last request">{dateLabel(host.mcp_last_seen_at)}</MetaRow>
+              </div>
             </Disclosure>
-          </div>
+          </div>}
           {!host.revoked_at &&
             host.mcp_connection_state !== "connected" &&
             details?.agent_profile?.login_hint && (
@@ -354,14 +319,12 @@ export function HostDetailPanel({
             )}
         </SettingsCardSection>}
 
-        {view === "agent" && !host.revoked_at && (
-          <SettingsCardSection title="MCP check">
+        {view === "agent" && !pending && !host.revoked_at && (
             <McpCheckSection
               botId={host.bot_id}
               hostId={host.host_id}
-              deviceName={host.device_name}
+              deviceName={deviceName}
             />
-          </SettingsCardSection>
         )}
       </div>
     </SettingsCard>
@@ -393,12 +356,12 @@ export function headerRefreshLabel(
   return [
     verdict,
     host.mcp_header_refresh_agent,
-    host.mcp_header_refresh_at && dateLabel(host.mcp_header_refresh_at),
+    host.mcp_header_refresh_at && formatDateTime(host.mcp_header_refresh_at),
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
 function dateLabel(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : "Never";
+  return value ? <DateTimeText value={value} /> : "Not recorded";
 }

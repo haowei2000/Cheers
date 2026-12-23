@@ -141,7 +141,9 @@ export function ItemRow({
     size === "compact" ? "py-1" : size === "regular" ? "py-1" : "py-2",
     selected
       ? verticalTabSelectedClasses
-      : "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
+      : onClick
+        ? "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active"
+        : "bg-transparent text-content-primary",
     disabled && "pointer-events-none opacity-50",
     className
   );

@@ -104,7 +104,7 @@ RESP_FILE="$(mktemp)"
 trap 'rm -f "$RESP_FILE"' EXIT
 # Code goes in the JSON body, never the URL/argv. --fail-with-body keeps the
 # opaque 400 message; we don't echo the code on any path.
-DEVICE_NAME="${CHEERS_DEVICE_NAME:-$(hostname 2>/dev/null || printf 'Unnamed terminal')}"
+DEVICE_NAME="${CHEERS_DEVICE_NAME:-$(hostname 2>/dev/null || true)}"
 if ! python3 -c 'import json,sys; print(json.dumps({"pairing_code":sys.argv[1],"device_name":sys.argv[2]}))' "$CODE" "$DEVICE_NAME" \
     | curl -fsS -X POST "$API_BASE/hosts/redeem" \
         -H 'Content-Type: application/json' --data-binary @- > "$RESP_FILE"; then

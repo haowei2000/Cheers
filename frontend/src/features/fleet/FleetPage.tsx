@@ -28,6 +28,7 @@ import { getPersonalWorkspace } from "@/api/workspaces";
 import type { HostSession } from "@/api/sessionControl";
 import { NewChannelDialog } from "@/features/chat/NewChannelDialog";
 import { messageOf, notify } from "@/lib/notify";
+import { hostDisplayName } from "@/lib/hostName";
 import { useFleetLive } from "./useFleetLive";
 import { CreateBotDialog } from "@/features/bots/CreateBotDialog";
 import { CreateHostWizard } from "@/features/bots/CreateHostWizard";
@@ -233,7 +234,10 @@ export default function FleetPage() {
   const activeSection = sections.find((item) => item.id === section);
   const detailName = section === "bots"
     ? selectedBot?.display_name || selectedBot?.username || "Bot details"
-    : activeHostBinding?.device_name || ownedHost?.device_name || "Host details";
+    : hostDetail.hostId
+      ? hostDisplayName(activeHostBinding?.device_name || ownedHost?.device_name, hostDetail.hostId,
+        ownedHost?.status === "pending" || activeHostBinding?.status === "pending")
+      : "Host details";
 
   return <PageLayout title="Fleet" icon={FleetIcon} description="Personal bot cockpit"
       sectionLabel={activeSection?.label} subSectionLabel={detailOpen ? detailName : undefined}

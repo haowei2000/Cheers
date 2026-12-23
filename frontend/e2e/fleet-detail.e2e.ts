@@ -1,6 +1,21 @@
 import { expect, test } from "@playwright/test";
 
 test("Fleet host detail uses the page layout across widths", async ({ page }, testInfo) => {
+  await page.route(/\/api\/v1\/bots\/bot-1\/hosts$/, (route) => route.fulfill({ json: { hosts: [{
+    host_id: "device-1", bot_id: "bot-1", device_name: "Local Mac", agent_type: "claude-code",
+    credential_prefix: "chr_live_9a2f", status: "active", online: true, connector_version: "0.4.2",
+    credential_rotated_at: "2026-12-01T10:00:00Z", created_at: "2026-12-01T10:00:00Z",
+    last_seen_at: "2026-12-23T06:04:30Z", connected_at: "2026-12-23T06:00:00Z",
+    mcp_connection_state: "connected", mcp_header_refresh: true,
+    mcp_delivery: { modes: ["acp"], mode: "acp", reason: "Available over ACP" },
+    agent_profile: { id: "claude-code", display_name: "Claude Code", login_hint: "" },
+  }] } }));
+  await page.route(/\/api\/v1\/bots\/bot-3\/hosts$/, (route) => route.fulfill({ json: { hosts: [{
+    host_id: "device-3", bot_id: "bot-3", device_name: "Unnamed terminal", agent_type: "codex",
+    credential_prefix: "", status: "pending", online: false, connector_version: null,
+    credential_rotated_at: "2026-12-23T06:04:30Z", created_at: "2026-12-23T06:04:30Z",
+    mcp_connection_state: "unconfigured",
+  }] } }));
   await page.route(/\/api\/v1\/bots\/bot-[12]\/sessions\/discover/, async (route) => {
     const url = new URL(route.request().url());
     const bot = url.pathname.includes("bot-1") ? "Code Reviewer" : "Research Assistant";
@@ -26,6 +41,7 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByText("Allowed roots")).toBeVisible();
+    await expect(page.getByText("Name", { exact: true }).locator("xpath=..").locator("button")).toHaveCount(0);
     await expect(page.locator('[data-badge-tone="success"]').getByText("Active", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (width !== 768) await page.screenshot({ path: testInfo.outputPath(`host-device-${width}.png`), fullPage: true });
@@ -46,15 +62,35 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
 
   await page.getByRole("tab", { name: "Agent" }).click();
   await expect(page.getByText("Skills")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Bot settings" })).toBeVisible();
   await expect(page.getByText("MCP check")).toBeVisible();
+  await expect(page.getByText("v0.4.2")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("active-host-agent.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("tab", { name: "Connection" }).click();
   await expect(page.getByText("Device & credentials")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("active-host-connection.png"), fullPage: true, animations: "disabled" });
 
   await page.getByRole("button", { name: "Back to hosts" }).click();
   await expect(page.getByRole("button", { name: "Open Local Mac" })).toBeVisible();
   await page.getByRole("button", { name: "Open Spare Mac" }).click();
   await page.getByRole("tab", { name: "Sessions" }).click();
   await expect(page.getByText("No active agent connection.", { exact: false })).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to hosts" }).click();
+  await page.getByRole("button", { name: "Open Pending host device-3" }).click();
+  await page.getByRole("tab", { name: "Agent" }).click();
+  await expect(page.getByRole("tab", { name: "Agent" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Pair this device to see its version, capabilities, and MCP checks.")).toBeVisible();
+  await expect(page.getByText("Unknown", { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("pending-host-agent.png"), fullPage: true, animations: "disabled" });
+  await page.getByRole("tab", { name: "Connection" }).click();
+  await expect(page.getByText("Pair this device to see sign-in and connection details.")).toBeVisible();
+  await expect(page.getByText("Credential updated")).toHaveCount(0);
+  await expect(page.getByText("Key prefix")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("pending-host-connection.png"), fullPage: true, animations: "disabled" });
+  await page.setViewportSize({ width: 390, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("pending-host-connection-mobile.png"), fullPage: true, animations: "disabled" });
 });
 
 test("Fleet bot detail uses page tabs across widths", async ({ page }, testInfo) => {

@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { messageOf } from "@/lib/notify";
+import { hostDisplayName } from "@/lib/hostName";
 
 export interface PickedHostSession {
   botId: string;
@@ -111,7 +112,7 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, mode = "ch
           <Select aria-label="Host" controlSize="regular" value={hostId} onChange={(event) => setHostId(event.target.value)}>
             <option value="">Select a host</option>
             {hosts.map((item) => <option key={item.host_id} value={item.host_id} disabled={!item.online}>
-              {item.bot_name} · {item.device_name}{item.online ? "" : " · Offline"}
+              {item.bot_name} · {hostDisplayName(item.device_name, item.host_id, item.status === "pending")}{item.online ? "" : " · Offline"}
             </option>)}
           </Select>
         </Field>
