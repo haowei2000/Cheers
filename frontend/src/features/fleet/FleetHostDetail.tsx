@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Laptop } from "@/components/icons/actions/action-icons";
+import { AlertTriangle, Check, Clock3, Laptop, PauseCircle } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { listHostSessions, type HostSession } from "@/api/sessionControl";
 import { AsyncContent } from "@/components/ui/async-content";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
 import { SettingsCard } from "@/components/ui/settings-card";
@@ -76,8 +77,11 @@ function HostBindingSessions({ binding, showBotName, onOpenSession }: {
               title={session.title || session.session_id}
               subtitle={session.cwd || "Working directory unavailable"}
               metadata={session.updated_at ? `Updated ${new Date(session.updated_at).toLocaleString()}` : undefined}
-              criticalStatus={!session.cwd_allowed ? <span className="text-warning-400" title={session.cwd_error ?? undefined}>Folder unavailable</span> : undefined}
-              status={session.already_attached ? "Attached to Cheers" : "Not attached"}
+              criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle} title={session.cwd_error ?? undefined}>Folder unavailable</Badge> : undefined}
+              status={<Badge tone={session.already_attached ? "success" : "neutral"}
+                icon={session.already_attached ? Check : undefined}>
+                {session.already_attached ? "Attached to Cheers" : "Not attached"}
+              </Badge>}
               actions={!session.already_attached && session.cwd_allowed && onOpenSession ?
                 <Button action="open" content="text" variant="secondary" controlSize="compact"
                   onClick={() => onOpenSession(binding, session)}>Open as channel</Button> : undefined}
@@ -108,11 +112,15 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", onOpe
       description="Operating system permissions are managed on the device. Allowed roots reflect connector policy, not macOS privacy grants.">
       <ItemList presentationLevel="medium" controlSize="regular">
         <OperationsItem title="Name" status={host.device_name} />
-        <OperationsItem title="Status" status={host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Standby"} />
-        <OperationsItem title="Connector version" status={host.connector_version || "Not reported"} />
-        <OperationsItem title="Allowed roots" status={host.allowed_roots.length || "None reported"} />
-        <OperationsItem title="System permissions" status="Managed on device" />
-        <OperationsItem title="Last seen" status={host.last_seen_at ? new Date(host.last_seen_at).toLocaleString() : "Not yet connected"} />
+        <OperationsItem title="Status" status={host.status === "pending"
+          ? <Badge tone="warning" icon={Clock3}>Waiting for pairing</Badge>
+          : host.status === "active"
+            ? <Badge tone="success" icon={Check}>Active</Badge>
+            : <Badge tone="neutral" icon={PauseCircle}>Disabled</Badge>} />
+        <OperationsItem title="Connector version" status={host.connector_version || <Badge tone="neutral">Not reported</Badge>} />
+        <OperationsItem title="Allowed roots" status={host.allowed_roots.length || <Badge tone="neutral">None reported</Badge>} />
+        <OperationsItem title="System permissions" status={<Badge tone="neutral">Managed on device</Badge>} />
+        <OperationsItem title="Last seen" status={host.last_seen_at ? new Date(host.last_seen_at).toLocaleString() : <Badge tone="neutral">Not yet connected</Badge>} />
         <OperationsItem title="Registered" status={new Date(host.created_at).toLocaleString()} />
       </ItemList>
     </SettingsCard>}
@@ -121,14 +129,16 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", onOpe
       <ItemList presentationLevel="medium" controlSize="regular">
         <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
           onClick={() => navigate(`/fleet/bots/${binding.bot_id}/agent`, { state: { from: location.pathname } })} />
-        <OperationsItem title="Skills" status="Not reported by connector" />
+        <OperationsItem title="Skills" status={<Badge tone="neutral">Not reported by connector</Badge>} />
       </ItemList>
     </SettingsCard>}
 
     {tab === "agent" && bindings.length > 1 && <SettingsCard title="Bot bindings">
       <ItemList presentationLevel="medium" controlSize="regular">
         {bindings.map((item) => <NavigationItem key={item.bot_id} title={item.bot_name}
-          subtitle={item.agent_type} status={item.status} selected={item.bot_id === binding?.bot_id}
+          subtitle={item.agent_type} status={<Badge tone={item.status === "active" ? "success" : item.status === "pending" ? "warning" : "neutral"}>
+            {item.status === "active" ? "Active" : item.status === "pending" ? "Waiting for pairing" : "Standby"}
+          </Badge>} selected={item.bot_id === binding?.bot_id}
           onClick={() => navigate(`/fleet/hosts/${item.host_id}/${item.bot_id}`, { state: location.state })} />)}
       </ItemList>
     </SettingsCard>}

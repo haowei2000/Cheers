@@ -26,7 +26,9 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByText("Allowed roots")).toBeVisible();
+    await expect(page.locator('[data-badge-tone="success"]').getByText("Active", { exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width !== 768) await page.screenshot({ path: testInfo.outputPath(`host-device-${width}.png`), fullPage: true });
     await page.getByRole("tab", { name: "Sessions" }).click();
     await expect(page.getByText("Agent sessions")).toBeVisible();
     await expect(page.getByText("Code Reviewer session")).toBeVisible();

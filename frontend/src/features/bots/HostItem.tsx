@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   Ban,
+  Check,
   ChevronRight,
   Clock3,
   Laptop,
@@ -198,13 +199,7 @@ export function HostDetailPanel({
   };
 
   const agentLabel = details?.agent_profile?.display_name ?? host.agent_type;
-  const tokenRefreshSummary = !details
-    ? "Not tested"
-    : details.mcp_header_refresh === true
-      ? "Healthy"
-      : details.mcp_header_refresh === false
-        ? "Keeps old tokens"
-        : "Not tested";
+  const tokenRefreshStatus = details?.mcp_header_refresh;
   const refresh = async () => {
     setRevision((value) => value + 1);
     try {
@@ -259,7 +254,11 @@ export function HostDetailPanel({
         {view === "agent" && <ItemList presentationLevel="medium" controlSize="regular">
           <OperationsItem title="Agent type" status={agentLabel} />
           <OperationsItem title="Connector version" status={host.connector_version ? `v${host.connector_version}` : "Unknown"} />
-          <OperationsItem title="Token refresh" status={tokenRefreshSummary} />
+          <OperationsItem title="Token refresh" status={<Badge
+            tone={tokenRefreshStatus === true ? "success" : tokenRefreshStatus === false ? "warning" : "neutral"}
+            icon={tokenRefreshStatus === true ? Check : tokenRefreshStatus === false ? AlertTriangle : undefined}>
+            {tokenRefreshStatus === true ? "Healthy" : tokenRefreshStatus === false ? "Keeps old tokens" : "Not tested"}
+          </Badge>} />
           {details?.agent_profile?.verified_version_range && <OperationsItem title="Verified versions" status={details.agent_profile.verified_version_range} />}
           {details && <OperationsItem title="MCP delivery" status={mcpDeliveryLabel(details.mcp_delivery)} />}
         </ItemList>}
