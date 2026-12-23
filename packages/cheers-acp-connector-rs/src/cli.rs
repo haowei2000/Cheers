@@ -11,6 +11,7 @@ use crate::daemon::{
     daemon_logs, daemon_status, list_daemons, restart_daemon, start_daemon, stop_daemon,
     DaemonStatusReport, StartDaemonOptions,
 };
+use crate::folder_access::allow_root;
 
 #[derive(Debug, Parser)]
 #[command(name = "cce-acp-connector")]
@@ -33,7 +34,7 @@ pub struct Args {
     lines: usize,
 }
 
-#[derive(Debug, Clone, Copy, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 enum Command {
     Run,
     Start,
@@ -50,6 +51,13 @@ enum Command {
         json: bool,
     },
     Logs,
+    /// Allow a local folder for the installed connector with this host binding.
+    AllowRoot {
+        #[arg(long)]
+        binding_id: String,
+        #[arg(long)]
+        path: PathBuf,
+    },
 }
 
 pub async fn run() -> anyhow::Result<()> {
@@ -171,6 +179,7 @@ pub async fn run() -> anyhow::Result<()> {
             );
             Ok(())
         }
+        Command::AllowRoot { binding_id, path } => allow_root(&binding_id, &path).await,
     }
 }
 

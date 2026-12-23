@@ -120,10 +120,10 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await page.screenshot({ path: testInfo.outputPath("pending-host-connection-mobile.png"), fullPage: true, animations: "disabled" });
 });
 
-test("Blocked host sessions explain folder access without granting it in a browser", async ({ page }) => {
+test("Blocked host sessions explain folder access without granting it in a browser", async ({ page }, testInfo) => {
   await page.route(/\/api\/v1\/bots\/bot-[12]\/sessions\/discover/, (route) => route.fulfill({ json: {
     source: "codex", sessions: [{ session_id: "external-1", title: "External work",
-      cwd: "/Users/example/project", updated_at: "2026-12-23T06:04:30Z",
+      cwd: "/Users/example/client's project", updated_at: "2026-12-23T06:04:30Z",
       cwd_allowed: false, cwd_error: "cwd is outside local allowed workspace roots", already_attached: false }],
     next_cursor: null,
   } }));
@@ -136,9 +136,14 @@ test("Blocked host sessions explain folder access without granting it in a brows
   await sessionRow.press("Enter");
   await page.getByRole("button", { name: "Folder access" }).first().click();
   const dialog = page.getByRole("dialog", { name: "Folder access" });
-  await expect(dialog).toContainText("/Users/example/project");
+  await expect(dialog).toContainText("/Users/example/client's project");
   await expect(dialog).toContainText("A browser cannot change the host's filesystem policy.");
+  await expect(dialog.locator("code")).toContainText("allow-root --binding-id 'binding-1' --path '/Users/example/client'\"'\"'s project'");
+  await expect(dialog.getByRole("button", { name: "Copy folder access command" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Allow folder" })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: testInfo.outputPath("host-folder-access-command.png"), fullPage: true });
 });
 
 test("Create workspace from a host imports each eligible session", async ({ page }, testInfo) => {

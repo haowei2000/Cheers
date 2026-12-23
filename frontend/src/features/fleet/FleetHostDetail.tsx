@@ -9,6 +9,7 @@ import { DateTimeText } from "@/components/ui/date-time-text";
 import { FilePathText } from "@/components/ui/file-path-text";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog } from "@/components/ui/dialog";
 import { MetaRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
@@ -30,9 +31,11 @@ import { useEntityTags } from "@/features/tags/useEntityTags";
 
 interface LocalConnector { name: string; binding_id: string | null; config_path: string | null }
 const ROOTS_ERROR = "cwd is outside local allowed workspace roots";
+const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
-function HostBindingSessions({ binding, localConnector, showBotName, selectedSessionId, onSelectSession, onOpenSession }: {
+function HostBindingSessions({ binding, bindingId, localConnector, showBotName, selectedSessionId, onSelectSession, onOpenSession }: {
   binding: FleetHost;
+  bindingId?: string;
   localConnector?: LocalConnector;
   showBotName: boolean;
   selectedSessionId?: string;
@@ -123,6 +126,9 @@ function HostBindingSessions({ binding, localConnector, showBotName, selectedSes
   }
 
   const selectedSession = selectedSessionId ? sessions.find((session) => session.session_id === selectedSessionId) : undefined;
+  const folderCommand = grantSession && bindingId
+    ? `"$(command -v cce-acp-connector || printf '%s' "$HOME/.cheers/bin/cce-acp-connector")" allow-root --binding-id ${shellQuote(bindingId)} --path ${shellQuote(grantSession.cwd)}`
+    : null;
   const sessionAction = (session: HostSession) => !session.already_attached && session.cwd_error === ROOTS_ERROR && session.cwd ?
     <Button action="open" content="text" variant="secondary" controlSize="compact"
       onClick={() => { setGrantError(null); setGrantSession(session); }}>Folder access</Button>
@@ -194,7 +200,13 @@ function HostBindingSessions({ binding, localConnector, showBotName, selectedSes
         <FilePathText value={grantSession.cwd} wrap className="rounded-sm bg-zinc-800 p-2" />
         {localConnector?.config_path
           ? <p>This expands the local connector's allowed roots and restarts it. macOS may still require separate file access permission.</p>
-          : <p>Open Cheers desktop on that host to approve this folder. Alternatively, add the path to the connector's <code>allowed_roots</code> in its local config and restart the connector. A browser cannot change the host's filesystem policy.</p>}
+          : <>
+            {folderCommand && <CodeBlock code={folderCommand} copyable copyLabel="Copy folder access command" wrap={false} />}
+            <p>{folderCommand
+              ? "Run this on the host in a terminal with connector 0.1.62 or newer. It adds this folder to allowed roots and restarts the installed service."
+              : <>Open Cheers desktop on the host to approve this folder, or add it to <code>allowed_roots</code> in the local connector config and restart the service.</>}
+              {" "}A browser cannot change the host's filesystem policy.</p>
+          </>}
         {grantError && <p role="alert" className="text-danger-400">{grantError}</p>}
         <div className="flex justify-end gap-2">
           <Button action={localConnector?.config_path ? "cancel" : "close"} variant="secondary" controlSize="compact"
@@ -304,6 +316,7 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
       {sessionBindings.length > 0 ? <div className="space-y-4">
         {sessionBindings.map((item) =>
           <HostBindingSessions key={`${item.bot_id}:${sessionsRevision}`} binding={item}
+            bindingId={host?.bindings.find((entry) => entry.bot_id === item.bot_id)?.binding_id}
             localConnector={localConnectors.find((connector) => host?.bindings.some((entry) =>
               entry.bot_id === item.bot_id && entry.binding_id === connector.binding_id))}
             showBotName={bindings.length > 1} selectedSessionId={selectedSession?.sessionId}
