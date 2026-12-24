@@ -157,6 +157,8 @@ private struct BotSetupPanel: View {
     let onChat: ((ChannelDto) -> Void)?
     let back: () -> Void
     @State private var model = BotConnectionModel()
+    @State private var setupMethod = "agent"
+    @State private var terminalPlatform = "unix"
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("@\(bot.username ?? bot.name) · \(agent.label)").font(.headline)
@@ -257,9 +259,33 @@ private struct BotSetupPanel: View {
         let code = pairing.code.pairingCode
         if let guidance = model.guidance {
             let prompt = guidance.promptTemplate.replacingOccurrences(of: guidance.pairingCodePlaceholder, with: code)
-            Text("Send these instructions only to your own agent on the computer you want to connect.")
-            share(prompt)
-            DisclosureGroup("Review instructions") { Text(prompt).font(.caption.monospaced()).textSelection(.enabled) }
+            Picker("Setup method", selection: $setupMethod) {
+                Text("Agent").tag("agent")
+                Text("Terminal").tag("terminal")
+            }
+            .pickerStyle(.segmented)
+            if setupMethod == "agent" {
+                Text("Send these instructions only to your own agent on the computer you want to connect.")
+                share(prompt)
+                DisclosureGroup("Review instructions") {
+                    Text(prompt).font(.caption.monospaced()).textSelection(.enabled)
+                }
+            } else {
+                Picker("Host system", selection: $terminalPlatform) {
+                    Text("macOS / Linux").tag("unix")
+                    Text("Windows").tag("windows")
+                }
+                .pickerStyle(.segmented)
+                let url = terminalPlatform == "windows"
+                    ? guidance.installUrl.replacingOccurrences(of: "/install.sh", with: "/install.ps1")
+                    : guidance.installUrl
+                let command = terminalPlatform == "windows"
+                    ? "$env:CHEERS_PAIRING_CODE = '\(code)'; Invoke-RestMethod -Uri '\(url)' | Invoke-Expression"
+                    : "CHEERS_PAIRING_CODE='\(code)' bash <(curl -fsSL '\(url)')"
+                share(command)
+                Text(command).font(.caption.monospaced()).textSelection(.enabled)
+                    .padding(8).background(Theme.bgRaised)
+            }
         } else {
             Text("In Cheers Desktop, open Fleet → + → Use pairing code.")
             if let image = qrImage(code) {

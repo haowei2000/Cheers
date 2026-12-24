@@ -152,6 +152,7 @@ fn service_unit(config: &Path, account_id: &str) -> Option<PathBuf> {
     {
         return None;
     }
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let home = user_home().ok()?;
     #[cfg(target_os = "macos")]
     return Some(home.join(format!(
@@ -161,9 +162,14 @@ fn service_unit(config: &Path, account_id: &str) -> Option<PathBuf> {
     return Some(home.join(format!(
         ".config/systemd/user/cheers-connector-{account_id}.service"
     )));
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    return Some(
+        config
+            .parent()?
+            .join(format!("cheers-connector-{account_id}.task")),
+    );
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
-        let _ = home;
         None
     }
 }
@@ -343,7 +349,29 @@ fn restart_installed_service(config: &Path, account_id: &str) -> Result<bool> {
             vec!["--user".to_owned(), "restart".to_owned(), name],
         )
     };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        let task = format!("CheersConnector-{account_id}");
+        let registered = Command::new("schtasks")
+            .args(["/Query", "/TN", &task])
+            .status()
+            .context("could not find Windows connector task")?;
+        if !registered.success() {
+            bail!("connector config was updated, but its Windows task is missing");
+        }
+        let _ = Command::new("schtasks")
+            .args(["/End", "/TN", &task])
+            .status();
+        let start = Command::new("schtasks")
+            .args(["/Run", "/TN", &task])
+            .status()
+            .context("could not start Windows connector task")?;
+        if !start.success() {
+            bail!("connector config was updated, but its Windows task did not start");
+        }
+        return Ok(true);
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     return Ok(false);
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {

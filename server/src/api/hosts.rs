@@ -34,6 +34,7 @@ pub async fn list_my_hosts(
                 created_at, updated_at, revoked_at
          FROM hosts
          WHERE owner_user_id = $1
+           AND NOT (status = 'pending' AND revoked_at IS NOT NULL)
          ORDER BY created_at DESC",
         &claims.sub
     )

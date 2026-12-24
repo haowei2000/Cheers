@@ -1138,6 +1138,16 @@ pub(super) fn permission_option_id_for_resolution(
 pub(super) fn canonical_path(p: &std::path::Path) -> std::path::PathBuf {
     let expanded = if let Ok(rest) = p.strip_prefix("~") {
         std::env::var_os("HOME")
+            .or_else(|| {
+                #[cfg(windows)]
+                {
+                    std::env::var_os("USERPROFILE")
+                }
+                #[cfg(not(windows))]
+                {
+                    None
+                }
+            })
             .map(|home| std::path::PathBuf::from(home).join(rest))
             .unwrap_or_else(|| p.to_path_buf())
     } else {

@@ -537,6 +537,8 @@ pub async fn get_connector_config(
 /// self-configuring.
 const INSTALL_SCRIPT: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/install.sh"));
+const WINDOWS_INSTALL_SCRIPT: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/install.ps1"));
 
 /// Derive the gateway API base the installer should call, from the inbound
 /// request's Host (set by nginx) + forwarded proto. Falls back to the
@@ -599,6 +601,26 @@ pub async fn install_script(
     ))
 }
 
+/// Windows pairing installer. The code is supplied through the process environment
+/// or a secure prompt, never placed in the script URL.
+pub async fn windows_install_script(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, AppError> {
+    if let Some(pin) = &state.config.connector_release_version {
+        if version_below_floor(pin, MIN_WINDOWS_CONNECTOR_VERSION) {
+            return Err(windows_connector_floor_error(pin));
+        }
+    }
+    let body = WINDOWS_INSTALL_SCRIPT
+        .replace("__CHEERS_API_BASE__", &resolve_api_base(&state, &headers))
+        .replace(
+            "__CHEERS_MIN_CONNECTOR_VERSION__",
+            MIN_WINDOWS_CONNECTOR_VERSION,
+        );
+    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body))
+}
+
 /// Allowlisted release-asset names the gateway will proxy — exactly the
 /// connector binary for 2 OS × 2 arches published by the release workflow,
 /// plus the ed25519-signed sha256 manifest pair the connector self-updater
@@ -616,7 +638,7 @@ fn is_known_connector_asset(name: &str) -> bool {
     };
     matches!(
         rest,
-        "darwin-amd64" | "darwin-arm64" | "linux-amd64" | "linux-arm64"
+        "darwin-amd64" | "darwin-arm64" | "linux-amd64" | "linux-arm64" | "windows-amd64.exe"
     )
 }
 
@@ -629,13 +651,19 @@ mod connector_asset_tests {
     #[test]
     fn allowlist_excludes_retired_mcp_sidecar() {
         assert!(is_known_connector_asset("cce-acp-connector-darwin-arm64"));
+        assert!(is_known_connector_asset(
+            "cce-acp-connector-windows-amd64.exe"
+        ));
         assert!(is_known_connector_asset("connector-manifest.json"));
         assert!(!is_known_connector_asset("cheers-mcp-server-darwin-arm64"));
     }
 
     #[cfg(test)]
     mod version_floor_tests {
-        use crate::api::pairing::{connector_version_below_floor, MIN_CONNECTOR_VERSION};
+        use crate::api::pairing::{
+            connector_version_below_floor, version_below_floor, MIN_CONNECTOR_VERSION,
+            MIN_WINDOWS_CONNECTOR_VERSION,
+        };
 
         /// The prod incident (#538): 0.1.36 cannot parse the config schema
         /// 0.1.37 introduced. Each later rename is the same failure one step on:
@@ -665,6 +693,15 @@ mod connector_asset_tests {
             assert!(!connector_version_below_floor("0.1.55"));
             assert!(!connector_version_below_floor("0.1.56"));
             assert!(!connector_version_below_floor("v0.1.55"));
+        }
+
+        #[test]
+        fn windows_install_requires_the_first_windows_release() {
+            assert!(version_below_floor("0.1.63", MIN_WINDOWS_CONNECTOR_VERSION));
+            assert!(!version_below_floor(
+                "0.1.64",
+                MIN_WINDOWS_CONNECTOR_VERSION
+            ));
         }
 
         /// Every placeholder the serve-time substitution rewrites must exist in
@@ -725,15 +762,26 @@ static DOWNLOAD_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLo
 /// `CHEERS_CONNECTOR_RELEASE_VERSION` bump fails loudly at the server instead
 /// of crash-looping on user machines.
 pub const MIN_CONNECTOR_VERSION: &str = "0.1.55";
+const MIN_WINDOWS_CONNECTOR_VERSION: &str = "0.1.64";
 
 /// True when `v` must not be distributed: strictly older than
 /// [`MIN_CONNECTOR_VERSION`], or not a semver triple at all — a garbled pin
 /// fails loud rather than guessing.
 pub fn connector_version_below_floor(v: &str) -> bool {
-    match (version_triple(v), version_triple(MIN_CONNECTOR_VERSION)) {
+    version_below_floor(v, MIN_CONNECTOR_VERSION)
+}
+
+fn version_below_floor(v: &str, required: &str) -> bool {
+    match (version_triple(v), version_triple(required)) {
         (Some(pin), Some(floor)) => pin < floor,
         _ => true,
     }
+}
+
+fn windows_connector_floor_error(version: &str) -> AppError {
+    AppError::ServiceUnavailable(format!(
+        "connector release {version} cannot install on Windows; release {MIN_WINDOWS_CONNECTOR_VERSION} or newer is required"
+    ))
 }
 
 fn connector_floor_error(version: &str) -> AppError {
@@ -778,6 +826,11 @@ pub async fn connector_download(
     };
     // Schema/binary skew guard (#539): install.sh already writes config for the
     // current schema; an older binary crash-loops at TOML parse on the host.
+    if asset == "cce-acp-connector-windows-amd64.exe"
+        && version_below_floor(&version, MIN_WINDOWS_CONNECTOR_VERSION)
+    {
+        return Err(windows_connector_floor_error(&version));
+    }
     if connector_version_below_floor(&version) {
         tracing::error!(
             version = %version,

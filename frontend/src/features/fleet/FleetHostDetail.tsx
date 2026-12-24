@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog } from "@/components/ui/dialog";
+import { PageSubTabs } from "@/components/ui/page-layout";
 import { MetaRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { ItemList, ItemSection, NavigationItem, OperationsItem } from "@/components/ui/item";
@@ -32,6 +33,7 @@ import { useEntityTags } from "@/features/tags/useEntityTags";
 interface LocalConnector { name: string; binding_id: string; config_path: string; runtime: "service" | "daemon" | "configuration" }
 const ROOTS_ERROR = "cwd is outside local allowed workspace roots";
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
+const powerShellQuote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 function HostBindingSessions({ binding, bindingId, localConnector, localInventoryError, showBotName, selectedSessionId, onSelectSession, onOpenSession }: {
   binding: FleetHost;
@@ -54,6 +56,7 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
   const [grantSession, setGrantSession] = useState<HostSession | null>(null);
   const [grantBusy, setGrantBusy] = useState(false);
   const [grantError, setGrantError] = useState<string | null>(null);
+  const [commandPlatform, setCommandPlatform] = useState<"unix" | "windows">("unix");
 
   async function grantFolder() {
     if (!grantSession || !localConnector?.config_path) return;
@@ -76,6 +79,7 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
     setCursor(null);
     setError(null);
     setMoreError(null);
+    setLoadingMore(false);
     if (!binding.online) { setLoading(false); return; }
     setLoading(true);
     listHostSessions(binding.bot_id).then(async (page) => {
@@ -130,6 +134,10 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
   const folderCommand = grantSession && bindingId
     ? `"$(command -v cce-acp-connector || printf '%s' "$HOME/.cheers/bin/cce-acp-connector")" allow-root --binding-id ${shellQuote(bindingId)} --path ${shellQuote(grantSession.cwd)}`
     : null;
+  const windowsFolderCommand = grantSession && bindingId
+    ? `$connector = (Get-Command cce-acp-connector.exe -ErrorAction SilentlyContinue).Source; if (-not $connector) { $connector = Join-Path $env:USERPROFILE '.cheers\\bin\\cce-acp-connector.exe' }; & $connector allow-root --binding-id ${powerShellQuote(bindingId)} --path ${powerShellQuote(grantSession.cwd)}`
+    : null;
+  const localIsWindows = Boolean(localConnector?.config_path && /^[A-Za-z]:[\\/]/.test(localConnector.config_path));
   const sessionAction = (session: HostSession) => !session.already_attached && session.cwd_error === ROOTS_ERROR && session.cwd ?
     <Button action="open" content="text" variant="secondary" controlSize="compact"
       onClick={() => { setGrantError(null); setGrantSession(session); }}>Folder access</Button>
@@ -196,16 +204,20 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
       onClose={() => setGrantSession(null)} busy={grantBusy}>
       <div className="space-y-3 font-utility text-regular text-content-secondary">
         <p>{localConnector?.config_path
-          ? <>Allow <strong className="text-content-primary">{binding.bot_name}</strong> on this Mac to access this folder and its contents:</>
+          ? <>Allow <strong className="text-content-primary">{binding.bot_name}</strong> on this {localIsWindows ? "Windows PC" : "Mac"} to access this folder and its contents:</>
           : <>This folder is outside <strong className="text-content-primary">{binding.bot_name}</strong>'s allowed roots on its host device:</>}</p>
         <FilePathText value={grantSession.cwd} wrap className="rounded-sm bg-zinc-800 p-2" />
         {localConnector?.config_path
-          ? <p>This updates the local connector's allowed roots. The change takes effect when the connector starts or restarts. macOS may still require separate file access permission.</p>
+          ? <p>This updates the local connector's allowed roots and restarts it. System file permissions may still require separate approval.</p>
           : <>
-            {folderCommand && <CodeBlock code={folderCommand} copyable copyLabel="Copy folder access command" wrap={false} />}
+            {folderCommand && <PageSubTabs ariaLabel="Host operating system" selected={commandPlatform} onSelect={setCommandPlatform}
+              items={[{ id: "unix", label: "macOS / Linux" }, { id: "windows", label: "Windows" }]} />}
+            {commandPlatform === "windows"
+              ? windowsFolderCommand && <CodeBlock code={windowsFolderCommand} copyable copyLabel="Copy Windows folder access command" wrap={false} />
+              : folderCommand && <CodeBlock code={folderCommand} copyable copyLabel="Copy folder access command" wrap={false} />}
             {localInventoryError && <p role="alert" className="text-danger-400">Could not check local connectors: {localInventoryError}</p>}
             <p>{folderCommand
-              ? "Run this on the host in a terminal with connector 0.1.62 or newer. It adds this folder to allowed roots; restart is automatic when an installed service is present."
+              ? "Run this on the host computer. It adds the folder to allowed roots and restarts an installed connector."
               : <>Open Cheers desktop on the host to approve this folder, or add it to <code>allowed_roots</code> in the local connector config and restart the service.</>}
               {" "}A browser cannot change the host's filesystem policy.</p>
           </>}

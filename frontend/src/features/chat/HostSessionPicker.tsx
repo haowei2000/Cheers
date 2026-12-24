@@ -17,14 +17,15 @@ export interface PickedHostSession {
   session: HostSession;
 }
 
-export function HostSessionPicker({ onClose, onSelect, initialHostId, mode = "choose" }: {
+export function HostSessionPicker({ onClose, onSelect, initialHostId, initialBotId, mode = "choose" }: {
   onClose: () => void;
   onSelect: (selected: PickedHostSession) => Promise<void>;
   initialHostId?: string;
+  initialBotId?: string;
   mode?: "choose" | "attach";
 }) {
   const [hosts, setHosts] = useState<FleetHost[]>([]);
-  const [hostId, setHostId] = useState(initialHostId ?? "");
+  const [bindingKey, setBindingKey] = useState("");
   const [sessions, setSessions] = useState<HostSession[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -38,16 +39,21 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, mode = "ch
       if (!active) return;
       const available = items.filter((item) => item.status === "active" && !item.revoked_at);
       setHosts(available);
-      setHostId((current) => available.some((host) => host.host_id === current && host.online)
-        ? current : available.find((host) => host.online)?.host_id ?? "");
+      setBindingKey((current) => available.some((host) => `${host.host_id}:${host.bot_id}` === current && host.online)
+        ? current : (() => {
+          const chosen = available.find((host) => host.host_id === initialHostId && host.bot_id === initialBotId && host.online)
+            ?? available.find((host) => host.host_id === initialHostId && host.online)
+            ?? available.find((host) => host.online);
+          return chosen ? `${chosen.host_id}:${chosen.bot_id}` : "";
+        })());
       setLoading(false);
     }).catch((cause) => {
       if (active) { setError(messageOf(cause)); setLoading(false); }
     });
     return () => { active = false; };
-  }, []);
+  }, [initialHostId, initialBotId]);
 
-  const host = hosts.find((item) => item.host_id === hostId);
+  const host = hosts.find((item) => `${item.host_id}:${item.bot_id}` === bindingKey);
   useEffect(() => {
     const request = ++generation.current;
     setSessions([]);
@@ -65,7 +71,7 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, mode = "ch
       if (generation.current === request) setLoading(false);
     });
     return () => { generation.current += 1; };
-  }, [host?.bot_id, host?.online, hostId]);
+  }, [host?.bot_id, host?.online, bindingKey]);
 
   async function loadMore() {
     if (!host || !cursor || loading) return;
@@ -110,9 +116,9 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, mode = "ch
             : "A private Code channel will include this conversation."}
         </p>
         <Field label="Host">
-          <Select aria-label="Host" controlSize="regular" value={hostId} onChange={(event) => setHostId(event.target.value)}>
+          <Select aria-label="Host" controlSize="regular" value={bindingKey} onChange={(event) => setBindingKey(event.target.value)}>
             <option value="">Select a host</option>
-            {hosts.map((item) => <option key={item.host_id} value={item.host_id} disabled={!item.online}>
+            {hosts.map((item) => <option key={`${item.host_id}:${item.bot_id}`} value={`${item.host_id}:${item.bot_id}`} disabled={!item.online}>
               {item.bot_name} · {hostDisplayName(item.device_name, item.host_id, item.status === "pending")}{item.online ? "" : " · Offline"}
             </option>)}
           </Select>

@@ -57,7 +57,7 @@ export function NewChannelDialog({
   const [pickedSession, setPickedSession] = useState<PickedHostSession | null>(initialSession ?? null);
   const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const [hosts, setHosts] = useState<FleetHost[]>([]);
-  const [targetHostId, setTargetHostId] = useState("");
+  const [targetBindingKey, setTargetBindingKey] = useState("");
   const [hostRepositories, setHostRepositories] = useState<HostRepository[]>([]);
   const [checkoutPath, setCheckoutPath] = useState("");
   const [installations, setInstallations] = useState<IntegrationInstallation[]>([]);
@@ -74,7 +74,10 @@ export function NewChannelDialog({
     void getFleetHosts().then((items) => {
       const available = items.filter((item) => item.status === "active" && !item.revoked_at);
       setHosts(available);
-      setTargetHostId((current) => current || available.find((item) => item.online)?.host_id || "");
+      setTargetBindingKey((current) => current || (() => {
+        const first = available.find((item) => item.online);
+        return first ? `${first.host_id}:${first.bot_id}` : "";
+      })());
     }).catch(() => setHosts([]));
     if (sourceMode !== "github") return;
     const refreshInstallations = () => listIntegrationInstallations("github").then((items) => {
@@ -96,7 +99,7 @@ export function NewChannelDialog({
   }, [profile, sourceMode, installationId]);
 
   useEffect(() => {
-    const host = hosts.find((item) => item.host_id === targetHostId);
+    const host = hosts.find((item) => `${item.host_id}:${item.bot_id}` === targetBindingKey);
     if (profile !== "code" || sourceMode !== "local" || !host?.online) {
       setHostRepositories([]);
       setCheckoutPath("");
@@ -111,7 +114,7 @@ export function NewChannelDialog({
         setHostRepositories([]);
         setCheckoutPath("");
       });
-  }, [hosts, profile, sourceMode, targetHostId]);
+  }, [hosts, profile, sourceMode, targetBindingKey]);
 
   async function connectGitHub() {
     if (connectBusy) return;
@@ -132,13 +135,14 @@ export function NewChannelDialog({
 
   async function submit() {
     const trimmed = name.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || (profile === "code" && sourceMode === "session" && !pickedSession)) return;
     setBusy(true);
     let createdChannel: Awaited<ReturnType<typeof createChannel>> | null = null;
     let codeProfileCreated = false;
     let sessionAttached = false;
     try {
-      const target = hosts.find((item) => item.host_id === (sourceMode === "session" ? pickedSession?.hostId : targetHostId));
+      const target = hosts.find((item) => `${item.host_id}:${item.bot_id}` ===
+        (sourceMode === "session" && pickedSession ? `${pickedSession.hostId}:${pickedSession.botId}` : targetBindingKey));
       const ch = await createChannel({
         workspace_id: workspaceId,
         name: trimmed,
@@ -146,7 +150,7 @@ export function NewChannelDialog({
         kind: "text",
         features: voiceEnabled ? ["voice"] : [],
         conversation_mode: conversationMode,
-        initial_bot_ids: sourceMode === "session" && pickedSession ? [pickedSession.botId] : undefined,
+        initial_bot_ids: profile === "code" && sourceMode === "session" && pickedSession ? [pickedSession.botId] : undefined,
       });
       createdChannel = ch;
       if (profile === "code") {
@@ -239,11 +243,11 @@ export function NewChannelDialog({
   }
 
   if (hostPickerOpen) {
-    return <HostSessionPicker initialHostId={pickedSession?.hostId}
+    return <HostSessionPicker initialHostId={pickedSession?.hostId} initialBotId={pickedSession?.botId}
       onClose={() => setHostPickerOpen(false)}
       onSelect={async (selected) => {
         setPickedSession(selected);
-        setTargetHostId(selected.hostId);
+        setTargetBindingKey(`${selected.hostId}:${selected.botId}`);
         if (!name.trim()) setName(selected.session.title?.trim() || "Imported session");
       }} />;
   }
@@ -349,11 +353,11 @@ export function NewChannelDialog({
               </div>
             )}
             {sourceMode !== "session" && <><span className="block text-compact text-content-muted">Execution target</span>
-            <Select aria-label="Execution target" controlSize="regular" value={targetHostId}
-              onChange={(event) => { setTargetHostId(event.target.value); setCheckoutPath(""); }}>
+            <Select aria-label="Execution target" controlSize="regular" value={targetBindingKey}
+              onChange={(event) => { setTargetBindingKey(event.target.value); setCheckoutPath(""); }}>
               <option value="">Set up later</option>
               {hosts.map((host) => (
-                <option key={host.host_id} value={host.host_id} disabled={!host.online}>
+                <option key={`${host.host_id}:${host.bot_id}`} value={`${host.host_id}:${host.bot_id}`} disabled={!host.online}>
                   {host.bot_name} · {host.device_name}{host.online ? "" : " · Offline"}
                 </option>
               ))}

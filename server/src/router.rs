@@ -1224,6 +1224,10 @@ fn build_public_routes(state: &AppState) -> Router<AppState> {
         // Public, no secrets: the mode-2 connector installer, served with the
         // API base baked in (reachable via the existing nginx /api proxy).
         .route("/api/v1/install.sh", get(api::pairing::install_script))
+        .route(
+            "/api/v1/install.ps1",
+            get(api::pairing::windows_install_script),
+        )
         // Public: same-origin proxy for the prebuilt connector binaries — for hosts
         // that can reach this gateway but not GitHub (install.sh tries this first).
         .route(
