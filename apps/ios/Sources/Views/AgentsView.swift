@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Fleet — bot roster + create/manage. Approvals live in Activity
 /// (`docs/arch/CLIENT_NAV_IA.md` §5); this screen deep-links when any are pending.
@@ -49,13 +50,24 @@ struct FleetView: View {
     }
 
     private var filteredHosts: [FleetHostDto] {
-        let source = model.hosts
+        var source: [FleetHostDto] = []
+        var indexByHost: [String: Int] = [:]
+        for binding in model.hosts {
+            if let index = indexByHost[binding.hostId] {
+                if !source[index].online && binding.online { source[index] = binding }
+            } else {
+                indexByHost[binding.hostId] = source.count
+                source.append(binding)
+            }
+        }
         let query = self.query
         guard !query.isEmpty else { return source }
         return source.filter { host in
-            host.botName.localizedCaseInsensitiveContains(query)
-                || host.deviceName.localizedCaseInsensitiveContains(query)
-                || host.agentType.localizedCaseInsensitiveContains(query)
+            model.hosts.filter { $0.hostId == host.hostId }.contains { binding in
+                binding.botName.localizedCaseInsensitiveContains(query)
+                    || binding.deviceName.localizedCaseInsensitiveContains(query)
+                    || binding.agentType.localizedCaseInsensitiveContains(query)
+            }
         }
     }
 
@@ -148,8 +160,14 @@ struct FleetView: View {
             case .host(let host):
                 HostDetailView(
                     host: host,
+                    bindings: model.hosts.filter { $0.hostId == host.hostId },
+                    bots: model.bots,
                     linkedBot: model.bots.first { $0.botId == host.botId },
-                    onManageBot: { sheet = .bot($0) }
+                    onManageBot: { sheet = .bot($0) },
+                    onOpenChannel: { channel in
+                        sheet = nil
+                        shell.openChat(channel)
+                    }
                 )
             }
         }
@@ -282,6 +300,7 @@ struct FleetView: View {
     private func hostRow(_ host: FleetHostDto) -> some View {
         let isExpanded = expanded.contains(.host(host.hostId))
         let linkedBot = model.bots.first(where: { $0.botId == host.botId })
+        let agentCount = model.hosts.filter { $0.hostId == host.hostId }.count
         return VStack(alignment: .leading, spacing: 6) {
             Button {
                 sheet = .host(host)
@@ -307,7 +326,7 @@ struct FleetView: View {
                                 .foregroundStyle(Theme.textFaint)
                         }
 
-                        Text("\(host.botName) · \(host.agentType)")
+                        Text(agentCount > 1 ? "\(host.botName) · \(agentCount - 1) more agents" : "\(host.botName) · \(host.agentType)")
                             .font(.subheadline)
                             .foregroundStyle(Theme.textSecondary)
 
@@ -428,8 +447,11 @@ private struct HostDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var progress = PairingPhase.Progress()
     let host: FleetHostDto
+    let bindings: [FleetHostDto]
+    let bots: [BotDto]
     let linkedBot: BotDto?
     let onManageBot: (BotDto) -> Void
+    let onOpenChannel: (ChannelDto) -> Void
 
     private var tracksPairing: Bool {
         host.status == "pending" && host.revokedAt == nil && linkedBot?.canManage == true
@@ -531,6 +553,28 @@ private struct HostDetailView: View {
                         Text("Host ID")
                     }
                 }
+
+                if bindings.count > 1 {
+                    Section("Other agents") {
+                        ForEach(bindings.filter { $0.botId != host.botId }, id: \.botId) { binding in
+                            if let bot = bots.first(where: { $0.botId == binding.botId }) {
+                                Button { onManageBot(bot) } label: {
+                                    Label(bot.name, systemImage: "cpu")
+                                }
+                            } else {
+                                LabeledContent(binding.botName, value: binding.agentType)
+                            }
+                        }
+                    }
+                }
+
+                Section("Sessions") {
+                    NavigationLink {
+                        HostSessionsView(host: host, onOpenChannel: onOpenChannel)
+                    } label: {
+                        Label("Browse agent sessions", systemImage: "bubble.left.and.bubble.right")
+                    }
+                }
             }
             .task(id: scenePhase) {
                 guard tracksPairing, scenePhase == .active, let api = app.api else { return }
@@ -546,6 +590,293 @@ private struct HostDetailView: View {
                 }
             }
         }
+    }
+
+}
+
+private struct HostSessionsView: View {
+    private struct Entry: Identifiable, Hashable {
+        let botId: String
+        let botName: String
+        let bindingId: String
+        let session: HostSessionDto
+        var id: String { "\(botId):\(session.sessionId)" }
+    }
+
+    @Environment(AppModel.self) private var app
+    @Environment(ShellModel.self) private var shell
+    let host: FleetHostDto
+    let onOpenChannel: (ChannelDto) -> Void
+
+    @State private var ownedHost: OwnedHostDto?
+    @State private var sessions: [Entry] = []
+    @State private var cursors: [String: String] = [:]
+    @State private var loading = false
+    @State private var errorText: String?
+    @State private var selected: Entry?
+    @State private var showWorkspace = false
+    @State private var workspaceName = ""
+    @State private var workspace: WorkspaceDto?
+    @State private var channel: ChannelDto?
+    @State private var imported: Set<String> = []
+    @State private var pendingChannels: [String: ChannelDto] = [:]
+    @State private var joinedChannels: Set<String> = []
+    @State private var attachedSessions: [String: String] = [:]
+    @State private var saving = false
+
+    var body: some View {
+        List {
+            if let errorText {
+                Section { CheersBanner(severity: .error, message: errorText) }
+            }
+            if loading && sessions.isEmpty {
+                ProgressView("Loading sessions…").frame(maxWidth: .infinity)
+            } else if sessions.isEmpty && errorText == nil {
+                ContentUnavailableView("No sessions", systemImage: "bubble.left.and.bubble.right")
+            }
+            Section("Agent sessions") {
+                ForEach(sessions) { entry in
+                    Button { selected = entry } label: {
+                        CheersOperationsItem(row: CheersItemRow(
+                            title: entry.session.title.flatMap { $0.isEmpty ? nil : $0 } ?? entry.session.sessionId,
+                            subtitle: entry.session.cwd,
+                            metadata: entry.botName,
+                            explicitLevel: .max,
+                            leading: AnyView(Image(systemName: "bubble.left.and.bubble.right")),
+                            criticalStatus: entry.session.cwdAllowed ? nil : AnyView(Image(systemName: "folder.badge.questionmark").foregroundStyle(Theme.warning)),
+                            trailing: AnyView(Image(systemName: "chevron.right").foregroundStyle(Theme.textFaint))
+                        ))
+                    }
+                    .buttonStyle(.plain)
+                }
+                if !cursors.isEmpty {
+                    Button(loading ? "Loading…" : "Load more") { Task { await loadPage() } }
+                        .disabled(loading)
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Sessions")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Create workspace", systemImage: "plus") {
+                    workspaceName = host.deviceName
+                    showWorkspace = true
+                }
+                .disabled(ownedHost == nil)
+            }
+        }
+        .task { await loadInitial() }
+        .refreshable { await loadInitial() }
+        .navigationDestination(item: $selected) { entry in
+            let session = entry.session
+            Form {
+                    Section("Session") {
+                        LabeledContent("Agent", value: entry.botName)
+                        LabeledContent("Folder", value: session.cwd)
+                        if let updated = TimeFormat.parse(session.updatedAt) {
+                            LabeledContent("Updated", value: updated.formatted(date: .abbreviated, time: .shortened))
+                        }
+                        LabeledContent("Status", value: session.alreadyAttached ? "Attached" : session.cwdAllowed ? "Ready" : "Folder unavailable")
+                    }
+                    if session.cwdAllowed && !session.alreadyAttached {
+                        Section {
+                            Button("Open as channel", systemImage: "arrow.up.right.square") {
+                                Task { await openAsChannel(entry) }
+                            }
+                            .disabled(saving)
+                        }
+                    } else if !session.cwdAllowed && session.cwdError == "cwd is outside local allowed workspace roots" {
+                        Section("Folder access") {
+                            Text("Run on the host computer")
+                                .foregroundStyle(Theme.textSecondary)
+                            commandRow("macOS / Linux", command: unixCommand(bindingId: entry.bindingId, path: session.cwd))
+                            commandRow("Windows PowerShell", command: windowsCommand(bindingId: entry.bindingId, path: session.cwd))
+                        }
+                    } else if let reason = session.cwdError {
+                        Section("Folder access") { Text(reason).foregroundStyle(Theme.warning) }
+                    }
+                    if let errorText {
+                        Section { CheersBanner(severity: .error, message: errorText) }
+                    }
+            }
+            .navigationTitle(session.title ?? "Session")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .sheet(isPresented: $showWorkspace) {
+            NavigationStack {
+                Form {
+                    Section("Workspace") {
+                        TextField("Name", text: $workspaceName)
+                            .disabled(workspace != nil)
+                    }
+                    Section("Import") {
+                        Text("Available sessions from every bot on this host will be added to a private Sessions channel.")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    if let errorText { Section { CheersBanner(severity: .error, message: errorText) } }
+                }
+                .navigationTitle("Create workspace")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showWorkspace = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(workspace == nil ? "Create" : "Retry import") { Task { await createWorkspaceFromHost() } }
+                            .disabled(saving || workspaceName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }
+        }
+    }
+
+    private func commandRow(_ title: String, command: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(command).font(.caption.monospaced()).textSelection(.enabled)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.bgRaised)
+            Button("Copy command", systemImage: "doc.on.doc") { UIPasteboard.general.string = command }
+        }
+    }
+
+    private func unixCommand(bindingId: String, path: String) -> String {
+        let quote = { (value: String) in "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        return "\"$(command -v cce-acp-connector || printf '%s' \"$HOME/.cheers/bin/cce-acp-connector\")\" allow-root --binding-id \(quote(bindingId)) --path \(quote(path))"
+    }
+
+    private func windowsCommand(bindingId: String, path: String) -> String {
+        let quote = { (value: String) in "'" + value.replacingOccurrences(of: "'", with: "''") + "'" }
+        return "$connector = (Get-Command cce-acp-connector.exe -ErrorAction SilentlyContinue).Source; if (-not $connector) { $connector = Join-Path $env:USERPROFILE '.cheers\\bin\\cce-acp-connector.exe' }; & $connector allow-root --binding-id \(quote(bindingId)) --path \(quote(path))"
+    }
+
+    private func loadInitial() async {
+        guard let api = app.api else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            let hosts = try await api.listOwnedHosts()
+            ownedHost = hosts.first { $0.hostId == host.hostId }
+            guard let ownedHost else {
+                throw NSError(domain: "Cheers.HostSessions", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "This host is not available in your account"])
+            }
+            var found: [Entry] = []
+            var nextCursors: [String: String] = [:]
+            for binding in ownedHost.bindings {
+                let page = try await api.listHostSessions(botId: binding.botId)
+                found.append(contentsOf: page.sessions.map {
+                    Entry(botId: binding.botId, botName: binding.displayName ?? host.botName,
+                        bindingId: binding.bindingId, session: $0)
+                })
+                nextCursors[binding.botId] = page.nextCursor
+            }
+            sessions = found
+            cursors = nextCursors
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+
+    private func loadPage() async {
+        guard let api = app.api, let ownedHost, !cursors.isEmpty, !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            for binding in ownedHost.bindings {
+                guard let next = cursors[binding.botId] else { continue }
+                let page = try await api.listHostSessions(botId: binding.botId, cursor: next)
+                let seen = Set(sessions.map(\.id))
+                sessions.append(contentsOf: page.sessions.map {
+                    Entry(botId: binding.botId, botName: binding.displayName ?? host.botName,
+                        bindingId: binding.bindingId, session: $0)
+                }.filter { !seen.contains($0.id) })
+                cursors[binding.botId] = page.nextCursor
+            }
+            errorText = nil
+        } catch { errorText = error.localizedDescription }
+    }
+
+    private func openAsChannel(_ entry: Entry) async {
+        guard let api = app.api, !saving else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            let session = entry.session
+            let personal = try await api.personalWorkspace()
+            let name = session.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = entry.id
+            let created: ChannelDto
+            if let pending = pendingChannels[key] { created = pending }
+            else {
+                created = try await api.createChannel(workspaceId: personal.workspaceId,
+                    name: name.flatMap { $0.isEmpty ? nil : $0 } ?? "Agent session", isPrivate: true, purpose: nil)
+                pendingChannels[key] = created
+            }
+            if !joinedChannels.contains(key) {
+                let joined = try await api.addMember(channelId: created.channelId, memberId: entry.botId, memberType: "bot")
+                guard joined.status == "active" else { throw APIError.unauthorized }
+                joinedChannels.insert(key)
+            }
+            let attachedId: String
+            if let existing = attachedSessions[key] { attachedId = existing }
+            else {
+                attachedId = try await api.attachHostSession(channelId: created.channelId,
+                    botId: entry.botId, reference: session.sessionId).sessionId
+                attachedSessions[key] = attachedId
+            }
+            try await api.setPrimarySession(channelId: created.channelId, botId: entry.botId, sessionId: attachedId)
+            try await api.setCodeExecutionTarget(channelId: created.channelId, botId: entry.botId, hostId: host.hostId)
+            selected = nil
+            onOpenChannel(created)
+        } catch { errorText = error.localizedDescription }
+    }
+
+    private func createWorkspaceFromHost() async {
+        guard let api = app.api, let ownedHost, !saving else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            var discovered: [(String, HostSessionDto)] = []
+            for binding in ownedHost.bindings {
+                var next: String?
+                var visited = Set<String>()
+                repeat {
+                    let page = try await api.listHostSessions(botId: binding.botId, cursor: next)
+                    discovered.append(contentsOf: page.sessions.map { (binding.botId, $0) })
+                    next = page.nextCursor
+                    if let next, !visited.insert(next).inserted {
+                        throw NSError(domain: "Cheers.HostSessions", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: "Agent returned a repeated session cursor"])
+                    }
+                } while next != nil
+            }
+            let ws: WorkspaceDto
+            if let workspace { ws = workspace }
+            else { ws = try await api.createWorkspace(name: workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            workspace = ws
+            for binding in ownedHost.bindings {
+                try await api.addWorkspaceMember(workspaceId: ws.workspaceId, memberId: binding.botId, memberType: "bot", role: "member")
+            }
+            let ch: ChannelDto
+            if let channel { ch = channel }
+            else { ch = try await api.createChannel(workspaceId: ws.workspaceId, name: "Sessions", isPrivate: true, purpose: nil) }
+            channel = ch
+            for binding in ownedHost.bindings {
+                let joined = try await api.addMember(channelId: ch.channelId, memberId: binding.botId, memberType: "bot")
+                guard joined.status == "active" else { throw APIError.unauthorized }
+            }
+            for (botId, session) in discovered where session.cwdAllowed && !session.alreadyAttached {
+                let key = "\(botId):\(session.sessionId)"
+                if imported.contains(key) { continue }
+                _ = try await api.attachHostSession(channelId: ch.channelId, botId: botId, reference: session.sessionId)
+                imported.insert(key)
+            }
+            await shell.loadWorkspaces()
+            shell.selectWorkspace(ws.workspaceId)
+            showWorkspace = false
+            onOpenChannel(ch)
+        } catch { errorText = error.localizedDescription }
     }
 }
 

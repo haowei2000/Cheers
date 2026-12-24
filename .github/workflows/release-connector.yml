@@ -56,6 +56,10 @@ jobs:
             target: aarch64-unknown-linux-musl
             asset: cce-acp-connector-linux-arm64
             use_cross: true
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            asset: cce-acp-connector-windows-amd64.exe
+            extension: .exe
     steps:
       - uses: actions/checkout@v5
 
@@ -98,7 +102,11 @@ jobs:
           fi
 
       - name: Stage asset
-        run: cp "packages/cheers-acp-connector-rs/target/${{ matrix.target }}/release/cce-acp-connector" "${{ matrix.asset }}"
+        run: cp "packages/cheers-acp-connector-rs/target/${{ matrix.target }}/release/cce-acp-connector${{ matrix.extension }}" "${{ matrix.asset }}"
+
+      - name: Smoke test Windows binary
+        if: runner.os == 'Windows'
+        run: ./cce-acp-connector-windows-amd64.exe --help
 
       - name: Attach to release
         uses: softprops/action-gh-release@v2

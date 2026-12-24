@@ -75,6 +75,7 @@ describe("HostItem", () => {
     expect(html).not.toContain("Key prefix");
     expect(html).not.toContain("Key rotated");
     expect(html).not.toContain("Agent sign-in");
-    expect(html).toContain("Identifiers");
+    expect(html).toContain("Host ID");
+    expect(html).toContain("Bot ID");
   });
 });

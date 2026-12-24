@@ -115,6 +115,7 @@ export function PairingInstructions({ pairing, agent, secondsLeft }: {
   secondsLeft: number;
 }) {
   const [method, setMethod] = useState<PairingMethod>("agent");
+  const [terminalPlatform, setTerminalPlatform] = useState<"unix" | "windows">("unix");
   const catalog = useAgentCatalog();
   const apiKeyVar = catalog.data?.find(item => item.id === agent)?.api_key_env;
   const guidance = useQuery({
@@ -125,8 +126,10 @@ export function PairingInstructions({ pairing, agent, secondsLeft }: {
   const base = pairing.reachability.configured ? pairing.reachability.public_base : serverOrigin();
   const agentPrompt = guidance.data?.prompt_template.replace(guidance.data.pairing_code_placeholder, pairing.pairing_code);
   const installCommand = "CHEERS_PAIRING_CODE='" + pairing.pairing_code + "' bash <(curl -fsSL " + base + "/api/v1/install.sh)";
+  const windowsCommand = "$env:CHEERS_PAIRING_CODE = '" + pairing.pairing_code
+    + "'; Invoke-RestMethod -Uri '" + base + "/api/v1/install.ps1' | Invoke-Expression";
   const content = method === "manual" ? manualSetupCommand(pairing.pairing_code, base, pairing.host_id)
-    : method === "terminal" ? installCommand : agentPrompt;
+    : method === "terminal" ? terminalPlatform === "windows" ? windowsCommand : installCommand : agentPrompt;
 
   return <div className="space-y-4">
     <ReachabilityNote reachability={pairing.reachability} />
@@ -140,6 +143,8 @@ export function PairingInstructions({ pairing, agent, secondsLeft }: {
         { id: "terminal", label: "Run in terminal" },
         { id: "agent", label: "Ask your agent" },
       ]} />
+    {method === "terminal" && <PageSubTabs ariaLabel="Host operating system" selected={terminalPlatform} onSelect={setTerminalPlatform}
+      items={[{ id: "unix", label: "macOS / Linux" }, { id: "windows", label: "Windows" }]} />}
     {content ? <div className="space-y-2">
       <div className="flex justify-end">
         <CopyBtn primary value={content} title={method === "agent" ? "Copy prompt" : "Copy command"} />
@@ -152,7 +157,8 @@ export function PairingInstructions({ pairing, agent, secondsLeft }: {
       {method === "manual"
         ? "On the other computer, install cce-acp-connector and jq, then run this script. It writes the generated config and credential and starts the connector."
         : method === "terminal"
-          ? "On the other computer, run this command in Bash. It installs the connector as a background service." + (apiKeyVar ? " Set " + apiKeyVar + " there first if the agent needs an API key." : "")
+          ? "On the host computer, run this command in " + (terminalPlatform === "windows" ? "PowerShell" : "Bash")
+            + ". It installs the connector in the background." + (apiKeyVar ? " Set " + apiKeyVar + " there first if the agent needs an API key." : "")
           : "On the other computer, paste this prompt into your own agent. Pairing moves this bot’s current device to standby."}
     </p>
   </div>;

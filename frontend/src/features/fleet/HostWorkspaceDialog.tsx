@@ -29,7 +29,7 @@ async function discoverSessions(bindings: FleetHost[]): Promise<DiscoveredSessio
         if (!seen.has(key)) { seen.add(key); all.push({ binding, session }); }
       }
       cursor = page.next_cursor;
-      if (cursor && visited.has(cursor)) break;
+      if (cursor && visited.has(cursor)) throw new Error("Agent returned a repeated session cursor.");
       if (cursor) visited.add(cursor);
     } while (cursor);
   }
@@ -49,6 +49,8 @@ export function HostWorkspaceDialog({ hostId, deviceName, bindings, onClose, onC
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [discoveryRevision, setDiscoveryRevision] = useState(0);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [channel, setChannel] = useState<Channel | null>(null);
   const [imported, setImported] = useState<Set<string>>(new Set());
@@ -57,17 +59,17 @@ export function HostWorkspaceDialog({ hostId, deviceName, bindings, onClose, onC
     let active = true;
     setLoading(true);
     discoverSessions(sourceBindings).then((found) => {
-      if (active) { setSessions(found); setError(null); }
-    }).catch((cause) => { if (active) setError(messageOf(cause)); })
+      if (active) { setSessions(found); setDiscoveryError(null); }
+    }).catch((cause) => { if (active) setDiscoveryError(messageOf(cause)); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [sourceBindings]);
+  }, [sourceBindings, discoveryRevision]);
 
   const eligible = sessions.filter(({ session }) => session.cwd_allowed && !session.already_attached);
   const unavailable = sessions.length - eligible.length;
 
   async function submit() {
-    if (busy || loading || !name.trim()) return;
+    if (busy || loading || discoveryError || !name.trim()) return;
     setBusy(true);
     setError(null);
     try {
@@ -110,7 +112,7 @@ export function HostWorkspaceDialog({ hostId, deviceName, bindings, onClose, onC
           onChange={(event) => setName(event.target.value)} controlSize="regular" />
       </Field>
       {loading ? <p className="text-caption text-content-muted">Loading host sessions…</p>
-        : <div className="space-y-3">
+        : !discoveryError && <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
             <Badge tone="success">{eligible.length} ready to import</Badge>
             {unavailable > 0 && <Badge tone="warning">{unavailable} unavailable or already attached</Badge>}
@@ -129,14 +131,17 @@ export function HostWorkspaceDialog({ hostId, deviceName, bindings, onClose, onC
           {sessions.length === 0 && <p className="text-caption text-content-muted">No sessions reported by this host.</p>}
         </div>}
       {error && <p role="alert" className="text-caption-error">{error}</p>}
+      {discoveryError && <p role="alert" className="text-caption-error">{discoveryError}</p>}
       <div className="flex justify-end gap-2">
         <ActionButton action="cancel" context="dialog" disabled={busy} onClick={onClose} />
         {workspace && <ActionButton action="open" context="settings" accessibleLabel="Open workspace"
           disabled={busy} onClick={() => onCreated(workspace, channel ?? undefined)} />}
-        {channel ? <ActionButton action="retry" context="settings" loading={busy}
+        {discoveryError && <ActionButton action="retry" context="settings" disabled={busy || loading}
+          onClick={() => setDiscoveryRevision((value) => value + 1)} />}
+        {!discoveryError && (channel ? <ActionButton action="retry" context="settings" loading={busy}
           disabled={loading} onClick={() => void submit()} />
           : <ActionButton action="create" context="form" loading={busy}
-            disabled={loading || !name.trim() || sourceBindings.length === 0} onClick={() => void submit()} />}
+            disabled={loading || !name.trim() || sourceBindings.length === 0} onClick={() => void submit()} />)}
       </div>
     </div>
   </Dialog>;

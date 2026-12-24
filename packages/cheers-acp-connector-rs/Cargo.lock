@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "cce-acp-connector"
-version = "0.1.63"
+version = "0.1.64"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
@@ -295,7 +295,7 @@ dependencies = [
 
 [[package]]
 name = "cheers-bridge-protocol"
-version = "0.1.60"
+version = "0.1.64"
 dependencies = [
  "serde",
  "serde_json",

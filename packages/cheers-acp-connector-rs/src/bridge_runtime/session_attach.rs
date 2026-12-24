@@ -17,7 +17,6 @@ const MAX_HISTORY_ENTRIES: usize = 2000;
 
 /// Upper bound on `session/list` pages walked per resolve. codex-acp pages ~25
 /// sessions, so this covers ~1250 recent sessions without an unbounded scan.
-const MAX_SESSION_LIST_PAGES: usize = 50;
 
 /// The app whose sessions this Agent can attach, or `None` when the Agent,
 /// its capabilities or local policy rule attaching out. The one gate shared by
@@ -308,8 +307,8 @@ impl RuntimeContext {
         }
 
         let mut cursor: Option<String> = None;
-        let mut found = None;
-        for _ in 0..MAX_SESSION_LIST_PAGES {
+        let mut visited = std::collections::HashSet::new();
+        let found = loop {
             // Lock per page so a long walk never stalls other sessions' turns.
             let page = self
                 .adapter
@@ -318,19 +317,22 @@ impl RuntimeContext {
                 .list_sessions(cursor.as_deref())
                 .await
                 .map_err(|error| ("E_AGENT".to_string(), error.to_string()))?;
-            found = page.sessions.into_iter().find(|info| {
+            let found = page.sessions.into_iter().find(|info| {
                 info.get("sessionId")
                     .and_then(Value::as_str)
                     .is_some_and(|id| id.eq_ignore_ascii_case(&reference.native_id))
             });
             if found.is_some() {
-                break;
+                break found;
             }
             match page.next_cursor {
-                Some(next) => cursor = Some(next),
-                None => break,
+                Some(next) if visited.insert(next.clone()) => cursor = Some(next),
+                Some(_) => {
+                    return fail("E_AGENT", "agent returned a repeated session cursor".into())
+                }
+                None => break None,
             }
-        }
+        };
         let Some(info) = found else {
             return fail(
                 "E_NOT_FOUND",
