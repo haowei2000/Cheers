@@ -5,6 +5,7 @@ import { notify, messageOf } from "@/lib/notify";
 import { RefreshCw, ArrowUpCircle, ArrowDownCircle } from "@/components/icons/actions/action-icons";
 import { listBotConnectionEvents, type BotConnectionEvent } from "@/api/bots";
 import { ItemList, WorkbenchItem } from "@/components/ui/item";
+import { DateTimeText } from "@/components/ui/date-time-text";
 
 const reasonLabel: Record<string, string> = {
   closed: "connection closed",
@@ -13,14 +14,6 @@ const reasonLabel: Record<string, string> = {
   protocol_error: "protocol error",
   write_failed: "write failed",
   unbound: "unbound by server",
-};
-
-const time = (iso: string) => {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
 };
 
 /**
@@ -69,7 +62,7 @@ export function BotConnectionHistorySection({ botId }: { botId: string }) {
         <ItemList presentationLevel="medium" controlSize="regular" className="max-h-56 overflow-y-auto pr-1">
           {events.map((e, i) => (
             <WorkbenchItem key={i} title={`${e.event}${e.reason ? ` · ${reasonLabel[e.reason] ?? e.reason}` : ""}`}
-              trailing={<span className="text-compact tabular-nums text-content-muted">{time(e.created_at)}</span>} leading={e.event === "connected" ? (
+              trailing={<span className="text-compact tabular-nums text-content-muted"><DateTimeText value={e.created_at} /></span>} leading={e.event === "connected" ? (
                 <ArrowUpCircle className="w-3.5 h-3.5 shrink-0 text-success-400" />
               ) : (
                 <ArrowDownCircle className="w-3.5 h-3.5 shrink-0 text-content-muted" />

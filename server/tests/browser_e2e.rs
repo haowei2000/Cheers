@@ -142,8 +142,6 @@ async fn ordinary_user_registration_and_personal_channels_in_real_browser(db: Pg
     let frontend = repository_root().join("frontend");
     let mut command = Command::new("pnpm");
     command
-        .args(["--dir"])
-        .arg(&frontend)
         .args([
             "exec",
             "playwright",
@@ -151,7 +149,7 @@ async fn ordinary_user_registration_and_personal_channels_in_real_browser(db: Pg
             "--config",
             "playwright.config.ts",
         ])
-        .current_dir(repository_root())
+        .current_dir(&frontend)
         .env("INTEGRATION_BASE_URL", &origin)
         .env("E2E_GATEWAY_URL", &base)
         .env("E2E_USER_LOGIN", &login)

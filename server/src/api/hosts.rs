@@ -34,7 +34,7 @@ pub async fn list_my_hosts(
                 created_at, updated_at, revoked_at
          FROM hosts
          WHERE owner_user_id = $1
-           AND revoked_at IS NULL
+           AND NOT (status = 'pending' AND revoked_at IS NOT NULL)
          ORDER BY created_at DESC",
         &claims.sub
     )
@@ -96,6 +96,7 @@ pub async fn list_my_hosts(
             let connected_at: Option<chrono::DateTime<chrono::Utc>> = row.connected_at;
             let created_at: chrono::DateTime<chrono::Utc> = row.created_at;
             let updated_at: chrono::DateTime<chrono::Utc> = row.updated_at;
+            let revoked_at: Option<chrono::DateTime<chrono::Utc>> = row.revoked_at;
             let bindings = bindings_by_host.remove(&host_id).unwrap_or_default();
             json!({
                 "host_id": host_id,
@@ -110,12 +111,68 @@ pub async fn list_my_hosts(
                 "connected_at": connected_at,
                 "created_at": created_at,
                 "updated_at": updated_at,
+                "revoked_at": revoked_at,
                 "bindings": bindings,
             })
         })
         .collect();
 
     Ok(Json(json!({ "hosts": hosts })))
+}
+
+/// DELETE /api/v1/me/hosts/:host_id — Remove an owned device, including a host
+/// whose final Bot binding was already removed. Detach historical sessions and
+/// delete the host in one transaction.
+pub async fn delete_my_host(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(host_id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let mut tx = state.db.begin().await?;
+    let owner_user_id: String = sqlx::query_scalar!(
+        "SELECT owner_user_id FROM hosts WHERE host_id = $1 FOR UPDATE",
+        &host_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    if !crate::api::bots::is_admin(&claims) && owner_user_id != claims.sub {
+        return Err(AppError::Forbidden("host belongs to another user".into()));
+    }
+    let active_bot_ids: Vec<String> = sqlx::query_scalar!(
+        "SELECT bot_id FROM bot_host_bindings
+         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+        &host_id
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    // Historical sessions survive device deletion without a dangling host reference.
+    sqlx::query!(
+        "UPDATE agent_sessions SET host_id = NULL WHERE host_id = $1",
+        &host_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    let deleted = sqlx::query!("DELETE FROM hosts WHERE host_id = $1", &host_id)
+        .execute(&mut *tx)
+        .await?;
+    if deleted.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    tx.commit().await?;
+    for bot_id in &active_bot_ids {
+        kick_bot(&state, bot_id);
+    }
+    crate::domain::bot_management_audit::record(
+        &state.db,
+        "host.deleted",
+        None,
+        Some(&host_id),
+        Some(&claims.sub),
+        json!({ "active_bot_ids": active_bot_ids }),
+    )
+    .await;
+    Ok(Json(json!({ "host_id": host_id, "deleted": true })))
 }
 
 #[derive(serde::Deserialize)]

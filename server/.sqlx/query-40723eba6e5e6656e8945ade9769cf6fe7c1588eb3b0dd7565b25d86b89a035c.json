@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO imported_session_histories\n         (session_id, channel_id, bot_id, provider_session_id)\n         VALUES ($1, $2, $3, $4) ON CONFLICT (session_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40723eba6e5e6656e8945ade9769cf6fe7c1588eb3b0dd7565b25d86b89a035c"
+}

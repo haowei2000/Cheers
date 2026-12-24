@@ -1547,6 +1547,39 @@ extension APIClient {
         try await getJSON("/fleet/hosts", as: FleetHostListDto.self).hosts
     }
 
+    func listOwnedHosts() async throws -> [OwnedHostDto] {
+        try await getJSON("/me/hosts", as: OwnedHostListDto.self).hosts
+    }
+
+    func listHostSessions(botId: String, cursor: String? = nil) async throws -> HostSessionPageDto {
+        let query = cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? []
+        return try await getJSON("/bots/\(botId)/sessions/discover", query: query, as: HostSessionPageDto.self)
+    }
+
+    func attachHostSession(channelId: String, botId: String, reference: String) async throws -> AttachHostSessionDto {
+        struct Body: Encodable { let ref: String }
+        return try await postJSON(
+            "/channels/\(channelId)/bots/\(botId)/sessions/attach",
+            body: Body(ref: reference), as: AttachHostSessionDto.self
+        )
+    }
+
+    func setCodeExecutionTarget(channelId: String, botId: String, hostId: String) async throws {
+        struct Target: Encodable {
+            let botId: String
+            let hostId: String
+            enum CodingKeys: String, CodingKey {
+                case botId = "bot_id"
+                case hostId = "host_id"
+            }
+        }
+        struct Body: Encodable { let executionTarget: Target
+            enum CodingKeys: String, CodingKey { case executionTarget = "execution_target" }
+        }
+        _ = try await putJSON("/channels/\(channelId)/profile/code",
+            body: Body(executionTarget: Target(botId: botId, hostId: hostId)), as: JSONValue.self)
+    }
+
     func listFleetAudit() async throws -> [FleetAuditEventDto] {
         try await getJSON("/fleet/audit?limit=100", as: FleetAuditListDto.self).events
     }

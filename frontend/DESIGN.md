@@ -881,14 +881,14 @@ Agent/Bot avatar, connection glyph with a short label, and any actionable sign-i
 warning. The row is one keyboard-accessible navigation button. It has no nested
 lifecycle controls, credential prefix, timestamps, or diagnostic paragraphs.
 
-Opening the row shows a shared Host details dialog, refreshes that host through
-the existing per-bot hosts API, and exposes version, identifiers, connection and
-sign-in history, and available login guidance. Lifecycle actions live in a named
-ButtonGroup inside the detail view and retain their existing confirmations. Failed
-reads keep the known summary visible and offer Refresh; closing returns focus to
-the invoking row, including when opened from the Bot dialog.
+Opening the row navigates to a Fleet Host detail page with a stable URL. The page
+uses `PageLayout` for navigation and refreshes the selected binding through the
+existing per-bot hosts API. It exposes version, identifiers, connection and
+sign-in history, and available login guidance. Lifecycle actions stay in the
+detail view and retain their existing confirmations. Failed reads keep the known
+summary visible and offer Refresh; Back returns to the Fleet list or Bot page.
 
-The dialog's Cheers MCP section runs the host's MCP check only on request, through
+The detail page's Cheers MCP section runs the host's MCP check only on request, through
 the registered settings `Check` action with the device name in its accessible
 label. Results group by layer (Gateway, Host, Agent) as `MetaRow` lines. Each line
 has a status glyph with a spoken verdict, then the finding, its evidence, and the

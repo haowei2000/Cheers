@@ -3,14 +3,20 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { Laptop } from "@/components/icons/actions/action-icons";
 import { BotIcon, FleetIcon } from "@/components/icons/features/editorial-icons";
-import { PageLayout } from "@/components/ui/page-layout";
+import { PageLayout, PageSubTabs } from "@/components/ui/page-layout";
 import { SectionNav } from "@/components/ui/section-nav";
 import { SettingsSection } from "@/components/ui/settings-card";
 import { ThemeProvider } from "@/components/ui/theme";
 import type { FleetBot, FleetHost } from "@/api/fleet";
+import type { Host } from "@/api/hosts";
+import type { BotItem } from "@/types";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
+import { FleetHostDetail } from "./FleetHostDetail";
+import { BotDetailPanel, BotDetailTabs } from "@/features/bots/BotDetailPanel";
 import "@/index.css";
+import { hostDisplayName } from "@/lib/hostName";
+import type { HostSession } from "@/api/sessionControl";
 
 const SAMPLE_BOTS: FleetBot[] = [
   {
@@ -62,11 +68,11 @@ const SAMPLE_BOTS: FleetBot[] = [
 
 const SAMPLE_HOSTS: FleetHost[] = [
   {
-    host_id: "host-1",
+    host_id: "device-1",
     bot_id: "bot-1",
     bot_name: "Code Reviewer",
     bot_username: "code_reviewer",
-    device_name: "Haoweis-MacBook-Pro.local",
+    device_name: "Local Mac",
     agent_type: "claude-code",
     credential_prefix: "chr_live_9a2f",
     status: "active",
@@ -89,10 +95,94 @@ const SAMPLE_HOSTS: FleetHost[] = [
     created_at: new Date().toISOString(),
     mcp_connection_state: "auth_required",
   },
+  {
+    host_id: "device-1",
+    bot_id: "bot-2",
+    bot_name: "Research Assistant",
+    bot_username: "researcher",
+    device_name: "Local Mac",
+    agent_type: "codex",
+    credential_prefix: "chr_live_6e12",
+    status: "active",
+    online: true,
+    created_at: new Date().toISOString(),
+    mcp_connection_state: "connected",
+  },
+  {
+    host_id: "device-3",
+    bot_id: "bot-3",
+    bot_name: "Ops Runner",
+    bot_username: "ops_runner",
+    device_name: "Unnamed terminal",
+    agent_type: "codex",
+    credential_prefix: "",
+    status: "pending",
+    online: false,
+    created_at: "2026-12-23T06:04:30Z",
+    mcp_connection_state: "unconfigured",
+  },
 ];
+
+const SAMPLE_DEVICE: Host = {
+  host_id: "device-1",
+  uri: "cheers:host/device-1",
+  device_name: "Local Mac",
+  credential_prefix: null,
+  status: "active",
+  connector_version: "0.1.61",
+  capabilities: null,
+  allowed_roots: ["/workspace/project"],
+  last_seen_at: null,
+  connected_at: null,
+  created_at: "2026-12-01T10:00:00Z",
+  updated_at: "2026-12-01T10:00:00Z",
+  revoked_at: null,
+  bindings: [
+    { binding_id: "binding-1", bot_id: "bot-1", bot_uri: "cheers:bot/bot-1", username: "code_reviewer", display_name: "Code Reviewer", avatar_url: null, agent_type: "claude-code", status: "active", root_scope: null },
+    { binding_id: "binding-2", bot_id: "bot-2", bot_uri: "cheers:bot/bot-2", username: "researcher", display_name: "Research Assistant", avatar_url: null, agent_type: "codex", status: "active", root_scope: null },
+  ],
+};
+const SAMPLE_EMPTY_DEVICE: Host = {
+  ...SAMPLE_DEVICE,
+  host_id: "device-2",
+  uri: "cheers:host/device-2",
+  device_name: "Spare Mac",
+  bindings: [],
+};
+const SAMPLE_PENDING_DEVICE: Host = {
+  ...SAMPLE_DEVICE,
+  host_id: "device-3",
+  uri: "cheers:host/device-3",
+  device_name: "Unnamed terminal",
+  status: "pending",
+  connector_version: null,
+  allowed_roots: [],
+  created_at: "2026-12-23T06:04:30Z",
+  bindings: [
+    { binding_id: "binding-3", bot_id: "bot-3", bot_uri: "cheers:bot/bot-3", username: "ops_runner", display_name: "Ops Runner", avatar_url: null, agent_type: "codex", status: "standby", root_scope: null },
+  ],
+};
+const SAMPLE_BOT_DETAIL: BotItem = {
+  bot_id: "bot-1",
+  username: "code_reviewer",
+  display_name: "Code Reviewer",
+  status_text: "Reviewing PR #832",
+  is_online: true,
+  can_manage: true,
+  description: "Reviews code changes and summarizes findings.",
+};
 
 function FleetPreviewApp() {
   const [section, setSection] = useState<"bots" | "hosts">("bots");
+  const [detailHost, setDetailHost] = useState<string | null>(null);
+  const [detailBot, setDetailBot] = useState<string | null>(null);
+  const [botTab, setBotTab] = useState("overview");
+  const [hostTab, setHostTab] = useState<"device" | "agent" | "connection" | "sessions">("device");
+  const [selectedSession, setSelectedSession] = useState<{ botId: string; sessionId: string } | undefined>();
+  const detailOpen = Boolean(detailBot || detailHost);
+  const selectedHost = [SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE].find((host) => host.host_id === detailHost);
+  const selectedBindings = SAMPLE_HOSTS.filter((host) => host.host_id === detailHost);
+  const closeDetail = () => { setDetailBot(null); setDetailHost(null); };
   return (
     <MemoryRouter>
       <ThemeProvider>
@@ -101,12 +191,21 @@ function FleetPreviewApp() {
             title="Fleet"
             icon={FleetIcon}
             sectionLabel={section === "bots" ? "Bots" : "Hosts"}
+            subSectionLabel={detailBot ? SAMPLE_BOT_DETAIL.display_name : selectedHost
+              ? hostDisplayName(selectedHost.device_name, selectedHost.host_id, selectedHost.status === "pending") : undefined}
             onRootClick={() => setSection("bots")}
+            onSectionClick={closeDetail}
+            onBack={detailOpen ? closeDetail : undefined}
+            backLabel={detailBot ? "Back to bots" : detailHost ? "Back to hosts" : undefined}
+            subNavigation={detailBot ? <BotDetailTabs tab={botTab} onSelect={setBotTab} /> : detailHost ?
+              <PageSubTabs ariaLabel="Host details" selected={hostTab} onSelect={(tab) => { setHostTab(tab); setSelectedSession(undefined); }}
+                items={[{ id: "device", label: "Device" }, { id: "agent", label: "Agent" },
+                  { id: "connection", label: "Connection" }, { id: "sessions", label: "Sessions" }]} /> : undefined}
             navigation={
               <SectionNav
                 ariaLabel="Fleet sections"
                 selected={section}
-                onSelect={setSection}
+                onSelect={(next) => { setSection(next); closeDetail(); }}
                 items={[
                   { id: "bots", label: "Bots", icon: BotIcon },
                   { id: "hosts", label: "Hosts", icon: Laptop },
@@ -114,16 +213,22 @@ function FleetPreviewApp() {
               />
             }
           >
-            <SettingsSection
+            {detailBot ? <BotDetailPanel bot={SAMPLE_BOT_DETAIL} initialTab={botTab} tabsInPage
+              onError={() => {}} onChanged={() => {}} onPoll={() => {}} onAddHost={() => {}} />
+              : detailHost ? <FleetHostDetail host={selectedHost} binding={selectedBindings[0]} bindings={selectedBindings}
+                tab={hostTab} selectedSession={selectedSession} onChanged={() => {}} onOpenSession={() => {}}
+                manageableBotIds={new Set(["bot-1", "bot-2"])} onWorkspaceCreated={() => setDetailHost(null)}
+                onSelectSession={(binding, session: HostSession | null) => setSelectedSession(session
+                  ? { botId: binding.bot_id, sessionId: session.session_id } : undefined)} /> : <SettingsSection
               title={section === "bots" ? "Bots" : "Hosts"}
               icon={section === "bots" ? BotIcon : Laptop}
             >
               {section === "bots" ? (
-                <FleetBots bots={SAMPLE_BOTS} onOpenBot={() => {}} onCreateBot={() => {}} />
+                <FleetBots bots={SAMPLE_BOTS} onOpenBot={(id) => { setDetailBot(id); setBotTab("overview"); }} onCreateBot={() => {}} />
               ) : (
-                <FleetHosts items={SAMPLE_HOSTS} refresh={async () => {}} onAddHost={() => {}} />
+                <FleetHosts items={SAMPLE_HOSTS} myHosts={[SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE]} refresh={async () => {}} onAddHost={() => {}} onOpenHost={(id) => { setHostTab("device"); setSelectedSession(undefined); setDetailHost(id); }} />
               )}
-            </SettingsSection>
+            </SettingsSection>}
           </PageLayout>
         </div>
       </ThemeProvider>

@@ -70,6 +70,27 @@ export interface SessionReferenceMatch {
   };
 }
 
+export interface HostSession {
+  session_id: string;
+  title: string | null;
+  cwd: string;
+  updated_at: string | null;
+  cwd_allowed: boolean;
+  cwd_error: string | null;
+  already_attached: boolean;
+}
+
+export interface HostSessionPage {
+  source: "codex" | "claude_code";
+  sessions: HostSession[];
+  next_cursor: string | null;
+}
+
+export async function listHostSessions(botId: string, cursor?: string): Promise<HostSessionPage> {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+  return apiJson(`/bots/${botId}/sessions/discover${query}`);
+}
+
 /** Look a pasted reference (e.g. `codex://threads/<id>`) up on the caller's bots. */
 export async function resolveSessionReference(
   channelId: string,

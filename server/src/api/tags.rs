@@ -440,11 +440,11 @@ pub async fn list_tags_by_targets(
         return Ok(Json(json!({ "tags_by_target": tags_by_target })));
     }
 
-    let rows: Vec<TagByTargetRow> = sqlx::query_as(
-        "SELECT tl.target_uri, t.tag_id, 'cheers:tag/' || t.tag_id AS uri,
+    let rows: Vec<TagByTargetRow> = sqlx::query_as!(TagByTargetRow,
+        "SELECT tl.target_uri, t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\",
                 t.owner_user_id, t.workspace_id, t.name, t.color,
                 t.description, t.created_at, t.updated_at,
-                (SELECT COUNT(*)::bigint FROM tag_links tl2 WHERE tl2.tag_id = t.tag_id) AS link_count
+                (SELECT COUNT(*)::bigint FROM tag_links tl2 WHERE tl2.tag_id = t.tag_id) AS \"link_count!\"
          FROM tags t
          JOIN tag_links tl ON tl.tag_id = t.tag_id
          WHERE tl.target_uri = ANY($1)
@@ -454,10 +454,8 @@ pub async fn list_tags_by_targets(
                     WHERE wm.workspace_id = t.workspace_id
                       AND wm.user_id = $2 AND wm.status = 'active'
                 )))
-         ORDER BY LOWER(t.name) ASC",
+         ORDER BY LOWER(t.name) ASC", &target_uris, &claims.sub,
     )
-    .bind(&target_uris)
-    .bind(&claims.sub)
     .fetch_all(&state.db)
     .await?;
 

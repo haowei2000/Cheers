@@ -604,6 +604,7 @@ struct WorkspaceRequest {
     commit_path: Option<String>,
     watch_id: Option<String>,
     session_ref: Option<cheers_bridge_protocol::session_ref::SessionRef>,
+    cursor: Option<String>,
 }
 
 /// Parsed subset of `git status --porcelain=v2 --branch` headers + entries.
@@ -1371,6 +1372,7 @@ impl RuntimeContext {
                 commit_path,
                 watch_id,
                 session_ref,
+                cursor,
             } => {
                 let runtime = self.clone();
                 tokio::spawn(async move {
@@ -1389,6 +1391,7 @@ impl RuntimeContext {
                             commit_path,
                             watch_id,
                             session_ref,
+                            cursor,
                         })
                         .await
                     {
@@ -1476,6 +1479,7 @@ impl RuntimeContext {
             commit_path,
             watch_id,
             session_ref,
+            cursor,
         } = request;
         let op = op.as_str();
         let rel = rel.as_str();
@@ -1512,6 +1516,13 @@ impl RuntimeContext {
                 session_ref.ok_or_else(|| err("E_INVALID", "session_ref required".into()))?;
             return self
                 .resolve_session(&reference)
+                .await
+                .map_err(|(c, m)| (c, m, None));
+        }
+
+        if op == "session_list" {
+            return self
+                .list_attachable_sessions(cursor.as_deref())
                 .await
                 .map_err(|(c, m)| (c, m, None));
         }

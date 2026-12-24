@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
   Ban,
+  Check,
   ChevronRight,
   Clock3,
   Laptop,
@@ -17,16 +19,15 @@ import {
 import { Avatar } from "@/components/ui/avatar";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
+import { DateTimeText, formatDateTime } from "@/components/ui/date-time-text";
 import { Banner } from "@/components/ui/banner";
-import { ButtonGroup } from "@/components/ui/button-group";
-import { Disclosure } from "@/components/ui/disclosure";
-import { FloatPage } from "@/components/ui/float-page";
-import { ItemList, OperationsItem } from "@/components/ui/item";
-import { MetricCard } from "@/components/ui/metric-card";
-import { SettingsCardSection } from "@/components/ui/settings-card";
+import { MetaRow } from "@/components/ui/field";
+import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
+import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { messageOf, notify } from "@/lib/notify";
+import { hostDisplayName } from "@/lib/hostName";
 import {
   HostActions,
   hostStatusLabel,
@@ -66,20 +67,21 @@ export function hostIndicator(item: HostLifecycleItem) {
  * so the entire host remains a keyboard-accessible button without nested buttons. */
 export function HostItem({
   item,
-  onChanged,
+  onOpen,
 }: {
   item: HostItemData;
-  onChanged: () => void | Promise<void>;
+  onOpen?: (item: HostItemData) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
   const { Icon, label, tone } = hostIndicator(item);
+  const deviceName = hostDisplayName(item.device_name, item.host_id, item.status === "pending");
   const needsSignIn =
     !item.revoked_at && mcpStateTone(item.mcp_connection_state) === "warning";
   return (
-    <>
-      <OperationsItem
-        title={item.device_name}
-        aria-label={`View host ${item.device_name}${item.bot_name ? ` for ${item.bot_name}` : ""}. ${hostStatusLabel(item)}${needsSignIn ? `. ${mcpStateLabel(item.mcp_connection_state)}` : ""}`}
+    <OperationsItem
+        title={deviceName}
+        aria-label={`View host ${deviceName}${item.bot_name ? ` for ${item.bot_name}` : ""}. ${hostStatusLabel(item)}${needsSignIn ? `. ${mcpStateLabel(item.mcp_connection_state)}` : ""}`}
         leading={
           <Tip
             content={`${item.bot_name ?? item.agent_type} · ${item.agent_type}`}
@@ -129,27 +131,21 @@ export function HostItem({
             aria-hidden="true"
           />
         }
-        onClick={() => setOpen(true)}
-      />
-      {open && (
-        <HostDetailDialog
-          item={item}
-          onClose={() => setOpen(false)}
-          onChanged={onChanged}
-        />
-      )}
-    </>
+        onClick={() => onOpen ? onOpen(item) : navigate(`/fleet/hosts/${item.host_id}/${item.bot_id}`, { state: { from: location.pathname } })}
+    />
   );
 }
 
-export function HostDetailDialog({
+export function HostDetailPanel({
   item,
-  onClose,
+  view = "connection",
   onChanged,
+  onOpenBotSettings,
 }: {
   item: HostItemData;
-  onClose: () => void;
+  view?: "agent" | "connection";
   onChanged: () => void | Promise<void>;
+  onOpenBotSettings?: () => void;
 }) {
   const [details, setDetails] = useState<ConnectorHost | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +177,8 @@ export function HostDetailDialog({
     };
   }, [item.bot_id, item.host_id, revision]);
   const host = { ...item, ...details };
-  const status = hostIndicator(host);
+  const pending = host.status === "pending";
+  const deviceName = hostDisplayName(host.device_name, host.host_id, pending);
   const statusBadgeTone =
     host.revoked_at
       ? "neutral"
@@ -209,20 +206,7 @@ export function HostDetailDialog({
   };
 
   const agentLabel = details?.agent_profile?.display_name ?? host.agent_type;
-  const tokenRefreshSummary = !details
-    ? "Not tested"
-    : details.mcp_header_refresh === true
-      ? "Healthy"
-      : details.mcp_header_refresh === false
-        ? "Keeps old tokens"
-        : "Not tested";
-  const tokenRefreshTone =
-    details?.mcp_header_refresh === true
-      ? "success"
-      : details?.mcp_header_refresh === false
-        ? "warning"
-        : "neutral";
-
+  const tokenRefreshStatus = details?.mcp_header_refresh;
   const refresh = async () => {
     setRevision((value) => value + 1);
     try {
@@ -232,99 +216,68 @@ export function HostDetailDialog({
     }
   };
   return (
-    <FloatPage
-      title="Host details"
+    <SettingsCard
+      title={view === "agent" ? "Agent" : "Cheers connection"}
       icon={Laptop}
-      storageKey="cheers.host-details"
-      onClose={onClose}
+      status={
+        <div className="flex flex-wrap items-center gap-2">
+          {item.bot_name && <span className="font-utility text-regular text-content-secondary">{item.bot_name}</span>}
+          {view === "connection" && <Badge tone={statusBadgeTone} indicator>{hostStatusLabel(host)}</Badge>}
+        </div>
+      }
+      actions={view === "connection" && !error && <HostActions item={{ ...host, device_name: deviceName }} presentation="primary" onChanged={refresh} />}
     >
       <div className="space-y-4">
-        <div className="flex items-start gap-3 pb-1">
-          <Laptop
-            className="mt-1 h-5 w-5 shrink-0 text-content-muted"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 flex-1 space-y-2">
-            <h2 className="wrap-break-word font-utility text-comfortable font-semibold text-content-primary">
-              {host.device_name}
-            </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={statusBadgeTone} indicator>
-                {hostStatusLabel(host)}
-              </Badge>
-              <Tip content={`Host ID: ${host.host_id}`}>
-                <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
-                  <span>{copiedKey === "host" ? "Copied Host" : `Host ${host.host_id.slice(0, 8)}`}</span>
-                  <ActionButton
-                    action="copy"
-                    context="resourceCard"
-                    controlSize="compact"
-                    accessibleLabel="Copy Host ID"
-                    onClick={() => copyValue("host", "Host ID", host.host_id)}
-                  />
-                </span>
-              </Tip>
-              <Tip content={`Bot ID: ${host.bot_id}`}>
-                <span className="inline-flex items-center gap-1 font-code text-compact text-content-muted">
-                  <span>{copiedKey === "bot" ? "Copied Bot" : `Bot ${host.bot_id.slice(0, 8)}`}</span>
-                  <ActionButton
-                    action="copy"
-                    context="resourceCard"
-                    controlSize="compact"
-                    accessibleLabel="Copy Bot ID"
-                    onClick={() => copyValue("bot", "Bot ID", host.bot_id)}
-                  />
-                </span>
-              </Tip>
-            </div>
-          </div>
-          {!error && (
-            <div className="shrink-0">
-              <HostActions item={host} presentation="primary" onChanged={refresh} />
-            </div>
-          )}
-        </div>
-
         {error && <Banner severity="error">{error}</Banner>}
 
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <MetricCard
-            label="Agent sign-in"
-            value={mcpStateLabel(host.mcp_connection_state)}
-            tone={mcpBadgeTone === "warning" ? "warning" : mcpBadgeTone === "success" ? "success" : "neutral"}
-          />
-          <MetricCard
-            label={`Connector · ${agentLabel}`}
-            value={host.connector_version ? `v${host.connector_version}` : "Unknown"}
-          />
-          <MetricCard
-            label="Token refresh"
-            value={tokenRefreshSummary}
-            tone={tokenRefreshTone}
-          />
-        </div>
+        {view === "agent" && <div className="space-y-3">
+          <MetaRow label="Agent type">{agentLabel}</MetaRow>
+          {details?.agent_profile?.verified_version_range && <MetaRow label="Verified versions">{details.agent_profile.verified_version_range}</MetaRow>}
+          {onOpenBotSettings && <ItemList presentationLevel="medium" controlSize="regular">
+            <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
+              trailing={<ChevronRight className="size-4 text-content-muted" aria-hidden="true" />}
+              onClick={onOpenBotSettings} />
+          </ItemList>}
+        </div>}
 
-        <SettingsCardSection title="Device & credentials" className="border-t-0 pt-1">
-          <ItemList presentationLevel="medium" controlSize="regular">
-            {item.bot_name && <OperationsItem title="Bot" status={item.bot_name} />}
-            <OperationsItem
-              title="Key prefix"
-              status={<span className="font-code">{host.credential_prefix}</span>}
-            />
-            <OperationsItem title="Registered" status={dateLabel(host.created_at)} />
-            {details?.credential_rotated_at && (
-              <OperationsItem
-                title="Key rotated"
-                status={dateLabel(details.credential_rotated_at)}
-              />
+        {view === "connection" && !pending && <div className="space-y-3">
+          <MetaRow label="Agent sign-in"><Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge></MetaRow>
+          {tokenRefreshStatus != null && <MetaRow label="Token refresh"><Badge
+            tone={tokenRefreshStatus ? "success" : "warning"}
+            icon={tokenRefreshStatus ? Check : AlertTriangle}>
+            {tokenRefreshStatus ? "Healthy" : "Keeps old tokens"}
+          </Badge></MetaRow>}
+          {details?.mcp_delivery && <MetaRow label="MCP delivery"><Tip content={mcpDeliveryLabel(details.mcp_delivery)}><Badge tone="info">
+            {details.mcp_delivery.mode === "acp" ? "Via ACP" : details.mcp_delivery.mode === "gateway" ? "Gateway" : "Direct"}
+          </Badge></Tip></MetaRow>}
+        </div>}
+        {view === "connection" && pending && <Banner severity="info">Pair this device to see sign-in and connection details.</Banner>}
+
+        {view === "connection" && <SettingsCardSection title="Device & credentials">
+          <div className="space-y-3">
+            {item.bot_name && <MetaRow label="Bot">{item.bot_name}</MetaRow>}
+            {host.credential_prefix && <MetaRow label="Key prefix"><span className="font-code">{host.credential_prefix}</span></MetaRow>}
+            <MetaRow label="Registered">{dateLabel(host.created_at)}</MetaRow>
+            {host.credential_prefix && details?.credential_rotated_at && (
+              <MetaRow label="Credential updated">{dateLabel(details.credential_rotated_at)}</MetaRow>
             )}
             {host.revoked_at && (
-              <OperationsItem title="Revoked" status={dateLabel(host.revoked_at)} />
+              <MetaRow label="Revoked">{dateLabel(host.revoked_at)}</MetaRow>
             )}
-          </ItemList>
-        </SettingsCardSection>
+            {(["host", "bot"] as const).map((key) => {
+              const value = key === "host" ? host.host_id : host.bot_id;
+              const label = key === "host" ? "Host ID" : "Bot ID";
+              return <MetaRow key={key} label={label}>
+                <Tip content={value}><span className="font-code">{value.slice(0, 8)}</span></Tip>
+                <ActionButton action="copy" context="resourceCard" controlSize="compact"
+                  accessibleLabel={copiedKey === key ? `${label} copied` : `Copy ${label}`}
+                  onClick={() => copyValue(key, label, value)} />
+              </MetaRow>;
+            })}
+          </div>
+        </SettingsCardSection>}
 
-        <SettingsCardSection
+        {view === "connection" && !pending && <SettingsCardSection
           title="Connection"
           actions={
             <ActionButton
@@ -338,47 +291,12 @@ export function HostDetailDialog({
             />
           }
         >
-          <ItemList presentationLevel="medium" controlSize="regular">
-            <OperationsItem title="Last seen" status={dateLabel(host.last_seen_at)} />
-            {details && (
-              <OperationsItem
-                title="MCP delivery"
-                subtitle={details.mcp_delivery?.reason}
-                status={
-                  <Badge tone={details.mcp_delivery ? "accent" : "neutral"}>
-                    {mcpDeliveryLabel(details.mcp_delivery)}
-                  </Badge>
-                }
-              />
-            )}
-            {details?.agent_profile?.verified_version_range && (
-              <OperationsItem
-                title="Verified versions"
-                status={details.agent_profile.verified_version_range}
-              />
-            )}
-          </ItemList>
-          <div className="mt-3">
-            <Disclosure label="Connection timestamps" controlSize="compact">
-              <ItemList presentationLevel="medium" controlSize="compact">
-                <OperationsItem
-                  title="Last connected"
-                  status={dateLabel(host.connected_at)}
-                />
-                <OperationsItem
-                  title="Sign-in updated"
-                  status={dateLabel(host.mcp_state_updated_at)}
-                />
-                <OperationsItem
-                  title="Last sign-in"
-                  status={dateLabel(host.mcp_connected_at)}
-                />
-                <OperationsItem
-                  title="Last request"
-                  status={dateLabel(host.mcp_last_seen_at)}
-                />
-              </ItemList>
-            </Disclosure>
+          <div className="space-y-3">
+            <MetaRow label="Last seen">{dateLabel(host.last_seen_at)}</MetaRow>
+            {host.connected_at && <MetaRow label="Last connected">{dateLabel(host.connected_at)}</MetaRow>}
+            {host.mcp_state_updated_at && <MetaRow label="Sign-in updated">{dateLabel(host.mcp_state_updated_at)}</MetaRow>}
+            {host.mcp_connected_at && <MetaRow label="Last sign-in">{dateLabel(host.mcp_connected_at)}</MetaRow>}
+            {host.mcp_last_seen_at && <MetaRow label="Last request">{dateLabel(host.mcp_last_seen_at)}</MetaRow>}
           </div>
           {!host.revoked_at &&
             host.mcp_connection_state !== "connected" &&
@@ -389,19 +307,17 @@ export function HostDetailDialog({
                 </span>
               </Banner>
             )}
-        </SettingsCardSection>
+        </SettingsCardSection>}
 
-        {!host.revoked_at && (
-          <SettingsCardSection title="MCP check">
+        {view === "connection" && !pending && !host.revoked_at && (
             <McpCheckSection
               botId={host.bot_id}
               hostId={host.host_id}
-              deviceName={host.device_name}
+              deviceName={deviceName}
             />
-          </SettingsCardSection>
         )}
       </div>
-    </FloatPage>
+    </SettingsCard>
   );
 }
 
@@ -430,12 +346,12 @@ export function headerRefreshLabel(
   return [
     verdict,
     host.mcp_header_refresh_agent,
-    host.mcp_header_refresh_at && dateLabel(host.mcp_header_refresh_at),
+    host.mcp_header_refresh_at && formatDateTime(host.mcp_header_refresh_at),
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
 function dateLabel(value?: string | null) {
-  return value ? new Date(value).toLocaleString() : "Never";
+  return value ? <DateTimeText value={value} /> : "Not recorded";
 }

@@ -17,10 +17,12 @@ import {
   setSessionMode,
   setSessionConfigOption,
   setSessionAdditionalDirs,
+  attachSessionReference,
   type SessionControls,
 } from "@/api/sessionControl";
-import { listChannelMembers } from "@/api/channels";
+import { addChannelMember, listChannelMembers } from "@/api/channels";
 import { NewSessionDialog } from "@/features/chat/NewSessionDialog";
+import { HostSessionPicker, type PickedHostSession } from "@/features/chat/HostSessionPicker";
 import { bustBotControls } from "@/features/chat/sessionControlsCache";
 import { notify, messageOf } from "@/lib/notify";
 import { registerDataPanel } from "@/features/chat/panels/definePanel";
@@ -388,6 +390,7 @@ function SessionsBody({
   const [memberBots, setMemberBots] = useState<{ id: string; label: string; avatarUrl: string | null }[]>([]);
   const [controls, setControls] = useState<Record<string, SessionControls>>({});
   const [dialogBotId, setDialogBotId] = useState<string | null>(null);
+  const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const [dialogCwd, setDialogCwd] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -481,6 +484,12 @@ function SessionsBody({
 
   return (
     <div className="p-3 space-y-4">
+      <div className="flex justify-end">
+        <UiButton action="attach" content="iconText" variant="secondary" controlSize="regular"
+          label="Import" aria-label="Attach session from host" onClick={() => setHostPickerOpen(true)}>
+          <Plus aria-hidden="true" />
+        </UiButton>
+      </div>
       {sessions.length === 0 ? (
         <EmptyState
           icon={Layers}
@@ -574,6 +583,18 @@ function SessionsBody({
           onCreated={refetch}
         />
       )}
+      {hostPickerOpen && <HostSessionPicker mode="attach" onClose={() => setHostPickerOpen(false)}
+        onSelect={async (selected: PickedHostSession) => {
+          const members = await listChannelMembers(ctx.channelId);
+          if (!members.some((member) => member.member_type === "bot" && member.member_id === selected.botId)) {
+            const added = await addChannelMember(ctx.channelId, { member_type: "bot", member_id: selected.botId });
+            if (added.status !== "active") throw new Error("Bot invitation is pending; attach after it joins the channel");
+          }
+          await attachSessionReference(ctx.channelId, selected.botId, selected.session.session_id);
+          bustBotControls(ctx.channelId, selected.botId);
+          refetch();
+          toast.success("Session attached. Importing history…");
+        }} />}
     </div>
   );
 }

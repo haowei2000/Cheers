@@ -51,6 +51,21 @@ describe("MessageItem forwards", () => {
   });
 });
 
+describe("MessageItem imported history", () => {
+  it("labels external user text without attributing it to the current user or exposing reply actions", () => {
+    const markup = renderToStaticMarkup(
+      <MessageItem message={{ ...source, sender_id: "bot-1", sender_type: "external",
+        msg_type: "imported", content_data: { imported_session: { role: "user" } } }}
+        currentUserId="user-1"
+        actions={{ onReply: () => {}, onForward: () => {}, onToggleSelect: () => {} }} />,
+    );
+    expect(markup).toContain("Original user");
+    expect(markup).toContain("Imported session");
+    expect(markup).toContain("Please prepare the document");
+    expect(markup).not.toContain("Reply");
+  });
+});
+
 describe("MessageItem reply preview", () => {
   it("keeps the replied-to identity and excerpt visible instead of an Open label", () => {
     const markup = renderToStaticMarkup(

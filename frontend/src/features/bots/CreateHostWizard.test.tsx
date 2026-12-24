@@ -63,15 +63,17 @@ describe("CreateHostWizard", () => {
     expect(renderConnection({}, true)).toContain("Retrying automatically");
   });
 
-  it("offers agent instructions first and keeps terminal setup available", () => {
+  it("shows one connection method at a time with the prompt separated from its instructions", () => {
     const markup = renderConnection();
+    expect(markup).toContain("Manual setup");
     expect(markup).toContain("Run in terminal");
     expect(markup).toContain("Ask your agent");
-    expect(markup).toContain("Recommended");
-    expect(markup.indexOf("Copy prompt")).toBeLessThan(markup.indexOf("Run in terminal"));
+    expect(markup).toContain('aria-label="Connection method"');
+    expect(markup).toContain('<pre class="rounded-sm bg-control');
+    expect(markup.indexOf("Pair cp_live_48392019</pre>")).toBeLessThan(markup.indexOf("On the other computer, paste this prompt"));
+    expect(markup).not.toContain("CHEERS_PAIRING_CODE");
     expect(markup).toMatch(/<button[^>]*bg-control [^>]*aria-label="Replace pairing code"/);
     expect(markup).toMatch(/<button[^>]*bg-content-strong [^>]*title="Copy prompt"/);
-    expect(markup).toContain('title="Copy command"');
     expect(markup).toContain('title="Copy prompt"');
     expect(markup).toContain("cp_live_48392019");
   });

@@ -206,6 +206,7 @@ async fn attach_sends_the_replayed_conversation_after_the_load_fence() {
         provider_session_id,
         filename,
         markdown,
+        entries,
         ..
     } = taps.priority.try_recv().unwrap()
     else {
@@ -224,6 +225,10 @@ async fn attach_sends_the_replayed_conversation_after_the_load_fence() {
         "{markdown}"
     );
     assert!(!markdown.contains("private reasoning"));
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].role, "user");
+    assert_eq!(entries[0].content, "Why does login loop?");
+    assert_eq!(entries[1].role, "agent");
 
     // The capture is gone: a second fence sends nothing more.
     runtime

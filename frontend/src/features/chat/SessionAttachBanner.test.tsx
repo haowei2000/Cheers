@@ -45,7 +45,8 @@ describe("SessionAttachBanner", () => {
     );
     expect(markup).toContain("Codex thread found");
     expect(markup).toContain("Fix the login flow");
-    expect(markup).toContain("Codex on MacBook · /Users/me/project");
+    expect(markup).toContain("Codex on MacBook");
+    expect(markup).toContain("/Users/me/project");
     expect(markup).toContain(">Attach<");
     expect(markup).not.toContain("Folder not allowed");
   });

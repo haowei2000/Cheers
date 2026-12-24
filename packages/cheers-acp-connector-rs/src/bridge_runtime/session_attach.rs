@@ -8,14 +8,15 @@
 
 use super::*;
 use cheers_bridge_protocol::session_ref::{AttachMode, SessionRef, SessionSource};
+use cheers_bridge_protocol::SessionHistoryEntry;
 
 /// Transcript size cap. Past it the oldest turns are dropped, keeping the
 /// recent context that matters most when picking a session back up.
 const MAX_HISTORY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_HISTORY_ENTRIES: usize = 2000;
 
 /// Upper bound on `session/list` pages walked per resolve. codex-acp pages ~25
 /// sessions, so this covers ~1250 recent sessions without an unbounded scan.
-const MAX_SESSION_LIST_PAGES: usize = 50;
 
 /// The app whose sessions this Agent can attach, or `None` when the Agent,
 /// its capabilities or local policy rule attaching out. The one gate shared by
@@ -77,29 +78,68 @@ pub(super) struct HistoryCapture {
     provider_session_key: String,
     native_id: String,
     cwd: String,
-    turns: Vec<(Speaker, String)>,
+    turns: Vec<SessionHistoryEntry>,
 }
 
 impl HistoryCapture {
-    fn push(&mut self, speaker: Speaker, text: &str) {
+    fn push(&mut self, speaker: Speaker, message_id: Option<&str>, text: &str) {
+        let role = match speaker {
+            Speaker::User => "user",
+            Speaker::Agent => "agent",
+        };
         match self.turns.last_mut() {
-            // Replay streams each message as chunks; one speaker run is one turn.
-            Some((last, buffer)) if *last == speaker => buffer.push_str(text),
-            _ => self.turns.push((speaker, text.to_string())),
+            // ACP messageId separates consecutive messages by the same speaker.
+            // Older agents omit it, so their adjacent chunks remain one turn.
+            Some(last) if last.role == role && last.message_id.as_deref() == message_id => {
+                last.content.push_str(text)
+            }
+            _ => self.turns.push(SessionHistoryEntry {
+                role: role.into(),
+                content: text.to_string(),
+                message_id: message_id.map(str::to_string),
+            }),
         }
     }
 
-    fn to_markdown(&self) -> Option<String> {
-        let turns: Vec<String> = self
+    fn bounded_entries(&self) -> Vec<SessionHistoryEntry> {
+        let mut entries: Vec<_> = self
             .turns
             .iter()
-            .filter(|(_, text)| !text.trim().is_empty())
-            .map(|(speaker, text)| {
-                let heading = match speaker {
-                    Speaker::User => "User",
-                    Speaker::Agent => "Agent",
-                };
-                format!("## {heading}\n\n{}\n", text.trim())
+            .filter(|turn| !turn.content.trim().is_empty())
+            .cloned()
+            .collect();
+        let mut size = entries
+            .iter()
+            .map(|turn| turn.content.len() + 128)
+            .sum::<usize>();
+        while size > MAX_HISTORY_BYTES && entries.len() > 1 {
+            let removed = entries.remove(0);
+            size -= removed.content.len() + 128;
+        }
+        if entries.len() > MAX_HISTORY_ENTRIES {
+            entries.drain(..entries.len() - MAX_HISTORY_ENTRIES);
+        }
+        if let Some(first) = entries.first_mut() {
+            let max_content =
+                MAX_HISTORY_BYTES.saturating_sub(128 + self.native_id.len() + self.cwd.len());
+            if first.content.len() > max_content {
+                let mut start = first.content.len() - max_content;
+                while !first.content.is_char_boundary(start) {
+                    start += 1;
+                }
+                first.content = first.content[start..].to_string();
+            }
+        }
+        entries
+    }
+
+    fn to_markdown(&self) -> Option<String> {
+        let entries = self.bounded_entries();
+        let turns: Vec<String> = entries
+            .iter()
+            .map(|turn| {
+                let heading = if turn.role == "user" { "User" } else { "Agent" };
+                format!("## {heading}\n\n{}\n", turn.content.trim())
             })
             .collect();
         if turns.is_empty() {
@@ -109,6 +149,12 @@ impl HistoryCapture {
             "# Imported session history\n\nAgent session `{}` · `{}`\n",
             self.native_id, self.cwd
         );
+        let omitted_before_limit = self
+            .turns
+            .iter()
+            .filter(|turn| !turn.content.trim().is_empty())
+            .count()
+            - entries.len();
         let mut start = 0;
         let mut size = header.len() + turns.iter().map(|turn| turn.len() + 1).sum::<usize>();
         while size > MAX_HISTORY_BYTES && start + 1 < turns.len() {
@@ -116,8 +162,11 @@ impl HistoryCapture {
             start += 1;
         }
         let mut markdown = header;
-        if start > 0 {
-            markdown.push_str(&format!("\n_{start} earlier turns omitted._\n"));
+        if omitted_before_limit + start > 0 {
+            markdown.push_str(&format!(
+                "\n_{} earlier turns omitted._\n",
+                omitted_before_limit + start
+            ));
         }
         for turn in &turns[start..] {
             markdown.push('\n');
@@ -128,6 +177,43 @@ impl HistoryCapture {
 }
 
 impl RuntimeContext {
+    /// One ACP page for an owner-facing picker. No transcript content leaves the host.
+    pub(super) async fn list_attachable_sessions(
+        &self,
+        cursor: Option<&str>,
+    ) -> Result<Value, (String, String)> {
+        let source = self.attach_source().await.ok_or_else(|| {
+            (
+                "E_UNSUPPORTED".into(),
+                "this agent cannot list and load sessions".into(),
+            )
+        })?;
+        let page = self
+            .adapter
+            .lock()
+            .await
+            .list_sessions(cursor)
+            .await
+            .map_err(|error| ("E_AGENT".into(), error.to_string()))?;
+        let sessions: Vec<Value> = page
+            .sessions
+            .into_iter()
+            .map(|info| {
+                let cwd = info.get("cwd").and_then(Value::as_str).unwrap_or_default();
+                let cwd_error = self.validate_backend_cwd(cwd).err();
+                json!({
+                    "session_id": info.get("sessionId"),
+                    "title": info.get("title"),
+                    "cwd": cwd,
+                    "updated_at": info.get("updatedAt"),
+                    "cwd_allowed": cwd_error.is_none(),
+                    "cwd_error": cwd_error,
+                })
+            })
+            .collect();
+        Ok(json!({ "source": source, "sessions": sessions, "next_cursor": page.next_cursor }))
+    }
+
     /// Keep a replayed message for an attach in progress. Returns whether
     /// `acp_session_id` is being captured (its update needs no other handling).
     pub(super) async fn capture_history(
@@ -146,7 +232,11 @@ impl RuntimeContext {
             _ => return true,
         };
         if let Some(text) = text_from_content(update.get("content").unwrap_or(&Value::Null)) {
-            capture.push(speaker, &text);
+            capture.push(
+                speaker,
+                update.get("messageId").and_then(Value::as_str),
+                &text,
+            );
         }
         true
     }
@@ -165,6 +255,7 @@ impl RuntimeContext {
         let Some(markdown) = capture.to_markdown() else {
             return Ok(());
         };
+        let entries = capture.bounded_entries();
         let short_id: String = capture.native_id.chars().take(8).collect();
         self.io
             .send_data(DataOutbound::SessionHistory {
@@ -175,6 +266,7 @@ impl RuntimeContext {
                 provider_session_id: capture.native_id,
                 filename: format!("session-history-{short_id}.md"),
                 markdown,
+                entries,
                 acp_capability: None,
             })
             .await
@@ -215,8 +307,8 @@ impl RuntimeContext {
         }
 
         let mut cursor: Option<String> = None;
-        let mut found = None;
-        for _ in 0..MAX_SESSION_LIST_PAGES {
+        let mut visited = std::collections::HashSet::new();
+        let found = loop {
             // Lock per page so a long walk never stalls other sessions' turns.
             let page = self
                 .adapter
@@ -225,19 +317,22 @@ impl RuntimeContext {
                 .list_sessions(cursor.as_deref())
                 .await
                 .map_err(|error| ("E_AGENT".to_string(), error.to_string()))?;
-            found = page.sessions.into_iter().find(|info| {
+            let found = page.sessions.into_iter().find(|info| {
                 info.get("sessionId")
                     .and_then(Value::as_str)
                     .is_some_and(|id| id.eq_ignore_ascii_case(&reference.native_id))
             });
             if found.is_some() {
-                break;
+                break found;
             }
             match page.next_cursor {
-                Some(next) => cursor = Some(next),
-                None => break,
+                Some(next) if visited.insert(next.clone()) => cursor = Some(next),
+                Some(_) => {
+                    return fail("E_AGENT", "agent returned a repeated session cursor".into())
+                }
+                None => break None,
             }
-        }
+        };
         let Some(info) = found else {
             return fail(
                 "E_NOT_FOUND",
@@ -368,21 +463,48 @@ mod tests {
     #[test]
     fn empty_replay_has_no_transcript() {
         let mut history = capture();
-        history.push(Speaker::Agent, "   ");
+        history.push(Speaker::Agent, None, "   ");
         assert!(history.to_markdown().is_none());
+    }
+
+    #[test]
+    fn replay_keeps_distinct_messages_from_the_same_speaker() {
+        let mut history = capture();
+        history.push(Speaker::User, Some("first"), "first ");
+        history.push(Speaker::User, Some("first"), "question");
+        history.push(Speaker::User, Some("second"), "follow-up");
+        history.push(Speaker::Agent, None, "answer ");
+        history.push(Speaker::Agent, None, "continued");
+        let entries = history.bounded_entries();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].content, "first question");
+        assert_eq!(entries[1].content, "follow-up");
+        assert_eq!(entries[2].content, "answer continued");
     }
 
     #[test]
     fn oversized_history_keeps_the_most_recent_turns() {
         let mut history = capture();
         let big = "x".repeat(MAX_HISTORY_BYTES / 2);
-        history.push(Speaker::User, &format!("first {big}"));
-        history.push(Speaker::Agent, &format!("second {big}"));
-        history.push(Speaker::User, "latest question");
+        history.push(Speaker::User, None, &format!("first {big}"));
+        history.push(Speaker::Agent, None, &format!("second {big}"));
+        history.push(Speaker::User, None, "latest question");
         let markdown = history.to_markdown().unwrap();
         assert!(markdown.len() <= MAX_HISTORY_BYTES, "{}", markdown.len());
         assert!(markdown.contains("_1 earlier turns omitted._"));
         assert!(!markdown.contains("first x"));
         assert!(markdown.contains("latest question"));
+    }
+
+    #[test]
+    fn one_oversized_turn_still_fits_the_history_file() {
+        let mut history = capture();
+        history.push(
+            Speaker::Agent,
+            Some("large"),
+            &"x".repeat(MAX_HISTORY_BYTES + 100),
+        );
+        assert!(history.to_markdown().unwrap().len() <= MAX_HISTORY_BYTES);
+        assert!(history.bounded_entries()[0].content.len() < MAX_HISTORY_BYTES);
     }
 }

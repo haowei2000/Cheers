@@ -417,6 +417,19 @@ export const MessageItem = memo(function MessageItem(props: Props) {
     );
   }
 
+  if (message.msg_type === "imported") {
+    const source = (message.content_data as { imported_session?: { role?: string } } | null)?.imported_session;
+    const name = source?.role === "user" ? "Original user" : "Agent";
+    return (
+      <div data-item-kind="conversation" data-presentation-level={presentationLevel} className="px-4 py-2">
+        <div className="min-w-0 border-l-2 border-control pl-3">
+          <div className="font-utility text-compact text-content-secondary">{name} · Imported session</div>
+          <MarkdownRenderer content={message.content} className="font-reading text-regular" />
+        </div>
+      </div>
+    );
+  }
+
   if (message.msg_type && SYSTEM_TYPES.has(message.msg_type)) {
     return <SystemMessage message={message} />;
   }

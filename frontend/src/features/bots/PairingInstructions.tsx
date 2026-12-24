@@ -5,9 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { serverOrigin } from "@/lib/serverConfig";
 import { getPairingGuidance, type HostPairing } from "@/api/bots";
-import { Terminal, Sparkles, Copy, Check, Clock, AlertTriangle } from "@/components/icons/actions/action-icons";
+import { Copy, Check, Clock, AlertTriangle } from "@/components/icons/actions/action-icons";
 import { Button } from "@/components/ui/button";
-import { Disclosure } from "@/components/ui/disclosure";
+import { PageSubTabs } from "@/components/ui/page-layout";
 
 function CopyBtn({
   value,
@@ -90,11 +90,32 @@ function ReachabilityNote({ reachability }: { reachability: { configured: boolea
   );
 }
 
+type PairingMethod = "manual" | "terminal" | "agent";
+
+function manualSetupCommand(code: string, base: string, hostId: string): string {
+  const name = `host-${hostId.slice(0, 8)}`;
+  return [
+    "set -e",
+    "umask 077",
+    'HOST_NAME=$(hostname 2>/dev/null || true)',
+    `REDEEMED=$(curl -fsS -X POST '${base}/api/v1/hosts/redeem' -H 'Content-Type: application/json' -d "$(jq -nc --arg code '${code}' --arg device "$HOST_NAME" '{pairing_code:$code,device_name:$device}')")`,
+    'CONFIG_DIR="$HOME/.cheers"',
+    'TOKEN_FILE=$(printf \'%s\' "$REDEEMED" | jq -r .credential_file)',
+    'mkdir -p "$CONFIG_DIR/$(dirname "$TOKEN_FILE")"',
+    'printf \'%s\' "$REDEEMED" | jq -r .credential > "$CONFIG_DIR/$TOKEN_FILE"',
+    'chmod 600 "$CONFIG_DIR/$TOKEN_FILE"',
+    `printf '%s' "$REDEEMED" | jq -r .config_toml > "$CONFIG_DIR/${name}.toml"`,
+    `cce-acp-connector start --config "$CONFIG_DIR/${name}.toml" --name ${name}`,
+  ].join("\n");
+}
+
 export function PairingInstructions({ pairing, agent, secondsLeft }: {
   pairing: HostPairing;
   agent: string;
   secondsLeft: number;
 }) {
+  const [method, setMethod] = useState<PairingMethod>("agent");
+  const [terminalPlatform, setTerminalPlatform] = useState<"unix" | "windows">("unix");
   const catalog = useAgentCatalog();
   const apiKeyVar = catalog.data?.find(item => item.id === agent)?.api_key_env;
   const guidance = useQuery({
@@ -102,57 +123,49 @@ export function PairingInstructions({ pairing, agent, secondsLeft }: {
     queryFn: getPairingGuidance,
     gcTime: 0,
   }, queryClient);
+  const base = pairing.reachability.configured ? pairing.reachability.public_base : serverOrigin();
   const agentPrompt = guidance.data?.prompt_template.replace(guidance.data.pairing_code_placeholder, pairing.pairing_code);
-  return (
-    <>
-      <ReachabilityNote reachability={pairing.reachability} />
-      <p className="text-compact text-content-secondary">
-        On the other computer, choose one method. Pairing moves this bot’s current device to standby.
-      </p>
-      <div className="flex flex-wrap gap-2 items-center text-compact">
-        <Clock className="w-4 h-4" />
-        <span>Single-use code expires in {formatCountdown(secondsLeft)}</span>
-        <code className="font-code select-all break-all">{pairing.pairing_code}</code>
-        <CopyBtn value={pairing.pairing_code} title="Copy pairing code" />
+  const installCommand = "CHEERS_PAIRING_CODE='" + pairing.pairing_code + "' bash <(curl -fsSL " + base + "/api/v1/install.sh)";
+  const windowsCommand = "$env:CHEERS_PAIRING_CODE = '" + pairing.pairing_code
+    + "'; Invoke-RestMethod -Uri '" + base + "/api/v1/install.ps1' | Invoke-Expression";
+  const content = method === "manual" ? manualSetupCommand(pairing.pairing_code, base, pairing.host_id)
+    : method === "terminal" ? terminalPlatform === "windows" ? windowsCommand : installCommand : agentPrompt;
+
+  return <div className="space-y-4">
+    <ReachabilityNote reachability={pairing.reachability} />
+    <div className="flex items-center gap-2 text-compact text-content-secondary">
+      <Clock className="w-4 h-4 shrink-0" />
+      <span>Single-use code expires in {formatCountdown(secondsLeft)}</span>
+    </div>
+    <PageSubTabs ariaLabel="Connection method" selected={method} onSelect={setMethod}
+      items={[
+        { id: "manual", label: "Manual setup" },
+        { id: "terminal", label: "Run in terminal" },
+        { id: "agent", label: "Ask your agent" },
+      ]} />
+    {method === "terminal" && <PageSubTabs ariaLabel="Host operating system" selected={terminalPlatform} onSelect={setTerminalPlatform}
+      items={[{ id: "unix", label: "macOS / Linux" }, { id: "windows", label: "Windows" }]} />}
+    {content ? <div className="space-y-2">
+      <div className="flex justify-end">
+        <CopyBtn primary value={content} title={method === "agent" ? "Copy prompt" : "Copy command"} />
       </div>
-      <div className="space-y-2">
-        <div className="flex items-center gap-2 text-compact">
-          <Sparkles className="w-4 h-4 text-accent-300" />
-          <span className="font-semibold">Ask your agent</span>
-          <span className="text-content-secondary">Recommended</span>
-        </div>
-        {agentPrompt ? <>
-          <p className="text-compact text-content-secondary">Paste these instructions into your own agent on the other computer.</p>
-          <CopyBtn primary value={agentPrompt} title="Copy prompt" />
-          <Disclosure label="Review instructions"><Command value={agentPrompt} /></Disclosure>
-        </> : <p role="status">{guidance.error ? "Couldn’t load the prompt. Use the terminal command below." : "Loading prompt…"}</p>}
-      </div>
-      <TerminalSetup code={pairing.pairing_code} apiKeyVar={apiKeyVar} />
-    </>
-  );
+      <Command value={content} />
+    </div> : <p role="status" className="text-compact text-content-secondary">
+      {guidance.error ? "Couldn’t load the agent prompt. Choose another method." : "Loading agent prompt…"}
+    </p>}
+    <p className="text-compact text-content-secondary">
+      {method === "manual"
+        ? "On the other computer, install cce-acp-connector and jq, then run this script. It writes the generated config and credential and starts the connector."
+        : method === "terminal"
+          ? "On the host computer, run this command in " + (terminalPlatform === "windows" ? "PowerShell" : "Bash")
+            + ". It installs the connector in the background." + (apiKeyVar ? " Set " + apiKeyVar + " there first if the agent needs an API key." : "")
+          : "On the other computer, paste this prompt into your own agent. Pairing moves this bot’s current device to standby."}
+    </p>
+  </div>;
 }
 
 function Command({ value }: { value: string }) {
-  return <pre className="rounded-sm bg-panel p-3 max-h-36 overflow-y-auto text-compact leading-reading text-content-secondary whitespace-pre-wrap break-all font-code select-all">
+  return <pre className="rounded-sm bg-control p-3 max-h-64 overflow-auto text-compact leading-reading text-content-secondary whitespace-pre-wrap break-all font-code select-all">
     {value}
   </pre>;
-}
-
-function TerminalSetup({ code, apiKeyVar }: { code: string; apiKeyVar?: string | null }) {
-  const command = `CHEERS_PAIRING_CODE='${code}' bash <(curl -fsSL ${serverOrigin()}/api/v1/install.sh)`;
-  const withKey = `${apiKeyVar}='…' ${command}`;
-  return <div className="space-y-2">
-    <div className="flex items-center gap-2">
-      <Terminal className="w-4 h-4 text-accent-300" />
-      <span className="text-compact font-semibold">Run in terminal</span>
-      <CopyBtn value={command} title="Copy command" />
-    </div>
-    <p className="text-compact text-content-secondary">Installs the connector as a background service that restarts on reboot.</p>
-    <Command value={command} />
-    {apiKeyVar && <Disclosure label="Headless API-key setup">
-      <p className="text-compact">Replace the ellipsis with your key on the target computer. Keep this command out of shell history.</p>
-      <Command value={withKey} />
-      <CopyBtn value={withKey} title="Copy with API key" />
-    </Disclosure>}
-  </div>;
 }

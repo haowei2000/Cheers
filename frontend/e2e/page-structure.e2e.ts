@@ -116,18 +116,18 @@ test("destructive actions wait for an explicit, readable confirmation on phones"
 test("bot auto-save preserves draft on failure and saves on retry", async ({ page }) => {
   const state = await installFixture(page);
   await page.goto(fixture("/fleet/bots/bot-1/overview"));
-  const dialog = page.getByRole("dialog", { name: "Ada — Bot details" });
-  const description = dialog.getByLabel("Bot description", { exact: true });
+  const detail = page.getByRole("main");
+  const description = detail.getByLabel("Bot description", { exact: true });
   await expect(description).toHaveValue("Saved description");
   state.failures.add("/bots/bot-1/profile");
   await description.fill("New description");
   await description.blur();
-  await expect(dialog.getByRole("alert")).toContainText("Temporarily unavailable");
+  await expect(detail.getByRole("alert")).toContainText("Temporarily unavailable");
   await expect(description).toHaveValue("New description");
   state.failures.clear();
   await description.focus();
   await description.blur();
-  await expect(dialog.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Saved", { exact: true })).toBeVisible();
   expect(state.writes).toContain("PATCH /bots/bot-1/profile");
   expect(state.errors).toEqual([]);
 });
@@ -222,8 +222,8 @@ test("scheduled deletion rejects repeated submission and keeps a failed confirma
 test("provider fields expose their visible labels through nested shared controls", async ({ page }) => {
   const state = await installFixture(page);
   await page.goto(fixture("/fleet/bots/bot-1/overview"));
-  const dialog = page.getByRole("dialog", { name: "Ada — Bot details" });
-  await dialog.getByRole("switch", { name: /^Sends channel data to an external AI provider/ }).focus();
+  const detail = page.getByRole("main");
+  await detail.getByRole("switch", { name: /^Sends channel data to an external AI provider/ }).focus();
   await page.keyboard.press("Space");
   const disclosure = page.getByRole("dialog", { name: "External AI disclosure" });
   await disclosure.getByLabel("Provider name", { exact: true }).fill("Example AI");
@@ -262,13 +262,13 @@ test("device pairing waits for the selected host, recovers and opens chat only w
   const dialog = page.getByRole("dialog", { name: "Connect a device" });
   await dialog.getByRole("button", { name: "Continue" }).click();
   const chat = dialog.getByRole("button", { name: "Open chat with this bot" });
-  await expect(dialog.getByText("fixture-code", { exact: true })).toBeVisible();
+  await expect(dialog.locator("pre")).toContainText("Pair fixture-code");
   await expect(chat).toHaveCount(0);
   phase = "failed";
   await expect(dialog.getByText(/Retrying automatically/)).toBeVisible();
   phase = "connecting";
   await expect(dialog.getByText(/Waiting for the connector/)).toBeVisible();
-  await expect(dialog.getByText("fixture-code", { exact: true })).toHaveCount(0);
+  await expect(dialog.locator("pre")).toHaveCount(0);
   await expect(chat).toHaveCount(0);
   phase = "online";
   await expect(chat).toBeVisible();
@@ -318,12 +318,12 @@ test("switching from this Mac keeps the chosen bot and agent, and Back cancels o
   const create = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/bots/bot-2/hosts"));
   await remote.getByRole("button", { name: "Continue" }).click();
   expect((await create).postDataJSON()).toEqual({ agent_type: "claude" });
-  await expect(remote.getByText("second-device", { exact: true })).toBeVisible();
+  await expect(remote.locator("pre")).toContainText("Pair second-device");
   const cancel = page.waitForRequest(req => req.method() === "DELETE");
   await remote.getByRole("button", { name: "Back" }).click();
   expect((await cancel).url()).toMatch(/\/bots\/bot-2\/hosts\/B\/pairing$/);
   await expect(remote.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await expect(remote.getByText("second-device", { exact: true })).toHaveCount(0);
+  await expect(remote.locator("pre")).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
 

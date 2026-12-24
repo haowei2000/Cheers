@@ -1031,7 +1031,14 @@ fn materialize_env_policy(policy: &EnvPolicy) -> anyhow::Result<BTreeMap<String,
         if !valid_env_name(name) {
             return Err(anyhow!("policy.env.allow contains invalid env name {name}"));
         }
-        if let Ok(value) = env::var(name) {
+        let value = env::var(name).or_else(|error| {
+            #[cfg(windows)]
+            if name == "HOME" {
+                return env::var("USERPROFILE");
+            }
+            Err(error)
+        });
+        if let Ok(value) = value {
             out.insert(name.clone(), value);
         }
     }
@@ -1060,7 +1067,10 @@ fn normalize_command_for_env_policy(command: &str, inherit_env: bool) -> anyhow:
     if command.is_empty() {
         return Err(anyhow!("adapter.command must not be empty"));
     }
-    if command.contains(std::path::MAIN_SEPARATOR) {
+    if Path::new(command).is_absolute()
+        || command.contains(std::path::MAIN_SEPARATOR)
+        || command.contains('/')
+    {
         return Ok(command.to_string());
     }
     if let Some(path) = find_command_in_path(command) {
@@ -1090,6 +1100,17 @@ fn normalize_adapter_launcher(
 ) -> anyhow::Result<(String, Vec<String>)> {
     let command = normalize_command_for_env_policy(command, inherit_env)?;
     let path = Path::new(&command);
+    #[cfg(windows)]
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"))
+    {
+        let script = npm_shim_entry(path)?;
+        let node = find_command_in_path("node")
+            .ok_or_else(|| anyhow!("Node.js is required to run the npm ACP adapter {command}"))?;
+        args.insert(0, script.display().to_string());
+        return Ok((node.display().to_string(), args));
+    }
     let is_node_shim = path.is_file()
         && std::fs::read_to_string(path)
             .ok()
@@ -1119,8 +1140,78 @@ fn find_command_in_path(command: &str) -> Option<PathBuf> {
         if candidate.is_file() {
             return Some(candidate);
         }
+        #[cfg(windows)]
+        for extension in ["exe", "cmd"] {
+            let candidate = dir.join(format!("{command}.{extension}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
     }
     None
+}
+
+#[cfg(windows)]
+fn npm_shim_entry(shim: &Path) -> anyhow::Result<PathBuf> {
+    let name = shim
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| anyhow!("invalid npm adapter shim name"))?;
+    let root = shim
+        .parent()
+        .ok_or_else(|| anyhow!("npm adapter has no parent directory"))?
+        .join("node_modules");
+    let packages = std::fs::read_dir(&root)
+        .with_context(|| format!("cannot inspect npm packages in {}", root.display()))?;
+    for package in packages.flatten() {
+        let paths = if package.file_name().to_string_lossy().starts_with('@') {
+            std::fs::read_dir(package.path())
+                .map(|entries| {
+                    entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        } else {
+            vec![package.path()]
+        };
+        for package_path in paths {
+            let Ok(raw) = std::fs::read_to_string(package_path.join("package.json")) else {
+                continue;
+            };
+            let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            let bin = match manifest.get("bin") {
+                Some(serde_json::Value::Object(entries)) => entries
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .and_then(|(_, value)| value.as_str()),
+                Some(serde_json::Value::String(value))
+                    if manifest
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(|value| value.rsplit('/').next())
+                        .is_some_and(|value| value.eq_ignore_ascii_case(name)) =>
+                {
+                    Some(value.as_str())
+                }
+                _ => None,
+            };
+            let Some(bin) = bin else { continue };
+            let package_root = package_path.canonicalize()?;
+            let script = package_path.join(bin).canonicalize()?;
+            if !script.starts_with(&package_root) || !script.is_file() {
+                return Err(anyhow!(
+                    "npm adapter entry is outside its package: {}",
+                    script.display()
+                ));
+            }
+            return Ok(script);
+        }
+    }
+    Err(anyhow!("could not resolve npm adapter {name}; install its package globally or configure an absolute Node.js script"))
 }
 
 fn client_capabilities() -> Value {
@@ -1216,7 +1307,10 @@ fn lookup_env(name: &str, strict: bool) -> anyhow::Result<String> {
 }
 
 fn home_dir() -> anyhow::Result<String> {
-    env::var("HOME").map_err(|_| anyhow!("HOME is not set"))
+    #[cfg(windows)]
+    return env::var("USERPROFILE").map_err(|_| anyhow!("USERPROFILE is not set"));
+    #[cfg(not(windows))]
+    return env::var("HOME").map_err(|_| anyhow!("HOME is not set"));
 }
 
 fn default_true() -> bool {
