@@ -101,7 +101,7 @@ async function ensureAdapterReady(agentType: AgentType): Promise<boolean> {
     if (a.installed) return true;
     if (!a.installable) {
       toast.error(
-        `${a.label} isn't installed on this Mac and can't be auto-installed — install it manually, then try again`
+        `${a.label} isn't installed on this computer and can't be auto-installed — install it manually, then try again`
       );
       return false;
     }
@@ -302,7 +302,7 @@ export function ConnectorManager() {
   }, []);
 
   // The user's manageable bots, for the "existing bot" onboarding option. Also
-  // honors a hand-off from the "new bot → Set up on this Mac" flow: open the
+  // honors a hand-off from the "new bot → Set up on this computer" flow: open the
   // New-connector modal immediately (don't wait on the bots fetch) with that
   // bot preselected.
   useEffect(() => {
@@ -357,7 +357,7 @@ export function ConnectorManager() {
   }
 
   // ── redeem a pairing code created elsewhere ───────────────────────────────
-  // The bot already exists and someone else picked its agent; this Mac only
+  // The bot already exists and someone else picked its agent; this computer only
   // supplies the host. The adapter pre-flight therefore reads the agent type
   // out of the redeemed config rather than from this component's picker.
   async function redeemCode() {
@@ -681,7 +681,7 @@ export function ConnectorManager() {
           <div className="space-y-3">
             <p className="text-compact text-content-muted">
               Paste the one-time code from wherever the bot was created — the
-              Cheers app on your phone, the web UI, or a teammate. This Mac
+              Cheers app on your phone, the web UI, or a teammate. This computer
               becomes the machine that runs it.
             </p>
             <UiInput
@@ -711,7 +711,7 @@ export function ConnectorManager() {
       )}
 
       {modal?.kind === "onboard" && (
-        <Dialog title="Add an installation on this Mac" onClose={() => setModal(null)} maxWidth="max-w-lg">
+        <Dialog title="Add an installation on this computer" onClose={() => setModal(null)} maxWidth="max-w-lg">
           <OnboardForm
             bots={bots}
             existingBotId={existingBotId}
@@ -1020,7 +1020,7 @@ function OnboardForm(props: {
   return (
     <div className="grid gap-3">
       <div className="rounded-sm bg-indigo-950/35 p-3 text-compact text-accent-100">
-        <p className="font-medium">Four steps, all on this Mac</p>
+        <p className="font-medium">Four steps, all on this computer</p>
         <p className="mt-1 text-accent-200/75">
           Choose a bot → check its agent → save its secure installation → start and verify it.
           If startup fails, the installation remains below with recovery and diagnostics.

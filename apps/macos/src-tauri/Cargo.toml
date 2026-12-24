@@ -2,7 +2,7 @@
 name = "cheers-desktop"
 version = "0.1.11"
 edition = "2021"
-description = "Cheers desktop shell for macOS: hosts the web frontend and manages local connector daemons."
+description = "Cheers desktop shell (macOS + Windows): hosts the web frontend and manages local connector daemons."
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -20,7 +20,7 @@ serde_json = "1"
 tokio = { version = "1", features = ["time", "macros"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "blocking"] }
 url = "2"
-security-framework = "3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"] }
 # M1 daemon management: read connector daemon.json, validate TOML configs.
 toml = "0.8"
 toml_edit = "0.22"
@@ -29,9 +29,9 @@ base64 = "0.22"
 sha2 = "0.10"
 hex = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
-# Agent-changes watch (A2): FSEvents-backed local workdir watcher.
+# Agent-changes watch (A2): FSEvents / ReadDirectoryChangesW-backed watcher.
 notify = "8"
-# cheers:// deep links + Finder "Open With" (B5/B6).
+# cheers:// deep links + OS "Open With" (B5/B6).
 tauri-plugin-deep-link = "2"
 # In-app updates: signed latest.json feed off the GitHub release (C9).
 tauri-plugin-updater = "2"

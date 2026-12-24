@@ -2,6 +2,14 @@ import { apiJson } from "./client";
 import { getServerBase, isTauri } from "@/lib/serverConfig";
 import { invokeDesktop } from "@/lib/desktop";
 
+/** Native desktop auth client tag — matches server ClientType. */
+function desktopAuthClient(): "macos" | "windows" {
+  return /windows/i.test(navigator.userAgent) ? "windows" : "macos";
+}
+
+function desktopDeviceName(): string {
+  return desktopAuthClient() === "windows" ? "Windows" : "Mac";
+}
 export interface LoginResponse {
   status?: "authenticated" | "factor_required";
   transaction_id?: string;
@@ -22,7 +30,7 @@ export interface LoginResponse {
 export async function login(credentials: {
   login: string;
   password: string;
-  client?: "web" | "ios" | "macos";
+  client?: "web" | "ios" | "macos" | "windows";
   device_name?: string;
 }): Promise<LoginResponse> {
   if (isTauri()) {
@@ -76,7 +84,7 @@ export async function sendTwoFactorEmail(transactionId: string): Promise<{
 }
 
 export interface AuthCapabilities {
-  client: "web" | "ios" | "macos";
+  client: "web" | "ios" | "macos" | "windows";
   providers: { password: boolean; apple: boolean; google: boolean };
   self_service_registration: boolean;
   passkey?: boolean;
@@ -84,7 +92,7 @@ export interface AuthCapabilities {
 }
 
 export async function getAuthCapabilities(): Promise<AuthCapabilities> {
-  const client = isTauri() ? "macos" : "web";
+  const client = isTauri() ? desktopAuthClient() : "web";
   return apiJson<AuthCapabilities>(`/auth/capabilities?client=${client}`);
 }
 
@@ -175,12 +183,15 @@ export async function passkeyFactorVerify(input: {
 }
 
 export async function startOAuth(provider: "apple" | "google"): Promise<void> {
-  const client = isTauri() ? "macos" : "web";
+  const client = isTauri() ? desktopAuthClient() : "web";
   const response = await apiJson<{ authorization_url: string }>(
     `/auth/oauth/${provider}/start`,
     {
       method: "POST",
-      body: JSON.stringify({ client, device_name: isTauri() ? "Mac" : undefined }),
+      body: JSON.stringify({
+        client,
+        device_name: isTauri() ? desktopDeviceName() : undefined,
+      }),
     }
   );
   if (isTauri()) {
@@ -227,13 +238,13 @@ export async function unlinkExternalIdentity(
 /** Authenticated Google link: starts OAuth that returns `?linked=google` on success. */
 export async function startExternalIdentityOAuthLink(
   provider: "google",
-  client: "web" | "macos" | "ios" = isTauri() ? "macos" : "web"
+  client: "web" | "macos" | "ios" | "windows" = isTauri() ? desktopAuthClient() : "web"
 ): Promise<{ authorization_url: string }> {
   return apiJson(`/users/me/external-identities/${provider}/oauth-start`, {
     method: "POST",
     body: JSON.stringify({
       client,
-      device_name: isTauri() ? "Mac" : undefined,
+      device_name: isTauri() ? desktopDeviceName() : undefined,
     }),
   });
 }

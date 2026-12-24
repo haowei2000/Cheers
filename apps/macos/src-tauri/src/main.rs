@@ -14,6 +14,7 @@ mod changes;
 mod connector;
 mod deeplink;
 mod desktop_auth;
+mod platform;
 mod plugins;
 mod quicksend;
 mod tray;
@@ -66,6 +67,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        // MacosLauncher is ignored on Windows/Linux (registry / XDG autostart).
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -134,8 +136,13 @@ fn main() {
             // owns the menu so tray_update_liveness can swap it in place.
             tray::build_tray(app.handle())?;
 
-            // ⌥⌘C: toggle the main window from anywhere.
-            let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyC);
+            // Global shortcuts: ⌥⌘C / ⌥⌘K on macOS, Ctrl+Alt+C / Ctrl+Alt+K on Windows.
+            #[cfg(target_os = "macos")]
+            let mods = Modifiers::ALT | Modifiers::SUPER;
+            #[cfg(not(target_os = "macos"))]
+            let mods = Modifiers::ALT | Modifiers::CONTROL;
+
+            let shortcut = Shortcut::new(Some(mods), Code::KeyC);
             let handle = app.handle().clone();
             app.global_shortcut()
                 .on_shortcut(shortcut, move |_app, _sc, event| {
@@ -144,8 +151,7 @@ fn main() {
                     }
                 })?;
 
-            // ⌥⌘K: summon the quick panel from anywhere.
-            let qp = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyK);
+            let qp = Shortcut::new(Some(mods), Code::KeyK);
             let qp_handle = app.handle().clone();
             app.global_shortcut()
                 .on_shortcut(qp, move |_app, _sc, event| {
@@ -178,18 +184,15 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building Cheers desktop")
         .run(|app, event| {
-            // macOS delivers Finder "Open With → Cheers" (and `open -a Cheers file`)
-            // here; read each file in Rust and hand the bytes to the webview, which
-            // uploads them to the CURRENT channel via the same gateway path the
-            // composer uses.
+            // macOS delivers Finder "Open With → Cheers" here. On Windows,
+            // file associations arrive via argv / deep-link plugin instead.
+            #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = event {
                 use tauri::{Emitter, Manager};
                 let pending = app.state::<quicksend::PendingQuickAttach>();
                 for url in urls {
                     if let Ok(path) = url.to_file_path() {
                         if let Ok(captured) = quicksend::read_opened_file(&path) {
-                            // Emit live only if a composer is listening; otherwise
-                            // stash for its next mount so a cold-start open isn't lost.
                             if pending.is_listening() {
                                 let _ = app.emit("cheers://quick-attach", captured);
                             } else {
@@ -198,6 +201,10 @@ fn main() {
                         }
                     }
                 }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (app, &event);
             }
         });
 }

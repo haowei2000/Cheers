@@ -41,9 +41,10 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id("main-tray")
         // The dock icon contains a dark rounded tile and is deliberately not a
         // status-bar asset. A transparent template lets macOS draw this mark
-        // black on light menu bars and white on dark ones.
+        // black on light menu bars and white on dark ones. Windows uses the
+        // colored PNG as-is.
         .icon(tauri::include_image!("icons/tray-icon.png"))
-        .icon_as_template(true)
+        .icon_as_template(cfg!(target_os = "macos"))
         .menu(&menu)
         .show_menu_on_left_click(true)
         // Global menu listener: fires for the ids of whatever menu is currently
@@ -66,10 +67,20 @@ fn rebuild(app: &AppHandle, unread: u32, pending: u32, agents: &[TrayAgent]) {
         // poll will try again with fresh state.
         eprintln!("tray: menu rebuild failed: {err}");
     }
-    // Dock badge = unread + pending; None clears it (0 shows no badge).
+    // Dock / taskbar badge = unread + pending; None clears it (0 shows no badge).
+    // Windows WebView2 may no-op set_badge_count — tray menu still carries the count.
     let total = unread.saturating_add(pending);
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_badge_count(if total > 0 { Some(total as i64) } else { None });
+    }
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        let tip = match (unread, pending) {
+            (0, 0) => "Cheers".to_string(),
+            (u, 0) => format!("Cheers — {u} unread"),
+            (0, p) => format!("Cheers — {p} pending"),
+            (u, p) => format!("Cheers — {u} unread, {p} pending"),
+        };
+        let _ = tray.set_tooltip(Some(tip));
     }
 }
 

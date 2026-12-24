@@ -25,6 +25,9 @@ use serde::Serialize;
 
 /// Ceiling for a Finder-opened file. Attachments are small; this bounds memory
 /// and the base64 IPC payload and refuses a pathological huge file.
+/// Ceiling for an OS-opened file. Attachments are small; this bounds memory
+/// and the base64 IPC payload and refuses a pathological huge file.
+#[allow(dead_code)] // used by read_opened_file (macOS Open With)
 const MAX_OPENED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Cold-start safety net for Finder "Open With → Cheers". `RunEvent::Opened` can
@@ -34,6 +37,7 @@ const MAX_OPENED_BYTES: u64 = 64 * 1024 * 1024;
 /// it on mount (mirrors the deep-link `PendingDeepLink` cold-start pattern). When
 /// a composer IS listening, the run-loop emits live instead — so a file is never
 /// both stashed and emitted, and never re-delivered on a channel switch.
+/// Cold-start safety net for OS "Open With → Cheers".
 #[derive(Default)]
 pub struct PendingQuickAttach {
     files: Mutex<Vec<CapturedFile>>,
@@ -42,11 +46,13 @@ pub struct PendingQuickAttach {
 
 impl PendingQuickAttach {
     /// True while a composer is mounted with a live listener + an open channel.
+    #[allow(dead_code)] // used from macOS RunEvent::Opened
     pub fn is_listening(&self) -> bool {
         self.listening.load(Ordering::Relaxed)
     }
 
     /// Hold a file until a composer drains it (used when nobody is listening).
+    #[allow(dead_code)] // used from macOS RunEvent::Opened
     pub fn stash(&self, file: CapturedFile) {
         if let Ok(mut v) = self.files.lock() {
             v.push(file);
@@ -99,19 +105,7 @@ pub fn capture_screenshot() -> Result<CapturedFile, String> {
         .unwrap_or(0);
     let target = std::env::temp_dir().join(format!("cheers-shot-{stamp}.png"));
 
-    let status = std::process::Command::new("screencapture")
-        .arg("-i") // interactive selection only — system picker, never silent
-        .arg("-x") // no capture sound
-        .arg(&target)
-        .status()
-        .map_err(|e| format!("could not launch screencapture: {e}"))?;
-    if !status.success() {
-        return Err("screencapture failed".into());
-    }
-    // On Esc/cancel `screencapture` exits 0 but writes no file.
-    if !target.exists() {
-        return Err("cancelled".into());
-    }
+    crate::platform::capture_interactive_screenshot(&target)?;
 
     let bytes = std::fs::read(&target).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&target);
@@ -130,6 +124,8 @@ pub fn capture_screenshot() -> Result<CapturedFile, String> {
 /// Cheers" / `open -a Cheers <file>`) into a `CapturedFile`. The path is
 /// OS-supplied (Launch Services), NOT webview-supplied, and this is
 /// deliberately NOT a #[tauri::command]. Caps at `MAX_OPENED_BYTES`.
+/// Read a file the OS handed us via "Open With" into a `CapturedFile`.
+#[allow(dead_code)] // called from macOS RunEvent::Opened
 pub fn read_opened_file(path: &Path) -> Result<CapturedFile, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() {
@@ -158,6 +154,7 @@ pub fn read_opened_file(path: &Path) -> Result<CapturedFile, String> {
 
 /// Minimal ext→MIME map for the `fileAssociations` we register. Unknown types
 /// fall back to a generic binary type; the gateway ultimately owns content-type.
+#[allow(dead_code)]
 fn mime_for_ext(ext: &str) -> &'static str {
     match ext {
         "png" => "image/png",

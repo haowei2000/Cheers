@@ -782,7 +782,7 @@ pub async fn capabilities(
     axum::extract::Query(query): axum::extract::Query<CapabilitiesQuery>,
 ) -> Json<Value> {
     let client = query.client.unwrap_or_else(|| "web".into());
-    let browser_client = client == "web" || client == "macos";
+    let browser_client = client == "web" || client == "macos" || client == "windows";
     let apple_web =
         state.config.apple_auth.as_ref().is_some_and(|config| {
             config.web_client_id.is_some() && config.web_redirect_uri.is_some()

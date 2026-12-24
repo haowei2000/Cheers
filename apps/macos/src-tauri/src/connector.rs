@@ -139,13 +139,9 @@ fn safe_name(name: &str) -> String {
 }
 
 /// The connector validates liveness as pid-alive AND argv-match; for the GUI
-/// list, `kill -0` is enough (the CLI re-validates before acting).
+/// list, a cheap OS liveness probe is enough (the CLI re-validates before acting).
 fn pid_alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    crate::platform::pid_alive(pid)
 }
 
 /// Find an instance's daemon.json by its logical `name` field.
@@ -313,49 +309,15 @@ pub struct ConnectorHealth {
     pub status: String,
 }
 
-/// Parse `ps -o pid=,rss=,%cpu=,stat=` output: sum RSS (KiB→bytes) and %CPU,
-/// count rows, capture the leader's state (row whose pid == `pid`). Pure over
-/// the text so it's unit-testable without a live process.
+/// Parse `ps` output (unix). Thin wrapper kept for unit tests.
+#[cfg(any(unix, test))]
 fn parse_ps_group(text: &str, pid: u32) -> Option<(f32, u64, u32, Option<String>)> {
-    let mut cpu = 0.0f32;
-    let mut mem: u64 = 0;
-    let mut count = 0u32;
-    let mut leader_state = None;
-    for line in text.lines() {
-        let mut it = line.split_whitespace();
-        let (Some(row_pid), Some(rss), Some(pcpu), stat) =
-            (it.next(), it.next(), it.next(), it.next())
-        else {
-            continue;
-        };
-        let Ok(row_pid) = row_pid.parse::<u32>() else {
-            continue;
-        };
-        mem += rss.parse::<u64>().unwrap_or(0).saturating_mul(1024);
-        cpu += pcpu.parse::<f32>().unwrap_or(0.0);
-        count += 1;
-        if row_pid == pid {
-            leader_state = stat.map(str::to_string);
-        }
-    }
-    (count > 0).then_some((cpu, mem, count, leader_state))
+    crate::platform::parse_ps_group(text, pid)
 }
 
-/// Sample `ps` for one process group (or a single pid when no pgid is known).
-/// macOS `ps`: `%cpu` is a decaying-average snapshot (non-zero without a second
-/// sample); `rss` is KiB. `=`-suffixed fields drop the header row.
+/// Sample one process group (or a single pid when no pgid is known).
 fn sample_group(pid: u32, pgid: Option<u32>) -> Option<(f32, u64, u32, Option<String>)> {
-    let mut cmd = std::process::Command::new("ps");
-    cmd.arg("-o").arg("pid=,rss=,%cpu=,stat=");
-    match pgid {
-        Some(g) => cmd.arg("-g").arg(g.to_string()),
-        None => cmd.arg("-p").arg(pid.to_string()),
-    };
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    parse_ps_group(&String::from_utf8_lossy(&out.stdout), pid)
+    crate::platform::sample_group(pid, pgid)
 }
 
 fn classify_health(cpu_pct: f32, mem_bytes: u64, leader_state: Option<&str>) -> String {
@@ -439,37 +401,11 @@ pub async fn connector_start(
     Ok(out)
 }
 
-/// The user's login-shell `PATH`, so we can find agent adapters installed in
-/// homebrew/npm/cargo bins that a GUI-launched app never sees. Falls back to
-/// common locations if the shell can't be probed.
+/// The user's login PATH is resolved in `platform` — kept only as a thin alias
+/// for call sites that still want the directory list.
+#[allow(dead_code)]
 fn login_path_dirs() -> Vec<PathBuf> {
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    // `command -v` printing $PATH via a login+interactive shell loads the
-    // user's real PATH (.zprofile/.zshrc). No user input is interpolated.
-    let out = std::process::Command::new(&shell)
-        .args(["-lic", "printf %s \"$PATH\""])
-        .output()
-        .ok();
-    let mut path_dirs: Vec<PathBuf> = out
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .map(|p| {
-            p.split(':')
-                .filter(|s| !s.is_empty())
-                .map(PathBuf::from)
-                .collect()
-        })
-        .unwrap_or_default();
-    // Belt-and-suspenders: common install roots even if the probe missed them.
-    if let Some(home) = dirs::home_dir() {
-        for extra in [".local/bin", ".cargo/bin", ".bun/bin", ".npm-global/bin"] {
-            path_dirs.push(home.join(extra));
-        }
-    }
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-        path_dirs.push(PathBuf::from(extra));
-    }
-    path_dirs
+    crate::platform::login_path_dirs()
 }
 
 /// Known first-class agents that are NOT (only) npx in the registry.
@@ -645,11 +581,7 @@ pub async fn install_agent(key: String) -> Result<String, String> {
 
 async fn run_login_shell_install(install_cmd: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let out = std::process::Command::new(&shell)
-            .args(["-lic", &install_cmd])
-            .output()
-            .map_err(|e| e.to_string())?;
+        let out = crate::platform::run_login_shell(&install_cmd).map_err(|e| e.to_string())?;
         if out.status.success() {
             Ok("installed".to_string())
         } else {
@@ -666,27 +598,10 @@ async fn run_login_shell_install(install_cmd: String) -> Result<String, String> 
 
 /// Ensure `uv`/`uvx` exists (Astral installer), then warm the package cache via `uvx`.
 fn install_uvx_agent(package: &str) -> Result<String, String> {
-    if resolve_on_login_path("uvx").is_none() {
-        let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        // Official installer: https://docs.astral.sh/uv/getting-started/installation/
-        let out = std::process::Command::new(&shell)
-            .args(["-lic", "curl -LsSf https://astral.sh/uv/install.sh | sh"])
-            .output()
-            .map_err(|e| format!("uv install failed to start: {e}"))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!(
-                "uv install failed — {}",
-                err.trim().lines().last().unwrap_or("see terminal")
-            ));
-        }
-    }
+    crate::platform::ensure_uv_installed()?;
     // Warm/download the tool; `--help` fetches without spawning ACP.
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let warm = format!("uvx '{package}' --help");
-    let _ = std::process::Command::new(&shell)
-        .args(["-lic", &warm])
-        .output();
+    let _ = crate::platform::run_login_shell(&warm);
     if resolve_on_login_path("uvx").is_none() {
         return Err(
             "uv installed but uvx is still not on the login PATH — open a new terminal or restart Cheers"
@@ -762,50 +677,7 @@ fn install_binary_agent(launch: &crate::acp_registry::BinaryLaunch) -> Result<St
         "agent.tar.gz"
     };
     let archive_path = dest.join(archive_name);
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    // Quote URL for the shell; host already allowlisted.
-    let download = format!(
-        "curl -fsSL --retry 3 -o '{}' '{}'",
-        archive_path.display(),
-        target.archive.replace('\'', "'\\''")
-    );
-    let out = std::process::Command::new(&shell)
-        .args(["-lic", &download])
-        .output()
-        .map_err(|e| format!("download failed to start: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!(
-            "download failed — {}",
-            err.trim().lines().last().unwrap_or("see terminal")
-        ));
-    }
-
-    let extract = if archive_name.ends_with(".zip") {
-        format!(
-            "ditto -x -k '{}' '{}'",
-            archive_path.display(),
-            dest.display()
-        )
-    } else {
-        format!(
-            "tar -xzf '{}' -C '{}'",
-            archive_path.display(),
-            dest.display()
-        )
-    };
-    let out = std::process::Command::new(&shell)
-        .args(["-lic", &extract])
-        .output()
-        .map_err(|e| format!("extract failed to start: {e}"))?;
-    if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!(
-            "extract failed — {}",
-            err.trim().lines().last().unwrap_or("see terminal")
-        ));
-    }
-    let _ = fs::remove_file(&archive_path);
+    crate::platform::download_and_extract_archive(&target.archive, &archive_path, &dest)?;
 
     let bin = resolve_cheers_agent_bin(&launch.id, &target.cmd).ok_or_else(|| {
         format!(
@@ -814,12 +686,7 @@ fn install_binary_agent(launch: &crate::acp_registry::BinaryLaunch) -> Result<St
             dest.display()
         )
     })?;
-    let _ = std::process::Command::new("chmod")
-        .args(["+x", &bin.to_string_lossy()])
-        .status();
-    let _ = std::process::Command::new("xattr")
-        .args(["-cr", &dest.to_string_lossy()])
-        .status();
+    let _ = bin;
     Ok("installed".to_string())
 }
 
@@ -877,14 +744,10 @@ fn npm_global_versions(pkgs: &[&str]) -> std::collections::HashMap<String, Strin
     if pkgs.is_empty() {
         return map;
     }
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let cmd = format!("npm ls -g --depth=0 --json {}", pkgs.join(" "));
     // `npm ls` exits non-zero when a queried package is missing but still emits
     // the JSON tree on stdout, so parse stdout regardless of exit status.
-    let Ok(out) = std::process::Command::new(&shell)
-        .args(["-lic", &cmd])
-        .output()
-    else {
+    let Ok(out) = crate::platform::run_login_shell(&cmd) else {
         return map;
     };
     let Ok(json) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else {
@@ -903,11 +766,7 @@ fn npm_global_versions(pkgs: &[&str]) -> std::collections::HashMap<String, Strin
 /// Latest published version of `pkg` (`npm view <pkg> version`), or None when
 /// offline / not found. `pkg` is a registry package name (or OpenCode's).
 fn npm_latest_version(pkg: &str) -> Option<String> {
-    let shell = env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-    let out = std::process::Command::new(&shell)
-        .args(["-lic", &format!("npm view {pkg} version")])
-        .output()
-        .ok()?;
+    let out = crate::platform::run_login_shell(&format!("npm view {pkg} version")).ok()?;
     if !out.status.success() {
         return None;
     }
@@ -982,19 +841,7 @@ pub async fn check_agent_updates() -> Result<Vec<AgentUpdate>, String> {
 /// so changes.rs can locate `gh` for the open-PR flow (a GUI-launched app has a
 /// minimal PATH that doesn't include homebrew/npm bins).
 pub(crate) fn resolve_on_login_path(cmd: &str) -> Option<PathBuf> {
-    for dir in login_path_dirs() {
-        let candidate = dir.join(cmd);
-        if candidate.is_file() {
-            // Executable bit check (best-effort).
-            let exec = fs::metadata(&candidate)
-                .map(|m| std::os::unix::fs::PermissionsExt::mode(&m.permissions()) & 0o111 != 0)
-                .unwrap_or(true);
-            if exec {
-                return candidate.canonicalize().ok().or(Some(candidate));
-            }
-        }
-    }
-    None
+    crate::platform::resolve_on_login_path(cmd)
 }
 
 /// Rewrite the config's `adapter.command` to an absolute path when it's bare —
@@ -1169,11 +1016,8 @@ pub fn connector_write_onboarded(
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     fs::write(&token_path, token.trim().as_bytes()).map_err(|e| e.to_string())?;
-    // Tokens are secrets: 0600, like install.sh.
-    let _ = fs::set_permissions(
-        &token_path,
-        std::os::unix::fs::PermissionsExt::from_mode(0o600),
-    );
+    // Tokens are secrets: owner-only when the OS supports it.
+    crate::platform::set_owner_only_secret(&token_path);
 
     let config_path = base.join(format!("cheers-daemon.{safe_id}.toml"));
     fs::write(&config_path, config_toml.as_bytes()).map_err(|e| e.to_string())?;
@@ -2003,76 +1847,35 @@ pub fn open_remote_file(
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let target = dir.join(&base);
     fs::write(&target, &bytes).map_err(|e| e.to_string())?;
-    // The bytes are gateway-supplied and the file may be revealed in Finder,
-    // so mark it quarantined: Gatekeeper then guards double-click execution of
-    // an `evil.command`/`.app`/etc. (editors, which just read it, are unaffected).
-    let _ = std::process::Command::new("xattr")
-        .args(["-w", "com.apple.quarantine", "0181;00000000;Cheers;"])
-        .arg(&target)
-        .status();
+    // Gateway-supplied bytes may be revealed in a file manager; quarantine on
+    // platforms that support it (Gatekeeper on macOS).
+    crate::platform::quarantine_downloaded_file(&target);
     run_opener(&opener, &target)
 }
 
-/// An app that can open a workspace directory. `finder` is always present;
-/// editors are listed only when installed (detected by bundle id).
+/// An app that can open a workspace directory. The folder opener is always
+/// present; editors are listed only when installed.
 #[derive(Debug, Clone, Serialize)]
 pub struct Opener {
-    /// Stable key passed back to `open_path` (e.g. "finder", "vscode", "zed").
+    /// Stable key passed back to `open_path` (e.g. "finder"/"explorer", "vscode").
     pub key: String,
     pub label: String,
 }
 
-/// (key, label, macOS bundle id) for the editors we offer. Finder is handled
-/// separately (reveal, not open-with). Add rows here to support more editors.
-const KNOWN_EDITORS: &[(&str, &str, &str)] = &[
-    ("vscode", "VS Code", "com.microsoft.VSCode"),
-    ("cursor", "Cursor", "com.todesktop.230313mzl4w4u92"),
-    ("zed", "Zed", "dev.zed.Zed"),
-    ("webstorm", "WebStorm", "com.jetbrains.WebStorm"),
-    ("pycharm", "PyCharm", "com.jetbrains.pycharm"),
-    ("rustrover", "RustRover", "com.jetbrains.RustRover"),
-    ("sublime", "Sublime Text", "com.sublimetext.4"),
-];
-
-/// Is an app with this bundle id installed? Spotlight knows without launching it.
-fn bundle_installed(bundle_id: &str) -> bool {
-    std::process::Command::new("mdfind")
-        .arg(format!("kMDItemCFBundleIdentifier == '{bundle_id}'"))
-        .output()
-        .map(|o| !o.stdout.is_empty())
-        .unwrap_or(false)
-}
-
-fn editor_bundle(key: &str) -> Option<&'static str> {
-    KNOWN_EDITORS
-        .iter()
-        .find(|(k, _, _)| *k == key)
-        .map(|(_, _, id)| *id)
-}
-
-/// The openers available on this machine: always Finder, plus every installed
-/// editor from KNOWN_EDITORS. The desktop UI renders one button per opener.
+/// The openers available on this machine: always the OS folder app, plus every
+/// installed editor we know how to detect.
 #[tauri::command]
 pub fn available_openers() -> Vec<Opener> {
-    let mut out = vec![Opener {
-        key: "finder".into(),
-        label: "Finder".into(),
-    }];
-    for (key, label, bundle_id) in KNOWN_EDITORS {
-        if bundle_installed(bundle_id) {
-            out.push(Opener {
-                key: (*key).into(),
-                label: (*label).into(),
-            });
-        }
-    }
-    out
+    crate::platform::available_openers()
+        .into_iter()
+        .map(|(key, label)| Opener { key, label })
+        .collect()
 }
 
-/// Open an instance's workspace `path` in `opener` (Finder reveal, or an
-/// editor by bundle id). Guarded to an existing absolute path under one of the
-/// instance's configured roots — the desktop opens the agent's OWN directories,
-/// never an arbitrary path the (remote-server-influenced) webview names.
+/// Open an instance's workspace `path` in `opener` (folder reveal, or an
+/// editor). Guarded to an existing absolute path under one of the instance's
+/// configured roots — the desktop opens the agent's OWN directories, never an
+/// arbitrary path the (remote-server-influenced) webview names.
 #[tauri::command]
 pub fn open_path(name: String, path: String, opener: String) -> Result<(), String> {
     let target = PathBuf::from(&path);
@@ -2095,25 +1898,9 @@ pub fn open_path(name: String, path: String, opener: String) -> Result<(), Strin
     run_opener(&opener, &canon)
 }
 
-/// Launch `open` for a validated (already canonicalized + guarded) path. The
-/// path is a trailing OsString arg, never a shell string, so it can't inject
-/// flags. Finder reveals (`-R`); editors open the folder/file by bundle id.
+/// Launch the chosen opener for a validated (already canonicalized + guarded) path.
 fn run_opener(opener: &str, canon: &Path) -> Result<(), String> {
-    let mut cmd = std::process::Command::new("open");
-    if opener == "finder" {
-        cmd.arg("-R").arg(canon);
-    } else if let Some(bundle_id) = editor_bundle(opener) {
-        cmd.arg("-b").arg(bundle_id).arg(canon);
-    } else {
-        return Err(format!("unknown opener: {opener}"));
-    }
-    cmd.status().map_err(|e| e.to_string()).and_then(|s| {
-        if s.success() {
-            Ok(())
-        } else {
-            Err(format!("{opener} could not open the path"))
-        }
-    })
+    crate::platform::run_opener(opener, canon)
 }
 
 #[tauri::command]

@@ -1,13 +1,13 @@
 {
-  "name": "cheers-macos",
+  "name": "cheers-desktop",
   "private": true,
   "version": "0.1.18",
-  "description": "Cheers desktop shell for macOS (Tauri): hosts the web frontend and manages local connector daemons.",
+  "description": "Cheers desktop shell (macOS + Windows, Tauri): hosts the web frontend and manages local connector daemons.",
   "scripts": {
     "tauri": "tauri",
     "dev": "npm run sidecar && tauri dev",
     "build": "npm run sidecar && tauri build",
-    "sidecar": "./scripts/build-sidecar.sh"
+    "sidecar": "node ./scripts/run-sidecar.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

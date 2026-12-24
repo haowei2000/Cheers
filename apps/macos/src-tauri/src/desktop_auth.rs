@@ -1,18 +1,16 @@
-//! Native authentication boundary for the macOS shell.
+//! Native authentication boundary for the desktop shell.
 //!
-//! WKWebView receives only the ten-minute access token. Password/OAuth
+//! The webview receives only the short-lived access token. Password/OAuth
 //! responses and refresh rotation terminate here so refresh and CSRF secrets
-//! can be persisted directly in the user's login Keychain.
+//! can be persisted in the OS secret store (Keychain / Credential Manager).
 
+use keyring::Entry;
 use reqwest::header::{AUTHORIZATION, ORIGIN};
-use security_framework::passwords::{
-    delete_generic_password, get_generic_password, set_generic_password,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use url::Url;
 
-const KEYCHAIN_SERVICE: &str = "com.cheers.macos.auth";
+const KEYRING_SERVICE: &str = "com.cheers.desktop.auth";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AuthOutcome {
@@ -57,34 +55,37 @@ fn account(server: &str, secret: &str) -> String {
     format!("{server}:{secret}")
 }
 
-fn keychain_get(server: &str, secret: &str) -> Option<String> {
-    get_generic_password(KEYCHAIN_SERVICE, &account(server, secret))
+fn secret_get(server: &str, secret: &str) -> Option<String> {
+    Entry::new(KEYRING_SERVICE, &account(server, secret))
         .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|entry| entry.get_password().ok())
 }
 
-fn keychain_set(server: &str, secret: &str, value: &str) -> Result<(), String> {
-    let account = account(server, secret);
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account);
-    set_generic_password(KEYCHAIN_SERVICE, &account, value.as_bytes())
-        .map_err(|_| "Could not save the session in macOS Keychain".into())
+fn secret_set(server: &str, secret: &str, value: &str) -> Result<(), String> {
+    let entry = Entry::new(KEYRING_SERVICE, &account(server, secret))
+        .map_err(|_| "Could not open the OS secret store".to_string())?;
+    entry
+        .set_password(value)
+        .map_err(|_| "Could not save the session in the OS secret store".into())
 }
 
-fn clear_keychain(server: &str) {
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, "refresh"));
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, "csrf"));
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, "trusted"));
+fn clear_secrets(server: &str) {
+    for secret in ["refresh", "csrf", "trusted"] {
+        if let Ok(entry) = Entry::new(KEYRING_SERVICE, &account(server, secret)) {
+            let _ = entry.delete_credential();
+        }
+    }
 }
 
 fn persist_session(server: &str, outcome: &mut AuthOutcome) -> Result<(), String> {
     if let Some(refresh) = outcome.refresh_token.take() {
-        keychain_set(server, "refresh", &refresh)?;
+        secret_set(server, "refresh", &refresh)?;
     }
     if let Some(csrf) = outcome.csrf_token.take() {
-        keychain_set(server, "csrf", &csrf)?;
+        secret_set(server, "csrf", &csrf)?;
     }
     if let Some(trusted) = outcome.trusted_device.take() {
-        keychain_set(server, "trusted", &trusted)?;
+        secret_set(server, "trusted", &trusted)?;
     }
     Ok(())
 }
@@ -96,13 +97,7 @@ async fn post(server: &str, path: &str, body: Value) -> Result<AuthOutcome, Stri
         .json(&body)
         .send()
         .await
-        .map_err(|error| {
-            // The OAuth handoff runs in native reqwest rather than WKWebView.
-            // Keep its transport diagnosis (TLS, DNS, timeout, connection)
-            // visible to the UI; the request body and its secrets are not part
-            // of reqwest's Display output.
-            format!("Could not reach the Cheers server: {error}")
-        })?;
+        .map_err(|error| format!("Could not reach the Cheers server: {error}"))?;
     if !response.status().is_success() {
         let status = response.status();
         let detail = response
@@ -131,12 +126,12 @@ pub async fn desktop_password_login(
     password: String,
 ) -> Result<AuthOutcome, String> {
     let server = origin(&server_base)?;
-    let trusted = keychain_get(&server, "trusted");
+    let trusted = secret_get(&server, "trusted");
     let mut body = json!({
         "login": login,
         "password": password,
-        "client": "macos",
-        "device_name": "Mac",
+        "client": crate::platform::auth_client(),
+        "device_name": crate::platform::auth_device_name(),
         "remember_device": true,
     });
     if let Some(trusted) = trusted {
@@ -175,8 +170,8 @@ pub async fn desktop_oauth_handoff(
     code: String,
 ) -> Result<AuthOutcome, String> {
     let server = origin(&server_base)?;
-    let mut body = json!({"code": code, "client": "macos"});
-    if let Some(trusted) = keychain_get(&server, "trusted") {
+    let mut body = json!({"code": code, "client": crate::platform::auth_client()});
+    if let Some(trusted) = secret_get(&server, "trusted") {
         body["trusted_device"] = json!(trusted);
     }
     let mut outcome = post(&server, "/auth/oauth/handoff", body).await?;
@@ -187,10 +182,10 @@ pub async fn desktop_oauth_handoff(
 #[tauri::command]
 pub async fn desktop_refresh_session(server_base: String) -> Result<Option<AuthOutcome>, String> {
     let server = origin(&server_base)?;
-    let Some(refresh) = keychain_get(&server, "refresh") else {
+    let Some(refresh) = secret_get(&server, "refresh") else {
         return Ok(None);
     };
-    let csrf = keychain_get(&server, "csrf");
+    let csrf = secret_get(&server, "csrf");
     match post(
         &server,
         "/auth/refresh",
@@ -203,7 +198,7 @@ pub async fn desktop_refresh_session(server_base: String) -> Result<Option<AuthO
             Ok(Some(outcome))
         }
         Err(error) => {
-            clear_keychain(&server);
+            clear_secrets(&server);
             Err(error)
         }
     }
@@ -223,7 +218,7 @@ pub async fn desktop_logout_session(
             .send()
             .await;
     }
-    clear_keychain(&server);
+    clear_secrets(&server);
     Ok(())
 }
 
@@ -233,11 +228,7 @@ pub fn desktop_open_oauth_url(url: String) -> Result<(), String> {
     if parsed.scheme() != "https" {
         return Err("OAuth must open an HTTPS URL".into());
     }
-    std::process::Command::new("/usr/bin/open")
-        .arg(parsed.as_str())
-        .spawn()
-        .map_err(|_| "Could not open the system browser".to_string())?;
-    Ok(())
+    crate::platform::open_https_url(parsed.as_str())
 }
 
 #[cfg(test)]

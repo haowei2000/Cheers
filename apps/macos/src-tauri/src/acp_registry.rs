@@ -179,21 +179,7 @@ pub fn cheers_key_for(registry_id: &str) -> String {
 }
 
 pub fn host_platform() -> &'static str {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        "darwin-aarch64"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        "darwin-x86_64"
-    }
-    #[cfg(not(any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "macos", target_arch = "x86_64"),
-    )))]
-    {
-        "unknown"
-    }
+    crate::platform::host_platform()
 }
 
 pub fn binary_target_for_host(launch: &BinaryLaunch) -> Option<&BinaryTarget> {

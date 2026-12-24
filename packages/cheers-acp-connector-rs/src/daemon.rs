@@ -207,7 +207,11 @@ pub async fn stop_daemon(
         return daemon_status(&name, home_dir).await;
     }
 
+    #[cfg(unix)]
     signal_daemon_process(&metadata, libc::SIGTERM);
+    #[cfg(windows)]
+    terminate_windows_process(metadata.pid, false);
+
     let deadline = Instant::now() + timeout.unwrap_or_else(|| Duration::from_secs(10));
     while Instant::now() < deadline {
         if !daemon_process_is_running(&metadata) {
@@ -217,7 +221,10 @@ pub async fn stop_daemon(
         sleep(Duration::from_millis(250)).await;
     }
 
+    #[cfg(unix)]
     signal_daemon_process(&metadata, libc::SIGKILL);
+    #[cfg(windows)]
+    terminate_windows_process(metadata.pid, true);
     sleep(Duration::from_millis(500)).await;
     remove_metadata(&paths).await?;
     daemon_status(&name, home_dir).await
@@ -317,8 +324,13 @@ fn default_home_dir() -> anyhow::Result<PathBuf> {
     if let Ok(home) = env::var("CHEERS_ACP_HOME") {
         return Ok(PathBuf::from(home));
     }
+    #[cfg(windows)]
+    let home = env::var("USERPROFILE")
+        .or_else(|_| env::var("HOME"))
+        .map_err(|_| anyhow!("USERPROFILE is not set"))?;
+    #[cfg(not(windows))]
     let home = env::var("HOME").map_err(|_| anyhow!("HOME is not set"))?;
-    Ok(PathBuf::from(home).join(".cheers/acp-connector"))
+    Ok(PathBuf::from(home).join(".cheers").join("acp-connector"))
 }
 
 fn safe_name(name: &str) -> String {
@@ -357,34 +369,35 @@ fn pid_is_running(pid: u32) -> bool {
         err.raw_os_error() == Some(libc::EPERM)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        windows_pid_is_running(pid)
+    }
+
+    #[cfg(not(any(unix, windows)))]
     {
         false
     }
 }
 
+#[cfg(unix)]
 fn signal_process(pid: u32, signal: i32) {
     if pid == 0 {
         return;
     }
-    #[cfg(unix)]
     unsafe {
         libc::kill(pid as i32, signal);
     }
-    #[cfg(not(unix))]
-    let _ = (pid, signal);
 }
 
+#[cfg(unix)]
 fn signal_process_group(pid: u32, signal: i32) {
     if pid == 0 {
         return;
     }
-    #[cfg(unix)]
     unsafe {
         libc::kill(-(pid as i32), signal);
     }
-    #[cfg(not(unix))]
-    let _ = (pid, signal);
 }
 
 fn set_process_group(command: &mut Command) {
@@ -421,9 +434,17 @@ fn daemon_process_is_running(metadata: &DaemonMetadata) -> bool {
     ) {
         return false;
     }
+    // Windows has no portable /proc or ps cmdline; trust the recorded pid once
+    // runtime_kind matches. argv matching still applies on unix.
+    #[cfg(windows)]
+    {
+        return true;
+    }
+    #[cfg(not(windows))]
     process_command_matches_metadata(metadata)
 }
 
+#[cfg(any(unix, test))]
 fn process_command_matches_metadata(metadata: &DaemonMetadata) -> bool {
     let expected = expected_daemon_argv(metadata);
     if expected.len() < 6 {
@@ -437,6 +458,7 @@ fn process_command_matches_metadata(metadata: &DaemonMetadata) -> bool {
     }
 }
 
+#[cfg(any(unix, test))]
 fn expected_daemon_argv(metadata: &DaemonMetadata) -> Vec<String> {
     if !metadata.argv.is_empty() {
         return metadata.argv.clone();
@@ -449,6 +471,7 @@ fn expected_daemon_argv(metadata: &DaemonMetadata) -> Vec<String> {
     }
 }
 
+#[cfg(any(unix, test))]
 fn argv_matches_expected(actual: &[String], expected: &[String]) -> bool {
     if actual.len() >= expected.len()
         && actual
@@ -461,6 +484,7 @@ fn argv_matches_expected(actual: &[String], expected: &[String]) -> bool {
     command_text_matches_expected(&actual.join(" "), expected)
 }
 
+#[cfg(any(unix, test))]
 fn command_text_matches_expected(command: &str, expected: &[String]) -> bool {
     let Some(executable) = expected.first() else {
         return false;
@@ -515,14 +539,46 @@ fn read_process_command(pid: u32) -> Option<ProcessCommandLine> {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(all(not(unix), test))]
 fn read_process_command(_pid: u32) -> Option<ProcessCommandLine> {
     None
 }
 
+#[cfg(unix)]
 fn signal_daemon_process(metadata: &DaemonMetadata, signal: i32) {
     signal_process(metadata.pid, signal);
     signal_process_group(metadata.process_group_id.unwrap_or(metadata.pid), signal);
+}
+
+#[cfg(windows)]
+fn windows_pid_is_running(pid: u32) -> bool {
+    let output = Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            let text = String::from_utf8_lossy(&output.stdout);
+            text.lines().any(|line| {
+                line.split_whitespace()
+                    .nth(1)
+                    .is_some_and(|column| column == pid.to_string())
+            })
+        }
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+fn terminate_windows_process(pid: u32, force: bool) {
+    if pid == 0 {
+        return;
+    }
+    let mut command = Command::new("taskkill");
+    command.args(["/PID", &pid.to_string()]);
+    if force {
+        command.arg("/F");
+    }
+    let _ = command.output();
 }
 
 #[cfg(test)]

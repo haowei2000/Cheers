@@ -24,6 +24,7 @@ pub enum ClientType {
     Web,
     Ios,
     Macos,
+    Windows,
 }
 
 impl ClientType {
@@ -32,8 +33,9 @@ impl ClientType {
             "web" => Ok(Self::Web),
             "ios" => Ok(Self::Ios),
             "macos" => Ok(Self::Macos),
+            "windows" => Ok(Self::Windows),
             _ => Err(AppError::BadRequest(
-                "client must be web, ios, or macos".into(),
+                "client must be web, ios, macos, or windows".into(),
             )),
         }
     }
@@ -43,6 +45,7 @@ impl ClientType {
             Self::Web => "web",
             Self::Ios => "ios",
             Self::Macos => "macos",
+            Self::Windows => "windows",
         }
     }
 }

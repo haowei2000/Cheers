@@ -426,17 +426,7 @@ pub fn connector_open_pr(name: String) -> Result<(), String> {
         .filter(|b| !b.is_empty() && b != "HEAD")
         .ok_or("cannot open a PR from a detached HEAD")?;
     let compare = format!("{base}/compare/{branch}?expand=1");
-    std::process::Command::new("open")
-        .arg(&compare)
-        .status()
-        .map_err(|e| e.to_string())
-        .and_then(|s| {
-            if s.success() {
-                Ok(())
-            } else {
-                Err("could not open the compare URL".into())
-            }
-        })
+    crate::platform::open_https_url(&compare)
 }
 
 #[cfg(test)]

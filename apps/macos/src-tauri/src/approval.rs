@@ -46,10 +46,9 @@ pub struct PermissionContext {
     pub dirty: bool,
 }
 
-/// Run `/usr/bin/git -C <dir> <args…>` read-only and return trimmed stdout on
-/// success. Absolute git path (not PATH-resolved) so it can't be shadowed.
+/// Run `git -C <dir> <args…>` read-only and return trimmed stdout on success.
 fn git_in(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = Command::new("/usr/bin/git")
+    let out = Command::new(crate::platform::git_command())
         .arg("-C")
         .arg(dir)
         .args(args)
