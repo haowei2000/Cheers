@@ -18,12 +18,12 @@
 
 ### 1.1 Agent Bridge Bot
 
-Agent Bridge Bot 是 Cheers 中专门给外部 provider 使用的 Bot 账号。创建后会得到一次性明文 `botToken`，格式类似 `agb_...`。
+Agent Bridge Bot 是 Cheers 中专门给外部 provider 使用的 Bot 账号。连接设备时，系统会为该设备生成一次性配对码。
 
 关键点：
 
 - `binding_type` 必须是 `agent_bridge`，不是旧版 `websocket`。
-- 每个 Bot 有独立 `botToken`；明文只在创建或 rotate 后显示一次。
+- 连接器兑换配对码后获得设备凭据。Agent Bridge 不接受 Bot Token。
 - 外部 provider 必须把 Bot 加入目标频道，用户 `@Bot用户名` 才会触发。
 - ACP Connector 是推荐的 Agent Bridge provider，不需要改 Cheers 后端协议。OpenClaw provider 仅保留为废弃/遗留入口。
 
@@ -50,55 +50,15 @@ export CHEERS_WS_BASE=ws://localhost:8000
 
 如果是 HTTPS 反代部署，把 `ws://` 换成 `wss://`。
 
-### 1.3 后端开关
+## 二、创建 Bot 并连接设备
 
-后端 `.env` 中保持：
+1. 在 Fleet 中选择 **New bot**，已有 Bot 可选择 **Add host**。在 iOS 上从 Agent 列表点 **Add**。
+2. 选择目标电脑上的 Agent。在本机使用 Cheers Desktop 时，可直接进行本机设置。
+3. 在另一台电脑上运行时，只把生成的安装指令发给自己的 Agent。也可以在目标电脑的 Cheers Desktop 中打开 **Use pairing code**，粘贴配对码或扫描 iOS 显示的二维码。确认目标电脑后再连接。
+4. 兑换配对码会让之前的活跃设备转为待机。等新设备显示在线后再打开聊天。如果一直未上线，请检查目标电脑上的连接器进程。
+5. 在频道中使用时，先把 Bot 加入频道，再 @ 它。
 
-```bash
-AGENT_BRIDGE_ENABLED=true
-AGENT_BRIDGE_TOKEN=<管理调试用共享密钥>
-AGENT_BRIDGE_TIMEOUT_SECONDS=600
-```
-
-说明：
-
-- `AGENT_BRIDGE_TOKEN` 用于 `/api/v1/agent-bridge/*` 这类管理/调试 HTTP 接口。
-- ACP Connector 和遗留 OpenClaw 插件连接两条 WS 时使用的是每个 Bot 自己的 `agb_...` token。
-
----
-
-## 二、在 Cheers 创建 Agent Bridge Bot
-
-推荐用前端 UI 创建：
-
-1. 打开 Cheers 前端。
-2. 进入左侧「管理」。
-3. 在 Bot 管理中创建 Bot，绑定类型选择 **Agent Bridge Bot**。
-4. `bridge_provider` 按场景填写：
-   - ACP / OpenCode ACP：`acp`
-   - OpenClaw：`openclaw`（废弃/遗留，仅用于已有 OpenClaw 部署维护）
-5. 创建后立刻保存弹出的 `agb_...` token。
-6. 把该 Bot 加入要使用的频道。
-
-也可以通过机器可读注册接口创建：
-
-```bash
-curl -X POST "$CHEERS_BASE_URL/docs/agent-bridge/register" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "my-agent",
-    "display_name": "My Agent",
-    "bridge_provider": "acp",
-    "account_username": "admin",
-    "account_password": "<你的登录密码>",
-    "agent_id": "main",
-    "scope": "private"
-  }'
-```
-
-响应里的 `data.bot.bot_token` 是外部 provider 要保存的 `botToken`。如果丢失，只能在 Cheers 里 rotate token。
-
----
+配对码有效期为 15 分钟。配对前返回上一步会取消当前配对码。直接关闭向导后，配对码仍可使用，直到兑换或过期。手动配置详见[本地 Bot 配置指南](本地Bot配置指南.zh-CN.md)。
 
 ## 三、连接 OpenClaw（废弃/遗留）
 
@@ -288,47 +248,15 @@ cargo install --path packages/cheers-acp-connector-rs --locked
 cce-acp-connector --help
 ```
 
-### 4.2 注册 OpenCode ACP Bot
+### 4.2 配对 OpenCode ACP Bot
 
-通过 Cheers 注册接口创建一个 ACP provider Bot：
+按第二节创建或选择 Bot，选择 OpenCode，再用目标电脑兑换配对码。
 
-```bash
-curl -X POST "$CHEERS_BASE_URL/docs/agent-bridge/register" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "opencode-acp",
-    "display_name": "OpenCode ACP",
-    "bridge_provider": "acp",
-    "account_username": "admin",
-    "account_password": "<你的登录密码>",
-    "agent_id": "opencode-acp",
-    "scope": "private"
-  }'
-```
+### 4.3 配置 `cheers-daemon.toml`
 
-保存响应中的：
-
-- `data.bot.bot_token`
-- `data.bridge.control_ws`
-- `data.bridge.data_ws`
-- `bot_token` 建议写入环境变量，例如 `CHEERS_BOT_TOKEN`，不要写入 TOML 明文。
-
-### 4.3 编写 `cheers-daemon.toml`
-
-示例：
+使用同一次兑换返回的配置与设备凭据，保留两条 WebSocket 地址中的绑定参数。将凭据保存在仅自己可读的文件中，由 `host_credential_file` 指向该文件。需要自定义本地策略时，可参考下列配置片段。
 
 ```toml
-version = 1
-
-[daemon]
-state_path = "./state.json"
-log_dir = "./logs"
-
-[accounts."opencode-acp".bridge]
-control_url = "ws://localhost:8000/ws/agent-bridge/control"
-data_url = "ws://localhost:8000/ws/agent-bridge/data"
-bot_token_env = "CHEERS_BOT_TOKEN"
-
 [accounts."opencode-acp".adapter]
 type = "stdio"
 command = "opencode"
@@ -358,7 +286,7 @@ allowed_servers = ["cheers"]
 - `adapter` 只描述如何启动 ACP agent。
 - `cwd` 和环境变量由 connector 本地 policy 控制；文件系统和 terminal 访问由 ACP agent
   进程自己使用 OS 权限完成，connector 不代理 ACP client-side fs/terminal 方法。
-- 频道 resource 读写由 Backend 按 bot token 身份和频道 membership role 鉴权。
+- 频道 resource 读写由 Backend 按设备绑定的 Bot 身份和频道 membership role 鉴权。
 - 本地没有 `permissionMode = "ask"`；ACP permission request 必须转发给 Backend，再由
   `permission_resolution` 返回 ACP outcome。
 
@@ -367,7 +295,6 @@ allowed_servers = ["cheers"]
 前台调试：
 
 ```bash
-export CHEERS_BOT_TOKEN=agb_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 cce-acp-connector run --config ./cheers-daemon.toml
 ```
 
@@ -445,9 +372,9 @@ ACP Connector 支持两条文件回传路径：
 
 1. Bot 是否已经加入当前频道。
 2. 用户消息里的 `@username` 是否和 Bot 用户名完全一致。
-3. `botToken` 是否是明文 `agb_...`，不是数据库中的 hash 或 token prefix。
+3. 当前设备是否已激活，设备凭据文件是否与配置匹配。
 4. `controlUrl` / `dataUrl` 是否能从 provider 所在机器访问。
-5. 后端 `AGENT_BRIDGE_ENABLED` 是否为 `true`。
+5. 当前设备的两条 WebSocket 是否均已连接。
 
 ### 5.2 OpenClaw（废弃/遗留）显示 loaded 但没有 inbound
 
@@ -489,16 +416,9 @@ AGENT_BRIDGE_TIMEOUT_SECONDS=600
 
 后端超过等待阈值后会把前台占位消息转为后台任务，不会主动终止 provider；真正取消通常来自 ACP agent 请求超时或权限请求被拒绝。
 
-### 5.5 如何轮换 token
+### 5.5 如何更换设备凭据
 
-在 Cheers 管理界面对 Agent Bridge Bot 执行 rotate token，拿到新的 `agb_...` 后：
-
-- OpenClaw（废弃/遗留）：更新 `~/.openclaw/openclaw.json`，再 `openclaw daemon restart`；有维护窗口时建议迁移到 `/acp-bridge` 的 ACP Connector。
-- ACP：更新 `cheers-daemon.toml`，再 `cce-acp-connector restart --name <name>`。
-
-旧 token 会立即失效。
-
----
+在 Hosts 中为目标设备轮换凭据，更新本机凭据文件后重启对应的连接器。轮换会立即使原凭据失效。也可以配对替代设备，验证上线后再撤销旧设备。
 
 ## 六、参考路径
 

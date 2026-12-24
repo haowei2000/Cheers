@@ -6,6 +6,8 @@ import { memo, useContext, useEffect, useRef, useState, type RefObject } from "r
 import { messageContextItem, useContextPickStore } from "./context/contextPick";
 import { createTagContextAction } from "@/features/tags/tagContextAction";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { TagList } from "@/features/tags/TagList";
+import type { Tag } from "@/api/tags";
 import {
   Square,
   MessageCircleMore,
@@ -110,6 +112,8 @@ interface Props {
   pendingApprovals?: Message[];
   /** Deep-link into Agent steps Approval (from ViewBoard jump). */
   focusRequestId?: string | null;
+  /** Visible CheersUri tags attached to this message (batched by MessageList). */
+  tags?: Tag[];
   /** Identity anatomy. "rail" is Chat's 96px column of avatar + name; "avatar" is
    * Discussion's bare mark, which gives the thread back ~60px of reading width.
    * The name is not dropped, it moves: the avatar's tooltip and accessible name
@@ -413,6 +417,19 @@ export const MessageItem = memo(function MessageItem(props: Props) {
     );
   }
 
+  if (message.msg_type === "imported") {
+    const source = (message.content_data as { imported_session?: { role?: string } } | null)?.imported_session;
+    const name = source?.role === "user" ? "Original user" : "Agent";
+    return (
+      <div data-item-kind="conversation" data-presentation-level={presentationLevel} className="px-4 py-2">
+        <div className="min-w-0 border-l-2 border-control pl-3">
+          <div className="font-utility text-compact text-content-secondary">{name} · Imported session</div>
+          <MarkdownRenderer content={message.content} className="font-reading text-regular" />
+        </div>
+      </div>
+    );
+  }
+
   if (message.msg_type && SYSTEM_TYPES.has(message.msg_type)) {
     return <SystemMessage message={message} />;
   }
@@ -437,6 +454,7 @@ function RegularMessageItem({
   nameOf,
   pendingApprovals,
   focusRequestId,
+  tags,
   presentationLevel,
 }: Props & { presentationLevel: PresentationLevel }) {
   const isOwn = message.sender_id === currentUserId;
@@ -943,6 +961,9 @@ function RegularMessageItem({
           currentUserId={currentUserId}
           onContentDataUpdated={actions?.onContentDataUpdated}
         />
+      )}
+      {tags && tags.length > 0 && (
+        <TagList tags={tags} maxVisible={3} />
       )}
       {message._status && (
         <SendStatus message={message} onRetry={actions?.onRetry} />

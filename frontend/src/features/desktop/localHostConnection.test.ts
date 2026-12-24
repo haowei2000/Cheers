@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { prepareLocalHost, startLocalHost } from "./localHostConnection";
+import { connectPairedHost, prepareLocalHost, startLocalHost, type PairingProgress } from "./localHostConnection";
 import { invokeDesktop } from "@/lib/desktop";
 import { createHost, listConnectorHosts, redeemHostPairing, revokeConnectorHost } from "@/api/bots";
 
@@ -10,7 +10,7 @@ describe("local host connection", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(createHost).mockResolvedValue({ host_id: "new-host", pairing_code: "single-use" } as never);
-    vi.mocked(redeemHostPairing).mockResolvedValue({ account_id: "helper", config_toml: "config", credential: "secret", credential_file: "secrets/host" } as never);
+    vi.mocked(redeemHostPairing).mockResolvedValue({ bot_id: "bot", host_id: "new-host", agent_type: "codex", account_id: "helper", config_toml: "config", credential: "secret", credential_file: "secrets/host" } as never);
     vi.mocked(invokeDesktop).mockImplementation(async (command) => {
       if (command === "detect_agents") return [{ key: "codex", label: "Codex", installed: true, installable: true }] as never;
       if (command === "connector_write_onboarded") return "/config.toml" as never;
@@ -18,6 +18,45 @@ describe("local host connection", () => {
       return undefined as never;
     });
   });
+
+  it("does not retry a rejected code or advance to setup", async () => {
+    const checkpoint = vi.fn();
+    vi.mocked(redeemHostPairing).mockRejectedValueOnce(new Error("expired"));
+    await expect(connectPairedHost("bad", checkpoint)).rejects.toThrow("expired");
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(invokeDesktop).not.toHaveBeenCalled();
+  });
+
+  it.each(["install_agent", "connector_write_onboarded", "connector_start"])(
+    "resumes after %s fails without another redemption", async failure => {
+      const steps: PairingProgress[] = [];
+      const save = (step: PairingProgress) => steps.push(step);
+      const desktop = vi.mocked(invokeDesktop);
+      const defaultCommand = desktop.getMockImplementation()!;
+      let interrupted = false;
+      desktop.mockImplementation(async (command, args) => {
+        if (command === failure && !interrupted) {
+          interrupted = true;
+          throw new Error("temporary failure");
+        }
+        if (command === "detect_agents" && !interrupted) {
+          return [{ key: "codex", installed: false, installable: true }] as never;
+        }
+        return defaultCommand(command, args);
+      });
+      await expect(connectPairedHost("code", save)).rejects.toThrow("temporary failure");
+      const resume = steps[steps.length - 1];
+      expect(resume.stage).toBe(failure === "connector_start" ? "start" : "save");
+      await connectPairedHost(resume, save);
+      expect(steps.map(step => step.stage)).toEqual(["save", "start"]);
+      expect(redeemHostPairing).toHaveBeenCalledTimes(1);
+      expect(desktop.mock.calls.filter(([cmd]) => cmd === "connector_write_onboarded"))
+        .toHaveLength(failure === "connector_write_onboarded" ? 2 : 1);
+      expect(invokeDesktop).toHaveBeenCalledWith("connector_start", { name: "helper-new-host", configPath: "/config.toml" });
+      expect(listConnectorHosts).not.toHaveBeenCalled();
+      expect(revokeConnectorHost).not.toHaveBeenCalled();
+    },
+  );
 
   it("does not allocate a host when agent detection fails", async () => {
     vi.mocked(invokeDesktop).mockRejectedValueOnce(new Error("offline registry"));
@@ -45,7 +84,7 @@ describe("local host connection", () => {
 
   it("reuses a running saved host on retry and reports standby", async () => {
     vi.mocked(invokeDesktop).mockResolvedValueOnce([{ name: "helper-new-host", running: true }] as never);
-    vi.mocked(listConnectorHosts).mockResolvedValue([{ host_id: "new-host", online: true, status: "standby" }] as never);
+    vi.mocked(listConnectorHosts).mockResolvedValue([{ host_id: "new-host", online: false, status: "standby" }] as never);
     await expect(startLocalHost({ botId: "bot", hostId: "new-host", name: "helper-new-host", configPath: "/config.toml" })).resolves.toBe("standby");
     expect(invokeDesktop).not.toHaveBeenCalledWith("connector_start", expect.anything());
     expect(createHost).not.toHaveBeenCalled();
@@ -55,11 +94,14 @@ describe("local host connection", () => {
     vi.useFakeTimers();
     try {
       vi.mocked(listConnectorHosts)
-        .mockResolvedValueOnce([{ host_id: "other-host", online: true }] as never)
+        .mockResolvedValueOnce([
+          { host_id: "other-host", online: true, status: "active" },
+          { host_id: "new-host", online: false, status: "standby", revoked_at: "2026-01-01" },
+        ] as never)
         .mockResolvedValueOnce([{ host_id: "new-host", online: true, status: "active" }] as never);
       const started = startLocalHost({ botId: "bot", hostId: "new-host", name: "helper", configPath: "/config.toml" });
       await vi.runAllTimersAsync();
-      await started;
+      expect(await started).toBe("active");
       expect(listConnectorHosts).toHaveBeenCalledTimes(2);
     } finally { vi.useRealTimers(); }
   });

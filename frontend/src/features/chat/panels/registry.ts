@@ -58,6 +58,8 @@ export interface PanelContext {
   /** PREFILL the composer with a suggested message. Never sends — the human reviews
    *  and presses send; that keystroke is what turns a suggestion into a channel action. */
   composeMessage?: (text: string) => void;
+  /** PREFILL the composer's selected session target without changing composer logic. */
+  onSelectComposerSession?: (sessionId: string, botId: string) => void;
   /** Live pending permission messages in this channel. */
   pendingApprovals?: Message[];
   currentUserId?: string;

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions SET host_id = NULL WHERE host_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5cd10d9d51ef4df300c2ba98b7cb3c37ef80a310f21656011e8062303420d10a"
+}

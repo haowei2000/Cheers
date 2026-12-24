@@ -16,6 +16,8 @@ import { selectedClasses, tabClasses } from "./selection";
 export interface ControlTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   controlSize?: ControlSize;
   controlWidth?: "slot" | "fill" | "content";
+  /** Visual resting surface. Use "subtle" for standalone interactive rows/pills. */
+  surface?: "transparent" | "subtle";
   square?: boolean;
   /** Open/selected state for selectors and disclosure controls. */
   selected?: boolean;
@@ -25,6 +27,7 @@ export const ControlTrigger = forwardRef<HTMLButtonElement, ControlTriggerProps>
   ({
     controlSize,
     controlWidth = "slot",
+    surface = "transparent",
     square = false,
     selected = false,
     className,
@@ -41,6 +44,7 @@ export const ControlTrigger = forwardRef<HTMLButtonElement, ControlTriggerProps>
         type="button"
         data-control-trigger=""
         data-control-size={size}
+        data-surface={surface}
         data-selected={selected || undefined}
         role={role}
         aria-expanded={ariaExpanded}
@@ -63,7 +67,10 @@ export const ControlTrigger = forwardRef<HTMLButtonElement, ControlTriggerProps>
                 "rounded-sm active:scale-[0.96]",
                 selected
                   ? selectedClasses("ring")
-                  : "bg-transparent text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
+                  : cn(
+                      surface === "subtle" ? "bg-control/40" : "bg-transparent",
+                      "text-content-primary hover:bg-control-hover hover:text-content-strong active:bg-control-active",
+                    ),
               ),
           className,
         )}

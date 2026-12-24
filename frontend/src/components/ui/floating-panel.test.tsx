@@ -456,4 +456,25 @@ describe("FloatingPanel chrome density", () => {
     expect(sizesIn(navIsland)).toEqual(new Set(["compact"]));
     expect(sizesIn(actionsIsland)).toEqual(new Set(["compact"]));
   });
+
+  it("keeps toolbar and content in normal flow when autoFit is enabled so h-auto never collapses to 0", () => {
+    const markup = render(
+      <FloatingPanel title="Record" onClose={() => {}} storageKey="t.autofit" autoFit>
+        <p>body</p>
+      </FloatingPanel>
+    );
+
+    const toolbarStart = markup.indexOf('data-panel-toolbar=""');
+    const toolbarEnd = markup.indexOf(">", toolbarStart);
+    const toolbarTag = markup.slice(toolbarStart, toolbarEnd);
+
+    const contentStart = markup.indexOf('data-floating-panel-content=""');
+    const contentEnd = markup.indexOf(">", contentStart);
+    const contentTag = markup.slice(contentStart, contentEnd);
+
+    expect(toolbarTag).toContain("relative");
+    expect(toolbarTag).not.toContain("absolute");
+    expect(contentTag).toContain("relative");
+    expect(contentTag).not.toContain("md:absolute");
+  });
 });

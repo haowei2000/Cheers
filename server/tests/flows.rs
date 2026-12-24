@@ -856,11 +856,12 @@ fn ready_resource_bot(
     tokio::sync::mpsc::Receiver<Value>,
     tokio::sync::mpsc::Receiver<Value>,
 ) {
+    let test_host = uuid::Uuid::new_v4();
     let connection = Uuid::new_v4();
     let (control_tx, control_rx) = tokio::sync::mpsc::channel(8);
     let (data_tx, data_rx) = tokio::sync::mpsc::channel(8);
-    let _supersede = locator.bind_control(bot, connection, control_tx);
-    locator.bind_data(bot, Uuid::new_v4(), data_tx);
+    let _supersede = locator.bind_control(bot, test_host, connection, control_tx);
+    locator.bind_data(bot, test_host, Uuid::new_v4(), data_tx);
     assert!(locator.set_task_acceptance(bot, connection, true));
     (control_rx, data_rx)
 }
@@ -4402,6 +4403,7 @@ async fn interactive_files_validate_writes_and_renames(db: PgPool) {
 
 #[sqlx::test]
 async fn interactive_request_retries_dispatch_once_and_keep_structured_context(db: PgPool) {
+    let test_host = uuid::Uuid::new_v4();
     use server::gateway::registry::BotRegistry;
     let ws = seed_workspace(&db).await;
     let ch = seed_channel(&db, ws).await;
@@ -4413,9 +4415,9 @@ async fn interactive_request_retries_dispatch_once_and_keep_structured_context(d
     let (control_tx, mut control_rx) = tokio::sync::mpsc::channel(16);
     let (data_tx, _data_rx) = tokio::sync::mpsc::channel(16);
     let control_connection = Uuid::new_v4();
-    let _connection = locator.bind_control(bot, control_connection, control_tx);
+    let _connection = locator.bind_control(bot, test_host, control_connection, control_tx);
     assert!(locator.set_task_acceptance(bot, control_connection, true));
-    locator.bind_data(bot, Uuid::new_v4(), data_tx);
+    locator.bind_data(bot, test_host, Uuid::new_v4(), data_tx);
     let bot_locator: Arc<dyn BotLocator> = locator.clone();
     let fanout = fanout();
     let registry = StreamRegistry::new();

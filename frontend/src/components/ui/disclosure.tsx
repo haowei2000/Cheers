@@ -10,6 +10,8 @@ export interface DisclosureProps {
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
   controlSize?: ControlSize;
+  /** Visual resting surface passed through to `ControlTrigger`. */
+  surface?: "transparent" | "subtle";
   className?: string;
   children: ReactNode;
 }
@@ -21,6 +23,7 @@ export function Disclosure({
   defaultOpen = false,
   onOpenChange,
   controlSize,
+  surface,
   className,
   children,
 }: DisclosureProps) {
@@ -52,6 +55,7 @@ export function Disclosure({
         type="button"
         controlWidth="content"
         controlSize={size}
+        surface={surface}
         aria-expanded={isOpen}
         aria-controls={panelId}
         onClick={toggle}

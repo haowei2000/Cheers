@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tl.target_uri, t.tag_id, 'cheers:tag/' || t.tag_id AS \"uri!\",\n                t.owner_user_id, t.workspace_id, t.name, t.color,\n                t.description, t.created_at, t.updated_at,\n                (SELECT COUNT(*)::bigint FROM tag_links tl2 WHERE tl2.tag_id = t.tag_id) AS \"link_count!\"\n         FROM tags t\n         JOIN tag_links tl ON tl.tag_id = t.tag_id\n         WHERE tl.target_uri = ANY($1)\n           AND (t.owner_user_id = $2\n                OR (t.workspace_id IS NOT NULL AND EXISTS (\n                    SELECT 1 FROM workspace_memberships wm\n                    WHERE wm.workspace_id = t.workspace_id\n                      AND wm.user_id = $2 AND wm.status = 'active'\n                )))\n         ORDER BY LOWER(t.name) ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target_uri",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "tag_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "uri!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "owner_user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "workspace_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "color",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "description",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "link_count!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "195f8ddb7882eb1baa13dcdeb170a8a28a8c4e144772c1c865ee9ce4f7c7a70c"
+}

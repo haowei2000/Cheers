@@ -1991,6 +1991,69 @@ struct FleetHostListDto: Decodable {
     let hosts: [FleetHostDto]
 }
 
+struct OwnedHostListDto: Decodable {
+    let hosts: [OwnedHostDto]
+}
+
+struct OwnedHostDto: Decodable {
+    let hostId: String
+    let bindings: [OwnedHostBindingDto]
+
+    enum CodingKeys: String, CodingKey {
+        case hostId = "host_id"
+        case bindings
+    }
+}
+
+struct OwnedHostBindingDto: Decodable, Identifiable {
+    let bindingId: String
+    let botId: String
+    let displayName: String?
+    var id: String { bindingId }
+
+    enum CodingKeys: String, CodingKey {
+        case bindingId = "binding_id"
+        case botId = "bot_id"
+        case displayName = "display_name"
+    }
+}
+
+struct HostSessionPageDto: Decodable {
+    let source: String
+    let sessions: [HostSessionDto]
+    let nextCursor: String?
+
+    enum CodingKeys: String, CodingKey {
+        case source, sessions
+        case nextCursor = "next_cursor"
+    }
+}
+
+struct HostSessionDto: Decodable, Identifiable, Hashable {
+    let sessionId: String
+    let title: String?
+    let cwd: String
+    let updatedAt: String?
+    let cwdAllowed: Bool
+    let cwdError: String?
+    let alreadyAttached: Bool
+    var id: String { sessionId }
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId = "session_id"
+        case title, cwd
+        case updatedAt = "updated_at"
+        case cwdAllowed = "cwd_allowed"
+        case cwdError = "cwd_error"
+        case alreadyAttached = "already_attached"
+    }
+}
+
+struct AttachHostSessionDto: Decodable {
+    let sessionId: String
+    enum CodingKeys: String, CodingKey { case sessionId = "session_id" }
+}
+
 struct FleetHostDto: Decodable, Identifiable {
     let hostId: String
     let botId: String
@@ -2129,36 +2192,22 @@ struct HostPairingDto: Decodable {
     }
 }
 
-/// Manual-mode config. The token is referenced by sidecar path, never inlined —
-/// issue it separately so the config itself stays safe to share.
-struct ConnectorConfigDto: Decodable {
+struct PairingHosts: Decodable {
     let botId: String
-    let accountId: String
-    let agentType: String?
-    let tokenFile: String?
-    let configToml: String
-    let reachability: ReachabilityDto?
+    let hosts: [Host]
 
-    enum CodingKeys: String, CodingKey {
-        case botId = "bot_id"
-        case accountId = "account_id"
-        case agentType = "agent_type"
-        case tokenFile = "token_file"
-        case configToml = "config_toml"
-        case reachability
+    struct Host: Decodable {
+        let hostId: String
+        let status: String
+        let online: Bool
+        let revokedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case hostId = "host_id", status, online, revokedAt = "revoked_at"
+        }
     }
-}
 
-struct IssuedTokenDto: Decodable {
-    let botId: String
-    let token: String
-    let tokenPrefix: String?
-
-    enum CodingKeys: String, CodingKey {
-        case botId = "bot_id"
-        case token
-        case tokenPrefix = "token_prefix"
-    }
+    enum CodingKeys: String, CodingKey { case botId = "bot_id", hosts }
 }
 
 /// Prompt template for "let your agent connect itself". The server never sees

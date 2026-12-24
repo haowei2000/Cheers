@@ -9,6 +9,11 @@ export async function listBots(): Promise<BotItem[]> {
  *  `opencode`/`generic`) or an ACP registry id (`gemini`, `cline`, …). */
 export type AgentType = string;
 
+export function preferredAgent(bot?: BotItem) {
+  const id = bot?.bridge_provider;
+  return id && id !== "generic" && id !== "acp" ? id : "codex";
+}
+
 export interface AcpAgentInfo {
   id: string;
   name: string;
@@ -237,6 +242,11 @@ export async function rotateTerminalCredential(
 
 export async function reconnectConnectorHost(botId: string, hostId: string): Promise<void> {
   await apiJson(`/bots/${botId}/hosts/${hostId}/reconnect`, { method: "POST" });
+}
+
+/** Cancel only an unused code. A concurrent redemption must never revoke a live host. */
+export async function cancelHostPairing(botId: string, hostId: string): Promise<void> {
+  await apiJson(`/bots/${botId}/hosts/${hostId}/pairing`, { method: "DELETE" });
 }
 
 export async function revokeConnectorHost(botId: string, hostId: string): Promise<void> {

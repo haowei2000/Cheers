@@ -12,14 +12,14 @@ struct ComposerView: View {
     /// Draft and keyboard focus live inside this leaf view. A keystroke now
     /// invalidates only the composer subtree, never the chat timeline.
     @State private var text: String
-    let clearTick: Int
+    let confirmedDraft: ConfirmedDraft?
     /// Bumped when an external prefill should update the live local draft.
     let prefillTick: Int
     let prefillText: String
     let prefillMention: MentionCandidate?
     let placeholder: String
     let isSending: Bool
-    let onSend: (String) async -> Bool
+    let onSend: (String) async -> Void
     let channelId: String
     let api: APIClient?
     var onChooseSession: () -> Void = {}
@@ -38,13 +38,13 @@ struct ComposerView: View {
 
     init(
         initialText: String,
-        clearTick: Int,
+        confirmedDraft: ConfirmedDraft?,
         prefillTick: Int = 0,
         prefillText: String = "",
         prefillMention: MentionCandidate? = nil,
         placeholder: String,
         isSending: Bool,
-        onSend: @escaping (String) async -> Bool,
+        onSend: @escaping (String) async -> Void,
         channelId: String,
         api: APIClient?,
         onChooseSession: @escaping () -> Void = {},
@@ -56,7 +56,7 @@ struct ComposerView: View {
         onMentionPicked: @escaping (MentionCandidate) -> Void = { _ in }
     ) {
         _text = State(initialValue: initialText)
-        self.clearTick = clearTick
+        self.confirmedDraft = confirmedDraft
         self.prefillTick = prefillTick
         self.prefillText = prefillText
         self.prefillMention = prefillMention
@@ -114,10 +114,10 @@ struct ComposerView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .onChange(of: clearTick) {
+        .onChange(of: confirmedDraft) {
             var transaction = Transaction()
             transaction.disablesAnimations = true
-            withTransaction(transaction) { text = "" }
+            withTransaction(transaction) { confirmedDraft?.apply(to: &text) }
         }
         .onChange(of: prefillTick) {
             guard prefillTick > 0 else { return }
@@ -402,13 +402,7 @@ struct ComposerView: View {
         // focus first so UIKit reliably dismisses the software keyboard.
         isFocused = false
         let draft = text
-        Task {
-            if await onSend(draft) {
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) { text = "" }
-            }
-        }
+        Task { await onSend(draft) }
     }
 
     private func toggleDictation() {

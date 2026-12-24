@@ -760,6 +760,7 @@ async fn a_pinned_context_read_failure_retains_input_instead_of_freezing_an_inco
 
 #[sqlx::test]
 async fn both_reclaimers_preserve_pending_and_prepared_intents_until_acceptance(db: PgPool) {
+    let test_host = uuid::Uuid::new_v4();
     use server::gateway::{reclaimer, task_acceptance};
     let fixture = Fixture::seed(&db, 1).await;
     let pending = Uuid::new_v4();
@@ -780,7 +781,7 @@ async fn both_reclaimers_preserve_pending_and_prepared_intents_until_acceptance(
     let transport = InProcessBotLocator::new();
     let generation = Uuid::new_v4();
     let (tx, _rx) = tokio::sync::mpsc::channel(1);
-    let _supersede = transport.bind_control(fixture.bots[0], generation, tx);
+    let _supersede = transport.bind_control(fixture.bots[0], test_host, generation, tx);
     assert!(transport.unbind_if_connection(fixture.bots[0], generation));
     let locator: Arc<dyn BotLocator> = transport;
     let registry = StreamRegistry::new();

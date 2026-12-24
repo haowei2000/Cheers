@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Copy, FileText, MessageSquarePlus, Plus, RefreshCw, Workflow } from "@/components/icons/actions/action-icons";
+import { ChevronRight, Copy, FileText, MessageSquarePlus, Pencil, Plus, RefreshCw, Trash2, Upload, Workflow } from "@/components/icons/actions/action-icons";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { FileGlyph } from "@/components/ui/file-icon";
 import { ActionButton } from "@/components/icons/actions/action-button";
@@ -53,8 +55,16 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   const createKey = useRef("");
   const [creating, setCreating] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const [renameTarget, setRenameTarget] = useState<Artifact | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Artifact | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const naming = canvasName !== null;
   const nameField = useRef<HTMLInputElement>(null);
+  const renameField = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (renameTarget) renameField.current?.focus(); }, [renameTarget]);
   // The field opens because the person pressed "New canvas"; typing is the next step.
   useEffect(() => { if (naming) nameField.current?.focus(); }, [naming]);
   const generation = useRef(0);
@@ -154,6 +164,49 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
     if (createdCount > 0) void refresh();
     if (rejected.length > 0) {
       setError(`Only text files can be dropped into Artifacts for now (skipped: ${rejected.join(", ")}).`);
+    }
+  };
+
+  const startRename = (artifact: Artifact) => {
+    setError(null);
+    setRenameTarget(artifact);
+    setRenameValue(artifact.path ?? artifact.title);
+  };
+
+  const submitRename = async () => {
+    if (!renameTarget || renaming) return;
+    const nextPath = renameValue.trim();
+    if (!nextPath || nextPath === renameTarget.path) {
+      setRenameTarget(null);
+      return;
+    }
+    setRenaming(true);
+    setError(null);
+    try {
+      const { artifact } = await client.rename(renameTarget.artifact_id, nextPath, renameTarget.version);
+      setRenameTarget(null);
+      if (selected?.artifact_id === artifact.artifact_id) setSelected(artifact);
+      void refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not rename the artifact");
+    } finally {
+      setRenaming(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await client.remove(deleteTarget.artifact_id, deleteTarget.version);
+      if (selected?.artifact_id === deleteTarget.artifact_id) setSelected(null);
+      setDeleteTarget(null);
+      void refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete the artifact");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -268,6 +321,24 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           onSelect: () => { void refresh(); },
         },
         {
+          id: "upload-artifact",
+          label: "Upload file",
+          priority: "secondary",
+          icon: Upload,
+          disabled: hasEdits,
+          control: (
+            <IconButton
+              label="Upload file"
+              controlSize="compact"
+              disabled={hasEdits}
+              onClick={() => uploadInputRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            </IconButton>
+          ),
+          onSelect: () => uploadInputRef.current?.click(),
+        },
+        {
           id: "new-canvas",
           label: "New artifact",
           priority: "primary",
@@ -290,6 +361,18 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
   }, [addContext, ctx.channelId, currentFolder, hasEdits, naming, open, refresh, selected]);
 
   return <div className="flex h-full min-h-0 flex-col">
+    {/* design-system-native: file-input */}
+    <input
+      ref={uploadInputRef}
+      type="file"
+      aria-label="Upload artifact files"
+      multiple
+      className="hidden"
+      onChange={(event) => {
+        if (event.target.files) void handleDroppedFiles(event.target.files);
+        event.target.value = "";
+      }}
+    />
     {!onChromeChange && (
     <div className="flex items-center justify-between gap-2 border-b border-control/60 px-3 py-2">
       {selected ? (
@@ -304,6 +387,27 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
           </ButtonGroup>
           <span className="min-w-0 flex-1 truncate font-utility text-regular font-medium text-content-primary">{selected.title}</span>
           <ButtonGroup label="Artifact actions" controlSize="compact">
+            {selected.source_kind === "text" && selected.path && selected.availability === "ready" && (
+              <>
+                <IconButton
+                  label="Rename artifact"
+                  controlSize="compact"
+                  disabled={hasEdits}
+                  onClick={() => startRename(selected)}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  label="Delete artifact"
+                  tone="danger"
+                  controlSize="compact"
+                  disabled={hasEdits}
+                  onClick={() => setDeleteTarget(selected)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+              </>
+            )}
             <ActionButton action="copy" context="security" accessibleLabel="Copy artifact link"
               onClick={() => { void navigator.clipboard.writeText(selected.uri).catch(() => setError("Could not copy the link")); }} />
             <Button action="addContext" content="icon" variant="ghost" aria-label="Add artifact to context" onClick={() => {
@@ -319,6 +423,14 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
             <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh artifacts"
               disabled={hasEdits}
               onClick={() => { void refresh(); }} />
+            <IconButton
+              label="Upload file"
+              controlSize="compact"
+              disabled={hasEdits}
+              onClick={() => uploadInputRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            </IconButton>
             <ActionButton action="add" context="toolbar" accessibleLabel="New artifact"
               disabled={naming}
               onClick={() => { createKey.current = crypto.randomUUID(); setCanvasName(""); }} />
@@ -328,6 +440,31 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
     </div>
     )}
     {error && <Banner severity="error">{error}</Banner>}
+    {renameTarget && (
+      <div className="flex items-center gap-2 border-b border-control/60 px-3 py-2">
+        <Input
+          ref={renameField}
+          aria-label="New artifact path"
+          controlSize="compact"
+          value={renameValue}
+          disabled={renaming}
+          onChange={(event) => setRenameValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (isComposing(event)) return;
+            if (event.key === "Enter") { event.preventDefault(); void submitRename(); }
+            if (event.key === "Escape") setRenameTarget(null);
+          }}
+        />
+        <InlineEditActions
+          label="artifact path"
+          editing
+          saving={renaming}
+          onEdit={() => {}}
+          onSave={() => void submitRename()}
+          onCancel={() => setRenameTarget(null)}
+        />
+      </div>
+    )}
     {opening ? <SurfaceSpinner /> : selected ? (
       selected.availability !== "ready" ? <Banner severity="warning">
         {availabilityLabel[selected.availability]}. {selected.availability === "expired" ? "Ask the author to deliver a new copy." : "This artifact is not available to open."}
@@ -400,6 +537,12 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
                 if (picked) addContext(ctx.channelId, picked);
               }}
               onRefresh={() => { void refresh(); }}
+              onRename={item.source_kind === "text" && item.path && item.availability === "ready"
+                ? () => startRename(item)
+                : undefined}
+              onDelete={item.source_kind === "text" && item.path && item.availability === "ready"
+                ? () => setDeleteTarget(item)
+                : undefined}
             />
           ))}
         </ItemList>
@@ -413,6 +556,19 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
       ) : null}
       {next && <div className="mt-3 flex justify-center"><Button action="more" variant="secondary" disabled={loading} onClick={() => { void refresh(next); }}>Load more</Button></div>}
     </div>}
+    {deleteTarget && (
+      <ConfirmDialog
+        title="Delete artifact?"
+        confirmAction="delete"
+        busy={deleting}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+      >
+        <p className="text-regular text-content-secondary">
+          &ldquo;{deleteTarget.title}&rdquo; will be permanently removed from this channel.
+        </p>
+      </ConfirmDialog>
+    )}
   </div>;
 }
 
@@ -422,12 +578,16 @@ function ArtifactListRow({
   onCopyLink,
   onAddToContext,
   onRefresh,
+  onRename,
+  onDelete,
 }: {
   item: Artifact;
   onOpen: () => void;
   onCopyLink: () => void;
   onAddToContext: () => void;
   onRefresh: () => void;
+  onRename?: () => void;
+  onDelete?: () => void;
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const surface = useContextSurface({
@@ -454,6 +614,20 @@ function ArtifactListRow({
         group: "secondary",
         run: onRefresh,
       },
+      ...(onRename ? [{
+        id: "rename",
+        label: "Rename",
+        icon: <Pencil className="h-4 w-4" />,
+        group: "secondary",
+        run: onRename,
+      } satisfies ContextAction] : []),
+      ...(onDelete ? [{
+        id: "delete",
+        label: "Delete",
+        icon: <Trash2 className="h-4 w-4" />,
+        group: "danger",
+        run: onDelete,
+      } satisfies ContextAction] : []),
     ],
   });
 

@@ -94,6 +94,7 @@ struct Fixture {
 
 impl Fixture {
     async fn seed(db: &PgPool) -> Self {
+        let test_host = uuid::Uuid::new_v4();
         let (user, bot, workspace, channel, source, connection) = (
             Uuid::new_v4(),
             Uuid::new_v4(),
@@ -140,8 +141,8 @@ impl Fixture {
         let binding = InProcessBotLocator::new();
         let (control_tx, control_rx) = mpsc::channel(16);
         let (data_tx, data_rx) = mpsc::channel(16);
-        let _supersede = binding.bind_control(bot, connection, control_tx);
-        binding.bind_data(bot, Uuid::new_v4(), data_tx);
+        let _supersede = binding.bind_control(bot, test_host, connection, control_tx);
+        binding.bind_data(bot, test_host, Uuid::new_v4(), data_tx);
         assert!(binding.set_task_acceptance(bot, connection, true));
         let events = Arc::new(Events::default());
         Self {
@@ -708,6 +709,7 @@ async fn a_real_terminal_commit_wins_an_in_flight_sweep_without_extra_notificati
 async fn reconnect_while_reclamation_waits_for_the_session_rolls_back_tentative_settlement(
     db: PgPool,
 ) {
+    let test_host = uuid::Uuid::new_v4();
     let fixture = Fixture::seed(&db).await;
     let turn = fixture.claim(&db, true, true).await;
     let before = fixture.snapshot(&db, &turn).await;
@@ -743,10 +745,12 @@ async fn reconnect_while_reclamation_waits_for_the_session_rolls_back_tentative_
     let fresh = Uuid::new_v4();
     let (control_tx, _control_rx) = mpsc::channel(1);
     let (data_tx, _data_rx) = mpsc::channel(1);
-    let _supersede = fixture.binding.bind_control(fixture.bot, fresh, control_tx);
+    let _supersede = fixture
+        .binding
+        .bind_control(fixture.bot, test_host, fresh, control_tx);
     fixture
         .binding
-        .bind_data(fixture.bot, Uuid::new_v4(), data_tx);
+        .bind_data(fixture.bot, test_host, Uuid::new_v4(), data_tx);
     assert_eq!(
         fixture.locator.control_generation(fixture.bot).await,
         Some(fresh)

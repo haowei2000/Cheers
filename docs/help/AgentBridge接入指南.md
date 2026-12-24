@@ -13,7 +13,7 @@ Agent Bridge lets external providers such as local ACP agents appear as Cheers B
 | Term | Meaning |
 |---|---|
 | Agent Bridge Bot | A Bot account with `binding_type=agent_bridge`. |
-| Bot token | One-time plaintext token with prefix `agb_...`, used by the provider. |
+| Host credential | The connector obtains this device secret once by redeeming a pairing code. Agent Bridge rejects Bot tokens. |
 | control WebSocket | `/ws/agent-bridge/control`, used for handshake, membership snapshots, join/leave events, heartbeat. |
 | data WebSocket | `/ws/agent-bridge/data`, used for `send`, `delta`, `done`, `error`, and file events. |
 
@@ -32,46 +32,15 @@ export CHEERS_WS_BASE=ws://localhost:8000
 
 Use `wss://` behind HTTPS reverse proxies.
 
-## Enable Agent Bridge
+## Connect an agent
 
-In `.env`:
+1. In Fleet, choose **New bot** or **Add host** for an existing bot. On iOS, use **Add** in the agents list.
+2. Select the agent that runs on the target computer. On that Mac, Cheers Desktop can set it up locally.
+3. For a different computer, send the generated instructions only to your own agent. Alternatively, open **Use pairing code** in Cheers Desktop and paste the code or scan the QR code shown on iOS. Check the target computer before confirming.
+4. Redeeming a code switches the previous device to standby. Wait for the new device to come online before opening chat. If it stays offline, check the connector process on that computer.
+5. For channel conversations, add the bot to the channel and mention it.
 
-```bash
-AGENT_BRIDGE_ENABLED=true
-AGENT_BRIDGE_TOKEN=<shared-admin-debug-token>
-AGENT_BRIDGE_TIMEOUT_SECONDS=600
-```
-
-`AGENT_BRIDGE_TOKEN` protects management/debug HTTP endpoints. Provider WebSocket connections use the per-Bot `agb_...` token.
-
-## Create an Agent Bridge Bot
-
-Recommended UI flow:
-
-1. Open Cheers frontend.
-2. Go to Manage -> Bot Management.
-3. Create a Bot and choose **Agent Bridge Bot**.
-4. Set `bridge_provider` to `acp` for local ACP agents. Use `openclaw` only for legacy OpenClaw deployments.
-5. Save the returned `agb_...` token immediately.
-6. Add the Bot to the channel where it should work.
-
-Registration API:
-
-```bash
-curl -X POST "$CHEERS_BASE_URL/docs/agent-bridge/register" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "username": "my-agent",
-    "display_name": "My Agent",
-    "bridge_provider": "acp",
-    "account_username": "admin",
-    "account_password": "<your-password>",
-    "agent_id": "main",
-    "scope": "private"
-  }'
-```
-
-Save `data.bot.bot_token`, `data.bridge.control_ws`, and `data.bridge.data_ws`.
+Codes expire after 15 minutes. Going back from a pending setup cancels the code. Closing the wizard leaves it usable until redemption or expiry. For scripted setup see the [local configuration guide](本地Bot配置指南.md).
 
 ## OpenClaw Provider (Deprecated / Legacy)
 
@@ -118,27 +87,23 @@ cargo install --path packages/cheers-acp-connector-rs --locked
 cce-acp-connector --help
 ```
 
-Register an ACP Bot with `bridge_provider=acp`, save the token in an environment
-variable, then configure the Rust connector with a local TOML policy file.
+Use the configuration and host credential from the same redemption. Preserve the binding selector in both WebSocket URLs. Keep the credential in a private file referenced by `host_credential_file`.
 
 ## Status and Debugging
 
-```bash
-curl -H "X-Agent-Bridge-Token: <AGENT_BRIDGE_TOKEN>" \
-  "$CHEERS_BASE_URL/api/v1/agent-bridge/status"
-```
+In Fleet, check the new device under Hosts. The [pairing state table](../arch/CONNECTOR_HOSTS.md#tracking-a-pairing) explains what each status means.
 
 Common WebSocket close codes:
 
 | Code | Meaning | Action |
 |---|---|---|
-| `4401` | Invalid token | Rotate and copy the plaintext token again. |
-| `4402` | Superseded connection | Only one provider instance should use a token. |
+| `4401` | Invalid credential | Verify the active binding and host credential. |
+| `4402` | Superseded connection | Run one connector for the active device. |
 | `4403` | Bot unavailable | Check Bot status and `binding_type`. |
 
 ## Best Practices
 
-- Treat `bot_token` as a secret.
+- Keep pairing codes and host credentials private.
 - Store one provider account per Cheers Bot.
 - Reconnect both control and data planes.
 - Add the Bot to a channel before expecting messages.

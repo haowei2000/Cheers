@@ -30,6 +30,12 @@ pub trait BotLocator: Send + Sync {
     /// live on another gateway replica).
     async fn is_online(&self, bot_id: Uuid) -> bool;
 
+    /// Only a live, matching pair of sockets identifies a host. Transports
+    /// without authenticated host identity must not infer it from bot presence.
+    async fn online_host(&self, _bot_id: Uuid) -> Option<Uuid> {
+        None
+    }
+
     /// Most recently bound control connection, retained after disconnect.
     /// Reclaimers use it to fence old timers after any newer connection binds.
     /// `None` explicitly means this transport cannot safely fence reclamation;
@@ -55,11 +61,12 @@ pub trait BotRegistry: Send + Sync {
     fn bind_control(
         &self,
         bot_id: Uuid,
+        host_id: Uuid,
         conn_id: Uuid,
         task_tx: mpsc::Sender<Value>,
     ) -> oneshot::Receiver<()>;
 
-    fn bind_data(&self, bot_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>);
+    fn bind_data(&self, bot_id: Uuid, host_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>);
 
     /// Apply Ready capabilities only to the control connection that sent them.
     fn set_task_acceptance(&self, bot_id: Uuid, conn_id: Uuid, enabled: bool) -> bool;
@@ -87,6 +94,7 @@ pub trait BotRegistry: Send + Sync {
 
 /// 每个在线 bot 的连接句柄。
 struct BotSession {
+    host_id: Uuid,
     connection_id: Uuid,
     /// control WS 的发送端（发 task 帧）
     control_tx: mpsc::Sender<Value>,
@@ -107,7 +115,7 @@ pub struct InProcessBotLocator {
     control_generations: DashMap<Uuid, Uuid>,
     /// data_tx that arrived before the control session was created.
     /// bind_control picks these up so they are not lost to the race.
-    pending_data: DashMap<Uuid, (Uuid, mpsc::Sender<Value>)>,
+    pending_data: DashMap<Uuid, (Uuid, Uuid, mpsc::Sender<Value>)>,
 }
 
 impl InProcessBotLocator {
@@ -128,6 +136,7 @@ impl BotRegistry for InProcessBotLocator {
     fn bind_control(
         &self,
         bot_id: Uuid,
+        host_id: Uuid,
         conn_id: Uuid,
         task_tx: mpsc::Sender<Value>,
     ) -> oneshot::Receiver<()> {
@@ -144,14 +153,15 @@ impl BotRegistry for InProcessBotLocator {
         }
 
         // Pick up any data_tx that arrived before bind_control (race).
-        let data_tx = self.pending_data.remove(&bot_id).map(|(_, bound)| {
-            tracing::debug!(%bot_id, "bind_control picked up pending data_tx");
-            bound
-        });
+        let data_tx = self
+            .pending_data
+            .remove(&bot_id)
+            .and_then(|(_, (host, id, tx))| (host == host_id).then_some((id, tx)));
 
         self.sessions.insert(
             bot_id,
             BotSession {
+                host_id,
                 connection_id: conn_id,
                 control_tx: task_tx,
                 task_acceptance: false,
@@ -164,13 +174,20 @@ impl BotRegistry for InProcessBotLocator {
         supersede_rx
     }
 
-    fn bind_data(&self, bot_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>) {
+    fn bind_data(&self, bot_id: Uuid, host_id: Uuid, conn_id: Uuid, data_tx: mpsc::Sender<Value>) {
+        // Serialize with control registration, including the gap between
+        // draining pending data and publishing the control session.
+        let _bind_guard = self.control_generations.entry(bot_id);
         if let Some(mut s) = self.sessions.get_mut(&bot_id) {
+            if s.host_id != host_id {
+                return;
+            }
             s.data_tx = Some((conn_id, data_tx));
             tracing::debug!(%bot_id, "bind_data attached to existing session");
         } else {
             tracing::debug!(%bot_id, "bind_data: session not ready, stashing");
-            self.pending_data.insert(bot_id, (conn_id, data_tx));
+            self.pending_data
+                .insert(bot_id, (host_id, conn_id, data_tx));
         }
     }
 
@@ -206,7 +223,7 @@ impl BotRegistry for InProcessBotLocator {
         }
         // pending 栈里同理（data 先到、control 未到期间断线）。
         self.pending_data
-            .remove_if(&bot_id, |_, (id, _)| *id == conn_id)
+            .remove_if(&bot_id, |_, (_, id, _)| *id == conn_id)
             .is_some()
             || cleared
     }
@@ -258,6 +275,11 @@ impl BotLocator for InProcessBotLocator {
         InProcessBotLocator::is_online(self, bot_id)
     }
 
+    async fn online_host(&self, bot_id: Uuid) -> Option<Uuid> {
+        let session = self.sessions.get(&bot_id)?;
+        session.data_tx.as_ref().map(|_| session.host_id)
+    }
+
     async fn control_generation(&self, bot_id: Uuid) -> Option<Uuid> {
         self.control_generations.get(&bot_id).map(|id| *id)
     }
@@ -278,23 +300,41 @@ mod tests {
         tx
     }
 
+    #[tokio::test]
+    async fn online_requires_both_sockets_from_the_same_host() {
+        let reg = InProcessBotLocator::new();
+        let (bot, a, b) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        reg.bind_data(bot, a, Uuid::new_v4(), dummy_tx());
+        let _control = reg.bind_control(bot, b, Uuid::new_v4(), dummy_tx());
+        assert_eq!(reg.online_host(bot).await, None);
+        reg.bind_data(bot, a, Uuid::new_v4(), dummy_tx());
+        assert!(!reg.is_online(bot));
+        let data = Uuid::new_v4();
+        reg.bind_data(bot, b, data, dummy_tx());
+        assert_eq!(reg.online_host(bot).await, Some(b));
+        reg.bind_data(bot, a, Uuid::new_v4(), dummy_tx());
+        assert!(reg.unbind_data(bot, data));
+        assert_eq!(reg.online_host(bot).await, None);
+    }
+
     /// Race: the data WS can arrive before the control WS. The early data_tx
     /// must be stashed in `pending_data` and picked up by `bind_control`,
     /// otherwise the bot would never come online.
     #[test]
     fn bind_data_before_bind_control_is_not_lost() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
 
         // data WS arrives first: stashed, bot not online yet (no control session).
-        reg.bind_data(bot, Uuid::new_v4(), dummy_tx());
+        reg.bind_data(bot, test_host, Uuid::new_v4(), dummy_tx());
         assert!(
             !reg.is_online(bot),
             "bot must not be online with control session missing"
         );
 
         // control WS arrives: it must adopt the stashed data_tx.
-        let _supersede_rx = reg.bind_control(bot, Uuid::new_v4(), dummy_tx());
+        let _supersede_rx = reg.bind_control(bot, test_host, Uuid::new_v4(), dummy_tx());
         assert!(
             reg.is_online(bot),
             "data_tx from the early data WS must survive the race"
@@ -304,16 +344,17 @@ mod tests {
     /// Normal ordering: control first, then data. Bot is only online once both exist.
     #[test]
     fn bind_control_then_bind_data_comes_online() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
 
-        let _supersede_rx = reg.bind_control(bot, Uuid::new_v4(), dummy_tx());
+        let _supersede_rx = reg.bind_control(bot, test_host, Uuid::new_v4(), dummy_tx());
         assert!(
             !reg.is_online(bot),
             "control-only session is not yet online"
         );
 
-        reg.bind_data(bot, Uuid::new_v4(), dummy_tx());
+        reg.bind_data(bot, test_host, Uuid::new_v4(), dummy_tx());
         assert!(reg.is_online(bot));
     }
 
@@ -321,17 +362,18 @@ mod tests {
     /// NEW connection's data binding (which would flip an online bot to offline).
     #[test]
     fn stale_unbind_data_does_not_clobber_new_binding() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
         let old_data_conn = Uuid::new_v4();
         let new_data_conn = Uuid::new_v4();
 
         // Old connection pair comes up…
-        let _old_rx = reg.bind_control(bot, Uuid::new_v4(), dummy_tx());
-        reg.bind_data(bot, old_data_conn, dummy_tx());
+        let _old_rx = reg.bind_control(bot, test_host, Uuid::new_v4(), dummy_tx());
+        reg.bind_data(bot, test_host, old_data_conn, dummy_tx());
         // …silently dies; the bot reconnects (new control supersedes, new data binds).
-        let _new_rx = reg.bind_control(bot, Uuid::new_v4(), dummy_tx());
-        reg.bind_data(bot, new_data_conn, dummy_tx());
+        let _new_rx = reg.bind_control(bot, test_host, Uuid::new_v4(), dummy_tx());
+        reg.bind_data(bot, test_host, new_data_conn, dummy_tx());
         assert!(reg.is_online(bot));
 
         // The server finally notices the old data socket died: guarded no-op.
@@ -349,13 +391,14 @@ mod tests {
 
     #[test]
     fn control_cleanup_reports_only_removal_of_the_current_connection() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
         let old = Uuid::new_v4();
         let current = Uuid::new_v4();
-        let _old_rx = reg.bind_control(bot, old, dummy_tx());
-        let _current_rx = reg.bind_control(bot, current, dummy_tx());
-        reg.bind_data(bot, Uuid::new_v4(), dummy_tx());
+        let _old_rx = reg.bind_control(bot, test_host, old, dummy_tx());
+        let _current_rx = reg.bind_control(bot, test_host, current, dummy_tx());
+        reg.bind_data(bot, test_host, Uuid::new_v4(), dummy_tx());
 
         assert!(!reg.unbind_if_connection(bot, old));
         assert!(reg.is_online(bot));
@@ -366,27 +409,29 @@ mod tests {
 
     #[test]
     fn pending_data_cleanup_reports_only_the_matching_connection() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
         let old = Uuid::new_v4();
         let current = Uuid::new_v4();
-        reg.bind_data(bot, old, dummy_tx());
-        reg.bind_data(bot, current, dummy_tx());
+        reg.bind_data(bot, test_host, old, dummy_tx());
+        reg.bind_data(bot, test_host, current, dummy_tx());
         assert!(!reg.unbind_data(bot, old));
-        let _control = reg.bind_control(bot, Uuid::new_v4(), dummy_tx());
+        let _control = reg.bind_control(bot, test_host, Uuid::new_v4(), dummy_tx());
         assert!(reg.is_online(bot), "stale cleanup must retain pending data");
 
         let pending_bot = Uuid::new_v4();
         let pending = Uuid::new_v4();
-        reg.bind_data(pending_bot, pending, dummy_tx());
+        reg.bind_data(pending_bot, test_host, pending, dummy_tx());
         assert!(reg.unbind_data(pending_bot, pending));
         assert!(!reg.unbind_data(pending_bot, pending));
-        let _control = reg.bind_control(pending_bot, Uuid::new_v4(), dummy_tx());
+        let _control = reg.bind_control(pending_bot, test_host, Uuid::new_v4(), dummy_tx());
         assert!(!reg.is_online(pending_bot));
     }
 
     #[tokio::test]
     async fn concurrent_control_binds_publish_the_winning_connection_generation() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
         let barrier = std::sync::Barrier::new(16);
@@ -396,7 +441,7 @@ mod tests {
                 let barrier = &barrier;
                 scope.spawn(move || {
                     barrier.wait();
-                    let _connection = reg.bind_control(bot, Uuid::new_v4(), dummy_tx());
+                    let _connection = reg.bind_control(bot, test_host, Uuid::new_v4(), dummy_tx());
                 });
             }
         });
@@ -408,11 +453,12 @@ mod tests {
 
     #[tokio::test]
     async fn task_delivery_requires_capability_on_the_actual_current_sender() {
+        let test_host = uuid::Uuid::new_v4();
         let reg = InProcessBotLocator::new();
         let bot = Uuid::new_v4();
         let old = Uuid::new_v4();
         let (old_tx, mut old_rx) = mpsc::channel(4);
-        let _old = reg.bind_control(bot, old, old_tx);
+        let _old = reg.bind_control(bot, test_host, old, old_tx);
         assert!(!reg.supports_task_acceptance(bot).await);
         assert!(
             !reg.dispatch_task(bot, serde_json::json!({"type":"task"}))
@@ -431,7 +477,7 @@ mod tests {
         // context reads. Replacing that connection must reset the final gate.
         let current = Uuid::new_v4();
         let (tx, mut rx) = mpsc::channel(4);
-        let _current = reg.bind_control(bot, current, tx);
+        let _current = reg.bind_control(bot, test_host, current, tx);
         assert!(!reg.supports_task_acceptance(bot).await);
         assert!(!reg.set_task_acceptance(bot, old, true));
         assert!(

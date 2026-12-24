@@ -9,6 +9,7 @@ import { Textarea as UiTextarea } from "@/components/ui/textarea";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemSection, OperationsItem } from "@/components/ui/item";
+import { pointRect, useContextActions, type ContextAction } from "@/components/ui/context-actions";
 import {
   getSessionControls,
   closeChannelBotSession,
@@ -16,10 +17,12 @@ import {
   setSessionMode,
   setSessionConfigOption,
   setSessionAdditionalDirs,
+  attachSessionReference,
   type SessionControls,
 } from "@/api/sessionControl";
-import { listChannelMembers } from "@/api/channels";
+import { addChannelMember, listChannelMembers } from "@/api/channels";
 import { NewSessionDialog } from "@/features/chat/NewSessionDialog";
+import { HostSessionPicker, type PickedHostSession } from "@/features/chat/HostSessionPicker";
 import { bustBotControls } from "@/features/chat/sessionControlsCache";
 import { notify, messageOf } from "@/lib/notify";
 import { registerDataPanel } from "@/features/chat/panels/definePanel";
@@ -72,6 +75,7 @@ function SessionRowItem({
   channelId,
   controls,
   onChangeWorkdir,
+  onUseInComposer,
   refetch,
 }: {
   s: SessionRow;
@@ -79,11 +83,13 @@ function SessionRowItem({
   channelId: string;
   controls: SessionControls | undefined;
   onChangeWorkdir?: () => void;
+  onUseInComposer?: () => void;
   refetch: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirsDraft, setDirsDraft] = useState<string | null>(null);
+  const { open: openContextMenu } = useContextActions();
 
   const cwd = s.workspace?.cwd || null;
   const branch = s.workspace?.branch || s.workspace?.git_branch || null;
@@ -122,8 +128,62 @@ function SessionRowItem({
     });
   }
 
+  function handleContextMenu(event: React.MouseEvent<HTMLDivElement>) {
+    const actions: ContextAction[] = [];
+    if (onUseInComposer) {
+      actions.push({
+        id: "use-in-composer",
+        label: "Use in composer",
+        icon: <Layers className="size-3.5" aria-hidden="true" />,
+        group: "primary",
+        run: () => {
+          onUseInComposer();
+          toast.success("Selected in composer");
+        },
+      });
+    }
+    if (canPromote) {
+      actions.push({
+        id: "make-primary",
+        label: "Make primary",
+        icon: <ArrowUp className="size-3.5" aria-hidden="true" />,
+        group: "secondary",
+        disabled: busy,
+        run: () => {
+          void run(() => setPrimaryChannelBotSession(channelId, s.bot_id, s.session_id));
+        },
+      });
+    }
+    actions.push({
+      id: "toggle-details",
+      label: open ? "Hide session details" : "Show session details",
+      icon: <Info className="size-3.5" aria-hidden="true" />,
+      group: "secondary",
+      run: () => setOpen((v) => !v),
+    });
+    if (canClose) {
+      actions.push({
+        id: "close-session",
+        label: "Close session",
+        icon: <X className="size-3.5" aria-hidden="true" />,
+        group: "danger",
+        disabled: busy,
+        run: () => {
+          void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id));
+        },
+      });
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    openContextMenu({
+      anchor: pointRect(event.clientX, event.clientY),
+      actions,
+      source: "pointer",
+    });
+  }
+
   return (
-    <div>
+    <div onContextMenu={handleContextMenu}>
       <OperationsItem
         selected={selected === s.session_id}
         leading={
@@ -330,6 +390,7 @@ function SessionsBody({
   const [memberBots, setMemberBots] = useState<{ id: string; label: string; avatarUrl: string | null }[]>([]);
   const [controls, setControls] = useState<Record<string, SessionControls>>({});
   const [dialogBotId, setDialogBotId] = useState<string | null>(null);
+  const [hostPickerOpen, setHostPickerOpen] = useState(false);
   const [dialogCwd, setDialogCwd] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -423,6 +484,12 @@ function SessionsBody({
 
   return (
     <div className="p-3 space-y-4">
+      <div className="flex justify-end">
+        <UiButton action="attach" content="iconText" variant="secondary" controlSize="regular"
+          label="Import" aria-label="Attach session from host" onClick={() => setHostPickerOpen(true)}>
+          <Plus aria-hidden="true" />
+        </UiButton>
+      </div>
       {sessions.length === 0 ? (
         <EmptyState
           icon={Layers}
@@ -491,6 +558,11 @@ function SessionsBody({
                       }
                     : undefined
                 }
+                onUseInComposer={
+                  ctx.onSelectComposerSession
+                    ? () => ctx.onSelectComposerSession!(s.session_id, s.bot_id)
+                    : undefined
+                }
                 refetch={refetch}
               />
             ))}
@@ -511,6 +583,18 @@ function SessionsBody({
           onCreated={refetch}
         />
       )}
+      {hostPickerOpen && <HostSessionPicker mode="attach" onClose={() => setHostPickerOpen(false)}
+        onSelect={async (selected: PickedHostSession) => {
+          const members = await listChannelMembers(ctx.channelId);
+          if (!members.some((member) => member.member_type === "bot" && member.member_id === selected.botId)) {
+            const added = await addChannelMember(ctx.channelId, { member_type: "bot", member_id: selected.botId });
+            if (added.status !== "active") throw new Error("Bot invitation is pending; attach after it joins the channel");
+          }
+          await attachSessionReference(ctx.channelId, selected.botId, selected.session.session_id);
+          bustBotControls(ctx.channelId, selected.botId);
+          refetch();
+          toast.success("Session attached. Importing history…");
+        }} />}
     </div>
   );
 }

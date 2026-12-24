@@ -46,6 +46,7 @@
     "clsx": "^2.1.1",
     "fflate": "^0.8.3",
     "highlight.js": "^11.11.2",
+    "jsqr": "1.4.0",
     "livekit-client": "^2.25.0",
     "lucide-react": "^1.77.0",
     "pdfjs-dist": "6.2.108",

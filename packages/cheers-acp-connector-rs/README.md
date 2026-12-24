@@ -1,5 +1,19 @@
 # cce-acp-connector Rust daemon
 
+For a connector installed with Cheers' `install.sh`, allow a session folder from
+the host's terminal with connector 0.1.62 or newer:
+
+```bash
+cce-acp-connector allow-root --binding-id '<host binding id>' --path '/absolute/project path'
+```
+
+The command finds the matching config in `CHEERS_CONFIG_DIR` (default:
+`~/.cheers`), checks that the folder exists, updates only that account's
+`allowed_roots`, and restarts its launchd/systemd service if installed. The
+downloaded binary is normally at `~/.cheers/bin/cce-acp-connector` if it is not
+on `PATH`. Other connector setups can still use the desktop app or edit their
+local config directly.
+
 Rust local daemon for the Cheers ACP connector.
 
 This binary owns daemon lifecycle commands: `start`, `stop`, `restart`,

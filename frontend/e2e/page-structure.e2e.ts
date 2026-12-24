@@ -116,18 +116,18 @@ test("destructive actions wait for an explicit, readable confirmation on phones"
 test("bot auto-save preserves draft on failure and saves on retry", async ({ page }) => {
   const state = await installFixture(page);
   await page.goto(fixture("/fleet/bots/bot-1/overview"));
-  const dialog = page.getByRole("dialog", { name: "Ada — Bot details" });
-  const description = dialog.getByLabel("Bot description", { exact: true });
+  const detail = page.getByRole("main");
+  const description = detail.getByLabel("Bot description", { exact: true });
   await expect(description).toHaveValue("Saved description");
   state.failures.add("/bots/bot-1/profile");
   await description.fill("New description");
   await description.blur();
-  await expect(dialog.getByRole("alert")).toContainText("Temporarily unavailable");
+  await expect(detail.getByRole("alert")).toContainText("Temporarily unavailable");
   await expect(description).toHaveValue("New description");
   state.failures.clear();
   await description.focus();
   await description.blur();
-  await expect(dialog.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Saved", { exact: true })).toBeVisible();
   expect(state.writes).toContain("PATCH /bots/bot-1/profile");
   expect(state.errors).toEqual([]);
 });
@@ -222,8 +222,8 @@ test("scheduled deletion rejects repeated submission and keeps a failed confirma
 test("provider fields expose their visible labels through nested shared controls", async ({ page }) => {
   const state = await installFixture(page);
   await page.goto(fixture("/fleet/bots/bot-1/overview"));
-  const dialog = page.getByRole("dialog", { name: "Ada — Bot details" });
-  await dialog.getByRole("switch", { name: /^Sends channel data to an external AI provider/ }).focus();
+  const detail = page.getByRole("main");
+  await detail.getByRole("switch", { name: /^Sends channel data to an external AI provider/ }).focus();
   await page.keyboard.press("Space");
   const disclosure = page.getByRole("dialog", { name: "External AI disclosure" });
   await disclosure.getByLabel("Provider name", { exact: true }).fill("Example AI");
@@ -231,4 +231,105 @@ test("provider fields expose their visible labels through nested shared controls
   await disclosure.getByLabel("Data use shown to members", { exact: true }).fill("Selected messages are processed to answer requests.");
   await expect(disclosure.getByLabel("Disclosure version", { exact: true })).toHaveValue("1");
   expect(state.errors).toEqual([]);
+});
+
+test("device pairing waits for the selected host, recovers and opens chat only when online", async ({ page }) => {
+  const state = await installFixture(page);
+  let phase: "pending" | "connecting" | "failed" | "online" = "pending";
+  let issued = 0;
+  await page.route("**/api/v1/channels/dm", route => route.fulfill({ json: { channel_id: "dm-1" } }));
+  await page.route("**/api/v1/acp/agents", route => route.fulfill({ json: { agents: [{ id: "codex", name: "Codex" }] } }));
+  await page.route("**/api/v1/hosts/guidance", route => route.fulfill({ json: {
+    prompt_template: "Pair {{code}}", pairing_code_placeholder: "{{code}}",
+  } }));
+  await page.route("**/api/v1/bots/bot-1/hosts", route => {
+    if (route.request().method() === "POST") {
+      issued++;
+      return route.fulfill({ json: {
+        bot_id: "bot-1", host_id: "B", agent_type: "codex", pairing_code: "fixture-code",
+        expires_at: new Date(Date.now() + 900000).toISOString(), reachability: { configured: true },
+      } });
+    }
+    if (phase === "failed") return route.fulfill({ status: 503, json: { detail: "Offline" } });
+    return route.fulfill({ json: { hosts: [
+      { host_id: "A", status: phase === "pending" ? "active" : "standby", online: phase === "pending" },
+      { host_id: "B", status: phase === "pending" ? "pending" : "active", online: phase === "online" },
+    ] } });
+  });
+  await page.goto(fixture("/fleet/bots"));
+  await page.getByRole("button", { name: "Create bot or host" }).click();
+  await page.getByText("Add host", { exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Connect a device" });
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const chat = dialog.getByRole("button", { name: "Open chat with this bot" });
+  await expect(dialog.locator("pre")).toContainText("Pair fixture-code");
+  await expect(chat).toHaveCount(0);
+  phase = "failed";
+  await expect(dialog.getByText(/Retrying automatically/)).toBeVisible();
+  phase = "connecting";
+  await expect(dialog.getByText(/Waiting for the connector/)).toBeVisible();
+  await expect(dialog.locator("pre")).toHaveCount(0);
+  await expect(chat).toHaveCount(0);
+  phase = "online";
+  await expect(chat).toBeVisible();
+  const dm = page.waitForRequest("**/api/v1/channels/dm");
+  await chat.click();
+  expect((await dm).postDataJSON()).toEqual({ target_bot_id: "bot-1" });
+  await expect(dialog).toHaveCount(0);
+  expect(issued).toBe(1);
+  expect(state.errors).toEqual([]);
+});
+
+test("switching from this Mac keeps the chosen bot and agent, and Back cancels only the code", async ({ page }) => {
+  const state = await installFixture(page);
+  await page.addInitScript(() => {
+    Object.assign(window, { __TAURI_INTERNALS__: {
+      invoke: async (cmd: string) => {
+        if (cmd === "detect_agents") return ["Codex", "Claude"].map(label => ({
+          key: label.toLowerCase(), label, installed: true, installable: true,
+        }));
+        throw new Error(`Unexpected native action: ${cmd}`);
+      },
+    } });
+  });
+  const agents = [{ id: "codex", name: "Codex" }, { id: "claude", name: "Claude" }];
+  await page.route("**/api/v1/acp/agents", route => route.fulfill({ json: { agents } }));
+  await page.route("**/api/v1/hosts/guidance", route => route.fulfill({ json: {
+    prompt_template: "Pair {{code}}", pairing_code_placeholder: "{{code}}",
+  } }));
+  await page.route("**/api/v1/bots/bot-2/hosts", route => {
+    const host = { bot_id: "bot-2", host_id: "B", agent_type: "claude", status: "pending", online: false };
+    if (route.request().method() === "GET") return route.fulfill({ json: { hosts: [host] } });
+    return route.fulfill({ json: { ...host, pairing_code: "second-device",
+      expires_at: new Date(Date.now() + 900000).toISOString(), reachability: { configured: true } } });
+  });
+  await page.route("**/api/v1/bots/bot-2/hosts/B/pairing", route => route.fulfill({ json: { revoked: true } }));
+  await page.goto(fixture("/fleet/bots"));
+  await page.getByRole("button", { name: "Create bot or host" }).click();
+  await page.getByText("Add host", { exact: true }).click();
+  const local = page.getByRole("dialog", { name: "Connect bot and project" });
+  await local.getByRole("button", { name: "Bot", exact: true }).and(local.locator('[aria-haspopup="listbox"]')).click();
+  await page.getByRole("option", { name: "Babbage" }).click();
+  await local.getByText("Claude", { exact: true }).click();
+  await local.getByRole("button", { name: "Set up on another computer" }).click();
+  const remote = page.getByRole("dialog", { name: "Connect a device" });
+  await expect(remote.getByRole("button", { name: "Bot", exact: true })).toContainText("Babbage");
+  await expect(remote.locator('button[aria-label="Agent"][aria-haspopup="listbox"]')).toContainText("Claude");
+  const create = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/bots/bot-2/hosts"));
+  await remote.getByRole("button", { name: "Continue" }).click();
+  expect((await create).postDataJSON()).toEqual({ agent_type: "claude" });
+  await expect(remote.locator("pre")).toContainText("Pair second-device");
+  const cancel = page.waitForRequest(req => req.method() === "DELETE");
+  await remote.getByRole("button", { name: "Back" }).click();
+  expect((await cancel).url()).toMatch(/\/bots\/bot-2\/hosts\/B\/pairing$/);
+  await expect(remote.getByRole("button", { name: "Continue" })).toBeEnabled();
+  await expect(remote.locator("pre")).toHaveCount(0);
+  expect(state.errors).toEqual([]);
+});
+
+test("a saved standby Mac offers host management instead of chat", async ({ page }) => {
+  await page.goto("/dev/onboarding.html?screen=host&mode=standby");
+  await page.getByRole("button", { name: "Connect bot and project on this Mac" }).click();
+  await expect(page.getByRole("button", { name: "Manage standby host" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open chat with this bot" })).toHaveCount(0);
 });

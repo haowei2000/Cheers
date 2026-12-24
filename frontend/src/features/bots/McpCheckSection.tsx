@@ -14,7 +14,9 @@ import {
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Banner } from "@/components/ui/banner";
 import { ButtonGroup } from "@/components/ui/button-group";
-import { MetaRow, SectionHead } from "@/components/ui/field";
+import { DateTimeText } from "@/components/ui/date-time-text";
+import { MetaRow } from "@/components/ui/field";
+import { SettingsCardSection } from "@/components/ui/settings-card";
 import { cn } from "@/lib/cn";
 import { messageOf } from "@/lib/notify";
 
@@ -61,10 +63,8 @@ export function McpCheckSection({
     }
   };
   return (
-    <section className="space-y-3" aria-busy={checking}>
-      <div className="flex items-center justify-between gap-3">
-        <SectionHead>Cheers MCP</SectionHead>
-        <ButtonGroup label="Cheers MCP check controls">
+    <SettingsCardSection title="MCP check" description="Checks whether Cheers MCP is available on this agent"
+      actions={<ButtonGroup label="Cheers MCP check controls">
           <ActionButton
             action="check"
             context="settings"
@@ -73,11 +73,12 @@ export function McpCheckSection({
             disabled={checking}
             onClick={() => void run()}
           />
-        </ButtonGroup>
-      </div>
-      {error && <Banner severity="error">{error}</Banner>}
-      {report && <McpCheckResults report={report} />}
-    </section>
+        </ButtonGroup>}>
+      {(error || report) && <div className="space-y-3" aria-busy={checking}>
+        {error && <Banner severity="error">{error}</Banner>}
+        {report && <McpCheckResults report={report} />}
+      </div>}
+    </SettingsCardSection>
   );
 }
 
@@ -92,8 +93,7 @@ export function McpCheckResults({ report }: { report: McpCheckReport }) {
       >
         <overall.Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>
-          {overallSummary[report.status]} · Checked{" "}
-          {new Date(report.checked_at).toLocaleTimeString()}
+          {overallSummary[report.status]} · Checked <DateTimeText value={report.checked_at} />
         </span>
       </p>
       {/* design-system-exempt: item-section — check verdicts grouped by layer. */}
@@ -123,7 +123,7 @@ export function McpCheckResults({ report }: { report: McpCheckReport }) {
                           {check.observed_at && (
                             <span className="text-content-muted">
                               {" "}
-                              · {new Date(check.observed_at).toLocaleString()}
+                              · <DateTimeText value={check.observed_at} />
                             </span>
                           )}
                         </span>

@@ -5,6 +5,6 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Cheers uses your microphone to let you speak in voice channels.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Cheers uses your camera for video in voice channels.</string>
+	<string>Cheers uses your camera to scan device pairing codes and for video in voice channels.</string>
 </dict>
 </plist>

@@ -7,6 +7,7 @@ import { contentIconClasses } from "@/components/ui/content-size";
 import { EditorialIcon } from "@/components/icons";
 import { ItemList, OperationsItem } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
+import { FilePathText } from "@/components/ui/file-path-text";
 import {
   attachSessionReference,
   resolveSessionReference,
@@ -86,7 +87,7 @@ export function SessionAttachBanner(props: BannerProps) {
           </p>
         )}
         {matches.length > 0 && (
-          <ItemList presentationLevel="medium" controlSize="regular" aria-label="Matching sessions">
+          <ItemList presentationLevel="max" controlSize="regular" aria-label="Matching sessions">
             {matches.map((match) => {
               const agent = match.display_name || match.username;
               const where = match.device_name ? `${agent} on ${match.device_name}` : agent;
@@ -95,12 +96,16 @@ export function SessionAttachBanner(props: BannerProps) {
                 <OperationsItem
                   key={match.bot_id}
                   title={title}
-                  subtitle={`${where} · ${match.session.cwd}`}
+                  subtitle={<span>
+                    {where}<FilePathText value={match.session.cwd} />
+                  </span>}
                   criticalStatus={
                     match.session.cwd_allowed ? undefined : (
                       <span
                         className="shrink-0 font-utility text-compact text-warning-400"
-                        title={match.session.cwd_error ?? undefined}
+                        title={match.session.cwd_error === "cwd is outside local allowed workspace roots"
+                          ? "Allow this folder on the host device in Fleet > Hosts > Sessions."
+                          : match.session.cwd_error ?? undefined}
                       >
                         Folder not allowed
                       </span>

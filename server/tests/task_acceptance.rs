@@ -318,6 +318,7 @@ async fn commit_failure_never_returns_a_grant_or_leaves_a_partial_claim(db: PgPo
 
 #[sqlx::test]
 async fn explicit_bot_preflight_rejects_unnegotiated_connectors_before_commit(db: PgPool) {
+    let test_host = uuid::Uuid::new_v4();
     use server::{
         domain::messages::{self, CreateMessageParams},
         errors::AppError,
@@ -344,8 +345,8 @@ async fn explicit_bot_preflight_rejects_unnegotiated_connectors_before_commit(db
     let (tx, mut control) = tokio::sync::mpsc::channel(8);
     let (data_tx, _data) = tokio::sync::mpsc::channel(8);
     let connection = Uuid::new_v4();
-    let _bound = locator.bind_control(task.bot, connection, tx);
-    locator.bind_data(task.bot, Uuid::new_v4(), data_tx);
+    let _bound = locator.bind_control(task.bot, test_host, connection, tx);
+    locator.bind_data(task.bot, test_host, Uuid::new_v4(), data_tx);
     let bot_locator: Arc<dyn BotLocator> = locator.clone();
     let fanout: Arc<dyn Fanout> = InProcessFanout::new();
     let registry = StreamRegistry::new();

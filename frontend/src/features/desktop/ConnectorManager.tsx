@@ -1,3 +1,5 @@
+import { useSearchParams } from "react-router-dom";
+import { PairingCodeDialog } from "./PairingCodeDialog";
 import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
@@ -6,7 +8,6 @@ import {
   FolderOpen,
   GitBranch,
   History,
-  Loader2,
   Laptop,
   Play,
   Plus,
@@ -40,7 +41,7 @@ import { LocalHostSetup } from "./LocalHostSetup";
 import { AgentUpdates } from "./AgentUpdates";
 import { type DetectedAgent } from "./AgentPicker";
 import { consumeConnectorIntent } from "./connectorIntent";
-import { listBots, redeemHostPairing, type AgentType } from "@/api/bots";
+import { listBots, type AgentType } from "@/api/bots";
 import type { BotItem } from "@/types";
 
 /** Shape returned by the Tauri `connector_list` command (src-tauri/src/connector.rs). */
@@ -60,9 +61,21 @@ interface ConnectorRoots {
   roots: string[];
 }
 
+function ConnectorStatus({ inst }: { inst: ConnectorInstance }) {
+  return (
+    <span className="truncate text-compact text-content-muted">
+      {inst.running ? `running · pid ${inst.pid}` : inst.config_path ? "stopped" : "stopped · no config"}
+    </span>
+  );
+}
+
+function workspaceDirectories(roots: ConnectorRoots) {
+  return (roots.cwd ? [roots.cwd] : []).concat(roots.roots.filter(dir => dir !== roots.cwd));
+}
+
 /** Which detail panel is open, as a modal. */
 type Modal =
-  | { kind: "onboard" }
+  | { kind: "onboard"; botId?: string; agentType?: AgentType }
   | { kind: "redeem" }
   | {
       kind: "logs" | "workspace" | "edit" | "delete" | "changes" | "audit";
@@ -76,42 +89,6 @@ function fmtMem(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`;
   return `${Math.round(bytes / 1024)} KB`;
-}
-
-/** Non-empty Host agent id (legacy short name or registry id). */
-function isAgentType(v: string | undefined): v is AgentType {
-  return !!v && v.trim().length > 0;
-}
-
-/** Install any registry/builtin agent that is missing but installable.
- *  Auth is handled generically by the connector via ACP `authenticate`
- *  after initialize — not here. */
-async function ensureAdapterReady(agentType: AgentType): Promise<boolean> {
-  try {
-    const agents = await invokeDesktop<DetectedAgent[]>("detect_agents");
-    const a = agents.find((x) => x.key === agentType);
-    if (!a) return true;
-    if (a.installed) return true;
-    if (!a.installable) {
-      toast.error(
-        `${a.label} isn't installed on this Mac and can't be auto-installed — install it manually, then try again`
-      );
-      return false;
-    }
-    const toastId = toast.loading(`Installing ${a.label}…`);
-    try {
-      await invokeDesktop("install_agent", { key: agentType });
-      toast.success(`${a.label} installed`, { id: toastId });
-      return true;
-    } catch (e) {
-      const detail = typeof e === "string" ? e : "install failed";
-      toast.error(detail, { id: toastId });
-      return false;
-    }
-  } catch (error) {
-    toast.error(typeof error === "string" ? error : "Could not check installed agents. Try again.");
-    return false;
-  }
 }
 
 /** CPU/mem line + an amber "consider restart" badge when a connector looks
@@ -202,11 +179,7 @@ export function ConnectorManager() {
   // Card highlighted while a Finder folder is dragged over it (drag-to-grant).
   const [dragOverName, setDragOverName] = useState<string | null>(null);
   // Host setup always starts from an existing bot identity.
-  const [bots, setBots] = useState<BotItem[]>([]);
-  const [existingBotId, setExistingBotId] = useState("");
-  const [pairingCode, setPairingCode] = useState("");
-  const [agentType, setAgentType] = useState<AgentType>("codex");
-  const [onboarding, setOnboarding] = useState(false);
+  const [bots, setBots] = useState<BotItem[] | null>(null);
   // Advanced fallback: start straight from an existing .toml on disk.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -294,41 +267,31 @@ export function ConnectorManager() {
       .catch(() => setOpeners([{ key: "finder", label: "Finder" }]));
   }, []);
 
-  // The user's manageable bots, for the "existing bot" onboarding option. Also
-  // honors a hand-off from the "new bot → Set up on this Mac" flow: open the
-  // New-connector modal immediately (don't wait on the bots fetch) with that
-  // bot preselected.
+  // Keep the requested bot and agent together for this one dialog. Mount the
+  // picker after loading bots so the selected bot can supply its default agent.
   useEffect(() => {
     const intent = consumeConnectorIntent();
-    const wantBot = intent?.botId;
-    if (intent) {
-      setExistingBotId(intent.botId);
-      // Honour the agent type the wizard already asked about, so the hand-off
-      // doesn't quietly re-default to this component's own initial value.
-      if (intent.agentType) setAgentType(intent.agentType);
-      setModal({ kind: "onboard" });
-    }
+    if (intent) setModal({ kind: "onboard", ...intent });
+    let cancelled = false;
     listBots()
-      .then((all) => {
-        const mine = all.filter((b) => b.can_manage);
-        setBots(mine);
-        // Preselect the handed-off bot if present, else the first bot — but
-        // never clobber a handed-off selection the modal is already showing.
-        if (wantBot && mine.some((b) => b.bot_id === wantBot)) {
-          setExistingBotId(wantBot);
-        } else if (!wantBot && mine[0]) {
-          setExistingBotId(mine[0].bot_id);
-        }
-      })
-      .catch(() => {});
+      .then(all => { if (!cancelled) setBots(all.filter(bot => bot.can_manage)); })
+      .catch(() => {
+        if (cancelled) return;
+        toast.error("Couldn’t load bots. Reopen Hosts to try again.");
+        setBots([]);
+      });
+    return () => { cancelled = true; };
   }, []);
 
-  // Deep links from the Fleet create menu land directly in the pairing flow.
+  // Consume the intent even if Fleet → Hosts is already mounted.
+  const [params, setParams] = useSearchParams();
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("redeem")) {
-      setModal({ kind: "redeem" });
-    }
-  }, []);
+    if (!params.has("redeem")) return;
+    setModal({ kind: "redeem" });
+    const next = new URLSearchParams(params);
+    next.delete("redeem");
+    setParams(next, { replace: true });
+  }, [params, setParams]);
 
   async function act(
     name: string,
@@ -346,48 +309,6 @@ export function ConnectorManager() {
     } finally {
       setBusy(null);
       refresh();
-    }
-  }
-
-  // ── redeem a pairing code created elsewhere ───────────────────────────────
-  // The bot already exists and someone else picked its agent; this Mac only
-  // supplies the host. The adapter pre-flight therefore reads the agent type
-  // out of the redeemed config rather than from this component's picker.
-  async function redeemCode() {
-    const code = pairingCode.trim();
-    if (!code) {
-      toast.error("Paste the code first");
-      return;
-    }
-    setOnboarding(true);
-    try {
-      const redeemed = await redeemHostPairing(code, "Cheers Desktop");
-      if (isAgentType(redeemed.agent_type) && !(await ensureAdapterReady(redeemed.agent_type))) {
-        // The code is spent and the Host is active by now, so redemption
-        // can't be undone. Say so plainly instead of a bare "not installed",
-        // because the user's next step is to install and mint a fresh code.
-        toast.error(
-          `This bot needs the ${redeemed.agent_type} adapter. Install failed or isn't available — ask for a new code after installing.`
-        );
-        return;
-      }
-      const configPath = await invokeDesktop<string>("connector_write_onboarded", {
-        accountId: redeemed.account_id,
-        configToml: redeemed.config_toml,
-        token: redeemed.credential,
-        tokenFile: redeemed.credential_file,
-      });
-      await invokeDesktop("connector_start", { name: redeemed.account_id, configPath });
-      toast.success(`Host "${redeemed.account_id}" is running`);
-      setPairingCode("");
-      setModal(null);
-      refresh();
-    } catch (e) {
-      toast.error(
-        typeof e === "string" ? e : e instanceof Error ? e.message : "couldn't use that code"
-      );
-    } finally {
-      setOnboarding(false);
     }
   }
 
@@ -453,8 +374,6 @@ export function ConnectorManager() {
     }
   }
 
-  const wsDirs = roots ? (roots.cwd ? [roots.cwd] : []).concat(roots.roots.filter((r) => r !== roots.cwd)) : [];
-
   return (
     <section>
       <h2 className="text-compact font-semibold text-content-muted uppercase tracking-section mb-4 flex items-center gap-2">
@@ -505,9 +424,7 @@ export function ConnectorManager() {
                   title={inst.running ? "running" : "stopped"}
                 />}
                 title={inst.name}
-                status={<span className="truncate text-compact text-content-muted">
-                  {inst.running ? `running · pid ${inst.pid}` : inst.config_path ? "stopped" : "stopped · no config"}
-                </span>}
+                status={<ConnectorStatus inst={inst} />}
                 className="border-b-0 bg-transparent"
               />
 
@@ -629,47 +546,79 @@ export function ConnectorManager() {
         </div>
       </div>
 
-      {/* ── Modals ── */}
-      {modal?.kind === "redeem" && (
-        <Dialog title={<HelpLabel help={<>Paste the one-time code from wherever the bot was created — the
-              Cheers app on your phone, the web UI, or a teammate. This Mac
-              becomes the machine that runs it.</>}>{"I have a code"}</HelpLabel>} onClose={() => setModal(null)} maxWidth="max-w-lg">
+      {modal && renderDialog(modal)}
+    </section>
+  );
+
+  function renderWorkspace(inst: ConnectorInstance) {
+    const wsDirs = roots ? workspaceDirectories(roots) : [];
+    return (
+      <Dialog title={<HelpLabel help={<>Open the agent's own directories in a local editor or Finder — only
+          this desktop app can reach your disk.</>}>{`Workspace — ${inst.name}`}</HelpLabel>} onClose={() => setModal(null)} maxWidth="max-w-lg">
+
+        {roots === null ? (
+          <p className="text-compact text-content-muted">Loading…</p>
+        ) : wsDirs.length === 0 ? (
+          <p className="text-compact text-content-muted">
+            <HelpLabel help={<>Check <code>[policy.workspace]</code> in the connector config.</>}>
+              No workspace roots on disk.
+            </HelpLabel>
+          </p>
+        ) : (
           <div className="space-y-3">
-
-            <Field label="Pairing code" htmlFor="connector-pairing-code" hint="Codes are single-use and expire after about 15 minutes.">
-            <Input
-              id="connector-pairing-code"
-              value={pairingCode}
-              onChange={(e) => setPairingCode(e.target.value)}
-              placeholder="agbpair_…"
-              spellCheck={false}
-              controlSize="regular"
-              className="font-code"
-            />
-            </Field>
-            <p className="text-compact text-content-muted">
-              Using this code activates this host, so the bot's previously active
-              host will stop.
-            </p>
-            <div className="flex justify-end gap-2">
-              <Button action="cancel" variant="secondary" onClick={() => setModal(null)}>
-                Cancel
-              </Button>
-              <Button action="setup" onClick={() => void redeemCode()} disabled={onboarding}>
-                {onboarding && <Loader2 className="w-4 h-4 animate-spin" />}
-                Set up & start
-              </Button>
-            </div>
+            {/* design-system-exempt: item-section — filesystem root grouping. */}
+            {wsDirs.map((dir) => (
+              <div key={dir}>
+                <div className="flex items-center gap-2 mb-1">
+                  <FolderOpen className="w-3.5 h-3.5 shrink-0 text-content-muted" />
+                  <span
+                    className="truncate text-compact text-content-secondary min-w-0"
+                    dir="rtl"
+                    style={{ unicodeBidi: "plaintext" }}
+                    title={dir}
+                  >
+                    {dir}
+                  </span>
+                  {dir === roots.cwd && (
+                    <span className="text-minimal text-content-muted shrink-0">cwd</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2 pl-5">
+                  {/* design-system-exempt: menu-option — opener command menu. */}
+                  {openers.map((op) => (
+                    <Button variant="ghost" role="menuitem"
+                      key={op.key}
+                      type="button"
+                      controlSize="regular" className=" rounded-sm bg-zinc-800 hover:bg-zinc-700 text-content-primary transition-colors"
+                      onClick={() => void openWith(inst.name, dir, op.key)}
+                    >
+                      {op.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
-        </Dialog>
-      )}
+        )}
+      </Dialog>
+    );
+  }
 
-      {modal?.kind === "onboard" && (
+  function renderDialog(modal: NonNullable<Modal>) {
+    switch (modal.kind) {
+      case "redeem": return (
+        <PairingCodeDialog close={() => setModal(null)} onStarted={() => {
+          toast.success("Connector started. Check the device status in Hosts.");
+          refresh();
+        }} />
+      );
+
+      case "onboard": return (
         <Dialog title="Add a host on this Mac" onClose={() => setModal(null)} maxWidth="max-w-lg">
           <OnboardForm
             bots={bots}
-            existingBotId={existingBotId}
-            agentType={agentType}
+            existingBotId={modal.botId}
+            agentType={modal.agentType}
             onDone={() => { setModal(null); refresh(); }}
             advancedOpen={advancedOpen}
             setAdvancedOpen={setAdvancedOpen}
@@ -696,9 +645,9 @@ export function ConnectorManager() {
             }
           />
         </Dialog>
-      )}
+      );
 
-      {modal?.kind === "logs" && (
+      case "logs": return (
         <Dialog title={`Logs — ${modal.inst.name}`} onClose={() => setModal(null)} maxWidth="max-w-2xl">
           <div className="flex justify-end mb-1">
             <Button action="refresh" variant="ghost"
@@ -713,60 +662,12 @@ export function ConnectorManager() {
             {logs}
           </pre>
         </Dialog>
-      )}
+      );
 
-      {modal?.kind === "workspace" && (
-        <Dialog title={<HelpLabel help={<>Open the agent's own directories in a local editor or Finder — only
-            this desktop app can reach your disk.</>}>{`Workspace — ${modal.inst.name}`}</HelpLabel>} onClose={() => setModal(null)} maxWidth="max-w-lg">
+      case "workspace":
+        return renderWorkspace(modal.inst);
 
-          {roots === null ? (
-            <p className="text-compact text-content-muted">Loading…</p>
-          ) : wsDirs.length === 0 ? (
-            <p className="text-compact text-content-muted">
-              <HelpLabel help={<>Check <code>[policy.workspace]</code> in the connector config.</>}>
-                No workspace roots on disk.
-              </HelpLabel>
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {/* design-system-exempt: item-section — filesystem root grouping. */}
-              {wsDirs.map((dir) => (
-                <div key={dir}>
-                  <div className="flex items-center gap-2 mb-1">
-                    <FolderOpen className="w-3.5 h-3.5 shrink-0 text-content-muted" />
-                    <span
-                      className="truncate text-compact text-content-secondary min-w-0"
-                      dir="rtl"
-                      style={{ unicodeBidi: "plaintext" }}
-                      title={dir}
-                    >
-                      {dir}
-                    </span>
-                    {dir === roots?.cwd && (
-                      <span className="text-minimal text-content-muted shrink-0">cwd</span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-2 pl-5">
-                    {/* design-system-exempt: menu-option — opener command menu. */}
-                    {openers.map((op) => (
-                      <Button variant="ghost" role="menuitem"
-                        key={op.key}
-                        type="button"
-                        controlSize="regular" className=" rounded-sm bg-zinc-800 hover:bg-zinc-700 text-content-primary transition-colors"
-                        onClick={() => void openWith(modal.inst.name, dir, op.key)}
-                      >
-                        {op.label}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Dialog>
-      )}
-
-      {modal?.kind === "changes" && (
+      case "changes": return (
         <Dialog
           title={`Changes — ${modal.inst.name}`}
           onClose={() => setModal(null)}
@@ -774,9 +675,9 @@ export function ConnectorManager() {
         >
           <ConnectorChanges name={modal.inst.name} openers={openers} />
         </Dialog>
-      )}
+      );
 
-      {modal?.kind === "audit" && (
+      case "audit": return (
         <Dialog
           title={`Audit timeline — ${modal.inst.name}`}
           onClose={() => setModal(null)}
@@ -784,23 +685,25 @@ export function ConnectorManager() {
         >
           <AuditTimeline events={audit} onRefresh={() => void openAudit(modal.inst)} />
         </Dialog>
-      )}
+      );
 
-      {modal?.kind === "edit" && modal.inst.config_path && (
-        <Dialog title={`Edit config — ${modal.inst.name}`} onClose={() => setModal(null)} maxWidth="max-w-2xl">
-          <div className="max-h-[70vh] overflow-y-auto pr-1">
-            <ConnectorConfigForm
-              name={modal.inst.name}
-              configPath={modal.inst.config_path}
-              busy={busy === modal.inst.name}
-              onClose={() => setModal(null)}
-              onSave={(restart, apply) => void saveConfigForm(modal.inst, restart, apply)}
-            />
-          </div>
-        </Dialog>
-      )}
+      case "edit":
+        if (!modal.inst.config_path) return null;
+        return (
+          <Dialog title={`Edit config — ${modal.inst.name}`} onClose={() => setModal(null)} maxWidth="max-w-2xl">
+            <div className="max-h-[70vh] overflow-y-auto pr-1">
+              <ConnectorConfigForm
+                name={modal.inst.name}
+                configPath={modal.inst.config_path}
+                busy={busy === modal.inst.name}
+                onClose={() => setModal(null)}
+                onSave={(restart, apply) => void saveConfigForm(modal.inst, restart, apply)}
+              />
+            </div>
+          </Dialog>
+        );
 
-      {modal?.kind === "delete" && (
+      case "delete": return (
         <Dialog title="Remove this host" onClose={() => setModal(null)} maxWidth="max-w-md">
           <p className="text-regular text-content-secondary">
             Remove the host <b>{modal.inst.name}</b> (stops it and
@@ -845,9 +748,9 @@ export function ConnectorManager() {
             </Button>
           </div>
         </Dialog>
-      )}
-    </section>
-  );
+      );
+    }
+  }
 }
 
 const AUDIT_META: Record<AuditEvent["kind"], { label: string; dot: string }> = {
@@ -947,9 +850,9 @@ function AuditRow({ e }: { e: AuditEvent }) {
 
 /** The onboarding form body for adding a bot host on this Mac. */
 function OnboardForm(props: {
-  bots: BotItem[];
-  existingBotId: string;
-  agentType: AgentType;
+  bots: BotItem[] | null;
+  existingBotId?: string;
+  agentType?: AgentType;
   onDone: () => void;
   advancedOpen: boolean;
   setAdvancedOpen: (v: boolean) => void;
@@ -963,7 +866,9 @@ function OnboardForm(props: {
   const p = props;
   return (
     <div className="grid gap-3">
-      <LocalHostSetup bots={p.bots} initialBotId={p.existingBotId} initialAgent={p.agentType} onDone={p.onDone} />
+      {p.bots === null ? <p role="status">Loading bots…</p> : (
+        <LocalHostSetup bots={p.bots} initialBotId={p.existingBotId} initialAgent={p.agentType} onDone={p.onDone} />
+      )}
 
       <div>
         <Button action={p.advancedOpen ? "collapse" : "expand"} variant="ghost"

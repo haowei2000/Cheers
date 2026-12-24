@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { useChatStore } from "@/stores/chatStore";
 import type { Channel, VoicePresenceSnapshot, Workspace } from "@/types";
 import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
 import { EntityItem, ItemGroup, ItemRow } from "@/components/ui/item";
 import { IconButton } from "@/components/ui/icon-button";
 import { controlIconClasses, controlTextClasses } from "@/components/ui/control-size";
@@ -17,6 +18,9 @@ import { CHANNEL_FEATURE_VOICE, hasChannelFeature } from "./channelFeatures";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import { createTagContextAction } from "@/features/tags/tagContextAction";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
+import { tagTone } from "@/features/tags/TagList";
+import { useEntityTags } from "@/features/tags/useEntityTags";
+import type { Tag } from "@/api/tags";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { leaveChannel } from "@/api/channels";
 
@@ -25,11 +29,12 @@ interface ChannelItemProps {
   selected: boolean;
   onClick: () => void;
   voicePresence?: VoicePresenceSnapshot;
+  tags?: Tag[];
   onSettings?: () => void;
   onLeave?: () => void;
 }
 
-function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, onLeave }: ChannelItemProps) {
+function ChannelItem({ channel, selected, onClick, voicePresence, tags = [], onSettings, onLeave }: ChannelItemProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const voiceEnabled = hasChannelFeature(channel, CHANNEL_FEATURE_VOICE);
   const participants = voicePresence?.participants ?? [];
@@ -103,6 +108,17 @@ function ChannelItem({ channel, selected, onClick, voicePresence, onSettings, on
           </span>
         ) : undefined}
         criticalStatus={unread}
+        trailing={tags.length > 0 ? (
+          <Badge
+            tone={tagTone(tags[0].color)}
+            indicator
+            className="max-w-28"
+            title={tags.map((tag) => tag.name).join(", ")}
+            aria-label={`Tags: ${tags.map((tag) => tag.name).join(", ")}`}
+          >
+            {tags[0].name}{tags.length > 1 ? ` +${tags.length - 1}` : ""}
+          </Badge>
+        ) : undefined}
         className={cn(
           "border-b-0 transition-all duration-100",
           !selected && "hover:bg-control/30"
@@ -187,6 +203,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
   );
   const privateChannels = channels.filter((c) => c.type === "private");
   const dms = channels.filter((c) => c.type === "dm");
+  const channelTags = useEntityTags(channels.map((c) => `cheers:channel/${c.channel_id}`));
 
   // Selecting a channel also notifies the mobile layout (push the chat screen).
   const pick = (id: string) => {
@@ -264,6 +281,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
               selected={selectedChannelId === ch.channel_id}
               onClick={() => pick(ch.channel_id)}
               voicePresence={voicePresenceByChannel[ch.channel_id]}
+              tags={channelTags[`cheers:channel/${ch.channel_id}`]}
               onSettings={() => openSettings(ch)}
               onLeave={ch.is_member === false ? undefined : () => setLeaveTarget(ch)}
             />
@@ -280,6 +298,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
                 selected={selectedChannelId === ch.channel_id}
                 onClick={() => pick(ch.channel_id)}
                 voicePresence={voicePresenceByChannel[ch.channel_id]}
+                tags={channelTags[`cheers:channel/${ch.channel_id}`]}
                 onSettings={() => openSettings(ch)}
                 onLeave={() => setLeaveTarget(ch)}
               />
@@ -317,6 +336,7 @@ export function Sidebar({ workspace, onOpenNav, onChannelSelected }: Props) {
                   key={ch.channel_id}
                   channel={{ ...ch, name: ch.peer_name || ch.name || "Direct Message" }}
                   selected={selectedChannelId === ch.channel_id}
+                  tags={channelTags[`cheers:channel/${ch.channel_id}`]}
                   onClick={() => pick(ch.channel_id)}
                 />
               ))}

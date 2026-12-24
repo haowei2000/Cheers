@@ -422,6 +422,20 @@ jobs:
       - name: Check Rust MCP server
         run: cargo check --manifest-path packages/cheers-mcp-server/Cargo.toml
 
+  connector-windows-check:
+    name: Windows Connector Check
+    runs-on: windows-latest
+    timeout-minutes: 20
+    needs: changes
+    if: needs.changes.outputs.plugin == 'true' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check Windows connector
+        run: cargo check --workspace --locked --manifest-path packages/cheers-acp-connector-rs/Cargo.toml
+      - name: Parse Windows installer
+        run: '[scriptblock]::Create((Get-Content server/assets/install.ps1 -Raw)) | Out-Null'
+
   desktop-check:
     name: Desktop Check
     # macos-15: the Tauri crate needs Apple frameworks; no `tauri build` in CI

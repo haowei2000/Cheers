@@ -16,6 +16,7 @@ import "@/index.css";
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") ?? "ready";
 const bot = { bot_id: "preview-bot", username: "helper", display_name: "My assistant" };
+const host = { bot_id: bot.bot_id, host_id: "preview-host" };
 let running = false;
 mockIPC(async (command) => {
   if (command === "detect_agents") return [
@@ -44,10 +45,10 @@ window.fetch = async (input, init) => {
   let data: unknown;
   if (path.endsWith("/auth/capabilities")) data = { providers: { apple: true, google: true, github: true, password: true }, passkey: true };
   else if (path.endsWith("/bots") && init?.method === "POST") data = bot;
-  else if (path.endsWith("/hosts/redeem")) data = { account_id: "helper", credential: "preview-only", credential_file: "preview.token", config_toml: "preview" };
-  else if (path.endsWith("/hosts") && init?.method === "POST") data = { host_id: "preview-host", pairing_code: "preview-only" };
+  else if (path.endsWith("/hosts/redeem")) data = { ...host, agent_type: "codex", account_id: "helper", credential: "preview-only", credential_file: "preview.token", config_toml: "preview" };
+  else if (path.endsWith("/hosts") && init?.method === "POST") data = { ...host, pairing_code: "preview-only" };
   else if (path.endsWith("/hosts") && init?.method === "DELETE") data = { ok: true };
-  else if (path.endsWith("/hosts")) data = { hosts: [{ host_id: "preview-host", online: running, status: mode === "standby" ? "standby" : "active" }] };
+  else if (path.endsWith("/hosts")) data = { hosts: [{ ...host, online: running && mode !== "standby", status: mode === "standby" ? "standby" : "active" }] };
   else if (init?.method === "DELETE") data = { ok: true };
   else if (path.endsWith("/channels/dm")) data = { channel_id: "preview-dm", channel_type: "dm", name: "My assistant" };
   else if (path.includes("/sessions")) data = { session_id: "preview-session" };

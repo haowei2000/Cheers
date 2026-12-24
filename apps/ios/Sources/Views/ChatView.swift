@@ -38,26 +38,26 @@ enum AttachmentUploadError: LocalizedError, Equatable {
     }
 }
 
-/// Channel header surfaces, mirroring the web channel header. Every ⋯-menu item
-/// opens a bottom SHEET (modal "peek" surfaces) — pushed pages are reserved for
-/// drawer destinations, so the menu's presentation stays consistent.
-enum ChannelPanel: String, Identifiable {
-    case members = "Members"
-    case viewboard = "ViewBoard"
-    case workbench = "Artifacts"
-    case remoteWorkspace = "Remote workspace"
-    case taskClaims = "Task claims"
-    case settings = "Channel settings"
-    var id: String { rawValue }
-    var icon: String {
+/// Keep payloads with their presentation so a previous deep link can never
+/// leak into a later visit to the artifact browser.
+enum ChannelPanel: Hashable, Identifiable {
+    case members, viewboard, remoteWorkspace, taskClaims, settings
+    case workbench(reference: String?)
+    case forward(MessageDto)
+    case sessions, modelSettings, attachments, context, search, consent
+
+    var id: Self { self }
+
+    var detents: Set<PresentationDetent> {
         switch self {
-        case .members: return "person.2"
-        case .viewboard: return "rectangle.3.group"
-        case .workbench: return "sidebar.right"
-        case .remoteWorkspace: return "externaldrive.connected.to.line.below"
-        case .taskClaims: return "checkmark.seal"
-        case .settings: return "gearshape"
+        case .forward, .sessions, .modelSettings, .consent: [.medium, .large]
+        default: [.large]
         }
+    }
+
+    /// Keep a pending disclosure queued while another sheet is visible.
+    static func presented(_ panel: Self?, needsConsent: Bool) -> Self? {
+        panel ?? (needsConsent ? .consent : nil)
     }
 }
 
@@ -70,41 +70,57 @@ private struct ChannelMessageSearchSheet: View {
     let onSelect: (MessageDto) -> Void
 
     @State private var query = ""
-    @State private var results: [MessageDto] = []
-    @State private var isSearching = false
-    @State private var errorText: String?
+    private enum SearchState {
+        case searching
+        case failed(String)
+        case results([MessageDto])
+    }
+
+    @State private var state: SearchState = .searching
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             Group {
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if term.isEmpty {
                     ContentUnavailableView {
                         Label("Search messages", systemImage: "magnifyingglass")
                             .helpExplanation("Search the full history of #\(channel.displayName).")
-                }
-                } else if isSearching && results.isEmpty {
-                    ProgressView("Searching…")
-                } else if let errorText, results.isEmpty {
-                    ContentUnavailableView(
-                        "Search unavailable",
-                        systemImage: "exclamationmark.magnifyingglass",
-                        description: Text(errorText)
-                    )
-                } else if results.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                } else {
-                    List(results) { message in
-                        Button {
-                            onSelect(message)
-                            dismiss()
-                        } label: {
-                            searchResultRow(message)
-                        }
-                        .buttonStyle(.plain)
                     }
-                    .listStyle(.plain)
+                } else {
+                    switch state {
+                    case .searching:
+                        ProgressView("Searching…")
+                            .task(id: term) { await search(term) }
+                    case .failed(let reason):
+                        ContentUnavailableView {
+                            Label("Search unavailable", systemImage: "exclamationmark.magnifyingglass")
+                        } description: {
+                            Text(reason)
+                        } actions: {
+                            CheersContentActionButton(action: .retry) { state = .searching }
+                        }
+                    case .results(let messages) where messages.isEmpty:
+                        ContentUnavailableView {
+                            Label("No matching messages", systemImage: "magnifyingglass")
+                        } actions: {
+                            CheersButton(title: "Clear search", variant: .plain) { query = "" }
+                        }
+                    case .results(let messages):
+                        List(messages) { message in
+                            Button {
+                                onSelect(message)
+                                dismiss()
+                            } label: {
+                                searchResultRow(message)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .listStyle(.plain)
+                    }
                 }
             }
+            .onChange(of: term) { state = .searching }
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Search in #\(channel.displayName)")
@@ -114,11 +130,6 @@ private struct ChannelMessageSearchSheet: View {
                 }
             }
         }
-        .task(id: query) {
-            await search()
-        }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
     }
 
     private func searchResultRow(_ message: MessageDto) -> some View {
@@ -152,38 +163,48 @@ private struct ChannelMessageSearchSheet: View {
         .padding(.vertical, 4)
     }
 
-    private func search() async {
-        let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else {
-            results = []
-            errorText = nil
-            isSearching = false
+    private func search(_ value: String) async {
+        guard let api else {
+            state = .failed("Connect to Cheers before searching.")
             return
         }
-
         do {
             try await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            isSearching = true
-            errorText = nil
-            guard let api else {
-                results = []
-                errorText = "Connect to Cheers before searching."
-                isSearching = false
-                return
-            }
             let response = try await api.searchMessages(channelId: channel.channelId, query: value)
-            guard !Task.isCancelled else { return }
-            results = Array(response.messages.reversed())
-            isSearching = false
-        } catch is CancellationError {
-            return
+            guard !Task.isCancelled, term == value else { return }
+            state = .results(Array(response.messages.reversed()))
         } catch {
-            guard !Task.isCancelled else { return }
-            results = []
-            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
-            isSearching = false
+            guard !Task.isCancelled, term == value else { return }
+            state = .failed((error as? APIError)?.errorDescription ?? error.localizedDescription)
         }
+    }
+}
+
+struct TimelineBubble: Hashable {
+    let message: MessageDto
+    let traceEvents: [TraceEventDto]
+    let isOwn: Bool
+    let showAvatar: Bool
+    let isLastSibling: Bool
+    let hasReplyChildren: Bool
+    let formattedTime: String
+    let depth: Int
+
+    var nested: Bool { depth > 0 }
+    var indentation: CGFloat { CGFloat(depth) * Theme.space4 }
+
+    // A root with replies stays close to the first reply. Nested rows close
+    // their sibling group with the same wide gap as a standalone root.
+    var trailingGap: CGFloat {
+        let closesGroup = nested ? isLastSibling : !hasReplyChildren
+        return closesGroup ? Theme.messageGroupGap : Theme.messageReplyGap
+    }
+
+    var showsRecord: Bool {
+        guard message.isBot else { return false }
+        return message.isPartial == true || !traceEvents.isEmpty
+            || (message.traceCount ?? 0) > 0 || message.traceHasFailure == true
+            || message.contextBundle?.items.isEmpty == false
     }
 }
 
@@ -194,30 +215,14 @@ private enum ChatTimelineItem: Identifiable, Hashable {
     case loadOlder(isLoading: Bool)
     case day(label: String, key: String)
     case system(MessageDto)
-    case bubble(
-        MessageDto,
-        traceEvents: [TraceEventDto],
-        isOwn: Bool,
-        showAvatar: Bool,
-        /// Among siblings at this depth (roots or reply children): last one
-        /// gets the wide trailing gap / L-rail stop.
-        isLastSibling: Bool,
-        /// True when this message has nested reply children in the timeline.
-        hasReplyChildren: Bool,
-        formattedTime: String,
-        repliedTo: MessageDto?,
-        /// Nesting depth under a reply parent (0 = top-level root).
-        depth: Int,
-        /// Parent is in the loaded window — skip the quote strip.
-        hideReplyQuote: Bool
-    )
+    case bubble(TimelineBubble)
 
     var id: String {
         switch self {
         case .loadOlder: return "load-older"
         case .day(_, let key): return "day-\(key)"
         case .system(let message): return "sys-\(message.msgId)"
-        case .bubble(let message, _, _, _, _, _, _, _, _, _): return message.msgId
+        case .bubble(let bubble): return bubble.message.msgId
         }
     }
 }
@@ -227,15 +232,7 @@ struct ChatView: View {
     @Environment(ShellModel.self) private var shell
     @State private var model: ChatModel
     @State private var panel: ChannelPanel?
-    @State private var forwardMessage: MessageDto?
-    @State private var showSessionSheet = false
-    @State private var showModelSheet = false
     @State private var showFileImporter = false
-    @State private var showChannelFiles = false
-    @State private var artifactReference: String?
-    @State private var showResourceContext = false
-    @State private var browseArtifactsAfterContext = false
-    @State private var showMessageSearch = false
     @State private var isUploading = false
     @State private var uploadTask: Task<Void, Never>?
     @State private var uploadingFilename: String?
@@ -265,7 +262,6 @@ struct ChatView: View {
     }
 
     var body: some View {
-        @Bindable var model = model
         VStack(spacing: 0) {
             if model.channel.isVoice {
                 VoiceMeetingStrip(voice: voice)
@@ -291,8 +287,7 @@ struct ChatView: View {
         .environment(\.openURL, OpenURLAction { url in
             let reference = url.absoluteString
             guard isChannelArtifactReference(reference) else { return .systemAction }
-            artifactReference = reference
-            panel = .workbench
+            panel = .workbench(reference: reference)
             return .handled
         })
         .background(Theme.bgApp)
@@ -314,7 +309,7 @@ struct ChatView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
-                    showMessageSearch = true
+                    panel = .search
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }
@@ -344,50 +339,10 @@ struct ChatView: View {
             model.detach()
             voice.detach()
         }
-        .sheet(item: $panel) { selected in
+        .sheet(item: presentedPanel) { selected in
             channelPanelSheet(selected)
-                .presentationDetents([.large])
+                .presentationDetents(selected.detents)
                 .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $forwardMessage) { message in
-            ForwardSheet(message: message, convo: listModel)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showSessionSheet) {
-            SessionSheet(channelId: model.channel.channelId, bots: model.botMembers, selectedSessionId: $model.selectedSessionId)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showModelSheet) {
-            ModelSettingsSheet(channelId: model.channel.channelId, bots: model.botMembers)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showChannelFiles) {
-            WorkbenchSheet(
-                channelId: model.channel.channelId,
-                onAddContext: { model.addContext($0) },
-                onAttach: { model.addPendingFile($0) }
-            )
-        }
-        .sheet(isPresented: $showResourceContext, onDismiss: {
-            if browseArtifactsAfterContext { browseArtifactsAfterContext = false; showChannelFiles = true }
-        }) {
-            ResourceContextSheet(
-                channelId: model.channel.channelId,
-                reply: model.replyTo,
-                onBrowseArtifacts: { browseArtifactsAfterContext = true; showResourceContext = false },
-                onAdd: { model.addContext($0) }
-            )
-        }
-        .sheet(isPresented: $showMessageSearch) {
-            ChannelMessageSearchSheet(
-                channel: model.channel,
-                members: model.channelMembers,
-                api: app.api,
-                onSelect: jumpToSearchResult
-            )
         }
         .fileImporter(
             isPresented: $showFileImporter,
@@ -405,18 +360,6 @@ struct ChatView: View {
                     model.errorMessage = error.localizedDescription
                 }
             }
-        }
-        .sheet(isPresented: Binding(
-            get: { !model.pendingAIConsent.isEmpty },
-            set: { if !$0 { model.pendingAIConsent = [] } }
-        )) {
-            AIConsentSheet(
-                disclosures: model.pendingAIConsent,
-                onCancel: { model.pendingAIConsent = [] },
-                onAgree: { Task { await model.grantPendingAIConsentAndRetry() } }
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .alert("Why are you reporting this message?", isPresented: Binding(
             get: { reportTarget != nil }, set: { if !$0 { reportTarget = nil } }
@@ -456,20 +399,20 @@ struct ChatView: View {
             pendingAttachmentBar
             ComposerView(
                 initialText: model.composerText,
-                clearTick: model.composerClearTick,
+                confirmedDraft: model.confirmedDraft,
                 prefillTick: model.composerPrefillTick,
                 prefillText: model.composerText,
                 prefillMention: model.composerPrefillMention,
                 placeholder: composerPlaceholder,
                 isSending: model.isSending,
-                onSend: { draft in await model.send(draft: draft) },
+                onSend: { draft in _ = await model.send(draft: draft) },
                 channelId: model.channel.channelId,
                 api: app.api,
-                onChooseSession: { showSessionSheet = true },
-                onModelSettings: { showModelSheet = true },
+                onChooseSession: { panel = .sessions },
+                onModelSettings: { panel = .modelSettings },
                 onUploadFile: { showFileImporter = true },
-                onBrowseFiles: { showChannelFiles = true },
-                onAddContext: { showResourceContext = true },
+                onBrowseFiles: { panel = .attachments },
+                onAddContext: { panel = .context },
                 mentionPool: model.mentionPool,
                 onMentionPicked: { candidate in
                     if !model.pickedMentions.contains(candidate) {
@@ -625,7 +568,7 @@ struct ChatView: View {
             Button { panel = .viewboard } label: {
                 Label("ViewBoard", systemImage: CheersSymbol.Feature.viewBoard)
             }
-            Button { artifactReference = nil; panel = .workbench } label: {
+            Button { panel = .workbench(reference: nil) } label: {
                 Label("Artifacts", systemImage: CheersSymbol.Feature.artifacts)
             }
             Button { panel = .remoteWorkspace } label: {
@@ -645,9 +588,52 @@ struct ChatView: View {
         .accessibilityLabel("Channel options")
     }
 
+    private var presentedPanel: Binding<ChannelPanel?> {
+        Binding {
+            ChannelPanel.presented(panel, needsConsent: !model.pendingAIConsent.isEmpty && !showFileImporter)
+        } set: { destination in
+            if panel == nil && destination == nil { model.pendingAIConsent = [] }
+            panel = destination
+        }
+    }
+
     @ViewBuilder
     private func channelPanelSheet(_ selected: ChannelPanel) -> some View {
+        @Bindable var model = model
+        let channelID = model.channel.channelId
         switch selected {
+        case .consent:
+            AIConsentSheet(
+                disclosures: model.pendingAIConsent,
+                onCancel: { model.pendingAIConsent = [] },
+                onAgree: { Task { await model.grantPendingAIConsentAndRetry() } }
+            )
+        case .forward(let message):
+            ForwardSheet(message: message, convo: listModel)
+        case .sessions:
+            SessionSheet(channelId: channelID, bots: model.botMembers, selectedSessionId: $model.selectedSessionId)
+        case .modelSettings:
+            ModelSettingsSheet(channelId: channelID, bots: model.botMembers)
+        case .attachments:
+            WorkbenchSheet(
+                channelId: channelID,
+                onAddContext: { model.addContext($0) },
+                onAttach: { model.addPendingFile($0) }
+            )
+        case .context:
+            ResourceContextSheet(
+                channelId: channelID,
+                reply: model.replyTo,
+                onBrowseArtifacts: { panel = .attachments },
+                onAdd: { model.addContext($0) }
+            )
+        case .search:
+            ChannelMessageSearchSheet(
+                channel: model.channel,
+                members: model.channelMembers,
+                api: app.api,
+                onSelect: jumpToSearchResult
+            )
         case .members:
             MembersSheet(channel: model.channel)
         case .viewboard:
@@ -658,10 +644,10 @@ struct ChatView: View {
                     jumpToMessage(msgId: msgId, requestId: requestId)
                 }
             )
-        case .workbench:
+        case .workbench(let reference):
             WorkbenchSheet(
                 channelId: model.channel.channelId,
-                initialReference: artifactReference,
+                initialReference: reference,
                 onAddContext: { model.addContext($0) }
             )
         case .remoteWorkspace:
@@ -700,8 +686,8 @@ struct ChatView: View {
                 jumpTargetTick += 1
             },
             onMention: { model.mentionSender(of: $0) },
-            onForward: { forwardMessage = $0 },
-            onFile: { artifactReference = "cheers:inbox/\($0.fileId)"; panel = .workbench },
+            onForward: { panel = .forward($0) },
+            onFile: { panel = .workbench(reference: "cheers:inbox/\($0.fileId)") },
             onReport: { reportTarget = $0 },
             onBlock: { blockTarget = $0 },
             onStop: { message in Task { await model.stopTurn(msgId: message.msgId) } },
@@ -734,23 +720,18 @@ struct ChatView: View {
     /// their source bot turn (web MessageList parity).
     private func jumpToMessage(msgId: String, requestId: String?, known: MessageDto? = nil) {
         Task {
-            var targetId = msgId
-            let existing = known ?? model.messages.first(where: { $0.msgId == msgId })
-            if let existing, let source = MessageTree.permissionSourceId(existing) {
-                targetId = source
+            // A search hit is a DTO even when its row is outside the loaded window.
+            if let known {
+                await model.loadAround(known)
+                guard model.messages.contains(where: { $0.msgId == msgId }) else { return }
+                rebuildMessageItems()
             }
-            if let existing, existing.msgId == targetId || MessageTree.permissionSourceId(existing) != nil {
-                // already in window (or we only need the source which may also be loaded)
-            } else if let existing {
-                await model.loadAround(existing)
-            } else if let stub = model.messages.first(where: { $0.msgId == targetId }) {
-                await model.loadAround(stub)
-            }
-            // Prefer source if the permission arrived later with source_msg_id.
-            if let loaded = model.messages.first(where: { $0.msgId == msgId }),
-               let source = MessageTree.permissionSourceId(loaded)
-            {
-                targetId = source
+            let loaded = model.messages.first { $0.msgId == msgId }
+            let source = loaded.flatMap { MessageTree.permissionSourceId($0) }
+            let ids = Set(messageItems.map(\.id))
+            guard let targetId = TimelineScroll.target(messageID: msgId, source: source, rows: ids) else {
+                model.errorMessage = "This message is unavailable in the current history."
+                return
             }
             jumpTargetId = targetId
             jumpTargetTick += 1
@@ -806,6 +787,7 @@ struct ChatView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss message")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -889,22 +871,18 @@ struct ChatView: View {
                     && TimeFormat.sameDay(other.createdDate, message.createdDate)
             }
 
-            let isFirstInGroup = depth > 0 || !groupable(prevSibling)
-            let isLastSibling = nextSibling == nil
-            let parentInView = message.replyToMsgId.flatMap { tree.byId[$0] } != nil
-
-            result.append(.bubble(
-                message,
+            // The thread rail conveys the parent relationship. A parent outside
+            // this window has no message available to render as a quote.
+            result.append(.bubble(TimelineBubble(
+                message: message,
                 traceEvents: model.traceEvents(for: message.msgId),
                 isOwn: isOwn,
-                showAvatar: depth > 0 ? true : (!isOwn && isFirstInGroup),
-                isLastSibling: isLastSibling,
+                showAvatar: depth > 0 || (!isOwn && !groupable(prevSibling)),
+                isLastSibling: nextSibling == nil,
                 hasReplyChildren: !kids.isEmpty,
                 formattedTime: TimeFormat.time(message.createdDate),
-                repliedTo: parentInView ? nil : message.replyToMsgId.flatMap { tree.byId[$0] },
-                depth: depth,
-                hideReplyQuote: parentInView
-            ))
+                depth: depth
+            )))
 
             // Anchored pending approvals sit under the bot turn they belong to.
             for approval in approvalsBySource[message.msgId] ?? [] {
@@ -957,6 +935,27 @@ struct ChatView: View {
 }
 
 // MARK: - Incremental UIKit timeline
+
+enum TimelineScroll: Equatable {
+    case jump(String), bottom, preserveAnchor, stay
+
+    static func target(messageID: String, source: String?, rows: Set<String>) -> String? {
+        if let source, rows.contains(source) { return source }
+        return [messageID, "sys-\(messageID)"].first { rows.contains($0) }
+    }
+
+    static func decide(old: [String], new: [String], jump: String?, bottom: Bool) -> Self {
+        if let jump, new.contains(jump) { return .jump(jump) }
+        if bottom { return .bottom }
+        // Day separators are keyed by the first message of each day, so the
+        // separator can disappear when the previous page overlaps that day.
+        func isMessage(_ id: String) -> Bool { id != "load-older" && !id.hasPrefix("day-") }
+        guard let first = old.first(where: isMessage),
+              let incoming = new.first(where: isMessage),
+              incoming != first, new.contains(first), !old.contains(incoming) else { return .stay }
+        return .preserveAnchor
+    }
+}
 
 /// UICollectionView owns scrolling, cell reuse, self-sizing, keyboard viewport
 /// changes, and incremental updates. SwiftUI remains responsible for the
@@ -1080,9 +1079,6 @@ private struct ChatCollectionTimeline: UIViewRepresentable {
         func update(parent: ChatCollectionTimeline, collectionView: UICollectionView) {
             let wasAtBottom = isAtBottom(collectionView)
             let oldIdentifiers = dataSource?.snapshot().itemIdentifiers ?? []
-            let oldFirstMessageId = oldIdentifiers.first { $0 != "load-older" }
-            let oldContentHeight = collectionView.contentSize.height
-            let oldOffsetY = collectionView.contentOffset.y
             let forceBottom = parent.forceBottomTick != lastForceTick
             let followBottom = parent.followBottomTick != lastFollowTick && wasAtBottom
             let scrollTargetChanged = parent.scrollTargetTick != lastScrollTargetTick
@@ -1093,23 +1089,9 @@ private struct ChatCollectionTimeline: UIViewRepresentable {
             lastHighlightedMessageId = parent.highlightedMessageId
             self.parent = parent
 
-            var newItemsById: [String: ChatTimelineItem] = [:]
-            var newHashes: [String: Int] = [:]
-            newItemsById.reserveCapacity(parent.items.count)
-            newHashes.reserveCapacity(parent.items.count)
-            for item in parent.items {
-                newItemsById[item.id] = item
-                newHashes[item.id] = item.hashValue
-            }
             let newIdentifiers = parent.items.map(\.id)
+            let newHashes = Dictionary(uniqueKeysWithValues: parent.items.map { ($0.id, $0.hashValue) })
             let contentChanged = oldIdentifiers != newIdentifiers || itemHashes != newHashes
-            let changedIds = parent.items.compactMap { item -> String? in
-                guard itemHashes[item.id] != nil, itemHashes[item.id] != newHashes[item.id] else { return nil }
-                return item.id
-            }
-            itemsById = newItemsById
-            itemHashes = newHashes
-
             // Binding updates such as crossing the bottom threshold re-enter
             // updateUIView. They must not re-apply an identical snapshot.
             guard contentChanged || forceBottom || followBottom || scrollTargetChanged || !hasAppliedInitialSnapshot else { return }
@@ -1118,43 +1100,60 @@ private struct ChatCollectionTimeline: UIViewRepresentable {
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(newIdentifiers, toSection: 0)
-            let existingIds = Set(oldIdentifiers)
-            var reconfigurable = changedIds.filter { existingIds.contains($0) && newItemsById[$0] != nil }
-            if scrollTargetChanged {
-                for id in [previousHighlightId, parent.highlightedMessageId].compactMap({ $0 })
-                    where existingIds.contains(id) && newItemsById[id] != nil && !reconfigurable.contains(id) {
-                    reconfigurable.append(id)
-                }
+            let highlights = scrollTargetChanged ? [previousHighlightId, parent.highlightedMessageId] : []
+            let changed = newIdentifiers.filter { id in
+                guard let old = itemHashes[id] else { return false }
+                return old != newHashes[id] || highlights.contains(id)
             }
-            if !reconfigurable.isEmpty {
-                snapshot.reconfigureItems(reconfigurable)
-            }
+            snapshot.reconfigureItems(changed)
+            itemsById = Dictionary(uniqueKeysWithValues: parent.items.map { ($0.id, $0) })
+            itemHashes = newHashes
 
+            let scroll = TimelineScroll.decide(
+                old: oldIdentifiers, new: newIdentifiers,
+                jump: scrollTargetChanged ? parent.scrollTargetId : nil,
+                bottom: forceBottom || followBottom || !hasAppliedInitialSnapshot
+            )
+            let anchor = scroll == .preserveAnchor ? visibleAnchor(in: collectionView) : nil
             dataSource?.apply(snapshot, animatingDifferences: false) { [weak self, weak collectionView] in
                 timelinePerformanceSignposter.endInterval("ApplyTimelineSnapshot", interval)
                 guard let self, let collectionView else { return }
                 collectionView.layoutIfNeeded()
-                let newFirstMessageId = snapshot.itemIdentifiers.first { $0 != "load-older" }
-                let prependedHistory = oldFirstMessageId != nil
-                    && newFirstMessageId != oldFirstMessageId
-                    && !forceBottom
-                    && !followBottom
-                if prependedHistory {
-                    let delta = collectionView.contentSize.height - oldContentHeight
-                    collectionView.setContentOffset(
-                        CGPoint(x: 0, y: max(-collectionView.adjustedContentInset.top, oldOffsetY + delta)),
-                        animated: false
-                    )
-                } else if forceBottom || followBottom || !self.hasAppliedInitialSnapshot {
-                    self.scrollToBottom(collectionView, animated: false)
-                }
-                if scrollTargetChanged,
-                   let targetId = parent.scrollTargetId,
-                   let indexPath = self.dataSource?.indexPath(for: targetId) {
-                    collectionView.scrollToItem(at: indexPath, at: .centeredVertically, animated: true)
-                }
+                self.apply(scroll, anchor: anchor, in: collectionView)
                 self.hasAppliedInitialSnapshot = true
                 self.publishBottomState(collectionView)
+            }
+        }
+
+        // Total content height is unreliable when paging evicts rows at the tail.
+        private struct Anchor {
+            let id: String
+            let distanceFromTop: CGFloat
+        }
+
+        private func visibleAnchor(in view: UICollectionView) -> Anchor? {
+            for path in view.indexPathsForVisibleItems.sorted() {
+                guard let id = dataSource?.itemIdentifier(for: path), itemsById[id] != nil,
+                      id != "load-older", let frame = view.layoutAttributesForItem(at: path)?.frame else { continue }
+                return Anchor(id: id, distanceFromTop: frame.minY - view.contentOffset.y)
+            }
+            return nil
+        }
+
+        private func apply(_ scroll: TimelineScroll, anchor: Anchor?, in view: UICollectionView) {
+            switch scroll {
+            case .jump(let id):
+                guard let path = dataSource?.indexPath(for: id) else { return }
+                view.scrollToItem(at: path, at: .centeredVertically, animated: true)
+            case .bottom:
+                scrollToBottom(view, animated: false)
+            case .preserveAnchor:
+                guard let anchor, let path = dataSource?.indexPath(for: anchor.id),
+                      let frame = view.layoutAttributesForItem(at: path)?.frame else { return }
+                let y = max(-view.adjustedContentInset.top, frame.minY - anchor.distanceFromTop)
+                view.setContentOffset(CGPoint(x: view.contentOffset.x, y: y), animated: false)
+            case .stay:
+                break
             }
         }
 
@@ -1212,86 +1211,72 @@ private struct ChatTimelineRow: View {
             .padding(.vertical, Theme.space1)
         case .day(let label, _):
             DaySeparatorView(label: label)
+                .accessibilityAddTraits(.isHeader)
         case .system(let message):
-            if message.msgType == "permission" {
-                ApprovalCardView(message: message)
-            } else if message.msgType == "auth_required" {
-                AuthRequiredCardView(message: message)
-            } else if message.msgType == "elicitation" {
-                ElicitationCardView(message: message)
-            } else {
-                SystemMessageView(message: message)
-            }
-        case .bubble(
-            let message,
-            let traceEvents,
-            let isOwn,
-            let showAvatar,
-            let isLastSibling,
-            let hasReplyChildren,
-            let time,
-            let repliedTo,
-            let depth,
-            let hideReplyQuote
-        ):
-            // Spacing scale: tight inside the unit, medium before replies,
-            // wide after a finished root/thread.
-            let trailingGap: CGFloat = {
-                if depth == 0 {
-                    return hasReplyChildren ? Theme.messageReplyGap : Theme.messageGroupGap
-                }
-                return isLastSibling ? Theme.messageGroupGap : Theme.messageReplyGap
-            }()
-            VStack(alignment: isOwn ? .trailing : .leading, spacing: Theme.messageInnerGap) {
-                MessageBubbleView(
-                    message: message,
-                    isOwn: isOwn,
-                    showAvatar: showAvatar,
-                    formattedTime: time,
-                    repliedTo: hideReplyQuote ? nil : repliedTo,
-                    nested: depth > 0,
-                    onReply: { onReply(message) },
-                    onMention: isOwn ? nil : { onMention(message) },
-                    onForward: { onForward(message) },
-                    onTapFile: onFile,
-                    onReport: { onReport(message) },
-                    onBlock: { onBlock(message) },
-                    onStop: message.isPartial == true ? { onStop(message) } : nil,
-                    recordAccessory: message.isBot && (
-                        message.isPartial == true
-                            || !traceEvents.isEmpty
-                            || (message.traceCount ?? 0) > 0
-                            || message.contextBundle?.items.isEmpty == false
-                            || message.traceHasFailure == true
-                    ) ? AnyView(
-                        BotTracePanelView(
-                            channelId: channelId,
-                            msgId: message.msgId,
-                            liveEvents: traceEvents,
-                            isRunning: message.isPartial == true,
-                            focusRequestId: focusTraceRequestId,
-                            contextBundle: message.contextBundle,
-                            reportedTraceCount: message.traceCount,
-                            reportedFailure: message.traceHasFailure == true
-                        )
-                    ) : nil
-                )
-                if message.msgType == "task_claim_confirmation" {
-                    TaskClaimConfirmationFooter(message: message, onResolve: onResolveTaskClaim)
-                        .id(message.msgId)
-                        .padding(.leading, 58 + CGFloat(depth) * 16)
-                }
-            }
-            .padding(.leading, depth > 0 ? 16 + CGFloat(depth - 1) * 16 : 0)
-            .overlay(alignment: .leading) {
-                if depth > 0 {
-                    ThreadCornerRail(isLastSibling: isLastSibling)
-                        .frame(width: 14)
-                        .padding(.leading, CGFloat(depth - 1) * 16 + 6)
-                }
-            }
-            .padding(.bottom, trailingGap)
+            systemRow(message)
+        case .bubble(let bubble):
+            bubbleRow(bubble)
         }
+    }
+
+    @ViewBuilder
+    private func systemRow(_ message: MessageDto) -> some View {
+        switch message.msgType {
+        case "permission": ApprovalCardView(message: message)
+        case "auth_required": AuthRequiredCardView(message: message)
+        case "elicitation": ElicitationCardView(message: message)
+        default: SystemMessageView(message: message)
+        }
+    }
+
+    private func bubbleRow(_ bubble: TimelineBubble) -> some View {
+        let message = bubble.message
+        return VStack(alignment: bubble.isOwn ? .trailing : .leading, spacing: Theme.messageInnerGap) {
+            MessageBubbleView(
+                message: message,
+                isOwn: bubble.isOwn,
+                showAvatar: bubble.showAvatar,
+                formattedTime: bubble.formattedTime,
+                nested: bubble.nested,
+                onReply: { onReply(message) },
+                onMention: bubble.isOwn ? nil : { onMention(message) },
+                onForward: { onForward(message) },
+                onTapFile: onFile,
+                onReport: { onReport(message) },
+                onBlock: { onBlock(message) },
+                onStop: message.isPartial == true ? { onStop(message) } : nil,
+                recordAccessory: recordAccessory(for: bubble)
+            )
+            if message.msgType == "task_claim_confirmation" {
+                TaskClaimConfirmationFooter(message: message, onResolve: onResolveTaskClaim)
+                    .id(message.msgId)
+                    .padding(.leading, 58 + bubble.indentation)
+            }
+        }
+        .padding(.leading, bubble.indentation)
+        .overlay(alignment: .leading) {
+            if bubble.nested {
+                ThreadCornerRail(isLastSibling: bubble.isLastSibling)
+                    .frame(width: 14)
+                    .padding(.leading, bubble.indentation - Theme.space4 + 6)
+            }
+        }
+        .padding(.bottom, bubble.trailingGap)
+    }
+
+    private func recordAccessory(for bubble: TimelineBubble) -> AnyView? {
+        guard bubble.showsRecord else { return nil }
+        let message = bubble.message
+        return AnyView(BotTracePanelView(
+            channelId: channelId,
+            msgId: message.msgId,
+            liveEvents: bubble.traceEvents,
+            isRunning: message.isPartial == true,
+            focusRequestId: focusTraceRequestId,
+            contextBundle: message.contextBundle,
+            reportedTraceCount: message.traceCount,
+            reportedFailure: message.traceHasFailure == true
+        ))
     }
 }
 

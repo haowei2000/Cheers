@@ -398,7 +398,10 @@ pub async fn stop_daemon(
         sleep(Duration::from_millis(250)).await;
     }
 
+    #[cfg(unix)]
     signal_daemon_process(&metadata, libc::SIGKILL);
+    #[cfg(windows)]
+    signal_daemon_process(&metadata, 0);
     sleep(Duration::from_millis(500)).await;
     record_stopped(&paths).await;
     remove_metadata(&paths).await?;
@@ -499,6 +502,9 @@ fn default_home_dir() -> anyhow::Result<PathBuf> {
     if let Ok(home) = env::var("CHEERS_ACP_HOME") {
         return Ok(PathBuf::from(home));
     }
+    #[cfg(windows)]
+    let home = env::var("USERPROFILE").map_err(|_| anyhow!("USERPROFILE is not set"))?;
+    #[cfg(not(windows))]
     let home = env::var("HOME").map_err(|_| anyhow!("HOME is not set"))?;
     Ok(PathBuf::from(home).join(".cheers/acp-connector"))
 }
@@ -539,12 +545,13 @@ fn pid_is_running(pid: u32) -> bool {
         err.raw_os_error() == Some(libc::EPERM)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        false
+        read_process_command(pid).is_some()
     }
 }
 
+#[cfg(unix)]
 fn signal_process(pid: u32, signal: i32) {
     if pid == 0 {
         return;
@@ -553,10 +560,9 @@ fn signal_process(pid: u32, signal: i32) {
     unsafe {
         libc::kill(pid as i32, signal);
     }
-    #[cfg(not(unix))]
-    let _ = (pid, signal);
 }
 
+#[cfg(unix)]
 fn signal_process_group(pid: u32, signal: i32) {
     if pid == 0 {
         return;
@@ -565,8 +571,6 @@ fn signal_process_group(pid: u32, signal: i32) {
     unsafe {
         libc::kill(-(pid as i32), signal);
     }
-    #[cfg(not(unix))]
-    let _ = (pid, signal);
 }
 
 fn set_process_group(command: &mut Command) {
@@ -697,14 +701,35 @@ fn read_process_command(pid: u32) -> Option<ProcessCommandLine> {
     }
 }
 
-#[cfg(not(unix))]
-fn read_process_command(_pid: u32) -> Option<ProcessCommandLine> {
-    None
+#[cfg(windows)]
+fn read_process_command(pid: u32) -> Option<ProcessCommandLine> {
+    let command = format!(
+        "(Get-CimInstance Win32_Process -Filter 'ProcessId = {pid}' -ErrorAction Stop).CommandLine"
+    );
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &command])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!text.is_empty()).then_some(ProcessCommandLine::Text(text))
 }
 
 fn signal_daemon_process(metadata: &DaemonMetadata, signal: i32) {
-    signal_process(metadata.pid, signal);
-    signal_process_group(metadata.process_group_id.unwrap_or(metadata.pid), signal);
+    #[cfg(windows)]
+    {
+        let _ = signal;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &metadata.pid.to_string(), "/T", "/F"])
+            .status();
+    }
+    #[cfg(unix)]
+    {
+        signal_process(metadata.pid, signal);
+        signal_process_group(metadata.process_group_id.unwrap_or(metadata.pid), signal);
+    }
 }
 
 #[cfg(test)]

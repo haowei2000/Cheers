@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO messages\n                 (msg_id, channel_id, sender_type, sender_id, content, msg_type,\n                  is_partial, is_deleted, created_at, channel_seq, content_data)\n                 VALUES ($1, $2, 'external', $3, $4, 'imported', FALSE, FALSE, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Timestamptz",
+        "Int8",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "173c8ebfd1b92ebb6de18846bfe6a502d55385c8131b14c1cf92f83a9ba8ee88"
+}

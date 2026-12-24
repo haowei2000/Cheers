@@ -340,6 +340,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::tags::list_tags_by_target),
         )
         .route(
+            "/api/v1/tags/by-targets",
+            post(api::tags::list_tags_by_targets),
+        )
+        .route(
             "/api/v1/tags/:tag_id",
             patch(api::tags::update_tag).delete(api::tags::delete_tag),
         )
@@ -615,6 +619,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             post(api::session_attach::resolve_session),
         )
         .route(
+            "/api/v1/bots/:bot_id/sessions/discover",
+            get(api::session_attach::list_host_sessions),
+        )
+        .route(
             "/api/v1/channels/:channel_id/bots/:bot_id/sessions/attach",
             post(api::session_attach::attach_session),
         )
@@ -758,6 +766,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         )
         .route("/api/v1/me/hosts", get(api::hosts::list_my_hosts))
         .route(
+            "/api/v1/me/hosts/:host_id",
+            delete(api::hosts::delete_my_host),
+        )
+        .route(
             "/api/v1/me/hosts/:host_id/bindings",
             post(api::hosts::rebind_host_bot),
         )
@@ -784,6 +796,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/mcp-check",
             get(api::hosts::check_host_mcp),
+        )
+        .route(
+            "/api/v1/bots/:bot_id/hosts/:host_id/pairing",
+            delete(api::hosts::cancel_pairing),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/record",
@@ -1208,6 +1224,10 @@ fn build_public_routes(state: &AppState) -> Router<AppState> {
         // Public, no secrets: the mode-2 connector installer, served with the
         // API base baked in (reachable via the existing nginx /api proxy).
         .route("/api/v1/install.sh", get(api::pairing::install_script))
+        .route(
+            "/api/v1/install.ps1",
+            get(api::pairing::windows_install_script),
+        )
         // Public: same-origin proxy for the prebuilt connector binaries — for hosts
         // that can reach this gateway but not GitHub (install.sh tries this first).
         .route(

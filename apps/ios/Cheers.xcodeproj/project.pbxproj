@@ -47,6 +47,7 @@
 		CE0000000000000000000225 /* ChatModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000126 /* ChatModelStore.swift */; };
 		CE0000000000000000000230 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000128 /* PrivacyInfo.xcprivacy */; };
 		CE000000000000000000040D /* BotOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE000000000000000000040C /* BotOnboardingView.swift */; };
+		CE000000000000000000C40D /* BotConnectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE000000000000000000C40C /* BotConnectionModel.swift */; };
 		CE0000000000000000000410 /* VoiceRoomModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000411 /* VoiceRoomModel.swift */; };
 		CE0000000000000000000412 /* VoiceMeetingStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000413 /* VoiceMeetingStrip.swift */; };
 		CE0000000000000000000414 /* TaskClaimConfirmationFooter.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000415 /* TaskClaimConfirmationFooter.swift */; };
@@ -151,6 +152,7 @@
 		CE0000000000000000000128 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		CE0000000000000000000402 /* Cheers.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cheers.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		CE000000000000000000040C /* BotOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotOnboardingView.swift; sourceTree = "<group>"; };
+		CE000000000000000000C40C /* BotConnectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotConnectionModel.swift; sourceTree = "<group>"; };
 		CE0000000000000000000411 /* VoiceRoomModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceRoomModel.swift; sourceTree = "<group>"; };
 		CE0000000000000000000413 /* VoiceMeetingStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceMeetingStrip.swift; sourceTree = "<group>"; };
 		CE0000000000000000000415 /* TaskClaimConfirmationFooter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TaskClaimConfirmationFooter.swift; sourceTree = "<group>"; };
@@ -401,6 +403,7 @@
 				CE000000000000000000011B /* ActivityView.swift */,
 				CE000000000000000000011C /* AgentsView.swift */,
 				CE000000000000000000040C /* BotOnboardingView.swift */,
+				CE000000000000000000C40C /* BotConnectionModel.swift */,
 				CE0000000000000000000424 /* BotDetailView.swift */,
 				CE0000000000000000000422 /* TwoFactorSettingsView.swift */,
 				CE0000000000000000000426 /* PasskeySettingsView.swift */,
@@ -616,6 +619,7 @@
 				CE000000000000000000021A /* ActivityView.swift in Sources */,
 				CE000000000000000000021B /* AgentsView.swift in Sources */,
 				CE000000000000000000040D /* BotOnboardingView.swift in Sources */,
+				CE000000000000000000C40D /* BotConnectionModel.swift in Sources */,
 				CE0000000000000000000432 /* BotDetailView.swift in Sources */,
 				CE0000000000000000000430 /* TwoFactorSettingsView.swift in Sources */,
 				CE0000000000000000000434 /* PasskeySettingsView.swift in Sources */,

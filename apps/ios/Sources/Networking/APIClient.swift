@@ -1547,6 +1547,39 @@ extension APIClient {
         try await getJSON("/fleet/hosts", as: FleetHostListDto.self).hosts
     }
 
+    func listOwnedHosts() async throws -> [OwnedHostDto] {
+        try await getJSON("/me/hosts", as: OwnedHostListDto.self).hosts
+    }
+
+    func listHostSessions(botId: String, cursor: String? = nil) async throws -> HostSessionPageDto {
+        let query = cursor.map { [URLQueryItem(name: "cursor", value: $0)] } ?? []
+        return try await getJSON("/bots/\(botId)/sessions/discover", query: query, as: HostSessionPageDto.self)
+    }
+
+    func attachHostSession(channelId: String, botId: String, reference: String) async throws -> AttachHostSessionDto {
+        struct Body: Encodable { let ref: String }
+        return try await postJSON(
+            "/channels/\(channelId)/bots/\(botId)/sessions/attach",
+            body: Body(ref: reference), as: AttachHostSessionDto.self
+        )
+    }
+
+    func setCodeExecutionTarget(channelId: String, botId: String, hostId: String) async throws {
+        struct Target: Encodable {
+            let botId: String
+            let hostId: String
+            enum CodingKeys: String, CodingKey {
+                case botId = "bot_id"
+                case hostId = "host_id"
+            }
+        }
+        struct Body: Encodable { let executionTarget: Target
+            enum CodingKeys: String, CodingKey { case executionTarget = "execution_target" }
+        }
+        _ = try await putJSON("/channels/\(channelId)/profile/code",
+            body: Body(executionTarget: Target(botId: botId, hostId: hostId)), as: JSONValue.self)
+    }
+
     func listFleetAudit() async throws -> [FleetAuditEventDto] {
         try await getJSON("/fleet/audit?limit=100", as: FleetAuditListDto.self).events
     }
@@ -1597,22 +1630,12 @@ extension APIClient {
         )
     }
 
-    func revokeHost(botId: String, hostId: String) async throws {
-        try await deleteEmpty("/bots/\(botId)/hosts/\(hostId)")
+    func pairingHosts(botId: String) async throws -> PairingHosts {
+        try await getJSON("/bots/\(botId)/hosts", as: PairingHosts.self)
     }
 
-    func connectorConfig(botId: String, agentType: AgentType) async throws -> ConnectorConfigDto {
-        try await getJSON(
-            "/bots/\(botId)/connector-config",
-            query: [URLQueryItem(name: "agent_type", value: agentType.rawValue)],
-            as: ConnectorConfigDto.self
-        )
-    }
-
-    /// Issue/rotate the long-lived bot token. Destructive: it replaces any
-    /// previous token and kicks a connector already running with the old one.
-    func issueBotToken(botId: String) async throws -> IssuedTokenDto {
-        try await postJSON("/bots/\(botId)/token", body: [String: String](), as: IssuedTokenDto.self)
+    func cancelPairing(botId: String, hostId: String) async throws {
+        try await deleteEmpty("/bots/\(botId)/hosts/\(hostId)/pairing")
     }
 
     func pairingGuidance() async throws -> PairingGuidanceDto {

@@ -49,12 +49,15 @@ export function useChannelMessages({
     return () => { mountedRef.current = false; };
   }, []);
   const reconciliationRef = useRef(new Map<string, { promise: Promise<void>; queued: Map<string, Message>; seen: Set<string> }>());
+  const reconciledEmptyRef = useRef(new Set<string>());
   const reconcileLoadedClaims = useCallback((loaded?: Message[]) => {
     if (!channel || isPreview) return Promise.resolve();
     const cid = channel.channel_id;
     const generation = clientSessionGeneration();
     const key = `${generation}:${cid}`;
-    const candidates = [...(loaded ?? messagesRef.current), ...(additionalMessagesRef?.current ?? [])];
+    const candidates = [...(loaded ?? messagesRef.current), ...(additionalMessagesRef?.current ?? [])]
+      .filter((message) => !reconciledEmptyRef.current.has(`${key}:${message.msg_id}`));
+    if (candidates.length === 0) return Promise.resolve();
     const inFlight = reconciliationRef.current.get(key);
     if (inFlight) {
       for (const message of candidates) {
@@ -76,7 +79,9 @@ export function useChannelMessages({
       while (current() && queued.size) {
         const targets = [...queued.values()];
         queued.clear();
-        await reconcileClaimConfirmations(cid, targets, current, apply);
+        await reconcileClaimConfirmations(cid, targets, current, apply, undefined, (emptyId) => {
+          reconciledEmptyRef.current.add(`${key}:${emptyId}`);
+        });
       }
     })().finally(() => {
       if (reconciliationRef.current.get(key)?.promise !== pending) return;

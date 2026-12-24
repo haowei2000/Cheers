@@ -22,6 +22,7 @@ mod daemon;
 #[cfg(test)]
 mod desktop_config_tests;
 mod extensions;
+mod folder_access;
 mod mcp_delivery;
 mod mcp_over_acp;
 mod mcp_token;

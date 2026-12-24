@@ -5,6 +5,7 @@ import { Button as UiButton } from "@/components/ui/button";
 import { ChevronDown, ChevronUp } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { MessageItem, type MessageActionHandlers } from "./MessageItem";
+import { useEntityTags } from "@/features/tags/useEntityTags";
 import { formatDayLabel, sameDay } from "@/lib/format";
 import type { Message } from "@/types";
 import {
@@ -91,6 +92,11 @@ export function MessageList({
   useReadingPosition(containerRef, `${channelId}:${loading && !messages.length ? "loading" : "ready"}:${threadRootId}`);
   // Transient flash for a jumped-to message (cleared after the highlight fades).
   const [highlightId, setHighlightId] = useState<string | null>(null);
+  const messageTags = useEntityTags(
+    messages
+      .filter((m) => !m.is_deleted)
+      .map((m) => `cheers:message/${m.msg_id}`),
+  );
 
   // Approvals keyed by the bot-turn msg_id they belong to (pending + resolved).
   const approvalsBySource = useMemo(() => {
@@ -304,7 +310,7 @@ export function MessageList({
   function renderChatMessage(msg: Message, previous: Message | null) {
     const showDayLabel = !previous || !sameDay(previous.created_at, msg.created_at);
     const isConsecutive =
-      !showDayLabel && !!previous && isVisuallyConsecutive(previous, msg);
+      !showDayLabel && !!previous && previous.msg_type !== "imported" && msg.msg_type !== "imported" && isVisuallyConsecutive(previous, msg);
     return (
       <div key={msg.msg_id} className={isConsecutive ? "-mt-3" : undefined}>
         {showDayLabel && renderDayLabel(msg)}
@@ -329,6 +335,7 @@ export function MessageList({
             nameOf={nameOf}
             pendingApprovals={approvalsBySource.get(msg.msg_id)}
             focusRequestId={focusRequestIdFor(msg)}
+            tags={messageTags[`cheers:message/${msg.msg_id}`]}
           />
         </div>
       </div>

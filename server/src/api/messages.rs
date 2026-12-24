@@ -465,7 +465,14 @@ pub async fn list_messages(
     Path(channel_id): Path<Uuid>,
     Query(q): Query<ListMessagesQuery>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    info!(path = "GET /api/v1/channels/:channel_id/messages", channel_id = %channel_id, "handling list_messages");
+    info!(
+        path = "GET /api/v1/channels/:channel_id/messages",
+        channel_id = %channel_id,
+        since_seq = ?q.since_seq,
+        before = ?q.before.as_deref().or(q.before_id.as_deref()).or(q.around_id.as_deref()),
+        limit = q.limit,
+        "handling list_messages"
+    );
 
     let user_id: Uuid = claims
         .sub
