@@ -6049,6 +6049,40 @@ max_concurrent = {max_concurrent}
 
     // ── watch 配额按 workspace root 分摊 ─────────────────────────────────
 
+    #[tokio::test]
+    async fn filesystem_watch_emits_changes_and_renews_existing_watch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let (runtime, _started, _release, mut taps) =
+            fixture_runtime(&root, PromptGate::First, 1).await;
+        let watch = runtime.start_watch(root.clone(), &root).await.unwrap();
+        let renewed = runtime.start_watch(root.clone(), &root).await.unwrap();
+        assert_eq!(watch["watch_id"], renewed["watch_id"]);
+        assert_eq!(runtime.shared.watches.lock().await.len(), 1);
+        tokio::fs::write(root.join("notify-regression.txt"), "changed")
+            .await
+            .unwrap();
+        timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(DataOutbound::WorkspaceEvent { paths, .. }) = taps.priority.recv().await
+                {
+                    if paths.iter().any(|path| path == "notify-regression.txt") {
+                        break;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("filesystem watcher must publish the changed relative path");
+        runtime
+            .shared
+            .watches
+            .lock()
+            .await
+            .remove(watch["watch_id"].as_str().unwrap());
+        assert!(runtime.shared.watches.lock().await.is_empty());
+    }
+
     /// 一个夹具 watch 句柄；只需要 dir/root 两个字段参与配额计数。
     fn watch_handle(dir: &str, root: &str) -> WatchHandle {
         let (renew_tx, _renew_rx) = mpsc::unbounded_channel::<()>();

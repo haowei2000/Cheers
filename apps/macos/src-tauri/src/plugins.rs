@@ -1,9 +1,10 @@
 //! Personal `.cheers-extension` package store for this Mac.
 
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -216,10 +217,11 @@ fn install_in(
     let nonce = chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default();
     let temporary = dir.join(format!(".{id}.{}.{nonce}.tmp", std::process::id()));
     let write_result = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
+        let mut file_opts = OpenOptions::new();
+        file_opts.write(true).create_new(true);
+        #[cfg(unix)]
+        file_opts.mode(0o600);
+        let mut file = file_opts
             .open(&temporary)
             .map_err(|error| format!("create {}: {error}", temporary.display()))?;
         file.write_all(&bytes)
@@ -228,9 +230,11 @@ fn install_in(
             .map_err(|error| format!("sync {}: {error}", temporary.display()))?;
         fs::rename(&temporary, &target)
             .map_err(|error| format!("replace {}: {error}", target.display()))?;
+        #[cfg(unix)]
         fs::File::open(dir)
             .and_then(|directory| directory.sync_all())
-            .map_err(|error| format!("sync {}: {error}", dir.display()))
+            .map_err(|error| format!("sync {}: {error}", dir.display()))?;
+        Ok::<(), String>(())
     })();
     if write_result.is_err() {
         let _ = fs::remove_file(&temporary);

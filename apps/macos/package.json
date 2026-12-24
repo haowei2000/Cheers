@@ -8,7 +8,10 @@
     "tauri": "tauri",
     "dev": "npm run sidecar && tauri dev",
     "build": "npm run sidecar && tauri build",
-    "sidecar": "./scripts/build-sidecar.sh"
+    "sidecar": "./scripts/build-sidecar.sh",
+    "sidecar:win": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-sidecar.ps1",
+    "dev:win": "npm run sidecar:win && tauri dev -c src-tauri/tauri.windows.conf.json",
+    "build:win": "npm run sidecar:win && tauri build -c src-tauri/tauri.windows.conf.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

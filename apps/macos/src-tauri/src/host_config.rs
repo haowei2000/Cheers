@@ -1,9 +1,10 @@
 //! Desktop host configuration preparation and isolated credential persistence.
 
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Component, Path, PathBuf},
 };
 use toml_edit::{value, DocumentMut, Item, Table};
@@ -175,13 +176,14 @@ pub(crate) fn write_onboarded_host_config(
     if let Some(parent) = credential_path.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let mut credential_output = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut credential_opts = OpenOptions::new();
+    credential_opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    credential_opts.mode(0o600);
+    let mut credential_output = credential_opts
         .open(&credential_path)
         .map_err(|error| error.to_string())?;
+    #[cfg(unix)]
     credential_output
         .set_permissions(fs::Permissions::from_mode(0o600))
         .map_err(|error| error.to_string())?;

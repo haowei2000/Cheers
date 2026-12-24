@@ -5,6 +5,7 @@
 //! can be persisted directly in the user's login Keychain.
 
 use reqwest::header::{AUTHORIZATION, ORIGIN};
+#[cfg(target_os = "macos")]
 use security_framework::passwords::{
     delete_generic_password, get_generic_password, set_generic_password,
 };
@@ -57,12 +58,14 @@ fn account(server: &str, secret: &str) -> String {
     format!("{server}:{secret}")
 }
 
+#[cfg(target_os = "macos")]
 fn keychain_get(server: &str, secret: &str) -> Option<String> {
     get_generic_password(KEYCHAIN_SERVICE, &account(server, secret))
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
 }
 
+#[cfg(target_os = "macos")]
 fn keychain_set(server: &str, secret: &str, value: &str) -> Result<(), String> {
     let account = account(server, secret);
     let _ = delete_generic_password(KEYCHAIN_SERVICE, &account);
@@ -70,10 +73,52 @@ fn keychain_set(server: &str, secret: &str, value: &str) -> Result<(), String> {
         .map_err(|_| "Could not save the session in macOS Keychain".into())
 }
 
+#[cfg(target_os = "macos")]
+fn keychain_delete(server: &str, secret: &str) {
+    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, secret));
+}
+
+#[cfg(target_os = "windows")]
+fn keychain_get(server: &str, secret: &str) -> Option<String> {
+    keyring::Entry::new(KEYCHAIN_SERVICE, &account(server, secret))
+        .ok()?
+        .get_password()
+        .ok()
+}
+
+#[cfg(target_os = "windows")]
+fn keychain_set(server: &str, secret: &str, value: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYCHAIN_SERVICE, &account(server, secret))
+        .map_err(|_| "Could not access Windows Credential Manager".to_string())?;
+    entry
+        .set_password(value)
+        .map_err(|_| "Could not save the session in Windows Credential Manager".into())
+}
+
+#[cfg(target_os = "windows")]
+fn keychain_delete(server: &str, secret: &str) {
+    if let Ok(entry) = keyring::Entry::new(KEYCHAIN_SERVICE, &account(server, secret)) {
+        let _ = entry.delete_credential();
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn keychain_get(_server: &str, _secret: &str) -> Option<String> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn keychain_set(_server: &str, _secret: &str, _value: &str) -> Result<(), String> {
+    Err("Secure credential storage is not supported on this platform".into())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn keychain_delete(_server: &str, _secret: &str) {}
+
 fn clear_keychain(server: &str) {
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, "refresh"));
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, "csrf"));
-    let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(server, "trusted"));
+    keychain_delete(server, "refresh");
+    keychain_delete(server, "csrf");
+    keychain_delete(server, "trusted");
 }
 
 fn persist_session(server: &str, outcome: &mut AuthOutcome) -> Result<(), String> {
@@ -504,8 +549,8 @@ pub async fn desktop_refresh_session(server_base: String) -> Result<Option<AuthO
         }
         Err((status, message)) => {
             if status == Some(reqwest::StatusCode::UNAUTHORIZED) {
-                let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(&server, "refresh"));
-                let _ = delete_generic_password(KEYCHAIN_SERVICE, &account(&server, "csrf"));
+                keychain_delete(&server, "refresh");
+                keychain_delete(&server, "csrf");
             }
             Err(message)
         }
@@ -536,7 +581,18 @@ pub fn desktop_open_oauth_url(url: String) -> Result<(), String> {
     if parsed.scheme() != "https" {
         return Err("OAuth must open an HTTPS URL".into());
     }
+    #[cfg(target_os = "macos")]
     std::process::Command::new("/usr/bin/open")
+        .arg(parsed.as_str())
+        .spawn()
+        .map_err(|_| "Could not open the system browser".to_string())?;
+    #[cfg(target_os = "windows")]
+    std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+        .spawn()
+        .map_err(|_| "Could not open the system browser".to_string())?;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    std::process::Command::new("xdg-open")
         .arg(parsed.as_str())
         .spawn()
         .map_err(|_| "Could not open the system browser".to_string())?;

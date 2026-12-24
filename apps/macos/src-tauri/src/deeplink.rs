@@ -29,25 +29,54 @@ use tauri_plugin_deep_link::DeepLinkExt;
 #[derive(Default)]
 pub struct PendingDeepLink(Mutex<Option<String>>);
 
-/// Register the `on_open_url` handler: surface the main window, stash the URL
-/// for the cold-start drain, and emit a live `deep-link` event for a webview
-/// that is already listening. Call once from `setup` — by then the
-/// `PendingDeepLink` state is already `manage`d.
+/// Process one `cheers://` URL: surface the main window, stash it for the
+/// cold-start drain, and emit a live `deep-link` event for a listening webview.
+pub fn handle_url(app: &tauri::AppHandle, url: &str) {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("cheers://") {
+        return;
+    }
+    let url = trimmed.to_string();
+    // Bring the app forward so the routed channel becomes visible.
+    crate::surface_main_window(app);
+    // Safety net for a link that beats the JS listener (cold start)…
+    if let Some(state) = app.try_state::<PendingDeepLink>() {
+        if let Ok(mut slot) = state.0.lock() {
+            *slot = Some(url.clone());
+        }
+    }
+    // …and the live path for an already-running webview.
+    let _ = app.emit("deep-link", url);
+}
+
+/// Inspect single-instance launch arguments (Windows/Linux pass `cheers://` URLs
+/// as CLI args to the second instance instead of via `on_open_url`).
+pub fn handle_args(app: &tauri::AppHandle, args: &[String]) {
+    for arg in args {
+        if arg.trim_start().starts_with("cheers://") {
+            handle_url(app, arg);
+        }
+    }
+}
+
+/// Register the `on_open_url` handler (and runtime scheme registration on
+/// Windows/Linux). Call once from `setup` — by then `PendingDeepLink` is `manage`d.
 pub fn install(app: &tauri::AppHandle) {
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        if let Err(err) = app.deep_link().register_all() {
+            eprintln!("deep-link: register_all failed: {err}");
+        }
+        if let Ok(Some(urls)) = app.deep_link().get_current() {
+            for url in urls {
+                handle_url(app, url.as_str());
+            }
+        }
+    }
     let handle = app.clone();
     app.deep_link().on_open_url(move |event| {
         for url in event.urls() {
-            let url = url.to_string();
-            // Bring the app forward so the routed channel becomes visible.
-            crate::surface_main_window(&handle);
-            // Safety net for a link that beats the JS listener (cold start)…
-            if let Some(state) = handle.try_state::<PendingDeepLink>() {
-                if let Ok(mut slot) = state.0.lock() {
-                    *slot = Some(url.clone());
-                }
-            }
-            // …and the live path for an already-running webview.
-            let _ = handle.emit("deep-link", url);
+            handle_url(&handle, url.as_str());
         }
     });
 }

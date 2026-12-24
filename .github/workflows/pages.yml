@@ -53,7 +53,7 @@ jobs:
           node scripts/build-extension-catalog.mjs --website-dir _site
 
       - name: Upload site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
           path: _site
 
