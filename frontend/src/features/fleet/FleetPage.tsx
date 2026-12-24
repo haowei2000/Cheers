@@ -172,6 +172,7 @@ export default function FleetPage() {
   const ownedHost = myHosts.find((host) => host.host_id === hostDetail.hostId);
   const hostBindings = hosts.filter((host) => host.host_id === hostDetail.hostId);
   const activeHostBinding = hostDetail.botId ? selectedHost : hostBindings.find((host) => host.status === "active") ?? hostBindings[0];
+  const hostDetailAvailable = hostDetail.botId ? Boolean(selectedHost) : Boolean(activeHostBinding || ownedHost);
   const hostDetailError = activeHostBinding || ownedHost ? null : hostsError ?? myHostsError ?? loadError;
   const manageableBots = catalog.filter((bot) => bot.can_manage);
   const detailOpen = Boolean(route.botId || hostDetail.hostId);
@@ -273,7 +274,7 @@ export default function FleetPage() {
                 onOpenHost={(hostId, botId) => navigateFromDetail({ path: `/fleet/hosts/${hostId}/${botId}`, from: location.pathname })} />
                 : <ErrorState title="Bot unavailable" description="This bot may have been removed or you may no longer have access."
                     action={{ label: "Back to bots", onClick: () => navigate("/fleet/bots") }} />
-            ) : activeHostBinding || ownedHost ? (
+            ) : hostDetailAvailable ? (
               <FleetHostDetail key={hostDetail.hostId} host={ownedHost} binding={activeHostBinding} tab={hostDetail.tab}
                 bindings={hostBindings} selectedSession={hostDetail.selectedSession}
                 manageableBotIds={new Set(catalog.filter((bot) => bot.can_manage).map((bot) => bot.bot_id))}

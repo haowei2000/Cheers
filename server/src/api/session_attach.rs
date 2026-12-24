@@ -414,17 +414,19 @@ async fn persist_history_entries(
 ) -> Result<Vec<Value>, AppError> {
     let channel_uuid = Uuid::parse_str(channel_id)
         .map_err(|_| AppError::BadRequest("invalid channel_id".into()))?;
+    let session_id_text = session_id.to_string();
+    let bot_id_text = bot_id.to_string();
     let mut tx = db.begin().await?;
     let mut published = Vec::new();
-    let inserted = sqlx::query(
+    let inserted = sqlx::query!(
         "INSERT INTO imported_session_histories
          (session_id, channel_id, bot_id, provider_session_id)
          VALUES ($1, $2, $3, $4) ON CONFLICT (session_id) DO NOTHING",
+        &session_id_text,
+        channel_id,
+        &bot_id_text,
+        provider_session_id,
     )
-    .bind(session_id.to_string())
-    .bind(channel_id)
-    .bind(bot_id.to_string())
-    .bind(provider_session_id)
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() != 0 {
@@ -442,19 +444,19 @@ async fn persist_history_entries(
                 "message_id": entry.message_id,
             }});
             let msg_id = Uuid::new_v4().to_string();
-            sqlx::query(
+            sqlx::query!(
                 "INSERT INTO messages
                  (msg_id, channel_id, sender_type, sender_id, content, msg_type,
                   is_partial, is_deleted, created_at, channel_seq, content_data)
                  VALUES ($1, $2, 'external', $3, $4, 'imported', FALSE, FALSE, $5, $6, $7)",
+                &msg_id,
+                channel_id,
+                &bot_id_text,
+                &entry.content,
+                created_at,
+                seq,
+                &source,
             )
-            .bind(&msg_id)
-            .bind(channel_id)
-            .bind(bot_id.to_string())
-            .bind(&entry.content)
-            .bind(created_at)
-            .bind(seq)
-            .bind(&source)
             .execute(&mut *tx)
             .await?;
             published.push(json!({
@@ -574,16 +576,20 @@ mod tests {
         let channel = Uuid::new_v4();
         let bot = Uuid::new_v4();
         let session = Uuid::new_v4();
-        sqlx::query("INSERT INTO workspaces (workspace_id, name) VALUES ($1, 'test')")
-            .bind(workspace.to_string())
-            .execute(&db)
-            .await
-            .unwrap();
-        sqlx::query(
-            "INSERT INTO channels (channel_id, workspace_id, name) VALUES ($1, $2, 'test')",
+        let workspace_id = workspace.to_string();
+        let channel_id = channel.to_string();
+        sqlx::query!(
+            "INSERT INTO workspaces (workspace_id, name) VALUES ($1, 'test')",
+            workspace_id
         )
-        .bind(channel.to_string())
-        .bind(workspace.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query!(
+            "INSERT INTO channels (channel_id, workspace_id, name) VALUES ($1, $2, 'test')",
+            channel_id,
+            workspace_id,
+        )
         .execute(&db)
         .await
         .unwrap();
@@ -599,31 +605,22 @@ mod tests {
                 message_id: Some("two".into()),
             },
         ];
-        let first = persist_history_entries(
-            &db,
-            &channel.to_string(),
-            session,
-            bot,
-            "native-1",
-            &entries,
-        )
-        .await
-        .unwrap();
-        let replay = persist_history_entries(
-            &db,
-            &channel.to_string(),
-            session,
-            bot,
-            "native-1",
-            &entries,
-        )
-        .await
-        .unwrap();
+        let first = persist_history_entries(&db, &channel_id, session, bot, "native-1", &entries)
+            .await
+            .unwrap();
+        let replay = persist_history_entries(&db, &channel_id, session, bot, "native-1", &entries)
+            .await
+            .unwrap();
         assert_eq!(first.len(), 2);
         assert!(replay.is_empty());
-        let rows: Vec<(String, String, Option<i64>)> = sqlx::query_as(
+        let rows = sqlx::query!(
             "SELECT sender_type, msg_type, channel_seq FROM messages WHERE channel_id=$1 ORDER BY channel_seq",
-        ).bind(channel.to_string()).fetch_all(&db).await.unwrap();
+            channel_id,
+        ).fetch_all(&db).await.unwrap();
+        let rows: Vec<(String, String, Option<i64>)> = rows
+            .into_iter()
+            .map(|row| (row.sender_type, row.msg_type, row.channel_seq))
+            .collect();
         assert_eq!(
             rows,
             vec![
