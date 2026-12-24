@@ -140,12 +140,102 @@ jobs:
           # ourselves — the .sig only matches those exact bytes.
           cp "$BUNDLE"/macos/Cheers.app.tar.gz dist-assets/Cheers-macOS-AppleSilicon.app.tar.gz
           cp "$BUNDLE"/macos/Cheers.app.tar.gz.sig dist-assets/Cheers-macOS-AppleSilicon.app.tar.gz.sig
-          shasum -a 256 dist-assets/* | tee dist-assets/SHA256SUMS.txt
           ls -l dist-assets
 
-      # The update feed. `platforms` keys are what the updater asks for; this
-      # runner only ever produces darwin-aarch64, so an Intel Mac gets a clean
-      # "no update" rather than a broken download.
+      - name: Upload macOS release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-assets-macos
+          path: dist-assets/*
+          if-no-files-found: error
+
+      - name: Remove the staged notarization key
+        if: ${{ always() }}
+        run: rm -f "$RUNNER_TEMP/AuthKey_${{ secrets.ASC_API_KEY_ID }}.p8"
+
+  build-windows:
+    name: build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Validate release version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python scripts/version_control.py check
+          python scripts/version_control.py verify-tag "$env:RELEASE_TAG"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/macos/src-tauri
+            packages/cheers-acp-connector-rs
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.32.1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install frontend and desktop dependencies
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          npm --prefix apps/macos ci
+
+      - name: Build Windows installers
+        run: npm --prefix apps/macos run build:win
+
+      - name: Package Windows assets
+        shell: pwsh
+        run: |
+          $bundle = "apps/macos/src-tauri/target/release/bundle"
+          New-Item -ItemType Directory -Force -Path dist-assets-win | Out-Null
+          Copy-Item -Force "$bundle/nsis/Cheers_*_x64-setup.exe" "dist-assets-win/Cheers-Windows-x64-setup.exe"
+          Copy-Item -Force "$bundle/msi/Cheers_*_x64_en-US.msi" "dist-assets-win/Cheers-Windows-x64.msi"
+          Get-ChildItem dist-assets-win
+
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-assets-windows
+          path: dist-assets-win/*
+          if-no-files-found: error
+
+  release:
+    name: publish release
+    needs: [build, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download macOS assets
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-assets-macos
+          path: dist-assets
+
+      - name: Download Windows assets
+        uses: actions/download-artifact@v4
+        with:
+          name: desktop-assets-windows
+          path: dist-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          (cd dist-assets && sha256sum * | tee SHA256SUMS.txt)
+          ls -l dist-assets
+
+      # The update feed. `platforms` keys are what the updater asks for; macOS
+      # arm64 stays active here while Windows updater signing is pending.
       - name: Write latest.json
         run: |
           VERSION="${GITHUB_REF_NAME#desktop-v}"
@@ -168,7 +258,7 @@ jobs:
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          name: Cheers Desktop (macOS · Apple Silicon)
+          name: Cheers Desktop (macOS & Windows)
           # Must stay false — see the header note on the updater feed URL.
           prerelease: false
           make_latest: true
@@ -176,8 +266,9 @@ jobs:
           files: |
             dist-assets/*
           body: |
-            ## Cheers Desktop — macOS (Apple Silicon)
+            ## Cheers Desktop — macOS (Apple Silicon) & Windows (x64)
 
+            ### macOS (Apple Silicon)
             **For:** an Apple-silicon Mac (M1/M2/M3…) on **macOS 11+**.
             Intel Macs are **not** built yet.
 
@@ -189,17 +280,27 @@ jobs:
             Applications. The `cheers://` link scheme and Finder "Open With →
             Cheers" register on first launch of the installed app.
 
-            **Updates:** this is the last version you install by hand. From
-            0.1.2 on, Settings → Account → App updates checks this feed and
-            updates in place; only builds signed with the Cheers updater key
-            are accepted.
+            **Updates:** from 0.1.2 on, Settings → Account → App updates checks
+            `latest.json` and updates in place; only builds signed with the
+            Cheers updater key are accepted.
+
+            ### Windows (x64)
+            **For:** Windows 10/11 (x64). WebView2 is installed automatically if
+            missing via the Microsoft bootstrapper.
+
+            **Unsigned preview:** Windows code signing is not configured yet, so
+            Windows SmartScreen may prompt on first launch ("More info → Run
+            anyway").
+
+            **Install:** run `Cheers-Windows-x64-setup.exe` (recommended,
+            registers `cheers://` deep links and Start Menu shortcut) or
+            `Cheers-Windows-x64.msi`.
 
             | Download | System |
             |---|---|
             | `Cheers-macOS-AppleSilicon.dmg` | macOS 11+, Apple Silicon — installer |
             | `Cheers-macOS-AppleSilicon.app.tar.gz` | macOS 11+, Apple Silicon — bare .app (also the updater payload) |
+            | `Cheers-Windows-x64-setup.exe` | Windows 10/11, x64 — NSIS installer |
+            | `Cheers-Windows-x64.msi` | Windows 10/11, x64 — MSI installer |
+            | `SHA256SUMS.txt` | SHA-256 checksums for all downloads |
             | `latest.json` | the in-app update feed — not a download |
-
-      - name: Remove the staged notarization key
-        if: ${{ always() }}
-        run: rm -f "$RUNNER_TEMP/AuthKey_${{ secrets.ASC_API_KEY_ID }}.p8"

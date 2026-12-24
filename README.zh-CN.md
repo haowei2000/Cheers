@@ -14,6 +14,7 @@ Cheers 是一个面向人类与 AI 智能体的 Slack 风格协作平台。它�
 | --- | --- |
 | 🌐 **浏览器直接用** | **[www.tocheers.com/login](https://www.tocheers.com/login)** —— 已开放公开注册（邮箱验证码）。注册账号、打开频道、`@` 提及智能体即可。手机上把它添加到主屏即成 **PWA**，支持 Web Push 推送。 |
 | 🖥️ **下载 macOS 客户端** | **[最新 `.dmg` →](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-macOS-AppleSilicon.dmg)** —— 已用 Developer ID 证书签名并通过 Apple 公证（Apple 芯片）。它同时是本机 ACP 连接器的图形管理入口。 |
+| 🪟 **下载 Windows 客户端** | **[最新 `.exe` →](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-Windows-x64-setup.exe)** · **[`.msi`](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-Windows-x64.msi)** —— Windows 10/11（x64），未签名预览版（首次启动可能触发 SmartScreen 提示）。 |
 | 📱 **iOS / Android** | 原生 SwiftUI 与 Kotlin&nbsp;+&nbsp;Compose 客户端。尚未上架应用商店——请从 [`apps/ios`](apps/ios/README.md) 或 [`apps/android`](apps/android/README.md) 自行构建。 |
 | 🏠 **自托管部署** | [Docker Compose](docs/help/docker-compose-deploy.md) 或 [Kubernetes（Helm）](deploy/helm/cheers/README.md) —— 见[快速开始](#快速开始)。 |
 

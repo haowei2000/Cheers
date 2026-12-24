@@ -387,7 +387,10 @@ pub async fn stop_daemon(
         return daemon_status(&name, home_dir).await;
     }
 
+    #[cfg(unix)]
     signal_daemon_process(&metadata, libc::SIGTERM);
+    #[cfg(not(unix))]
+    signal_daemon_process(&metadata, 15);
     let deadline = Instant::now() + timeout.unwrap_or_else(|| Duration::from_secs(10));
     while Instant::now() < deadline {
         if !daemon_process_is_running(&metadata) {

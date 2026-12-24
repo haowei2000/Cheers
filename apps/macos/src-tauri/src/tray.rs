@@ -35,7 +35,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         // status-bar asset. A transparent template lets macOS draw this mark
         // black on light menu bars and white on dark ones.
         .icon(tauri::include_image!("icons/tray-icon.png"))
-        .icon_as_template(true)
+        .icon_as_template(cfg!(target_os = "macos"))
         .menu(&menu)
         .show_menu_on_left_click(true)
         // Global menu listener: fires for the ids of whatever menu is currently
