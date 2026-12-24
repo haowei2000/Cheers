@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sender_type, msg_type, channel_seq FROM messages WHERE channel_id=$1 ORDER BY channel_seq",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sender_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "msg_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_seq",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "6213501d16c85c75efd0b5e2f1bdc4caf8f20d0c224da768c992f2ba11000481"
+}

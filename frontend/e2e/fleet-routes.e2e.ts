@@ -95,6 +95,8 @@ test("An external host session opens as a private Code channel", async ({ page }
 
   await page.goto("/fleet/hosts/host-1/sessions");
   await expect(page.getByRole("tab", { name: "Sessions" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "View Existing work" }).dblclick();
+  await expect(page).toHaveURL(/\/fleet\/hosts\/host-1\/sessions\/bot-1\/native-1$/);
   await page.getByRole("button", { name: "Open as channel" }).click();
   await expect(page.getByRole("textbox", { name: "Channel name" })).toHaveValue("Existing work");
   await page.getByRole("button", { name: "Create", exact: true }).click();

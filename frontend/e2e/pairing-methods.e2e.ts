@@ -17,7 +17,7 @@ test("pairing methods show one code block and separate instructions", async ({ p
   await methods.getByRole("tab", { name: "Run in terminal" }).click();
   await expect(dialog.locator("pre")).toContainText("CHEERS_PAIRING_CODE");
   await expect(dialog.locator("pre")).not.toContainText("Connect the Cheers bot");
-  await expect(dialog.getByText("On the other computer, run this command", { exact: false })).toBeVisible();
+  await expect(dialog.getByText("On the host computer, run this command in Bash.", { exact: false })).toBeVisible();
 
   await methods.getByRole("tab", { name: "Manual setup" }).click();
   await expect(methods.getByRole("tab", { name: "Manual setup" })).toHaveAttribute("aria-selected", "true");
