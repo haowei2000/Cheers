@@ -153,7 +153,6 @@ export function ChannelToolbar(props: Props) {
     },
   });
 
-  const viewBoardWindow = LANE_WINDOWS.find(({ id }) => id === "viewboard");
   const artifactsWindow = LANE_WINDOWS.find(({ id }) => id === "workbench");
   const hostWindow = LANE_WINDOWS.find(({ id }) => id === "workspace");
   const activityBoard = props.boards.find((b) => b.id === "activity");
@@ -161,22 +160,6 @@ export function ChannelToolbar(props: Props) {
   // Toolbar ordering: icon+text → icon → Settings.
   return (
     <>
-      {viewBoardWindow && (
-        <ControlTrigger
-          controlSize="compact"
-          controlWidth="content"
-          type="button"
-          title={viewBoardWindow.title}
-          aria-label={viewBoardWindow.title}
-          selected={windowOpen[viewBoardWindow.id]}
-          aria-pressed={windowOpen[viewBoardWindow.id]}
-          onClick={toggleWindow[viewBoardWindow.id]}
-          className={cn("hidden md:inline-flex", props.viewBoardOpen && "md:hidden")}
-        >
-          <viewBoardWindow.icon className={iconClass} aria-hidden="true" />
-          <span className="hidden text-compact font-utility lg:inline">{viewBoardWindow.title}</span>
-        </ControlTrigger>
-      )}
       {(props.onToggleActivity || activityBoard) && (
         <ControlTrigger
           controlSize="compact"

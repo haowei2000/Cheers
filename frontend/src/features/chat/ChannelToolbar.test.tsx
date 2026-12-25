@@ -32,15 +32,13 @@ describe("ChannelToolbar", () => {
   it("orders toolbar controls as icon+text, then icon-only, then settings", () => {
     const markup = renderToStaticMarkup(<ChannelToolbar {...defaultProps} />);
 
-    const viewBoardPos = markup.indexOf('aria-label="ViewBoard"');
     const rosterPos = markup.indexOf('aria-label="Channel roster:');
     const artifactsPos = markup.indexOf('aria-label="Artifacts"');
     const hostPos = markup.indexOf('aria-label="Remote workspace"');
     const boardsPos = markup.indexOf('aria-label="Boards"');
     const settingsPos = markup.indexOf('aria-label="Channel settings"');
 
-    expect(viewBoardPos).toBeGreaterThan(-1);
-    expect(rosterPos).toBeGreaterThan(viewBoardPos);
+    expect(markup).not.toContain('aria-label="ViewBoard"');
     expect(artifactsPos).toBeGreaterThan(rosterPos);
     expect(hostPos).toBeGreaterThan(artifactsPos);
     expect(boardsPos).toBeGreaterThan(hostPos);
