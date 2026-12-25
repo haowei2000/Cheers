@@ -16,6 +16,7 @@ import {
   type Edge,
   type Node,
   type NodeProps,
+  type OnConnectEnd,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import {
@@ -86,6 +87,12 @@ export interface TopologyCanvasProps {
   onConnect?: (
     sourceId: string,
     targetId: string,
+    handles?: { sourceHandle?: string | null; targetHandle?: string | null },
+  ) => void | Promise<void>;
+  /** Called when a connection is released on empty canvas instead of another node. */
+  onConnectToCanvas?: (
+    sourceId: string,
+    position: { x: number; y: number },
     handles?: { sourceHandle?: string | null; targetHandle?: string | null },
   ) => void | Promise<void>;
   className?: string;
@@ -401,6 +408,7 @@ function TopologyCanvasInner({
   onAutoLayout,
   onEdgeClick,
   onConnect,
+  onConnectToCanvas,
   className,
 }: TopologyCanvasProps) {
   const computedNodes = useMemo(
@@ -413,7 +421,7 @@ function TopologyCanvasInner({
     x: number;
     y: number;
   } | null>(null);
-  const { fitView } = useReactFlow();
+  const { fitView, screenToFlowPosition } = useReactFlow();
   const initializedRef = useRef(computedNodes.length > 0);
 
   useEffect(() => {
@@ -463,6 +471,26 @@ function TopologyCanvasInner({
       });
     },
     [onConnect],
+  );
+
+  const handleConnectEnd = useCallback<OnConnectEnd>(
+    (event, connectionState) => {
+      if (!onConnectToCanvas || !connectionState.fromNode || connectionState.toNode) return;
+      const point = "changedTouches" in event
+        ? event.changedTouches[0]
+        : event;
+      if (!point) return;
+      const position = screenToFlowPosition({ x: point.clientX, y: point.clientY });
+      void onConnectToCanvas(
+        connectionState.fromNode.id,
+        position,
+        {
+          sourceHandle: connectionState.fromHandle?.id ?? null,
+          targetHandle: connectionState.toHandle?.id ?? null,
+        },
+      );
+    },
+    [onConnectToCanvas, screenToFlowPosition],
   );
 
   const handleAutoLayout = useCallback(async () => {
@@ -543,6 +571,7 @@ function TopologyCanvasInner({
           }}
           onNodesChange={onNodesChange}
           onConnect={onConnect ? handleConnect : undefined}
+          onConnectEnd={onConnectToCanvas ? handleConnectEnd : undefined}
           onNodeClick={(_event: ReactMouseEvent, node: CheersFlowNode) => {
             onNodeClick?.(node.id);
           }}
