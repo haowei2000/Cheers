@@ -182,7 +182,7 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
       session.updated_at && new Date(session.updated_at).toLocaleString(),
     ].filter(Boolean).join(" · ");
     return <OperationsItem key={session.session_id}
-    title={<span className="truncate" title={sessionContext || session.session_id}>{showBotName ? `${binding.bot_name} · ${sessionTitle}` : sessionTitle}</span>}
+    title={<span className="truncate" title={sessionContext || session.session_id}>{sessionTitle}</span>}
     criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle}
       title={session.cwd_error === ROOTS_ERROR
         ? "This folder is outside the connector's allowed roots."
@@ -198,6 +198,7 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
       {onAttachSession && !session.already_attached && session.cwd_allowed && <ActionButton action="attach" context="toolbar" accessibleLabel="Attach session" controlSize="compact"
         onClick={() => onAttachSession(binding, session)} />}
     </>}
+    onClick={() => onSelectSession(session)}
   />;
   });
 

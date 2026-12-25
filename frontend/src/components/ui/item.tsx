@@ -50,19 +50,10 @@ interface ItemRowBaseProps
   containerRole?: "listitem" | "presentation";
 }
 
-export type ItemRowProps = ItemRowBaseProps &
-  (
-    | {
-        /** Render one semantic full-row button. */
-        onClick: ButtonHTMLAttributes<HTMLButtonElement>["onClick"];
-        actions?: never;
-      }
-    | {
-        /** Composite rows remain containers and expose controls through `actions`. */
-        onClick?: undefined;
-        actions?: ReactNode;
-      }
-  );
+export type ItemRowProps = ItemRowBaseProps & {
+  /** Full-row activation. When actions are present, the row becomes a keyboard-accessible composite container. */
+  onClick?: ButtonHTMLAttributes<HTMLButtonElement>["onClick"];
+};
 
 /**
  * Canonical anatomy for semantic list items across navigation, identity,
@@ -129,7 +120,12 @@ export function ItemRow({
       </span>
       {trailing && <span className="ml-auto flex shrink-0 items-center">{trailing}</span>}
       {actions && (
-        <span className="ml-auto flex shrink-0 items-center gap-1" data-item-actions="">
+        <span
+          className="ml-auto flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/item:opacity-100 group-focus-within/item:opacity-100"
+          data-item-actions=""
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
           {actions}
         </span>
       )}
@@ -148,7 +144,7 @@ export function ItemRow({
     className
   );
 
-  if (onClick) {
+  if (onClick && !actions) {
     return (
       <button
         type="button"
@@ -175,7 +171,8 @@ export function ItemRow({
   /* eslint-disable jsx-a11y/no-static-element-interactions -- Composite rows retain separate keyboard-accessible action buttons. */
   return (
     <div
-      role={containerRole}
+      role={onClick ? "button" : containerRole}
+      tabIndex={onClick && !disabled ? 0 : undefined}
       data-item-kind={kind}
       data-presentation-level={level}
       data-control-size={size}
@@ -183,6 +180,13 @@ export function ItemRow({
       aria-label={buttonProps["aria-label"]}
       aria-describedby={describedBy}
       onDoubleClick={onDoubleClick}
+      onClick={onClick ? (event) => onClick(event as unknown as Parameters<NonNullable<ItemRowProps["onClick"]>>[0]) : undefined}
+      onKeyDown={onClick ? (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick(event as unknown as Parameters<NonNullable<ItemRowProps["onClick"]>>[0]);
+        }
+      } : undefined}
     >
       {content}
     </div>
