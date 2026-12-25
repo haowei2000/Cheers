@@ -110,6 +110,20 @@ function sectionTitle(headerLines: string[]): string {
   return newPath || oldPath || "(diff)";
 }
 
+function shortPath(path: string): string {
+  const trimmed = path.replace(/[\\/]$/, "");
+  const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+}
+
+function compactSectionTitle(title: string): string {
+  const suffix = title.match(/\s\((?:deleted|new)\)$/)?.[0] ?? "";
+  const body = suffix ? title.slice(0, -suffix.length) : title;
+  return body.includes(" → ")
+    ? body.split(" → ").map(shortPath).join(" → ") + suffix
+    : shortPath(body) + suffix;
+}
+
 /**
  * Parse the raw diff into file sections, numbering lines from the `@@ -a,b +c,d`
  * hunk headers as we go. Text before the first `diff --git` (a bare hunk diff,
@@ -210,6 +224,7 @@ function FileSectionView({ section }: { section: FileSection }) {
   const rows = useMemo(() => section.lines.filter((l) => !isFileHeaderLine(l)), [section.lines]);
   const lines = open ? rows.slice(0, shown) : [];
   const hidden = rows.length - lines.length;
+  const displayTitle = compactSectionTitle(section.title);
 
   return (
     <div className="border-b border-zinc-900 last:border-b-0">
@@ -227,7 +242,7 @@ function FileSectionView({ section }: { section: FileSection }) {
         ) : (
           <ChevronRight className="h-3.5 w-3.5 shrink-0 text-content-muted" />
         )}
-        <span className="truncate font-code text-content-secondary">{section.title}</span>
+        <span className="truncate font-code text-content-secondary" title={section.title}>{displayTitle}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums">
           {section.binary && <span className="text-content-muted">binary</span>}
           {section.adds > 0 && <span className="text-success-400">+{section.adds}</span>}

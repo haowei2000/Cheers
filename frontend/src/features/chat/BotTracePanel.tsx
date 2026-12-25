@@ -234,19 +234,15 @@ function DiffDelta({ stats }: { stats: { additions: number; deletions: number } 
 function FileEditInspector({ diffs }: { diffs: FileDiff[] }) {
   const [selectedPath, setSelectedPath] = useState(diffs[0]?.path ?? "");
   const selected = diffs.find((diff) => diff.path === selectedPath) ?? diffs[0];
-  const total = aggregateDiffStats(diffs);
   if (!selected) return null;
-  const selectedStats = diffStats(selected);
+
+  if (diffs.length === 1) {
+    return <DiffView diff={fileDiffPreview(selected)} className="max-h-80" />;
+  }
+
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-1">
-        <span className="min-w-0 truncate font-code text-compact text-content-secondary" title={selected.path}>
-          {pathBasename(selected.path)}
-        </span>
-        <DiffDelta stats={diffs.length === 1 ? selectedStats : total} />
-      </div>
-      <div className="grid min-h-64 grid-cols-[minmax(9rem,12rem)_minmax(0,1fr)] gap-3">
-        <div role="tablist" aria-orientation="vertical" aria-label="Changed files" className="min-w-0 space-y-1 py-1">
+    <div className="grid grid-cols-[minmax(8rem,11rem)_minmax(0,1fr)] gap-2">
+      <div role="tablist" aria-orientation="vertical" aria-label="Changed files" className="min-w-0 space-y-1">
           {diffs.map((diff) => {
             const stats = diffStats(diff);
             const active = diff.path === selected.path;
@@ -255,7 +251,7 @@ function FileEditInspector({ diffs }: { diffs: FileDiff[] }) {
                 key={diff.path}
                 type="button"
                 onClick={() => setSelectedPath(diff.path)}
-                controlSize="regular"
+                controlSize="compact"
                 className="flex items-center gap-2 text-left transition-colors"
                 title={diff.path}
               >
@@ -266,9 +262,8 @@ function FileEditInspector({ diffs }: { diffs: FileDiff[] }) {
               </UiButton>
             );
           })}
-        </div>
-        <DiffView diff={fileDiffPreview(selected)} className="max-h-80 rounded-sm bg-panel" />
       </div>
+      <DiffView diff={fileDiffPreview(selected)} className="max-h-80" />
     </div>
   );
 }
@@ -394,7 +389,7 @@ function TraceEventInspector({ event }: { event: TraceEvent }) {
   return (
     <div className="space-y-3 p-3 text-compact text-content-muted">
       {isMcpStartupError(event) && <McpStartupErrorCard server={mcpStartupServer(event)} />}
-      {presentation && (
+      {presentation && !isFileEdit && (
         <div className="rounded-sm bg-control/35 px-3 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-content-secondary">
