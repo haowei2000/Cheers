@@ -22,6 +22,7 @@ import { invokeDesktop } from "@/lib/desktop";
 import { connectorAddAllowedRoots } from "@/lib/desktopConnector";
 import { isTauri } from "@/lib/serverConfig";
 import type { FleetHost } from "@/api/fleet";
+import { listHostRepositories, type HostRepository } from "@/api/bots";
 import { deleteMyHost, type Host } from "@/api/hosts";
 import { HostDetailPanel } from "@/features/bots/HostItem";
 import { TagList } from "@/features/tags/TagList";
@@ -58,6 +59,19 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
   const [grantBusy, setGrantBusy] = useState(false);
   const [grantError, setGrantError] = useState<string | null>(null);
   const [commandPlatform, setCommandPlatform] = useState<"unix" | "windows">("unix");
+  const [repositories, setRepositories] = useState<HostRepository[]>([]);
+
+  useEffect(() => {
+    if (!binding.online) {
+      setRepositories([]);
+      return;
+    }
+    let active = true;
+    listHostRepositories(binding.bot_id, binding.host_id)
+      .then((result) => { if (active) setRepositories(result.repositories ?? []); })
+      .catch(() => { if (active) setRepositories([]); });
+    return () => { active = false; };
+  }, [binding.bot_id, binding.host_id, binding.online]);
 
   async function grantFolder() {
     if (!grantSession || !localConnector?.config_path) return;
@@ -132,6 +146,11 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
   }
 
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+  function repositoryFor(session: HostSession): HostRepository | undefined {
+    return repositories
+      .filter((repository) => session.cwd === repository.path || session.cwd.startsWith(`${repository.path.replace(/\/$/, "")}/`))
+      .sort((left, right) => right.path.length - left.path.length)[0];
+  }
   const visibleSessions = sessions.filter((session) => {
     if (sessionFilter === "available" && (session.already_attached || !session.cwd_allowed)) return false;
     if (sessionFilter === "attached" && !session.already_attached) return false;
@@ -154,7 +173,14 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
         onClick={() => onOpenSession(binding, session)}>Open as channel</Button> : undefined;
   const sessionItems = visibleSessions.map((session) => {
     const sessionTitle = session.title || session.session_id;
-    const sessionContext = [session.cwd, session.updated_at && new Date(session.updated_at).toLocaleString()].filter(Boolean).join(" · ");
+    const repository = repositoryFor(session);
+    const sessionContext = [
+      `Bot: ${binding.bot_name}`,
+      `Host: ${binding.device_name}`,
+      `Workdir: ${session.cwd}`,
+      repository ? `Repository: ${repository.path}${repository.branch ? ` · ${repository.branch}` : ""}` : "Repository: Not detected",
+      session.updated_at && new Date(session.updated_at).toLocaleString(),
+    ].filter(Boolean).join(" · ");
     return <OperationsItem key={session.session_id}
     title={<span className="truncate" title={sessionContext || session.session_id}>{showBotName ? `${binding.bot_name} · ${sessionTitle}` : sessionTitle}</span>}
     criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle}
@@ -182,9 +208,14 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
             actions={<ActionButton action="back" context="windowChrome" accessibleLabel="Back to sessions"
               controlSize="compact" onClick={() => onSelectSession(null)} />}>
             <div className="space-y-3">
-              <MetaRow label="Agent">{binding.bot_name}</MetaRow>
+              <MetaRow label="Bot">{binding.bot_name}</MetaRow>
+              <MetaRow label="Host">{binding.device_name}</MetaRow>
               <MetaRow label="Session ID"><span className="min-w-0 break-all font-code">{selectedSession.session_id}</span></MetaRow>
-              <MetaRow label="Folder"><FilePathText value={selectedSession.cwd} wrap /></MetaRow>
+              <MetaRow label="Workdir"><FilePathText value={selectedSession.cwd} wrap /></MetaRow>
+              <MetaRow label="Git repository">{repositoryFor(selectedSession)
+                ? <FilePathText value={`${repositoryFor(selectedSession)!.path}${repositoryFor(selectedSession)!.branch ? ` · ${repositoryFor(selectedSession)!.branch}` : ""}`} wrap />
+                : <span className="text-content-muted">Not detected</span>}</MetaRow>
+              <MetaRow label="Worktree"><FilePathText value={selectedSession.cwd} wrap /></MetaRow>
               {selectedSession.updated_at && <MetaRow label="Updated"><DateTimeText value={selectedSession.updated_at} /></MetaRow>}
               <MetaRow label="Access">{selectedSession.cwd_allowed
                 ? <Badge tone="success" icon={Check}>Available</Badge>
