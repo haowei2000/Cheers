@@ -48,8 +48,8 @@ export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
         />
         </Field>
         <div className="flex justify-end gap-2 pt-1">
-          <ActionButton action="cancel" context="dialog" disabled={busy} onClick={onClose} />
-          <ActionButton action="create" context="form" loading={busy} disabled={!name.trim()} onClick={() => void submit()} />
+          <ActionButton action="cancel" context="dialog" controlSize="regular" disabled={busy} onClick={onClose} />
+          <ActionButton action="create" context="form" controlSize="regular" loading={busy} disabled={!name.trim()} onClick={() => void submit()} />
         </div>
       </div>
     </Dialog>

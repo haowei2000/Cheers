@@ -137,6 +137,7 @@ export default function FleetPage() {
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [sessionFilterOpen, setSessionFilterOpen] = useState(false);
   const [sessionFilter, setSessionFilter] = useState<"all" | "available" | "attached">("all");
+  const [sessionGroupBy, setSessionGroupBy] = useState<"none" | "bot" | "host" | "repository" | "worktree">("none");
   const sessionSearchRef = useRef<HTMLDivElement>(null);
   const sessionFilterRef = useRef<HTMLDivElement>(null);
   usePopoverDismiss(sessionSearchOpen, () => setSessionSearchOpen(false), sessionSearchRef);
@@ -243,6 +244,17 @@ export default function FleetPage() {
             label={value === "all" ? "All sessions" : value === "available" ? "Available" : "Attached"}
             selected={sessionFilter === value}
             onClick={() => { setSessionFilter(value); setSessionFilterOpen(false); }} />)}
+          <div className="my-1 border-t border-control/80" />
+          {([
+            ["none", "No grouping"],
+            ["bot", "By bot"],
+            ["host", "By host"],
+            ["repository", "By repository"],
+            ["worktree", "By worktree"],
+          ] as const).map(([value, label]) => <MenuOption key={value}
+            label={label}
+            selected={sessionGroupBy === value}
+            onClick={() => { setSessionGroupBy(value); setSessionFilterOpen(false); }} />)}
         </PopoverPanel>}
       </div>
       <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh sessions"
@@ -360,6 +372,7 @@ export default function FleetPage() {
               <FleetHostDetail key={hostDetail.hostId} host={ownedHost} binding={activeHostBinding} tab={hostDetail.tab}
                 bindings={hostBindings} selectedSession={hostDetail.selectedSession}
                 sessionsRevision={sessionsRevision} sessionSearchQuery={sessionSearchQuery} sessionFilter={sessionFilter}
+                sessionGroupBy={sessionGroupBy}
                 onSelectSession={(item, session) => navigate(session
                   ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
                   : `/fleet/hosts/${item.host_id}/sessions`, { state: location.state })}
@@ -383,6 +396,7 @@ export default function FleetPage() {
             {activeSessionBindings.map((item) => <HostBindingSessions key={`${item.host_id}:${item.bot_id}`}
               binding={item} showBotName localInventoryError={null}
               searchQuery={sessionSearchQuery} sessionFilter={sessionFilter}
+              groupBy={sessionGroupBy}
               onSelectSession={(session) => navigate(session
                 ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
                 : `/fleet/hosts/${item.host_id}/sessions`, { state: { from: "/fleet/sessions" } })}

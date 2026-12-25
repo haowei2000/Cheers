@@ -121,7 +121,7 @@ export function ItemRow({
       {trailing && <span className="ml-auto flex shrink-0 items-center">{trailing}</span>}
       {actions && (
         <span
-          className="ml-auto flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/item:opacity-100 group-focus-within/item:opacity-100"
+          className="ml-auto flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/item:opacity-100 group-focus-within/item:opacity-100 [&>button]:transition-colors [&>button]:duration-100 [&>button:hover]:bg-control-hover [&>button:hover]:text-content-strong [&>button:active]:bg-control-active [&>button:focus-visible]:ring-2 [&>button:focus-visible]:ring-zinc-700/60 dark:[&>button:focus-visible]:ring-zinc-300/60"
           data-item-actions=""
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}

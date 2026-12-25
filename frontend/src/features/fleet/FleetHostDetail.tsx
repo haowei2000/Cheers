@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, Check, Clock3, Laptop, PauseCircle, Tag as TagIcon } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
@@ -34,7 +34,7 @@ const ROOTS_ERROR = "cwd is outside local allowed workspace roots";
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 const powerShellQuote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
-export function HostBindingSessions({ binding, bindingId, localConnector, localInventoryError, showBotName, selectedSessionId, onSelectSession, onOpenSession, onAttachSession, searchQuery = "", sessionFilter = "all" }: {
+export function HostBindingSessions({ binding, bindingId, localConnector, localInventoryError, showBotName, selectedSessionId, onSelectSession, onOpenSession, onAttachSession, searchQuery = "", sessionFilter = "all", groupBy = "none" }: {
   binding: FleetHost;
   bindingId?: string;
   localConnector?: LocalConnector;
@@ -46,6 +46,7 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
   onAttachSession?: (binding: FleetHost, session: HostSession) => void;
   searchQuery?: string;
   sessionFilter?: "all" | "available" | "attached";
+  groupBy?: "none" | "bot" | "host" | "repository" | "worktree";
 }) {
   const [sessions, setSessions] = useState<HostSession[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -201,6 +202,20 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
     onClick={() => onSelectSession(session)}
   />;
   });
+  const groupedItems = groupBy === "none"
+    ? [{ key: "all", label: undefined, items: sessionItems }]
+    : Array.from(visibleSessions.reduce((groups, session) => {
+      const repository = repositoryFor(session);
+      const label = groupBy === "bot" ? binding.bot_name
+        : groupBy === "host" ? binding.device_name
+        : groupBy === "repository" ? repository?.path ?? "No repository"
+        : session.cwd;
+      const key = `${groupBy}:${label}`;
+      const entry = groups.get(key) ?? { key, label, items: [] as ReactElement[] };
+      entry.items.push(sessionItems.find((item) => item.key === session.session_id)!);
+      groups.set(key, entry);
+      return groups;
+    }, new Map<string, { key: string; label: string; items: ReactElement[] }>()).values());
 
   return <div className="space-y-3">
     {!binding.online ? <p className="font-utility text-regular text-content-muted">Agent offline. Its sessions will appear when it reconnects.</p>
@@ -232,7 +247,12 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
             <p className="font-utility text-regular text-content-muted">This agent did not report the requested session.</p>
           </SettingsCard>
         : visibleSessions.length === 0 ? <p className="font-utility text-regular text-content-muted">No matching sessions.</p>
-          : <ItemList presentationLevel="minimal" controlSize="regular">{sessionItems}</ItemList>}
+          : <ItemList presentationLevel="minimal" controlSize="regular">
+            {groupedItems.map((group) => group.label ? <div key={group.key} className="space-y-1">
+              <div className="px-2 pt-2 text-section-label text-content-muted">{group.label}</div>
+              {group.items}
+            </div> : group.items)}
+          </ItemList>}
         {!selectedSessionId && moreError && <p role="alert" className="font-utility text-compact text-danger-400">{moreError}</p>}
         {!selectedSessionId && cursor && <Button action="more" content="text" variant="ghost" controlSize="regular"
           loading={loadingMore} onClick={() => void loadMore()} aria-label={`Load more ${binding.bot_name} sessions`}>Load more</Button>}
@@ -270,7 +290,7 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
   </div>;
 }
 
-export function FleetHostDetail({ host, binding, bindings, tab = "device", selectedSession, onSelectSession, onOpenSession, onAttachSession, onChanged, sessionsRevision = 0, sessionSearchQuery = "", sessionFilter = "all" }: {
+export function FleetHostDetail({ host, binding, bindings, tab = "device", selectedSession, onSelectSession, onOpenSession, onAttachSession, onChanged, sessionsRevision = 0, sessionSearchQuery = "", sessionFilter = "all", sessionGroupBy = "none" }: {
   host?: Host;
   binding?: FleetHost;
   bindings: FleetHost[];
@@ -283,6 +303,7 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
   sessionsRevision?: number;
   sessionSearchQuery?: string;
   sessionFilter?: "all" | "available" | "attached";
+  sessionGroupBy?: "none" | "bot" | "host" | "repository" | "worktree";
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -366,7 +387,7 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
             localInventoryError={localInventoryError}
             showBotName={bindings.length > 1} selectedSessionId={selectedSession?.sessionId}
             onSelectSession={(session) => onSelectSession?.(item, session)} onOpenSession={onOpenSession} onAttachSession={onAttachSession}
-            searchQuery={sessionSearchQuery} sessionFilter={sessionFilter} />)}
+            searchQuery={sessionSearchQuery} sessionFilter={sessionFilter} groupBy={sessionGroupBy} />)}
       </div> : <p className="font-utility text-regular text-content-muted">{selectedSession
         ? "This session's agent is no longer active on this host."
         : "No active agent connection. Bind and activate a bot to browse its sessions."}</p>}
