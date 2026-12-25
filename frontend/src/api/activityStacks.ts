@@ -16,6 +16,7 @@ export interface ActivityStackType {
 export interface ActivityStack {
   id: string;
   channel_id: string;
+  canvas_id: string | null;
   type_key: string;
   title: string;
   status: "active" | "blocked" | "done" | "archived" | string;
@@ -25,6 +26,16 @@ export interface ActivityStack {
   created_by_type: "human" | "bot" | string;
   updated_by: string;
   updated_by_type: "human" | "bot" | string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActivityStackCanvas {
+  id: string;
+  channel_id: string;
+  title: string;
+  meta: Record<string, unknown>;
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +68,7 @@ export interface ActivityStackLink {
 }
 
 export interface ChannelStacksSnapshot {
+  canvases: ActivityStackCanvas[];
   types: ActivityStackType[];
   stacks: ActivityStack[];
   items: ActivityStackItem[];
@@ -84,6 +96,15 @@ export const createActivityStackType = (
     body: JSON.stringify(input),
   });
 
+export const createActivityStackCanvas = (
+  channelId: string,
+  input: { title: string; meta?: Record<string, unknown> },
+) =>
+  apiJson<{ canvas: ActivityStackCanvas }>(`${base(channelId)}/canvases`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+
 export const deleteActivityStackType = (channelId: string, key: string) =>
   apiJson<{ ok: boolean }>(`${base(channelId)}/types/${encodeURIComponent(key)}`, {
     method: "DELETE",
@@ -94,6 +115,7 @@ export const createActivityStack = (
   input: {
     type_key: string;
     title: string;
+    canvas_id?: string;
     status?: string;
     meta?: Record<string, unknown>;
   },

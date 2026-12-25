@@ -105,6 +105,7 @@ pub async fn handle_create(db: &PgPool, principal: &Principal, params: &Value) -
         CreateStackInput {
             type_key,
             title,
+            canvas_id: None,
             status,
             meta,
         },
@@ -756,6 +757,7 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
                     CreateStackInput {
                         type_key,
                         title,
+                        canvas_id: None,
                         status: status.unwrap_or_else(|| "active".to_string()),
                         meta: Some(Value::Object(meta_patch)),
                     },
