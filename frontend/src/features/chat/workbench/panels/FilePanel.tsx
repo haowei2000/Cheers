@@ -709,12 +709,12 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
           : "w-52 shrink-0"
       )}
     >
-      <div className="mx-1 mt-1 flex h-9 shrink-0 items-center gap-1 rounded-sm bg-control/50 px-2">
+      <div className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-1 rounded-sm bg-control/50 px-2">
         <ActionButton action="add" context="toolbar"
           type="button"
           onClick={() => beginCreate("")}
           accessibleLabel="Create file"
-          controlSize="regular"
+          controlSize="compact"
           className="rounded-sm"
         />
         <div className="flex-1" />

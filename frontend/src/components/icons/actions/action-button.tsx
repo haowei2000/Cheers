@@ -232,7 +232,11 @@ export type ActionButtonProps = Omit<
 export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(
   ({ action, context, accessibleLabel, controlSize, type = "button", wideLabel, variant, ...props }, ref) => {
     const presentation = (commonActionPresentations[context] as Partial<Record<CommonActionKey, Presentation>>)[action] as Presentation;
-    const resolvedSize = controlSize ?? (context === "windowChrome" ? "compact" : useControlSize());
+    const resolvedSize = controlSize ?? (
+      context === "windowChrome" || context === "toolbar"
+        ? "compact"
+        : useControlSize()
+    );
     const Icon = presentation.icon;
     const label = accessibleLabel ?? actionLabel(action);
     const visibleLabel = presentation.label ?? wideLabel;

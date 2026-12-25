@@ -356,17 +356,16 @@ export function DesktopTitlebarChrome({
         }`}
         aria-hidden="true"
       />
-      <ButtonGroup label="Window navigation" className="relative z-10 shrink-0">
+      <ButtonGroup label="Window navigation" controlSize="compact" className="relative z-10 shrink-0">
         {authenticated && activePath.startsWith("/chat") && onToggleSidebar && (
           <IconButton
             label={`${resolvedPanes?.sidebarOpen ? "Hide" : "Show"} channel sidebar (${shortcut})`}
-            controlSize="regular"
             onClick={onToggleSidebar}
           >
             {resolvedPanes?.sidebarOpen ? (
-              <PanelLeftClose className={controlIconClasses.regular} aria-hidden="true" />
+              <PanelLeftClose className={controlIconClasses.compact} aria-hidden="true" />
             ) : (
-              <PanelLeftOpen className={controlIconClasses.regular} aria-hidden="true" />
+              <PanelLeftOpen className={controlIconClasses.compact} aria-hidden="true" />
             )}
           </IconButton>
         )}
@@ -374,7 +373,6 @@ export function DesktopTitlebarChrome({
           action="back"
           context="windowChrome"
           accessibleLabel="Up one level"
-          controlSize="regular"
           disabled={!canNavigateUp}
           onClick={onNavigateUp}
         />
@@ -383,7 +381,6 @@ export function DesktopTitlebarChrome({
             action="search"
             context="toolbar"
             accessibleLabel={`Search Cheers (${platform === "macos" ? "Command" : "Control"}+K)`}
-            controlSize="regular"
             onClick={onSearch ?? (() => undefined)}
           />
         )}

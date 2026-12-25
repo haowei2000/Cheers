@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ArrowLeft, Hash, Mail } from "@/components/icons/actions/action-icons";
 import { Button as UiButton } from "@/components/ui/button";
+import { ControlSizeProvider } from "@/components/ui/control-size";
 import { WindowChromeActions } from "@/features/desktop/WindowChromeActions";
 import { useWindowChromePlacement } from "@/features/desktop/WindowChromeContext";
 import { ChannelHeaderSlot } from "./extensions/ChannelHeaderSlot";
@@ -34,6 +35,7 @@ export function ChannelChrome({
   }
 
   return (
+    <ControlSizeProvider size="regular">
     <div className="relative z-30 flex h-11 shrink-0 items-center gap-3 bg-panel px-4 max-md:gap-1 max-md:px-2">
       {sidebarToggle && <div className="-ml-1 mr-1">{sidebarToggle}</div>}
       {onBack && (
@@ -43,7 +45,7 @@ export function ChannelChrome({
           title="Back to channels"
           aria-label="Back to channels"
           content="icon"
-          controlSize="comfortable"
+          controlSize="regular"
           className="-ml-1 flex shrink-0 items-center justify-center rounded-sm text-content-primary hover:bg-zinc-800 hover:text-content-strong md:hidden"
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
@@ -71,5 +73,6 @@ export function ChannelChrome({
       {panelNavigation && <div data-channel-panel-tabs="" className="min-w-0 shrink overflow-hidden">{panelNavigation}</div>}
       {actions}
     </div>
+    </ControlSizeProvider>
   );
 }

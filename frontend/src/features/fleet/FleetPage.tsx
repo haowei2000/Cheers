@@ -97,7 +97,7 @@ function AddMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   usePopoverDismiss(open, () => setOpen(false), rootRef);
   return <div className="relative" ref={rootRef}>
-    <ActionButton action="add" context="toolbar" accessibleLabel="Create bot or host" controlSize="regular" onClick={() => setOpen((value) => !value)} />
+    <ActionButton action="add" context="toolbar" accessibleLabel="Create bot or host" onClick={() => setOpen((value) => !value)} />
     {open && <PopoverPanel placement="down" align="end" className="w-56 p-1">
       <MenuOption label="New bot" leading={<BotIcon className="h-4 w-4" />} onClick={() => { setOpen(false); onNewBot(); }} />
       <MenuOption label="Add host" leading={<Laptop className="h-4 w-4" />} onClick={() => { setOpen(false); onHost(); }} />

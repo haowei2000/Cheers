@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { Activity, Check, LayoutGrid, Monitor, Settings, Users } from "@/components/icons/actions/action-icons";
 import { Button } from "@/components/ui/button";
 import { ControlTrigger } from "@/components/ui/control-trigger";
-import { controlIconClasses } from "@/components/ui/control-size";
+import { ControlSizeProvider, controlIconClasses } from "@/components/ui/control-size";
 import { IconButton } from "@/components/ui/icon-button";
 import { usePopoverDismiss } from "@/components/ui/popover";
 import { MembersPopover } from "./MembersPopover";
@@ -158,10 +158,10 @@ export function ChannelToolbar(props: Props) {
 
   // Toolbar ordering: icon+text → icon → Settings.
   return (
+    <ControlSizeProvider size="compact">
     <>
       {(props.onToggleActivity || activityBoard) && (
         <ControlTrigger
-          controlSize="compact"
           controlWidth="content"
           type="button"
           title="Activity Stacks"
@@ -182,7 +182,6 @@ export function ChannelToolbar(props: Props) {
       <AnnotationsLauncher showLabel />
       <div className="relative hidden md:block" ref={membersRootRef}>
         <ControlTrigger
-          controlSize="compact"
           controlWidth="content"
           type="button"
           onClick={() => setMembersOpen((open) => !open)}
@@ -331,12 +330,12 @@ export function ChannelToolbar(props: Props) {
         <IconButton
           label="Channel settings"
           title="Channel settings"
-          controlSize="compact"
           onClick={props.onManage}
         >
           <Settings className={iconClass} aria-hidden="true" />
         </IconButton>
       )}
     </>
+    </ControlSizeProvider>
   );
 }

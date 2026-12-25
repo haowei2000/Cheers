@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { HelpLabel } from "./help-text";
 import { ButtonGroup } from "./button-group";
-import { controlMinHeightClasses } from "./control-size";
+import { controlMinHeightClasses, useControlSize } from "./control-size";
 
 export function SettingsSection({
   title,
@@ -17,14 +17,15 @@ export function SettingsSection({
   className?: string;
   actions?: ReactNode;
 }) {
+  const controlSize = useControlSize();
   return (
     <section className={className}>
-      <header className={cn("mb-4 flex min-w-0 items-center gap-2", controlMinHeightClasses.regular)}>
+      <header className={cn("mb-4 flex min-w-0 items-center gap-2", controlMinHeightClasses[controlSize])}>
         {title !== undefined && <h2 className="flex min-w-0 items-center gap-2 text-section-label">
           {Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
           {title}
         </h2>}
-        {actions && <ButtonGroup label={`${typeof title === "string" ? title : "Section"} actions`} controlSize="regular" className="ml-auto">{actions}</ButtonGroup>}
+        {actions && <ButtonGroup label={`${typeof title === "string" ? title : "Section"} actions`} className="ml-auto">{actions}</ButtonGroup>}
       </header>
       {children}
     </section>

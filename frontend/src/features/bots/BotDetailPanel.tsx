@@ -258,7 +258,7 @@ export function BotDetailPanel({
             </Tip>
           </div>
         </div>
-        <ButtonGroup label="Bot status and actions" className="ml-auto shrink-0">
+        <ButtonGroup label="Bot status and actions" controlSize="compact" className="ml-auto shrink-0">
           {bot.is_disabled && (
             <Badge tone="danger" indicator>Disabled</Badge>
           )}
@@ -271,7 +271,6 @@ export function BotDetailPanel({
                 <IconButton
                   label={bot.is_disabled ? "Enable bot" : "Disable bot"}
                   tone={bot.is_disabled ? "neutral" : "danger"}
-                  controlSize="compact"
                   disabled={toggling}
                   onClick={() => (bot.is_disabled ? void setBotDisabled(false) : setPendingDanger("disable"))}
                 >
@@ -283,7 +282,6 @@ export function BotDetailPanel({
                   action="delete"
                   context="inlineEdit"
                   accessibleLabel="Delete bot"
-                  controlSize="compact"
                   disabled={toggling}
                   onClick={() => setPendingDanger("delete")}
                 />
