@@ -177,6 +177,10 @@ function CheersTopologyNode({ data, selected, height }: NodeProps<CheersFlowNode
 
       {connectable && (
         <>
+          <Handle id="top" type="target" position={Position.Top} style={HANDLE_STYLE} className={HANDLE_CLASS} />
+          <Handle id="right" type="target" position={Position.Right} style={HANDLE_STYLE} className={HANDLE_CLASS} />
+          <Handle id="bottom" type="target" position={Position.Bottom} style={HANDLE_STYLE} className={HANDLE_CLASS} />
+          <Handle id="left" type="target" position={Position.Left} style={HANDLE_STYLE} className={HANDLE_CLASS} />
           <Handle
             id="top"
             type="source"
@@ -394,6 +398,112 @@ function buildInitialNodes(
   });
 }
 
+type LayoutPoint = { x: number; y: number };
+
+/**
+ * Arrange nodes by dependency depth.  Parent groups are treated as the
+ * workflow unit for ranking, while their children stay in a compact local
+ * grid inside the group.
+ */
+function buildWorkflowLayout(nodes: TopologyNode[], edges: TopologyEdge[]): Record<string, LayoutPoint> {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const rootId = (id: string): string => {
+    let current = byId.get(id);
+    const seen = new Set<string>();
+    while (current?.parentId && byId.has(current.parentId) && !seen.has(current.id)) {
+      seen.add(current.id);
+      current = byId.get(current.parentId);
+    }
+    return current?.id ?? id;
+  };
+  const roots = nodes.filter((node) => !node.parentId || !byId.has(node.parentId));
+  const rootIds = new Set(roots.map((node) => node.id));
+  const adjacency = new Map<string, Set<string>>();
+  const indegree = new Map<string, number>();
+  for (const id of rootIds) {
+    adjacency.set(id, new Set());
+    indegree.set(id, 0);
+  }
+  for (const edge of edges) {
+    const source = rootId(edge.sourceId);
+    const target = rootId(edge.targetId);
+    if (source === target || !rootIds.has(source) || !rootIds.has(target)) continue;
+    const targets = adjacency.get(source)!;
+    if (targets.has(target)) continue;
+    targets.add(target);
+    indegree.set(target, (indegree.get(target) ?? 0) + 1);
+  }
+
+  const rank = new Map<string, number>();
+  const queue = [...rootIds].filter((id) => (indegree.get(id) ?? 0) === 0);
+  for (const id of queue) rank.set(id, 0);
+  let cursor = 0;
+  while (cursor < queue.length) {
+    const source = queue[cursor++];
+    const nextRank = (rank.get(source) ?? 0) + 1;
+    for (const target of adjacency.get(source) ?? []) {
+      rank.set(target, Math.max(rank.get(target) ?? 0, nextRank));
+      indegree.set(target, (indegree.get(target) ?? 0) - 1);
+      if (indegree.get(target) === 0) queue.push(target);
+    }
+  }
+  // Cycles have no topological order. Keep them deterministic after the
+  // acyclic portion instead of producing unstable positions on every click.
+  const maxRank = Math.max(0, ...rank.values());
+  [...rootIds].forEach((id, index) => {
+    if (!rank.has(id)) rank.set(id, maxRank + 1 + index);
+  });
+
+  const columns = new Map<number, TopologyNode[]>();
+  for (const node of roots) {
+    const column = columns.get(rank.get(node.id) ?? 0) ?? [];
+    column.push(node);
+    columns.set(rank.get(node.id) ?? 0, column);
+  }
+  const positions: Record<string, LayoutPoint> = {};
+  for (const [columnRank, column] of [...columns.entries()].sort(([a], [b]) => a - b)) {
+    column.sort((a, b) => a.id.localeCompare(b.id));
+    column.forEach((node, row) => {
+      positions[node.id] = {
+        x: PAD_X + columnRank * (NODE_W + GAP_X),
+        y: PAD_Y + row * (NODE_H + GAP_Y),
+      };
+    });
+  }
+  const childrenByParent = new Map<string, TopologyNode[]>();
+  for (const node of nodes) {
+    if (!node.parentId || !byId.has(node.parentId)) continue;
+    const children = childrenByParent.get(node.parentId) ?? [];
+    children.push(node);
+    childrenByParent.set(node.parentId, children);
+  }
+  for (const [parentId, children] of childrenByParent) {
+    children.sort((a, b) => a.id.localeCompare(b.id));
+    children.forEach((child, index) => {
+      const col = index % 2;
+      const row = Math.floor(index / 2);
+      positions[child.id] = {
+        x: 20 + col * (NODE_W + 24),
+        y: 44 + row * (NODE_H + 20),
+      };
+    });
+  }
+  return positions;
+}
+
+function chooseEdgeHandles(source: LayoutPoint, target: LayoutPoint) {
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0
+      ? { sourceHandle: "right", targetHandle: "left" }
+      : { sourceHandle: "left", targetHandle: "right" };
+  }
+  return dy >= 0
+    ? { sourceHandle: "bottom", targetHandle: "top" }
+    : { sourceHandle: "top", targetHandle: "bottom" };
+}
+
 function TopologyCanvasInner({
   nodes,
   edges,
@@ -438,15 +548,38 @@ function TopologyCanvasInner({
     }
   }, [computedNodes, setFlowNodes, fitView]);
 
-  const flowEdges: Edge[] = useMemo(
-    () =>
-      edges.map((edge) => ({
+  const flowEdges: Edge[] = useMemo(() => {
+    const positionById = new Map<string, LayoutPoint>();
+    const absolutePosition = (node: CheersFlowNode): LayoutPoint => {
+      const cached = positionById.get(node.id);
+      if (cached) return cached;
+      const parent = node.parentId ? flowNodes.find((candidate) => candidate.id === node.parentId) : undefined;
+      const parentPosition = parent ? absolutePosition(parent) : { x: 0, y: 0 };
+      const result = { x: parentPosition.x + node.position.x, y: parentPosition.y + node.position.y };
+      positionById.set(node.id, result);
+      return result;
+    };
+    const centers = new Map(
+      flowNodes.map((node) => {
+        const position = absolutePosition(node);
+        return [node.id, { x: position.x + (node.width ?? NODE_W) / 2, y: position.y + (node.height ?? NODE_H) / 2 }];
+      }),
+    );
+    return edges.map((edge) => {
+      const automatic = chooseEdgeHandles(
+        centers.get(edge.sourceId) ?? { x: 0, y: 0 },
+        centers.get(edge.targetId) ?? { x: 0, y: 0 },
+      );
+      return {
         id: edge.id,
         source: edge.sourceId,
         target: edge.targetId,
-        ...(edge.sourceHandle ? { sourceHandle: edge.sourceHandle } : {}),
-        ...(edge.targetHandle ? { targetHandle: edge.targetHandle } : {}),
+        // Routing follows the current workflow geometry so moving or laying
+        // out a stack cannot leave an old persisted handle pointing backward.
+        sourceHandle: automatic.sourceHandle,
+        targetHandle: automatic.targetHandle,
         type: "smoothstep",
+        pathOptions: { offset: 24, stepPosition: 0.5 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
           width: 14,
@@ -457,9 +590,9 @@ function TopologyCanvasInner({
           stroke: "rgb(var(--tone-accent-400, 129 140 248))",
           strokeWidth: 1.6,
         },
-      })),
-    [edges],
-  );
+      };
+    });
+  }, [edges, flowNodes]);
 
   const handleConnect = useCallback(
     (connection: Connection) => {
@@ -494,34 +627,7 @@ function TopologyCanvasInner({
   );
 
   const handleAutoLayout = useCallback(async () => {
-    const next: Record<string, { x: number; y: number }> = {};
-    const validIds = new Set(nodes.map((n) => n.id));
-    const byParent = new Map<string, TopologyNode[]>();
-    for (const node of nodes) {
-      const parentKey =
-        node.parentId && node.parentId !== node.id && validIds.has(node.parentId)
-          ? node.parentId
-          : "";
-      const list = byParent.get(parentKey) ?? [];
-      list.push(node);
-      byParent.set(parentKey, list);
-    }
-    for (const [parentKey, siblings] of byParent.entries()) {
-      const isNested = parentKey !== "";
-      const cols = isNested ? 2 : COLS;
-      const startX = isNested ? 20 : PAD_X;
-      const startY = isNested ? 44 : PAD_Y;
-      const gapX = isNested ? 24 : GAP_X;
-      const gapY = isNested ? 20 : GAP_Y;
-      siblings.forEach((node, index) => {
-        const col = index % cols;
-        const row = Math.floor(index / cols);
-        next[node.id] = {
-          x: startX + col * (NODE_W + gapX),
-          y: startY + row * (NODE_H + gapY),
-        };
-      });
-    }
+    const next = buildWorkflowLayout(nodes, edges);
     setFlowNodes((prev) =>
       prev.map((n) => ({
         ...n,
@@ -530,7 +636,7 @@ function TopologyCanvasInner({
     );
     await onAutoLayout?.(next);
     requestAnimationFrame(() => void fitView({ padding: 0.2, duration: 200 }));
-  }, [nodes, onAutoLayout, setFlowNodes, fitView]);
+  }, [nodes, edges, onAutoLayout, setFlowNodes, fitView]);
 
   const selectedIds = useMemo(
     () => flowNodes.filter((n) => n.selected).map((n) => n.id),
