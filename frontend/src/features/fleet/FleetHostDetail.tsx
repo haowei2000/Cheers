@@ -167,7 +167,7 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
     </Badge>}
     aria-label={`View ${showBotName ? `${binding.bot_name} ` : ""}${sessionTitle}`}
     actions={<>
-      <ActionButton action="open" context="settings" accessibleLabel="Review session" controlSize="compact"
+      <ActionButton action="open" context="toolbar" accessibleLabel="Review session" controlSize="compact"
         onClick={() => onSelectSession(session)} />
       {onAttachSession && !session.already_attached && session.cwd_allowed && <ActionButton action="attach" context="toolbar" accessibleLabel="Attach session" controlSize="compact"
         onClick={() => onAttachSession(binding, session)} />}

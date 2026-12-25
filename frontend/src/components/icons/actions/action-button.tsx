@@ -128,6 +128,7 @@ const commonActionPresentations = {
     add: { content: "icon", icon: Plus, variant: "ghost" },
     attach: { content: "icon", icon: Link2, variant: "ghost" },
     filter: { content: "icon", icon: ListFilter, variant: "ghost" },
+    open: { content: "icon", icon: ArrowUpRight, variant: "ghost" },
     search: { content: "icon", icon: Search, variant: "ghost" },
     collapse: { content: "icon", icon: Minimize2, variant: "ghost" },
     delete: { content: "icon", icon: Trash2, variant: "danger" },
