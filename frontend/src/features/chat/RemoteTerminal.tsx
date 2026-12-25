@@ -9,7 +9,6 @@ import { ActionButton } from "@/components/icons";
 import { Input } from "@/components/ui/input";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { Terminal as TerminalIcon } from "@/components/icons/actions/action-icons";
-import { Field } from "@/components/ui/field";
 
 export function ExecutionTerminal({executionId}:{executionId:string}) {
   const container=useRef<HTMLDivElement>(null);
@@ -61,16 +60,57 @@ export function RemoteTerminal({channelId,botId,path="",root}:{channelId:string;
   useEffect(()=>{let active=true;listRemoteExecutions(channelId,botId).then(value=>{if(active)setHistory(value.executions);}).catch(e=>{if(active)setError(String(e));});return()=>{active=false;};},[channelId,botId]);
   useEffect(()=>{let active=true;Promise.all([listWorkspaceBots(channelId),getWorkspaceMeta(channelId,botId)]).then(([bots,meta])=>{if(active){setBot(bots.find(b=>b.bot_id===botId));setMeta(meta);}}).catch(e=>{if(active)setError(String(e));});return()=>{active=false;};},[channelId,botId]);
   if(id)return <ExecutionTerminal executionId={id}/>;
-  return <section className="space-y-4 p-4" aria-label="Open a remote terminal">
-    <p className="text-body">Device: {bot?.host_name??"Loading…"} · Directory: {root??meta?.default_cwd??"registered root"}/{path}</p>
-    <p className="text-body-secondary">Commands run with the device account's permissions.</p>
-    <Field label="Command (leave empty for an interactive shell)" htmlFor="remote-terminal-command"><Input id="remote-terminal-command" value={command} onChange={event=>{setCommand(event.target.value);invocation.current=crypto.randomUUID();}}/></Field>
-    <Button action="request" disabled={!bot?.host_id||!bot.can_execute||!meta?.remote_terminal||busy} loading={busy} onClick={async(event)=>{
-      if(!event.nativeEvent.isTrusted||!bot?.host_id)return;setBusy(true);
-      try{const receipt=await startRemoteExecution(channelId,{bot_id:botId,host_id:bot.host_id,invocation_id:invocation.current,action:"terminal.start",path,root:root??null,command:command||null});setId(receipt.execution_id);}catch(e){setError(String(e));}finally{setBusy(false);}
-    }}/>
-    {history.length>0&&<div className="space-y-2"><p className="text-body-secondary">Recent executions</p>{history.map(item=><div key={item.execution_id} className="flex items-center gap-2"><Button action="open" controlSize="compact" onClick={()=>setId(item.execution_id)} aria-label={`Open ${item.command??"interactive shell"}`} /><span className="text-body-secondary">{item.command??"Interactive shell"} · {item.status}</span></div>)}</div>}
-    {meta&&!meta.remote_terminal&&<p className="text-body-secondary">Enable remote_terminal on this device's connector to use the terminal.</p>}
-    {error&&<p role="alert" className="text-body-error">{error}</p>}
+  const directory = root ?? meta?.default_cwd ?? "registered root";
+  const terminalReady = Boolean(bot?.host_id && bot.can_execute && meta?.remote_terminal);
+  return <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-canvas font-code" aria-label="Remote terminal">
+    <div className="flex h-9 shrink-0 items-center gap-2 border-b border-control/80 px-3 text-minimal text-content-muted">
+      <TerminalIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span className="truncate">{bot?.host_name ?? "Connecting to host…"}</span>
+      <span className="text-content-muted/60">·</span>
+      <span className="truncate" title={`${directory}/${path}`}>{directory}{path ? `/${path}` : ""}</span>
+    </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
+      <div className="flex min-h-9 items-center gap-2 rounded-sm bg-control/50 px-3 ring-1 ring-inset ring-control/60 focus-within:ring-content-strong/40">
+        <span className="shrink-0 text-success-400" aria-hidden="true">$</span>
+        <Input
+          controlSize="compact"
+          id="remote-terminal-command"
+          aria-label="Terminal command"
+          value={command}
+          onChange={event=>{setCommand(event.target.value);invocation.current=crypto.randomUUID();}}
+          placeholder="Start an interactive shell or run a command"
+          className="min-w-0 flex-1 border-0 bg-transparent font-code shadow-none focus-visible:ring-0"
+          disabled={!terminalReady || busy}
+          onKeyDown={event=>{
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            if (!terminalReady || busy || !bot?.host_id) return;
+            setBusy(true);
+            void startRemoteExecution(channelId,{bot_id:botId,host_id:bot.host_id,invocation_id:invocation.current,action:"terminal.start",path,root:root??null,command:command||null})
+              .then(receipt=>setId(receipt.execution_id))
+              .catch(e=>setError(String(e)))
+              .finally(()=>setBusy(false));
+          }}
+        />
+        <ActionButton
+          action="request"
+          context="resourceCard"
+          controlSize="compact"
+          accessibleLabel="Run terminal command"
+          disabled={!terminalReady || busy}
+          onClick={async(event)=>{
+            if(!event.nativeEvent.isTrusted||!bot?.host_id)return;setBusy(true);
+            try{const receipt=await startRemoteExecution(channelId,{bot_id:botId,host_id:bot.host_id,invocation_id:invocation.current,action:"terminal.start",path,root:root??null,command:command||null});setId(receipt.execution_id);}catch(e){setError(String(e));}finally{setBusy(false);}
+          }}
+        />
+      </div>
+      {!terminalReady && (
+        <div className="rounded-sm bg-panel/40 px-3 py-2 text-minimal text-content-muted ring-1 ring-inset ring-control/60">
+          {meta && !meta.remote_terminal ? "Remote terminal is disabled for this connector." : "Waiting for a terminal-capable host."}
+        </div>
+      )}
+      {history.length>0&&<div className="space-y-1"><p className="px-1 text-minimal uppercase tracking-label text-content-muted">Recent</p>{history.map(item=><div key={item.execution_id} className="flex min-h-9 items-center gap-2 rounded-sm px-2 hover:bg-control/50"><Button action="open" controlSize="compact" onClick={()=>setId(item.execution_id)} aria-label={`Open ${item.command??"interactive shell"}`} /><span className="min-w-0 flex-1 truncate text-compact text-content-secondary">{item.command??"Interactive shell"}</span><span className="shrink-0 text-minimal text-content-muted">{item.status}</span></div>)}</div>}
+      {error&&<p role="alert" className="text-minimal text-body-error">{error}</p>}
+    </div>
   </section>;
 }

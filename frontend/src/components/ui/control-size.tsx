@@ -6,7 +6,9 @@ import { createContext, useContext, type ReactNode } from "react";
  */
 export type ControlSize = "compact" | "regular" | "comfortable";
 
-const ControlSizeContext = createContext<ControlSize>("regular");
+type ControlSizeContextValue = { size: ControlSize; provided: boolean };
+
+const ControlSizeContext = createContext<ControlSizeContextValue>({ size: "regular", provided: false });
 
 export function ControlSizeProvider({
   size,
@@ -16,15 +18,19 @@ export function ControlSizeProvider({
   children: ReactNode;
 }) {
   return (
-    <ControlSizeContext.Provider value={size}>
+    <ControlSizeContext.Provider value={{ size, provided: true }}>
       {children}
     </ControlSizeContext.Provider>
   );
 }
 
 export function useControlSize(explicit?: ControlSize): ControlSize {
-  const inherited = useContext(ControlSizeContext);
+  const inherited = useContext(ControlSizeContext).size;
   return explicit ?? inherited;
+}
+
+export function useControlSizeContext(): ControlSizeContextValue {
+  return useContext(ControlSizeContext);
 }
 
 export const controlHeightClasses: Record<ControlSize, string> = {

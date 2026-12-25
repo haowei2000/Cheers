@@ -95,6 +95,12 @@ pub async fn handle_create(db: &PgPool, principal: &Principal, params: &Value) -
         .and_then(|v| v.as_str())
         .unwrap_or("active")
         .to_string();
+    let canvas_id = params
+        .get("canvas_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
     let meta = parse_meta_value(params.get("meta").or_else(|| params.get("meta_json")))?;
     let (actor_id, actor_type) = actor_identity(principal);
     let stack = activity_stacks::create_stack(
@@ -105,7 +111,7 @@ pub async fn handle_create(db: &PgPool, principal: &Principal, params: &Value) -
         CreateStackInput {
             type_key,
             title,
-            canvas_id: None,
+            canvas_id,
             status,
             meta,
         },
@@ -507,6 +513,25 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
         }
     }
 
+    let requested_canvas_id = params
+        .get("canvas_id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+    let inferred_canvas_id = requested_canvas_id.clone().or_else(|| {
+        raw_nodes.iter().find_map(|node| {
+            let key = node
+                .get("key")
+                .or_else(|| node.get("stack_id"))
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())?;
+            let stack_id = id_by_key.get(key)?;
+            existing_by_id.get(stack_id)?.canvas_id.clone()
+        })
+    });
+
     // Order nodes so parents are created/resolved before children.
     let mut pending_nodes: Vec<&Value> = raw_nodes.iter().collect();
     let mut ordered_nodes: Vec<&Value> = Vec::with_capacity(pending_nodes.len());
@@ -757,7 +782,13 @@ pub async fn handle_apply(db: &PgPool, principal: &Principal, params: &Value) ->
                     CreateStackInput {
                         type_key,
                         title,
-                        canvas_id: None,
+                        canvas_id: node
+                            .get("canvas_id")
+                            .and_then(|v| v.as_str())
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
+                            .map(ToString::to_string)
+                            .or_else(|| inferred_canvas_id.clone()),
                         status: status.unwrap_or_else(|| "active".to_string()),
                         meta: Some(Value::Object(meta_patch)),
                     },

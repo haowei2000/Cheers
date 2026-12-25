@@ -119,6 +119,7 @@ export function PanelWorkspace({
   const [dragging, setDragging] = useState(false);
   const [isOverDock, setIsOverDock] = useState(false);
   const [dockEdge, setDockEdge] = useState<"left" | "right" | "top" | "bottom" | null>(null);
+  const [splitSecondary, setSplitSecondary] = useState<SpawnKind | null>(null);
   const [restoredChannel, setRestoredChannel] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const previousOpen = useRef<SpawnKind[]>([]);
@@ -140,14 +141,14 @@ export function PanelWorkspace({
     Math.min(1 - 244 / Math.max(488, stageHeight), ratio),
   );
   const splitIds = useMemo(
-    () =>
-      split && stageHeight >= 488
-        ? [
-            effectiveActive,
-            docked.find((panel) => panel.id !== effectiveActive)?.id,
-          ].filter(Boolean)
-        : [effectiveActive],
-    [docked, effectiveActive, split, stageHeight],
+    () => {
+      if (!split || stageHeight < 488) return [effectiveActive];
+      const secondary = splitSecondary && docked.some((panel) => panel.id === splitSecondary)
+        ? splitSecondary
+        : docked.find((panel) => panel.id !== effectiveActive)?.id;
+      return [effectiveActive, secondary].filter(Boolean);
+    },
+    [docked, effectiveActive, split, splitSecondary, stageHeight],
   );
 
   useLayoutEffect(() => {
@@ -412,19 +413,24 @@ export function PanelWorkspace({
     delete next[id];
     setFloats(next);
     const nextSplit = edge === "top" || edge === "bottom";
-    remember(requestedWidth, nextSplit, ratio, id, next);
+    const nextActive = edge === "bottom" ? previousActive ?? id : id;
+    remember(requestedWidth, nextSplit, ratio, nextActive, next);
     if (edge === "top") {
       setSplit(true);
+      setSplitSecondary(previousActive && previousActive !== id ? previousActive : null);
       setActive(id);
     } else if (edge === "bottom") {
       setSplit(true);
+      setSplitSecondary(id);
       setActive(previousActive ?? id);
     } else {
       setSplit(false);
+      setSplitSecondary(null);
+      if (edge === "left") setExpanded(true);
       setActive(id);
     }
     setShowWork(true);
-  }, [effectiveActive, ratio, remember, requestedWidth, setFloats, split]);
+  }, [effectiveActive, ratio, remember, requestedWidth, setFloats]);
   const isDockZone = useCallback((
     clientX: number,
     clientY: number,
@@ -454,11 +460,12 @@ export function PanelWorkspace({
   const getDockEdge = useCallback((clientX: number, clientY: number): "left" | "right" | "top" | "bottom" | null => {
     const root = rootRef.current?.getBoundingClientRect();
     if (!root) return null;
-    const edge = 120;
-    if (clientX <= root.left + edge) return "left";
-    if (clientX >= root.right - edge) return "right";
-    if (clientY <= root.top + edge) return "top";
-    if (clientY >= root.bottom - edge) return "bottom";
+    const edge = 32;
+    const dockColumn = clientX >= root.right - 160;
+    if (clientX <= root.left + edge && clientY > root.top + edge && clientY < root.bottom - edge) return "left";
+    if (clientX >= root.right - 96) return "right";
+    if (dockColumn && clientY <= root.top + edge) return "top";
+    if (dockColumn && clientY >= root.bottom - edge) return "bottom";
     return null;
   }, []);
   const initialGeometry = useCallback((): Geometry => {

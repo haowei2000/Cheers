@@ -14,7 +14,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { PageSubTabs } from "@/components/ui/page-layout";
 import { MetaRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
-import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
+import { ItemList, ItemSection, NavigationItem, OperationsItem } from "@/components/ui/item";
 import { SettingsCard, SettingsCardSection, SettingsSection } from "@/components/ui/settings-card";
 import { messageOf, notify } from "@/lib/notify";
 import { hostDisplayName } from "@/lib/hostName";
@@ -247,12 +247,15 @@ export function HostBindingSessions({ binding, bindingId, localConnector, localI
             <p className="font-utility text-regular text-content-muted">This agent did not report the requested session.</p>
           </SettingsCard>
         : visibleSessions.length === 0 ? <p className="font-utility text-regular text-content-muted">No matching sessions.</p>
-          : <ItemList presentationLevel="minimal" controlSize="regular">
-            {groupedItems.map((group) => group.label ? <div key={group.key} className="space-y-1">
-              <div className="px-2 pt-2 text-section-label text-content-muted">{group.label}</div>
-              {group.items}
-            </div> : group.items)}
-          </ItemList>}
+          : groupBy === "none"
+            ? <ItemList presentationLevel="minimal" controlSize="regular">{groupedItems[0]?.items}</ItemList>
+            : <div className="space-y-3">
+              {groupedItems.map((group) => (
+                <ItemSection key={group.key} label={group.label} presentationLevel="minimal" controlSize="regular">
+                  {group.items}
+                </ItemSection>
+              ))}
+            </div>}
         {!selectedSessionId && moreError && <p role="alert" className="font-utility text-compact text-danger-400">{moreError}</p>}
         {!selectedSessionId && cursor && <Button action="more" content="text" variant="ghost" controlSize="regular"
           loading={loadingMore} onClick={() => void loadMore()} aria-label={`Load more ${binding.bot_name} sessions`}>Load more</Button>}

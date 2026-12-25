@@ -37,7 +37,7 @@ import {
 } from "@/components/icons/actions/action-icons";
 import { actionLabel, type ActionKey } from "./action-labels";
 import { Button, type ButtonContent, type ButtonProps } from "@/components/ui/button";
-import { controlIconClasses, useControlSize } from "@/components/ui/control-size";
+import { controlIconClasses, useControlSizeContext } from "@/components/ui/control-size";
 
 export type CommonActionContext =
   | "windowChrome"
@@ -232,10 +232,11 @@ export type ActionButtonProps = Omit<
 export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(
   ({ action, context, accessibleLabel, controlSize, type = "button", wideLabel, variant, ...props }, ref) => {
     const presentation = (commonActionPresentations[context] as Partial<Record<CommonActionKey, Presentation>>)[action] as Presentation;
+    const { size: inheritedSize, provided: hasInheritedProvider } = useControlSizeContext();
     const resolvedSize = controlSize ?? (
-      context === "windowChrome" || context === "toolbar"
-        ? "compact"
-        : useControlSize()
+      hasInheritedProvider || (context !== "windowChrome" && context !== "toolbar")
+        ? inheritedSize
+        : "compact"
     );
     const Icon = presentation.icon;
     const label = accessibleLabel ?? actionLabel(action);

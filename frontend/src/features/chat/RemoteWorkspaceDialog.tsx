@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { controlSquareClasses } from "@/components/ui/control-size";
 import { formatBytes } from "./fileUtils";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { HelpLabel } from "@/components/ui/help-text";
 import { FsTreeIcon } from "./FsTreeIcon";
 import { LocalOpen } from "@/features/desktop/LocalOpen";
@@ -26,7 +27,6 @@ import { GlanceRow, DetailLine } from "@/components/ui/glance-row";
 import { useWorkspacePrimaryView } from "./useWorkspacePrimaryView";
 import {
   ArrowLeft,
-  ArrowUp,
   Bot,
   Monitor,
   File,
@@ -39,6 +39,8 @@ import {
   FolderPlus,
   History,
   Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Save,
   X,
@@ -175,6 +177,10 @@ const DEGRADED_GAP_MS = 12_000;
 /** A root-picker choice: a session's workdir (scopes to that session) or a bare
  *  allowed_root (bot-wide). `sessionId` is set only for the `"session"` kind. */
 type RootOption = { path: string; sessionId: string | null; kind: "session" | "root" };
+type ChannelWorkdir = SessionWorkdir & {
+  botId: string;
+  botLabel: string;
+};
 
 /** A file (index) status char that means the change is staged (not `.` clean, not `?` untracked). */
 function isStagedCode(xy: string): boolean {
@@ -214,21 +220,44 @@ function joinAbs(root: string, rel: string): string {
 /** Where the browse actually is. A bare "/" names nothing — it is relative to a root
  *  the panel never showed, and with a single workspace there is no picker naming it
  *  either. The root is allowed to truncate first so the part you navigate stays whole. */
-export function WorkspacePathLabel({ treeRoot, cwd }: { treeRoot: string | null; cwd: string }) {
+export function WorkspacePathLabel({
+  treeRoot,
+  cwd,
+  onNavigate,
+}: {
+  treeRoot: string | null;
+  cwd: string;
+  onNavigate?: (path: string) => void;
+}) {
+  const cwdSegments = cwd.split("/").filter(Boolean);
+  let relativePath = "";
+  const rootItems = [{
+    id: "root",
+    label: treeRoot ? basename(treeRoot) : "/",
+    onClick: onNavigate ? () => onNavigate("") : undefined,
+    current: cwdSegments.length === 0,
+  }];
+  const segments = cwdSegments.map((segment) => {
+    relativePath = relativePath ? `${relativePath}/${segment}` : segment;
+    const target = relativePath;
+    return {
+      id: `cwd:${target}`,
+      label: segment,
+      onClick: onNavigate ? () => onNavigate(target) : undefined,
+    };
+  });
+  const items = [
+    ...rootItems,
+    ...segments,
+  ];
   return (
-    <span
-      className="flex min-w-0 flex-1 items-center font-utility text-compact font-medium"
+    <Breadcrumb
+      ariaLabel="Workspace path"
+      controlSize="compact"
+      items={items}
+      className="min-w-0 flex-1 overflow-hidden [&>ol]:flex-nowrap [&>ol]:overflow-hidden [&>ol]:whitespace-nowrap"
       title={treeRoot !== null ? joinAbs(treeRoot, cwd) : "/" + cwd}
-    >
-      {treeRoot !== null ? (
-        <>
-          <span className="truncate text-content-muted">{treeRoot}</span>
-          {cwd && <span className="shrink-0">/{cwd}</span>}
-        </>
-      ) : (
-        <span className="truncate">/{cwd}</span>
-      )}
-    </span>
+    />
   );
 }
 
@@ -375,7 +404,7 @@ export function RemoteWorkspaceDialog({
   } | null;
 }) {
   const [bots, setBots] = useState<WorkspaceBot[] | null>(null);
-  const [treeOpen, setTreeOpen] = useState(false);
+  const [treeOpen, setTreeOpen] = useState(true);
   const [botId, setBotId] = useState<string | null>(initialBotId ?? null);
   const [cwd, setCwd] = useState("");
   const [entries, setEntries] = useState<WorkspaceEntry[] | null>(null);
@@ -409,6 +438,7 @@ export function RemoteWorkspaceDialog({
   // for the root picker: browse the folders this channel's sessions actually work in.
   // The connector's allowed_roots (from `meta`) are merged in as the fallback set.
   const [sessionWorkdirs, setSessionWorkdirs] = useState<SessionWorkdir[] | null>(null);
+  const [channelWorkdirs, setChannelWorkdirs] = useState<ChannelWorkdir[]>([]);
   // Explicitly selected browse root. null = "Auto" (connector default: session root /
   // default_cwd / first allowed root).
   const [root, setRoot] = useState<string | null>(null);
@@ -437,8 +467,6 @@ export function RemoteWorkspaceDialog({
     primaryNavigation,
   } = useWorkspacePrimaryView({
     botId,
-    hasGit: Boolean(git),
-    changeCount: git?.entries.length ?? 0,
     onLeaveDiff: () => setDiff(null),
   });
   // A diff shown in the RIGHT pane, overlaying the editor non-destructively.
@@ -583,6 +611,42 @@ export function RemoteWorkspaceDialog({
       alive = false;
     };
   }, [channelId, botId]);
+
+  // The Host selector is channel-scoped: collect the workdirs from every session
+  // in the channel, then switch bot + session scope together when one is chosen.
+  useEffect(() => {
+    if (!bots?.length) {
+      setChannelWorkdirs([]);
+      return;
+    }
+    let alive = true;
+    void Promise.all(
+      bots.map(async (bot) => {
+        try {
+          const workdirs = await getSessionWorkdirs(channelId, bot.bot_id);
+          return workdirs.map((workdir) => ({
+            ...workdir,
+            botId: bot.bot_id,
+            botLabel: bot.display_name || bot.username,
+          }));
+        } catch {
+          return [];
+        }
+      }),
+    ).then((groups) => {
+      if (!alive) return;
+      const seen = new Set<string>();
+      setChannelWorkdirs(groups.flat().filter((workdir) => {
+        const key = `${workdir.botId}:${workdir.session_id}:${workdir.path}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [bots, channelId]);
 
   // The explicitly selected browse root (undefined = connector's default choice).
   const rootParam = root ?? undefined;
@@ -1113,6 +1177,33 @@ export function RemoteWorkspaceDialog({
     setRootSessionId(opt?.sessionId ?? null);
   }, [confirmDiscardDirtyBuffer, resetBrowse]);
 
+  const selectWorkdir = useCallback((value: string) => {
+    const workdir = channelWorkdirs.find(
+      (item) => `${item.botId}:${item.session_id}:${item.path}` === value,
+    );
+    if (!workdir) {
+      if (!confirmDiscardDirtyBuffer("returning to the default workspace", () => selectWorkdir(""))) return;
+      resetBrowse();
+      setScoped(true);
+      return;
+    }
+    if (!confirmDiscardDirtyBuffer("switching workdirs", () => selectWorkdir(value))) return;
+    resetBrowse();
+    setBotId(workdir.botId);
+    setScoped(true);
+    setRoot(workdir.path);
+    setRootSessionId(workdir.session_id);
+    deepLinked.current = true;
+  }, [channelWorkdirs, confirmDiscardDirtyBuffer, resetBrowse]);
+
+  const switchBot = useCallback((value: string) => {
+    if (value === (botId ?? "")) return;
+    if (!confirmDiscardDirtyBuffer("switching bots", () => switchBot(value))) return;
+    setBotId(value || null);
+    resetBrowse();
+    deepLinked.current = true;
+  }, [botId, confirmDiscardDirtyBuffer, resetBrowse]);
+
   // Live-push: the "workspace" board ticked → an agent finished a turn and may have
   // changed files on its machine. Debounce-refetch (full: a tick carries no paths);
   // the open file is refetched only if it's clean, so a dirty buffer is never
@@ -1264,7 +1355,6 @@ export function RemoteWorkspaceDialog({
     }
   };
 
-  const parent = cwd ? cwd.split("/").slice(0, -1).join("/") : null;
   const isImage = file?.content_type.startsWith("image/");
   const selectedBot = bots?.find((b) => b.bot_id === botId) ?? null;
   // Fail-closed: advertise Save only when the server explicitly says we can write.
@@ -1366,6 +1456,28 @@ export function RemoteWorkspaceDialog({
       })),
   ];
 
+  const selectedWorkdir = channelWorkdirs.find(
+    (item) => item.botId === botId && (
+      (root !== null && item.path === root && item.session_id === rootSessionId) ||
+      (root === null && item.session_id === sessionId)
+    ),
+  );
+  const workdirLabel = selectedWorkdir
+    ? basename(selectedWorkdir.path)
+    : botId
+      ? "Auto"
+      : "Select workdir";
+  const workdirOptions: DropdownSelectOption[] = [
+    { value: "", label: "Auto", leading: <FolderTree className="h-3.5 w-3.5 text-content-muted" /> },
+    ...channelWorkdirs.map((workdir, index) => ({
+      value: `${workdir.botId}:${workdir.session_id}:${workdir.path}`,
+      label: `${basename(workdir.path)} · ${workdir.botLabel}`,
+      groupLabel: index === 0 ? "Channel session workdirs" : undefined,
+      separatorBefore: index === 0,
+      leading: <FolderTree className="h-3.5 w-3.5 text-content-muted" />,
+    })),
+  ];
+
   const workspaceIdentityBar = (
     <div className="flex min-w-0 items-center gap-2 font-utility text-compact font-medium">
       <DropdownSelect
@@ -1375,49 +1487,45 @@ export function RemoteWorkspaceDialog({
         value={botId ?? ""}
         options={(bots ?? []).map((bot) => ({
           value: bot.bot_id,
-          label: `${bot.display_name || bot.username}${
-            !bot.online ? " (offline)" : bot.can_read === false ? " (no access)" : ""
-          }`,
+          label: `${bot.display_name || bot.username}${!bot.online ? " (offline)" : bot.can_read === false ? " (no access)" : ""}`,
           disabled: !bot.online || bot.can_read === false,
         }))}
-        onSelect={function switchBot(value) {
-          if (value === (botId ?? "")) return;
-          if (!confirmDiscardDirtyBuffer("switching bots", () => switchBot(value))) return;
-          setBotId(value || null);
-          resetBrowse();
-          deepLinked.current = true;
-        }}
+        onSelect={switchBot}
         controlSize="compact"
         controlWidth="content"
         className="min-w-0 max-w-48 font-utility text-compact font-medium"
         menuClassName="max-w-72"
       />
-      {selectedBot?.host_name && (
+      <DropdownSelect
+        ariaLabel="Select workspace workdir"
+        leading={<FolderTree className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />}
+        label={workdirLabel}
+        value={selectedWorkdir ? `${selectedWorkdir.botId}:${selectedWorkdir.session_id}:${selectedWorkdir.path}` : ""}
+        options={workdirOptions}
+        onSelect={selectWorkdir}
+        controlSize="compact"
+        controlWidth="content"
+        className="min-w-0 max-w-72 font-utility text-compact font-medium"
+        menuClassName="max-w-[32rem]"
+      />
+      {selectedWorkdir && (
         <span
-          className="flex min-w-0 shrink items-center gap-1 font-utility text-compact font-medium text-content-muted"
-          title={`Browsing ${selectedBot.host_name} — the machine currently serving this bot`}
+          className="hidden min-w-0 max-w-40 truncate text-content-muted md:inline"
+          title={`${selectedWorkdir.path} · ${selectedWorkdir.botLabel}`}
         >
-          <span aria-hidden="true" className="text-content-muted/60">·</span>
-          <span className="truncate max-w-48 font-utility text-compact font-medium">{selectedBot.host_name}</span>
+          {selectedWorkdir.botLabel}
         </span>
       )}
       {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-content-muted" aria-label="Loading" />}
     </div>
   );
 
-  const hasSecondaryLocationBar =
-    (!!botId && rootOptions.length > 0) ||
-    (!!botId && !!sessionId) ||
-    !!git ||
-    (degraded && !err);
-
-  // Secondary scope/root/git bar always shows the active root so single-root hosts aren't opaque.
-  const workspaceLocationBar = hasSecondaryLocationBar ? (
-    <div className="flex h-9 min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-control/80 px-2 font-utility text-compact font-medium">
-      {botId && rootOptions.length > 1 && (
+  const workspaceLocationBar = (rootOptions.length > 0 || git || (degraded && !err)) ? (
+    <div className="flex h-9 min-w-0 shrink-0 flex-nowrap items-center gap-2 border-b border-control/50 px-2 font-utility text-minimal font-medium">
+      {botId && rootOptions.length > 0 && (
         <DropdownSelect
           ariaLabel={`Workspace root: ${root ?? "auto"}`}
-          leading={<FolderTree className="h-3.5 w-3.5 flex-shrink-0 text-content-muted" aria-hidden="true" />}
+          leading={<FolderTree className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />}
           label={root ? basename(root) : "Auto"}
           value={root ?? ""}
           options={rootPickerOptions}
@@ -1428,16 +1536,6 @@ export function RemoteWorkspaceDialog({
           menuClassName="max-w-96"
         />
       )}
-      {botId && rootOptions.length === 1 && (
-        <HelpLabel
-          help="To add more directories, edit allowed_roots on this host (Cheers desktop app or local .toml)."
-        >
-          <span className="inline-flex min-w-0 items-center gap-1 text-compact text-content-secondary">
-            <FolderTree className="h-3.5 w-3.5 shrink-0 text-content-muted" aria-hidden="true" />
-            <span className="truncate font-code">{basename(rootOptions[0].path)}</span>
-          </span>
-        </HelpLabel>
-      )}
       {botId && sessionId && (
         <DropdownSelect
           ariaLabel="Workspace scope"
@@ -1446,7 +1544,7 @@ export function RemoteWorkspaceDialog({
           options={[{ value: "session", label: "Current session roots" }, { value: "all", label: "Entire allowed roots" }]}
           onSelect={(value) => { if ((value === "session") !== scoped) toggleScoped(); }}
           controlSize="compact"
-          controlWidth="slot"
+          controlWidth="content"
           className="shrink-0 font-utility text-compact font-medium"
         />
       )}
@@ -1480,7 +1578,6 @@ export function RemoteWorkspaceDialog({
     <>
     <FloatingPanel
       title="Host"
-      chromeTitle="Host"
       icon={Monitor}
       // Guard against silently discarding edits to a file on the bot's machine:
       // a dirty buffer must confirm before the panel closes (X, backdrop, Esc).
@@ -1602,7 +1699,7 @@ export function RemoteWorkspaceDialog({
         // panes fill the remaining body height and keep their own internal scroll.
         <div className="flex flex-1 min-h-0 max-md:flex-col overflow-hidden rounded-sm bg-panel/30">
           {/* Collapsible tree pane (collapsed by default) */}
-          {treeOpen && (
+          {treeOpen ? (
             <div className="w-72 max-w-[40%] min-w-[220px] max-md:w-full max-md:max-w-none max-md:min-w-0 max-md:h-2/5 max-md:flex-none overflow-hidden flex flex-col border-r border-control/80 bg-panel/20 max-md:border-r-0 max-md:border-b">
               {/* Files / Changes / History switch — the latter two only for a git repo. */}
               {git && (
@@ -1784,17 +1881,18 @@ export function RemoteWorkspaceDialog({
             ) : (
               <>
                 <div className="flex h-9 shrink-0 items-center gap-1 px-2 border-b border-control/80 font-utility text-compact text-content-muted">
-                  <UiButton variant="ghost"
-                    onClick={() => parent !== null && loadDir(parent)}
-                    disabled={!cwd}
-                    title="Go up one level"
-                    aria-label="Go up one level"
-                    content="icon" controlSize="compact"
+                  <WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} onNavigate={(path) => void loadDir(path)} />
+                  <UiButton
+                    content="icon"
+                    variant="ghost"
+                    controlSize="compact"
+                    onClick={() => setTreeOpen(false)}
+                    title="Collapse file tree"
+                    aria-label="Collapse file tree"
                     className="shrink-0"
                   >
-                    <ArrowUp className="w-3.5 h-3.5" />
+                    <PanelLeftClose className="h-3.5 w-3.5" />
                   </UiButton>
-                  <WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} />
                   {git && !!cwd && (
                     <UiButton variant="ghost"
                       onClick={() => openDiff(cwd, false)}
@@ -1837,6 +1935,20 @@ export function RemoteWorkspaceDialog({
               </>
             )}
           </div>
+          ) : (
+            <div className="flex w-9 shrink-0 items-start justify-center border-r border-control/80 bg-panel/20 pt-1">
+              <UiButton
+                content="icon"
+                variant="ghost"
+                controlSize="compact"
+                onClick={() => setTreeOpen(true)}
+                title="Expand file tree"
+                aria-label="Expand file tree"
+                className="shrink-0"
+              >
+                <PanelLeftOpen className="h-3.5 w-3.5" />
+              </UiButton>
+            </div>
           )}
 
           {/* Viewer / editor / diff pane. The open file's actions sit behind the same

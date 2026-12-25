@@ -85,7 +85,7 @@ export function ItemRow({
   const subtitleId = useId();
   const describeSubtitle = level === "medium" && typeof subtitle === "string" && Boolean(subtitle);
   const describedBy = [buttonProps["aria-describedby"], describeSubtitle ? subtitleId : undefined].filter(Boolean).join(" ") || undefined;
-  const content = (
+  const rowContent = (
     <>
       {leading && <span className="flex shrink-0 items-center">{leading}</span>}
       <span className="min-w-0 flex-1 text-left">
@@ -119,17 +119,15 @@ export function ItemRow({
         )}
       </span>
       {trailing && <span className="ml-auto flex shrink-0 items-center">{trailing}</span>}
-      {actions && (
-        <span
-          className="ml-auto flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/item:opacity-100 group-focus-within/item:opacity-100 [&>button]:transition-colors [&>button]:duration-100 [&>button:hover]:bg-control-hover [&>button:hover]:text-content-strong [&>button:active]:bg-control-active [&>button:focus-visible]:ring-2 [&>button:focus-visible]:ring-zinc-700/60 dark:[&>button:focus-visible]:ring-zinc-300/60"
-          data-item-actions=""
-          onClick={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {actions}
-        </span>
-      )}
     </>
+  );
+  const actionControls = actions && (
+    <span
+      className="ml-auto flex shrink-0 items-center gap-1 [&>button]:transition-colors [&>button]:duration-100 [&>button:hover]:bg-control-hover [&>button:hover]:text-content-strong [&>button:active]:bg-control-active [&>button:focus-visible]:ring-2 [&>button:focus-visible]:ring-zinc-700/60 dark:[&>button:focus-visible]:ring-zinc-300/60"
+      data-item-actions=""
+    >
+      {actions}
+    </span>
   );
   const classes = cn(
     "group/item flex w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left transition-colors duration-150",
@@ -163,16 +161,45 @@ export function ItemRow({
         {...buttonProps}
         aria-describedby={describedBy}
       >
-        {content}
+        {rowContent}
       </button>
     );
   }
 
-  /* eslint-disable jsx-a11y/no-static-element-interactions -- Composite rows retain separate keyboard-accessible action buttons. */
+  if (onClick && actions) {
+    return (
+      <div
+        role={containerRole}
+        data-item-kind={kind}
+        data-presentation-level={level}
+        data-control-size={size}
+        className={classes}
+      >
+        <ControlTrigger
+          type="button"
+          controlSize={size}
+          controlWidth="fill"
+          surface="transparent"
+          className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-700/60 dark:focus-visible:ring-zinc-300/60"
+          onClick={onClick}
+          onDoubleClick={onDoubleClick}
+          disabled={disabled}
+          {...buttonProps}
+          aria-current={kind === "navigation" && selected ? "page" : undefined}
+          aria-pressed={kind !== "navigation" && selected ? true : undefined}
+          aria-describedby={describedBy}
+          aria-label={buttonProps["aria-label"]}
+        >
+          {rowContent}
+        </ControlTrigger>
+        {actionControls}
+      </div>
+    );
+  }
+
   return (
     <div
-      role={onClick ? "button" : containerRole}
-      tabIndex={onClick && !disabled ? 0 : undefined}
+      role={containerRole}
       data-item-kind={kind}
       data-presentation-level={level}
       data-control-size={size}
@@ -180,18 +207,11 @@ export function ItemRow({
       aria-label={buttonProps["aria-label"]}
       aria-describedby={describedBy}
       onDoubleClick={onDoubleClick}
-      onClick={onClick ? (event) => onClick(event as unknown as Parameters<NonNullable<ItemRowProps["onClick"]>>[0]) : undefined}
-      onKeyDown={onClick ? (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick(event as unknown as Parameters<NonNullable<ItemRowProps["onClick"]>>[0]);
-        }
-      } : undefined}
     >
-      {content}
+      {rowContent}
+      {actionControls}
     </div>
   );
-  /* eslint-enable jsx-a11y/no-static-element-interactions */
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

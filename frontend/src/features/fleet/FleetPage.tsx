@@ -131,6 +131,7 @@ export default function FleetPage() {
   const [sessionChannel, setSessionChannel] = useState<{ workspaceId: string; binding: FleetHost; session: HostSession } | null>(null);
   const [attachTarget, setAttachTarget] = useState<{ binding: FleetHost; session: HostSession } | null>(null);
   const [attachWorkspaceId, setAttachWorkspaceId] = useState<string | null>(null);
+  const [creatingChannelForAttach, setCreatingChannelForAttach] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [sessionsRevision, setSessionsRevision] = useState(0);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
@@ -233,9 +234,9 @@ export default function FleetPage() {
             placeholder="Search sessions" aria-label="Search sessions" controlSize="compact" />
         </PopoverPanel>}
       </div>
-      <ActionButton action="add" context="toolbar" accessibleLabel="Create workspace from host"
+      {hostDetail.hostId && <ActionButton action="add" context="toolbar" accessibleLabel="Create workspace from host"
         title={workspaceReady ? "Create workspace from host" : "All active agents must be online and manageable"}
-        disabled={!workspaceReady} onClick={() => setWorkspaceOpen(true)} />
+        disabled={!workspaceReady} onClick={() => setWorkspaceOpen(true)} />}
       <div className="relative" ref={sessionFilterRef}>
         <ActionButton action="filter" context="toolbar" accessibleLabel="Filter sessions"
           onClick={() => { setSessionFilterOpen((value) => !value); setSessionSearchOpen(false); }} />
@@ -377,7 +378,11 @@ export default function FleetPage() {
                   ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
                   : `/fleet/hosts/${item.host_id}/sessions`, { state: location.state })}
                 onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)}
-                onAttachSession={(item, session) => setAttachTarget({ binding: item, session })} />
+                onAttachSession={(item, session) => {
+                  setAttachWorkspaceId(null);
+                  setCreatingChannelForAttach(false);
+                  setAttachTarget({ binding: item, session });
+                }} />
             ) : <ErrorState title="Host unavailable" description="This host may have been removed or you may no longer have access."
                 action={{ label: "Back to hosts", onClick: () => navigate("/fleet/hosts") }} />}
           </AsyncContent>
@@ -393,7 +398,7 @@ export default function FleetPage() {
             onAddHost={() => openHost()} onOpenHost={(hostId) => navigate(`/fleet/hosts/${hostId}`, { state: { from: location.pathname } })} />
         ) : section === "sessions" ? (
           activeSessionBindings.length > 0 ? <div className="space-y-4">
-            {activeSessionBindings.map((item) => <HostBindingSessions key={`${item.host_id}:${item.bot_id}`}
+            {activeSessionBindings.map((item) => <HostBindingSessions key={`${item.host_id}:${item.bot_id}:${sessionsRevision}`}
               binding={item} showBotName localInventoryError={null}
               searchQuery={sessionSearchQuery} sessionFilter={sessionFilter}
               groupBy={sessionGroupBy}
@@ -401,7 +406,11 @@ export default function FleetPage() {
                 ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
                 : `/fleet/hosts/${item.host_id}/sessions`, { state: { from: "/fleet/sessions" } })}
               onOpenSession={(binding, session) => void openSessionAsChannel(binding, session)}
-              onAttachSession={(binding, session) => setAttachTarget({ binding, session })} />)}
+              onAttachSession={(binding, session) => {
+                setAttachWorkspaceId(null);
+                setCreatingChannelForAttach(false);
+                setAttachTarget({ binding, session });
+              }} />)}
           </div> : <p className="font-utility text-regular text-content-muted">No active agent connections reported sessions.</p>
         ) : (
           <FleetAudit events={audit} bots={bots} />
@@ -431,7 +440,7 @@ export default function FleetPage() {
     {hostBotId !== undefined && <CreateHostWizard bots={manageableBots} initialBotId={hostBotId || undefined} onClose={() => setHostBotId(undefined)} onDone={() => void refresh()} />}
     {workspaceOpen && ownedHost && <HostWorkspaceDialog hostId={ownedHost.host_id} deviceName={ownedHost.device_name}
       bindings={activeBindings} onClose={() => setWorkspaceOpen(false)} onCreated={handleWorkspaceCreated} />}
-    {attachTarget && !attachWorkspaceId && <Dialog title="Attach session" onClose={() => setAttachTarget(null)}>
+    {attachTarget && !creatingChannelForAttach && <Dialog title="Attach session" onClose={() => setAttachTarget(null)}>
       <div className="space-y-3">
         <p className="font-utility text-regular text-content-secondary">Choose where to attach this session.</p>
         {selectedChannelId && <ActionButton action="attach" context="toolbar" accessibleLabel="Attach to current channel"
@@ -442,15 +451,18 @@ export default function FleetPage() {
           {workspaces.map((workspace) => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
         </Select>}
         <ActionButton action="create" context="form" accessibleLabel="Create channel in a workspace"
-          disabled={!attachWorkspaceId && workspaces.length === 0}
-          onClick={() => setAttachWorkspaceId(attachWorkspaceId ?? selectedWorkspaceId ?? workspaces[0]?.workspace_id ?? null)} />
+          disabled={workspaces.length === 0}
+          onClick={() => {
+            setAttachWorkspaceId(attachWorkspaceId ?? selectedWorkspaceId ?? workspaces[0]?.workspace_id ?? null);
+            setCreatingChannelForAttach(true);
+          }} />
         {!selectedChannelId && <p className="text-caption text-content-muted">No channel is currently open.</p>}
       </div>
     </Dialog>}
-    {attachTarget && attachWorkspaceId && <NewChannelDialog workspaceId={attachWorkspaceId}
+    {attachTarget && creatingChannelForAttach && attachWorkspaceId && <NewChannelDialog workspaceId={attachWorkspaceId}
       initialSession={{ botId: attachTarget.binding.bot_id, hostId: attachTarget.binding.host_id, session: attachTarget.session }}
-      onClose={() => { setAttachWorkspaceId(null); setAttachTarget(null); }}
-      onCreated={() => { setAttachWorkspaceId(null); setAttachTarget(null); }} />}
+      onClose={() => { setCreatingChannelForAttach(false); setAttachWorkspaceId(null); setAttachTarget(null); }}
+      onCreated={() => { setCreatingChannelForAttach(false); setAttachWorkspaceId(null); setAttachTarget(null); }} />}
     {pendingNavigation && <ConfirmDialog title="Leave bot details?" confirmAction="discard"
       busy={botEditorState.busy}
       onClose={() => setPendingNavigation(null)} onConfirm={() => {

@@ -1,5 +1,4 @@
 import { useManagedPanel } from "./managed-panel";
-import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GripHorizontal, type LucideIcon } from "@/components/icons/actions/action-icons";
