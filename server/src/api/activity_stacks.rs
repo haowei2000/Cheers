@@ -11,8 +11,8 @@ use crate::{
     api::middleware::Claims,
     app_state::AppState,
     domain::activity_stacks::{
-        self, AttachItemInput, CreateCanvasInput, CreateStackInput, CreateStackTypeInput, LinkItemsInput,
-        UpdateStackInput,
+        self, AttachItemInput, CreateCanvasInput, CreateStackInput, CreateStackTypeInput,
+        LinkItemsInput, UpdateStackInput,
     },
     errors::AppError,
     gateway::realtime::frame::WireFrame,

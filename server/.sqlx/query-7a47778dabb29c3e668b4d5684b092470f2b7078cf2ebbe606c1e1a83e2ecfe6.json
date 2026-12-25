@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO activity_stacks (id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $7, $8) RETURNING id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
+  "query": "SELECT id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at FROM activity_stacks WHERE channel_id = $1 AND id = $2",
   "describe": {
     "columns": [
       {
@@ -15,75 +15,75 @@
       },
       {
         "ordinal": 2,
-        "name": "type_key",
+        "name": "canvas_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 3,
-        "name": "title",
+        "name": "type_key",
         "type_info": "Varchar"
       },
       {
         "ordinal": 4,
-        "name": "status",
+        "name": "title",
         "type_info": "Varchar"
       },
       {
         "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
         "name": "meta",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "revision",
         "type_info": "Int8"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "created_by_type",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "updated_by_type",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
     ],
     "parameters": {
       "Left": [
-        "Varchar",
-        "Varchar",
-        "Varchar",
-        "Varchar",
-        "Varchar",
-        "Jsonb",
-        "Varchar",
-        "Varchar"
+        "Text",
+        "Text"
       ]
     },
     "nullable": [
       false,
       false,
+      true,
       false,
       false,
       false,
@@ -97,5 +97,5 @@
       false
     ]
   },
-  "hash": "367b6125e97a5ff5cc6b2bfecbcb159e0640305adfb5b2833eac44d1ad265db0"
+  "hash": "7a47778dabb29c3e668b4d5684b092470f2b7078cf2ebbe606c1e1a83e2ecfe6"
 }
