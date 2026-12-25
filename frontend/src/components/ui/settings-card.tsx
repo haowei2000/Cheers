@@ -11,7 +11,7 @@ export function SettingsSection({
   className,
   actions,
 }: {
-  title: ReactNode;
+  title?: ReactNode;
   icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
   children: ReactNode;
   className?: string;
@@ -20,11 +20,11 @@ export function SettingsSection({
   return (
     <section className={className}>
       <header className={cn("mb-4 flex min-w-0 items-center gap-2", controlMinHeightClasses.regular)}>
-        <h2 className="flex min-w-0 items-center gap-2 text-section-label">
+        {title !== undefined && <h2 className="flex min-w-0 items-center gap-2 text-section-label">
           {Icon && <Icon className="h-3.5 w-3.5" aria-hidden="true" />}
           {title}
-        </h2>
-        {actions && <ButtonGroup label={`${typeof title === "string" ? title : "Section"} actions`}>{actions}</ButtonGroup>}
+        </h2>}
+        {actions && <ButtonGroup label={`${typeof title === "string" ? title : "Section"} actions`} controlSize="regular" className="ml-auto">{actions}</ButtonGroup>}
       </header>
       {children}
     </section>

@@ -29,6 +29,7 @@ export function PageSubTabs<Id extends string>({
   onSelect,
   controlSize = "regular",
   className,
+  actions,
 }: {
   ariaLabel: string;
   items: readonly PageSubTabItem<Id>[];
@@ -36,25 +37,29 @@ export function PageSubTabs<Id extends string>({
   onSelect: (id: Id) => void;
   controlSize?: ControlSize;
   className?: string;
+  actions?: ReactNode;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      className={cn("flex items-center gap-1 overflow-x-auto", className)}
-    >
-      {items.map((item) => (
-        <TabOption
-          key={item.id}
-          label={item.label}
-          leading={item.leading}
-          selected={item.id === selected}
-          disabled={item.disabled}
-          controlSize={controlSize}
-          className="shrink-0"
-          onClick={() => onSelect(item.id)}
-        />
-      ))}
+    <div className="flex min-w-0 items-center justify-between gap-4">
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className={cn("flex min-w-0 items-center gap-1 overflow-x-auto", className)}
+      >
+        {items.map((item) => (
+          <TabOption
+            key={item.id}
+            label={item.label}
+            leading={item.leading}
+            selected={item.id === selected}
+            disabled={item.disabled}
+            controlSize={controlSize}
+            className="shrink-0"
+            onClick={() => onSelect(item.id)}
+          />
+        ))}
+      </div>
+      {actions}
     </div>
   );
 }

@@ -280,6 +280,17 @@ function Action({
       </IconButton>
     );
   }
+  if (action === "restart") {
+    return (
+      <ActionButton
+        action="restart"
+        context="recovery"
+        accessibleLabel={accessibleLabel}
+        disabled={disabled}
+        onClick={onClick}
+      />
+    );
+  }
   return (
     <Button
       action={action}

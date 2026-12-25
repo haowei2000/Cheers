@@ -461,7 +461,7 @@ export function ExternalIdentitiesCard() {
         <ItemList presentationLevel="medium" controlSize="regular">
           <OperationsItem
             title="Couldn't load sign-in methods"
-            actions={<ActionButton action="retry" context="settings" accessibleLabel="Retry loading sign-in methods" onClick={() => void identities.refetch()} />}
+            actions={<ActionButton action="retry" context="recovery" accessibleLabel="Retry loading sign-in methods" onClick={() => void identities.refetch()} />}
           />
         </ItemList>
       ) : (
@@ -657,7 +657,7 @@ export function DevicesSessionsCard() {
         ) : sessions.isError ? (
           <OperationsItem
             title="Couldn't load active sessions"
-            actions={<ActionButton action="retry" context="settings" onClick={() => void sessions.refetch()} />}
+            actions={<ActionButton action="retry" context="recovery" onClick={() => void sessions.refetch()} />}
           />
         ) : (sessions.data ?? []).length === 0 ? (
           <OperationsItem title="No active sessions" />
@@ -733,7 +733,7 @@ export function ExternalAIPermissionsCard() {
         ) : consents.isError ? (
           <OperationsItem
             title="Couldn't load external AI permissions"
-            actions={<ActionButton action="retry" context="settings" onClick={() => void consents.refetch()} />}
+            actions={<ActionButton action="retry" context="recovery" onClick={() => void consents.refetch()} />}
           />
         ) : (consents.data ?? []).length === 0 ? (
           <OperationsItem title="No stored consents" subtitle="Agreements appear here when a bot uses an external AI processor." />

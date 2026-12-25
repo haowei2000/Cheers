@@ -8,6 +8,8 @@ import { Select as UiSelect } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SettingsCardSection } from "@/components/ui/settings-card";
+import { HelpLabel } from "@/components/ui/help-text";
+import { Tip } from "@/components/ui/tip";
 import { useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import {
@@ -81,10 +83,12 @@ export function BotPostureSection({ botId }: { botId: string }) {
       actions={
         <ButtonGroup label="Agent settings actions">
           {posture && (
-            <Badge tone="neutral">
-              <BrandIcon name={posture.agent_type} className="h-3.5 w-3.5" />
-              <span>Agent: {posture.agent_type}</span>
-            </Badge>
+            <HelpLabel help={`Agent type: ${posture.agent_type}`} helpLabel="Agent type">
+              <Badge tone="neutral">
+                <BrandIcon name={posture.agent_type} className="h-3.5 w-3.5" />
+                <span>{posture.agent_type}</span>
+              </Badge>
+            </HelpLabel>
           )}
           <ActionButton
             action="refresh"
@@ -111,7 +115,11 @@ export function BotPostureSection({ botId }: { botId: string }) {
                 {posture.permission_mode == null && <option value="">(unset)</option>}
                 {posture.allowed_modes.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
               </UiSelect>
-            ) : <p className="pt-2 text-compact text-content-muted">This agent controls its own mode.</p>}
+            ) : (
+              <HelpLabel help="This agent controls its own mode." helpLabel="Mode status">
+                <Badge tone="neutral">Agent-managed</Badge>
+              </HelpLabel>
+            )}
           </Field>
         )}
 
@@ -132,11 +140,12 @@ export function BotPostureSection({ botId }: { botId: string }) {
       </div>
 
       {(!configOptions || configOptions.advertised.length === 0) && (
-        <Disclosure label="Advanced configuration override">
+        <Disclosure label={
+          <Tip content="Set a config ID and value before the agent advertises dynamic options." textTrigger={false}>
+            <span>Manual override</span>
+          </Tip>
+        }>
           <div className="space-y-3">
-            <p className="text-compact text-content-muted">
-              Dynamic agent options appear after the agent starts a session. You can pre-set an override by config ID below.
-            </p>
             {configOptions && Object.keys(configOptions.desired).length > 0 && (
               <div className="space-y-1 text-compact text-content-muted">
                 {Object.entries(configOptions.desired).map(([id, value]) => (

@@ -10,14 +10,19 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   History,
   Laptop,
+  List as ListIcon,
   ShieldAlert,
 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
 import { isTauri } from "@/lib/serverConfig";
 import { ActionButton } from "@/components/icons/actions/action-button";
+import { ButtonGroup } from "@/components/ui/button-group";
+import { Input } from "@/components/ui/input";
 import { BotIcon, FleetIcon } from "@/components/icons/features/editorial-icons";
 import { MenuOption } from "@/components/ui/menu-option";
 import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
+import { Dialog } from "@/components/ui/dialog";
+import { Select } from "@/components/ui/select";
 import {
   getAllFleet, getFleetAudit, getFleetHosts,
   type FleetAuditEvent, type FleetBot, type FleetHost,
@@ -25,7 +30,7 @@ import {
 import { listBots } from "@/api/bots";
 import { listMyHosts, type Host } from "@/api/hosts";
 import { getPersonalWorkspace } from "@/api/workspaces";
-import type { HostSession } from "@/api/sessionControl";
+import { attachSessionReference, type HostSession } from "@/api/sessionControl";
 import { NewChannelDialog } from "@/features/chat/NewChannelDialog";
 import { messageOf, notify } from "@/lib/notify";
 import { hostDisplayName } from "@/lib/hostName";
@@ -37,22 +42,24 @@ import type { BotItem } from "@/types";
 import { FleetAudit } from "./FleetAudit";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
-import { FleetHostDetail } from "./FleetHostDetail";
+import { FleetHostDetail, HostBindingSessions } from "./FleetHostDetail";
+import { HostWorkspaceDialog } from "./HostWorkspaceDialog";
 import { useChatStore } from "@/stores/chatStore";
 
 const POLL_MS = 30_000;
-type Section = "bots" | "hosts" | "audit";
+type Section = "bots" | "hosts" | "sessions" | "audit";
 type NavigationTarget = { path: string; from?: string; addHostBotId?: string };
 
 const sections: Array<{ id: Section; label: string; icon: ComponentType<{ className?: string }> }> = [
   { id: "bots", label: "Bots", icon: BotIcon },
   { id: "hosts", label: "Hosts", icon: Laptop },
+  { id: "sessions", label: "Sessions", icon: ListIcon },
   { id: "audit", label: "Audit", icon: History },
 ];
 
 function sectionFromPath(pathname: string): Section {
   const value = pathname.split("/")[2];
-  return value === "hosts" || value === "audit" ? value : "bots";
+  return value === "hosts" || value === "sessions" || value === "audit" ? value : "bots";
 }
 function botRoute(pathname: string): { botId?: string; tab?: string } {
   const [, , section, botId, tab] = pathname.split("/");
@@ -122,6 +129,18 @@ export default function FleetPage() {
   const [createBotOpen, setCreateBotOpen] = useState(false);
   const [hostBotId, setHostBotId] = useState<string | undefined>();
   const [sessionChannel, setSessionChannel] = useState<{ workspaceId: string; binding: FleetHost; session: HostSession } | null>(null);
+  const [attachTarget, setAttachTarget] = useState<{ binding: FleetHost; session: HostSession } | null>(null);
+  const [attachWorkspaceId, setAttachWorkspaceId] = useState<string | null>(null);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [sessionsRevision, setSessionsRevision] = useState(0);
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const [sessionSearchQuery, setSessionSearchQuery] = useState("");
+  const [sessionFilterOpen, setSessionFilterOpen] = useState(false);
+  const [sessionFilter, setSessionFilter] = useState<"all" | "available" | "attached">("all");
+  const sessionSearchRef = useRef<HTMLDivElement>(null);
+  const sessionFilterRef = useRef<HTMLDivElement>(null);
+  usePopoverDismiss(sessionSearchOpen, () => setSessionSearchOpen(false), sessionSearchRef);
+  usePopoverDismiss(sessionFilterOpen, () => setSessionFilterOpen(false), sessionFilterRef);
 
   const applyFleet = useCallback((fleet: Awaited<ReturnType<typeof getAllFleet>>) => {
     setBots(fleet.bots);
@@ -175,6 +194,13 @@ export default function FleetPage() {
   const hostDetailAvailable = hostDetail.botId ? Boolean(selectedHost) : Boolean(activeHostBinding || ownedHost);
   const hostDetailError = activeHostBinding || ownedHost ? null : hostsError ?? myHostsError ?? loadError;
   const manageableBots = catalog.filter((bot) => bot.can_manage);
+  const selectedWorkspaceId = useChatStore((state) => state.selectedWorkspaceId);
+  const selectedChannelId = useChatStore((state) => state.selectedChannelId);
+  const workspaces = useChatStore((state) => state.workspaces);
+  const activeSessionBindings = hosts.filter((item) => item.status === "active");
+  const activeBindings = hostBindings.filter((item) => item.status === "active");
+  const workspaceReady = Boolean(ownedHost) && activeBindings.length > 0
+    && activeBindings.every((item) => item.online && manageableBots.some((bot) => bot.bot_id === item.bot_id));
   const detailOpen = Boolean(route.botId || hostDetail.hostId);
   const backToList = section === "hosts" ? "/fleet/hosts" : "/fleet/bots";
   const returnPath = (location.state as { from?: unknown } | null)?.from;
@@ -182,6 +208,47 @@ export default function FleetPage() {
     ? returnPath : backToList;
   const backLabel = detailBack.startsWith("/settings") ? "settings"
     : detailBack.startsWith("/fleet/bots") ? "bots" : "hosts";
+
+  const handleWorkspaceCreated = useCallback((workspace: Parameters<NonNullable<React.ComponentProps<typeof HostWorkspaceDialog>["onCreated"]>>[0], channel?: Parameters<NonNullable<React.ComponentProps<typeof HostWorkspaceDialog>["onCreated"]>>[1]) => {
+    const store = useChatStore.getState();
+    store.setWorkspaces([...store.workspaces.filter((item) => item.workspace_id !== workspace.workspace_id), workspace]);
+    store.selectWorkspace(workspace.workspace_id);
+    if (channel) {
+      store.upsertChannel(channel);
+      store.selectChannel(channel.channel_id);
+    }
+    setWorkspaceOpen(false);
+    navigate(channel ? `/chat/${workspace.workspace_id}/${channel.channel_id}` : `/chat/${workspace.workspace_id}`);
+  }, [navigate]);
+
+  const sessionsView = section === "sessions" || hostDetail.tab === "sessions";
+  const sessionActions = sessionsView ? (
+    <ButtonGroup label="Session actions" className="shrink-0 flex-nowrap">
+      <div className="relative" ref={sessionSearchRef}>
+        <ActionButton action="search" context="toolbar" accessibleLabel="Search sessions"
+          onClick={() => { setSessionSearchOpen((value) => !value); setSessionFilterOpen(false); }} />
+        {sessionSearchOpen && <PopoverPanel placement="down" align="end" className="w-64 p-3">
+          <Input autoFocus value={sessionSearchQuery} onChange={(event) => setSessionSearchQuery(event.target.value)}
+            placeholder="Search sessions" aria-label="Search sessions" controlSize="compact" />
+        </PopoverPanel>}
+      </div>
+      <ActionButton action="add" context="toolbar" accessibleLabel="Create workspace from host"
+        title={workspaceReady ? "Create workspace from host" : "All active agents must be online and manageable"}
+        disabled={!workspaceReady} onClick={() => setWorkspaceOpen(true)} />
+      <div className="relative" ref={sessionFilterRef}>
+        <ActionButton action="filter" context="toolbar" accessibleLabel="Filter sessions"
+          onClick={() => { setSessionFilterOpen((value) => !value); setSessionSearchOpen(false); }} />
+        {sessionFilterOpen && <PopoverPanel placement="down" align="end" className="w-48 p-1">
+          {(["all", "available", "attached"] as const).map((value) => <MenuOption key={value}
+            label={value === "all" ? "All sessions" : value === "available" ? "Available" : "Attached"}
+            selected={sessionFilter === value}
+            onClick={() => { setSessionFilter(value); setSessionFilterOpen(false); }} />)}
+        </PopoverPanel>}
+      </div>
+      <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh sessions"
+        onClick={() => setSessionsRevision((value) => value + 1)} />
+    </ButtonGroup>
+  ) : undefined;
 
   useEffect(() => {
     if (!botEditorState.dirty && !botEditorState.busy) return;
@@ -220,6 +287,20 @@ export default function FleetPage() {
     }
   }
 
+  async function attachToCurrentChannel() {
+    if (!attachTarget || !selectedWorkspaceId || !selectedChannelId) {
+      toast.error("Open a channel before attaching a session.");
+      return;
+    }
+    try {
+      await attachSessionReference(selectedChannelId, attachTarget.binding.bot_id, attachTarget.session.session_id);
+      setAttachTarget(null);
+      navigate(`/chat/${selectedWorkspaceId}/${selectedChannelId}`);
+    } catch (error) {
+      toast.error(messageOf(error));
+    }
+  }
+
   const headerActions = (
     <>
       <AddMenu
@@ -254,7 +335,8 @@ export default function FleetPage() {
       subNavigation={route.botId && selectedBot ? <BotDetailTabs tab={route.tab}
         onSelect={(tab) => navigate(`/fleet/bots/${selectedBot.bot_id}/${tab}`, { state: location.state })} />
         : hostDetail.hostId ? <PageSubTabs ariaLabel="Host details" items={hostTabs} selected={hostDetail.tab}
-          onSelect={(tab) => navigate(`/fleet/hosts/${hostDetail.hostId}/${tab}`, { state: location.state })} /> : undefined}
+          onSelect={(tab) => navigate(`/fleet/hosts/${hostDetail.hostId}/${tab}`, { state: location.state })}
+          actions={sessionActions} /> : undefined}
       navigation={<SectionNav
         ariaLabel="Fleet sections"
         items={sections}
@@ -277,26 +359,18 @@ export default function FleetPage() {
             ) : hostDetailAvailable ? (
               <FleetHostDetail key={hostDetail.hostId} host={ownedHost} binding={activeHostBinding} tab={hostDetail.tab}
                 bindings={hostBindings} selectedSession={hostDetail.selectedSession}
-                manageableBotIds={new Set(catalog.filter((bot) => bot.can_manage).map((bot) => bot.bot_id))}
+                sessionsRevision={sessionsRevision} sessionSearchQuery={sessionSearchQuery} sessionFilter={sessionFilter}
                 onSelectSession={(item, session) => navigate(session
                   ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
                   : `/fleet/hosts/${item.host_id}/sessions`, { state: location.state })}
-                onWorkspaceCreated={(workspace, channel) => {
-                  const store = useChatStore.getState();
-                  store.setWorkspaces([...store.workspaces.filter((item) => item.workspace_id !== workspace.workspace_id), workspace]);
-                  store.selectWorkspace(workspace.workspace_id);
-                  if (channel) {
-                    store.upsertChannel(channel);
-                    store.selectChannel(channel.channel_id);
-                  }
-                  navigate(channel ? `/chat/${workspace.workspace_id}/${channel.channel_id}` : `/chat/${workspace.workspace_id}`);
-                }}
-                onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)} />
+                onChanged={() => refresh(true)} onOpenSession={(item, session) => void openSessionAsChannel(item, session)}
+                onAttachSession={(item, session) => setAttachTarget({ binding: item, session })} />
             ) : <ErrorState title="Host unavailable" description="This host may have been removed or you may no longer have access."
                 action={{ label: "Back to hosts", onClick: () => navigate("/fleet/hosts") }} />}
           </AsyncContent>
         ) : (
-        <SettingsSection title={activeSection?.label ?? "Fleet"} icon={activeSection?.icon} actions={headerActions}>
+        <SettingsSection title={activeSection?.label ?? "Fleet"} icon={activeSection?.icon}
+          actions={section === "sessions" ? sessionActions : headerActions}>
         <div className="space-y-7">
         <AsyncContent loading={loading} error={loadError ?? (section === "hosts" ? hostsError : section === "audit" ? auditError : null)} onRetry={() => void refresh()}>
         {section === "bots" ? (
@@ -304,6 +378,17 @@ export default function FleetPage() {
         ) : section === "hosts" ? (
           <FleetHosts items={hosts} myHosts={myHosts} refresh={async () => { await refresh(true); }}
             onAddHost={() => openHost()} onOpenHost={(hostId) => navigate(`/fleet/hosts/${hostId}`, { state: { from: location.pathname } })} />
+        ) : section === "sessions" ? (
+          activeSessionBindings.length > 0 ? <div className="space-y-4">
+            {activeSessionBindings.map((item) => <HostBindingSessions key={`${item.host_id}:${item.bot_id}`}
+              binding={item} showBotName localInventoryError={null}
+              searchQuery={sessionSearchQuery} sessionFilter={sessionFilter}
+              onSelectSession={(session) => navigate(session
+                ? `/fleet/hosts/${item.host_id}/sessions/${item.bot_id}/${encodeURIComponent(session.session_id)}`
+                : `/fleet/hosts/${item.host_id}/sessions`, { state: { from: "/fleet/sessions" } })}
+              onOpenSession={(binding, session) => void openSessionAsChannel(binding, session)}
+              onAttachSession={(binding, session) => setAttachTarget({ binding, session })} />)}
+          </div> : <p className="font-utility text-regular text-content-muted">No active agent connections reported sessions.</p>
         ) : (
           <FleetAudit events={audit} bots={bots} />
         )}
@@ -330,6 +415,28 @@ export default function FleetPage() {
       void refresh(true);
     }} />}
     {hostBotId !== undefined && <CreateHostWizard bots={manageableBots} initialBotId={hostBotId || undefined} onClose={() => setHostBotId(undefined)} onDone={() => void refresh()} />}
+    {workspaceOpen && ownedHost && <HostWorkspaceDialog hostId={ownedHost.host_id} deviceName={ownedHost.device_name}
+      bindings={activeBindings} onClose={() => setWorkspaceOpen(false)} onCreated={handleWorkspaceCreated} />}
+    {attachTarget && !attachWorkspaceId && <Dialog title="Attach session" onClose={() => setAttachTarget(null)}>
+      <div className="space-y-3">
+        <p className="font-utility text-regular text-content-secondary">Choose where to attach this session.</p>
+        {selectedChannelId && <ActionButton action="attach" context="toolbar" accessibleLabel="Attach to current channel"
+          wideLabel="Attach to current channel" onClick={() => void attachToCurrentChannel()} />}
+        {workspaces.length > 0 && <Select aria-label="Workspace for new channel" controlSize="compact"
+          value={attachWorkspaceId ?? selectedWorkspaceId ?? workspaces[0].workspace_id}
+          onChange={(event) => setAttachWorkspaceId(event.target.value)}>
+          {workspaces.map((workspace) => <option key={workspace.workspace_id} value={workspace.workspace_id}>{workspace.name}</option>)}
+        </Select>}
+        <ActionButton action="create" context="form" accessibleLabel="Create channel in a workspace"
+          disabled={!attachWorkspaceId && workspaces.length === 0}
+          onClick={() => setAttachWorkspaceId(attachWorkspaceId ?? selectedWorkspaceId ?? workspaces[0]?.workspace_id ?? null)} />
+        {!selectedChannelId && <p className="text-caption text-content-muted">No channel is currently open.</p>}
+      </div>
+    </Dialog>}
+    {attachTarget && attachWorkspaceId && <NewChannelDialog workspaceId={attachWorkspaceId}
+      initialSession={{ botId: attachTarget.binding.bot_id, hostId: attachTarget.binding.host_id, session: attachTarget.session }}
+      onClose={() => { setAttachWorkspaceId(null); setAttachTarget(null); }}
+      onCreated={() => { setAttachWorkspaceId(null); setAttachTarget(null); }} />}
     {pendingNavigation && <ConfirmDialog title="Leave bot details?" confirmAction="discard"
       busy={botEditorState.busy}
       onClose={() => setPendingNavigation(null)} onConfirm={() => {

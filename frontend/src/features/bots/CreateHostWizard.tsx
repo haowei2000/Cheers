@@ -11,6 +11,7 @@ import { Field } from "@/components/ui/field";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Stepper } from "@/components/ui/stepper";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import type { BotItem } from "@/types";
 import { useAgentCatalog, useHostPairing } from "./useHostPairing";
 import { PairingInstructions, useSecondsLeft } from "./PairingInstructions";
@@ -111,7 +112,7 @@ function AgentField({ catalog, selected, onChange }: {
       label={selected ? selected.name : "Select agent"}
       value={selected?.id ?? ""} options={agents.map(item => ({ value: item.id, label: item.name }))}
       onSelect={onChange} />
-    {unavailable && <Button action="retry" onClick={() => void catalog.refetch()} loading={catalog.isFetching} />}
+    {unavailable && <ActionButton action="retry" context="recovery" onClick={() => void catalog.refetch()} loading={catalog.isFetching} />}
   </Field>;
 }
 

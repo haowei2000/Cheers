@@ -136,9 +136,9 @@ export function HostWorkspaceDialog({ hostId, deviceName, bindings, onClose, onC
         <ActionButton action="cancel" context="dialog" disabled={busy} onClick={onClose} />
         {workspace && <ActionButton action="open" context="settings" accessibleLabel="Open workspace"
           disabled={busy} onClick={() => onCreated(workspace, channel ?? undefined)} />}
-        {discoveryError && <ActionButton action="retry" context="settings" disabled={busy || loading}
+        {discoveryError && <ActionButton action="retry" context="recovery" disabled={busy || loading}
           onClick={() => setDiscoveryRevision((value) => value + 1)} />}
-        {!discoveryError && (channel ? <ActionButton action="retry" context="settings" loading={busy}
+        {!discoveryError && (channel ? <ActionButton action="retry" context="recovery" loading={busy}
           disabled={loading} onClick={() => void submit()} />
           : <ActionButton action="create" context="form" loading={busy}
             disabled={loading || !name.trim() || sourceBindings.length === 0} onClick={() => void submit()} />)}

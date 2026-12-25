@@ -14,7 +14,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { PageSubTabs } from "@/components/ui/page-layout";
 import { MetaRow } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
-import { ItemList, ItemSection, NavigationItem, OperationsItem } from "@/components/ui/item";
+import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
 import { SettingsCard, SettingsCardSection, SettingsSection } from "@/components/ui/settings-card";
 import { messageOf, notify } from "@/lib/notify";
 import { hostDisplayName } from "@/lib/hostName";
@@ -24,8 +24,6 @@ import { isTauri } from "@/lib/serverConfig";
 import type { FleetHost } from "@/api/fleet";
 import { deleteMyHost, type Host } from "@/api/hosts";
 import { HostDetailPanel } from "@/features/bots/HostItem";
-import { HostWorkspaceDialog } from "./HostWorkspaceDialog";
-import type { Channel, Workspace } from "@/types";
 import { TagList } from "@/features/tags/TagList";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
 import { useEntityTags } from "@/features/tags/useEntityTags";
@@ -35,7 +33,7 @@ const ROOTS_ERROR = "cwd is outside local allowed workspace roots";
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 const powerShellQuote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
-function HostBindingSessions({ binding, bindingId, localConnector, localInventoryError, showBotName, selectedSessionId, onSelectSession, onOpenSession }: {
+export function HostBindingSessions({ binding, bindingId, localConnector, localInventoryError, showBotName, selectedSessionId, onSelectSession, onOpenSession, onAttachSession, searchQuery = "", sessionFilter = "all" }: {
   binding: FleetHost;
   bindingId?: string;
   localConnector?: LocalConnector;
@@ -44,6 +42,9 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
   selectedSessionId?: string;
   onSelectSession: (session: HostSession | null) => void;
   onOpenSession?: (binding: FleetHost, session: HostSession) => void;
+  onAttachSession?: (binding: FleetHost, session: HostSession) => void;
+  searchQuery?: string;
+  sessionFilter?: "all" | "available" | "attached";
 }) {
   const [sessions, setSessions] = useState<HostSession[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -130,6 +131,13 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
     }
   }
 
+  const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
+  const visibleSessions = sessions.filter((session) => {
+    if (sessionFilter === "available" && (session.already_attached || !session.cwd_allowed)) return false;
+    if (sessionFilter === "attached" && !session.already_attached) return false;
+    if (!normalizedQuery) return true;
+    return [session.title, session.session_id, session.cwd].filter(Boolean).some((value) => value!.toLocaleLowerCase().includes(normalizedQuery));
+  });
   const selectedSession = selectedSessionId ? sessions.find((session) => session.session_id === selectedSessionId) : undefined;
   const folderCommand = grantSession && bindingId
     ? `"$(command -v cce-acp-connector || printf '%s' "$HOME/.cheers/bin/cce-acp-connector")" allow-root --binding-id ${shellQuote(bindingId)} --path ${shellQuote(grantSession.cwd)}`
@@ -144,12 +152,11 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
     : !session.already_attached && session.cwd_allowed && onOpenSession ?
       <Button action="open" content="text" variant="secondary" controlSize="compact"
         onClick={() => onOpenSession(binding, session)}>Open as channel</Button> : undefined;
-  const sessionItems = sessions.map((session) => <OperationsItem key={session.session_id}
-    title={session.title || session.session_id}
-    subtitle={(session.cwd || session.updated_at) && <span className="flex min-w-0 items-center gap-2">
-      {session.cwd && <span className="min-w-0 flex-1"><FilePathText value={session.cwd} /></span>}
-      {session.updated_at && <span className="shrink-0"><DateTimeText value={session.updated_at} /></span>}
-    </span>}
+  const sessionItems = visibleSessions.map((session) => {
+    const sessionTitle = session.title || session.session_id;
+    const sessionContext = [session.cwd, session.updated_at && new Date(session.updated_at).toLocaleString()].filter(Boolean).join(" · ");
+    return <OperationsItem key={session.session_id}
+    title={<span className="truncate" title={sessionContext || session.session_id}>{showBotName ? `${binding.bot_name} · ${sessionTitle}` : sessionTitle}</span>}
     criticalStatus={!session.cwd_allowed ? <Badge tone="warning" icon={AlertTriangle}
       title={session.cwd_error === ROOTS_ERROR
         ? "This folder is outside the connector's allowed roots."
@@ -158,14 +165,15 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
       icon={session.already_attached ? Check : undefined}>
       {session.already_attached ? "Attached" : "Not attached"}
     </Badge>}
-    aria-label={`View ${session.title || session.session_id}`}
-    onClick={(event) => {
-      if (event.detail === 0 || ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType !== "mouse")) {
-        onSelectSession(session);
-      }
-    }}
-    onDoubleClick={() => onSelectSession(session)}
-  />);
+    aria-label={`View ${showBotName ? `${binding.bot_name} ` : ""}${sessionTitle}`}
+    actions={<>
+      <ActionButton action="open" context="settings" accessibleLabel="Review session" controlSize="compact"
+        onClick={() => onSelectSession(session)} />
+      {onAttachSession && !session.already_attached && session.cwd_allowed && <ActionButton action="attach" context="toolbar" accessibleLabel="Attach session" controlSize="compact"
+        onClick={() => onAttachSession(binding, session)} />}
+    </>}
+  />;
+  });
 
   return <div className="space-y-3">
     {!binding.online ? <p className="font-utility text-regular text-content-muted">Agent offline. Its sessions will appear when it reconnects.</p>
@@ -191,11 +199,8 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
               controlSize="compact" onClick={() => onSelectSession(null)} />}>
             <p className="font-utility text-regular text-content-muted">This agent did not report the requested session.</p>
           </SettingsCard>
-        : sessions.length === 0 ? <p className="font-utility text-regular text-content-muted">No sessions reported by this agent.</p>
-          : showBotName ? <ItemSection label={binding.bot_name} presentationLevel="max" controlSize="regular">
-              {sessionItems}
-            </ItemSection>
-            : <ItemList presentationLevel="max" controlSize="regular">{sessionItems}</ItemList>}
+        : visibleSessions.length === 0 ? <p className="font-utility text-regular text-content-muted">No matching sessions.</p>
+          : <ItemList presentationLevel="minimal" controlSize="regular">{sessionItems}</ItemList>}
         {!selectedSessionId && moreError && <p role="alert" className="font-utility text-compact text-danger-400">{moreError}</p>}
         {!selectedSessionId && cursor && <Button action="more" content="text" variant="ghost" controlSize="regular"
           loading={loadingMore} onClick={() => void loadMore()} aria-label={`Load more ${binding.bot_name} sessions`}>Load more</Button>}
@@ -233,7 +238,7 @@ function HostBindingSessions({ binding, bindingId, localConnector, localInventor
   </div>;
 }
 
-export function FleetHostDetail({ host, binding, bindings, tab = "device", selectedSession, onSelectSession, onOpenSession, onWorkspaceCreated, manageableBotIds, onChanged }: {
+export function FleetHostDetail({ host, binding, bindings, tab = "device", selectedSession, onSelectSession, onOpenSession, onAttachSession, onChanged, sessionsRevision = 0, sessionSearchQuery = "", sessionFilter = "all" }: {
   host?: Host;
   binding?: FleetHost;
   bindings: FleetHost[];
@@ -241,17 +246,17 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
   selectedSession?: { botId: string; sessionId: string };
   onSelectSession?: (binding: FleetHost, session: HostSession | null) => void;
   onOpenSession?: (binding: FleetHost, session: HostSession) => void;
-  onWorkspaceCreated?: (workspace: Workspace, channel?: Channel) => void;
-  manageableBotIds?: Set<string>;
+  onAttachSession?: (binding: FleetHost, session: HostSession) => void;
   onChanged: () => void | Promise<void>;
+  sessionsRevision?: number;
+  sessionSearchQuery?: string;
+  sessionFilter?: "all" | "available" | "attached";
 }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const [sessionsRevision, setSessionsRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [localConnectors, setLocalConnectors] = useState<LocalConnector[]>([]);
   const [localInventoryError, setLocalInventoryError] = useState<string | null>(null);
   useEffect(() => {
@@ -283,8 +288,6 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
 
   const activeBindings = bindings.filter((item) => item.status === "active");
   const sessionBindings = activeBindings.filter((item) => !selectedSession || item.bot_id === selectedSession.botId);
-  const workspaceReady = Boolean(host) && activeBindings.length > 0
-    && activeBindings.every((item) => item.online && manageableBotIds?.has(item.bot_id));
   return <div className="space-y-4">
     {tab === "device" && host && <SettingsCard title="Device" icon={Laptop}
       actions={<Button action="delete" content="text" variant="danger" controlSize="regular"
@@ -321,13 +324,7 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
       </ItemList>
     </SettingsCard>}
 
-    {tab === "sessions" && <SettingsSection title="Sessions" actions={<>
-      {onWorkspaceCreated && <ActionButton action="create" context="form" accessibleLabel="Create workspace from host"
-        title={workspaceReady ? "Create workspace from this host" : "All active bots must be online and manageable"}
-        controlSize="compact" disabled={!workspaceReady} onClick={() => setWorkspaceOpen(true)} />}
-      {activeBindings.some((item) => item.online) && <ActionButton action="refresh" context="windowChrome" accessibleLabel="Refresh agent sessions"
-        controlSize="compact" onClick={() => setSessionsRevision((value) => value + 1)} />}
-    </>}>
+    {tab === "sessions" && <SettingsSection>
       {sessionBindings.length > 0 ? <div className="space-y-4">
         {sessionBindings.map((item) =>
           <HostBindingSessions key={`${item.bot_id}:${sessionsRevision}`} binding={item}
@@ -336,7 +333,8 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
               entry.bot_id === item.bot_id && entry.binding_id === connector.binding_id))}
             localInventoryError={localInventoryError}
             showBotName={bindings.length > 1} selectedSessionId={selectedSession?.sessionId}
-            onSelectSession={(session) => onSelectSession?.(item, session)} onOpenSession={onOpenSession} />)}
+            onSelectSession={(session) => onSelectSession?.(item, session)} onOpenSession={onOpenSession} onAttachSession={onAttachSession}
+            searchQuery={sessionSearchQuery} sessionFilter={sessionFilter} />)}
       </div> : <p className="font-utility text-regular text-content-muted">{selectedSession
         ? "This session's agent is no longer active on this host."
         : "No active agent connection. Bind and activate a bot to browse its sessions."}</p>}
@@ -353,8 +351,5 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
       <p><strong className="text-content-primary">{hostDisplayName(host.device_name, host.host_id, host.status === "pending")}</strong> will lose its connection and be removed from your hosts. Pair it again to reconnect it.</p>
     </ConfirmDialog>}
     {tagPickerOpen && hostUri && <TagPickerDialog targetUri={hostUri} title="Host tags" onClose={() => setTagPickerOpen(false)} />}
-    {workspaceOpen && host && onWorkspaceCreated && <HostWorkspaceDialog hostId={host.host_id}
-      deviceName={host.device_name} bindings={activeBindings} onClose={() => setWorkspaceOpen(false)}
-      onCreated={onWorkspaceCreated} />}
   </div>;
 }

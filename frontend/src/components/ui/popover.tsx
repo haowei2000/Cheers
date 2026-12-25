@@ -12,6 +12,7 @@
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { FloatingLayer } from "./floating-layer";
+import { overlaySurfaceClasses } from "./surface";
 
 /**
  * Close an open popover on outside mousedown or Escape. Outside-ness is checked
@@ -72,7 +73,7 @@ export function PopoverPanel({
         anchorRef={anchorRef}
         placement={placement}
         align={align}
-        className={cn("rounded-sm bg-panel elevation-overlay", className)}
+        className={cn(overlaySurfaceClasses, className)}
       >
         {children}
       </FloatingLayer>

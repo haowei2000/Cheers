@@ -48,6 +48,7 @@ const expectedCommonActionPresentations = {
   confirmation: { cancel: "text", delete: "iconText", remove: "iconText" },
   security: { add: "iconText", copy: "iconText", disable: "iconText", done: "iconText", enable: "iconText", link: "iconText", revoke: "iconText", setup: "iconText", unlink: "iconText", update: "iconText" },
   settings: { check: "iconText", disable: "iconText", dismiss: "text", enable: "iconText", open: "iconText", resolve: "text", restart: "iconText", retry: "iconText", review: "text", save: "iconText", signOut: "iconText", switch: "iconText", test: "text" },
+  recovery: { check: "iconText", restart: "iconText", retry: "iconText" },
 };
 if (contract.defaultPresentationLevel !== "medium") {
   fail("defaultPresentationLevel must remain medium");
@@ -148,6 +149,9 @@ const forbiddenTypographyClass = /\btext-(?:xs|sm|base|lg|xl|[2-9]xl|\[[^\]]*(?:
 const forbiddenGenericCodeFont = /\bfont-mono\b/g;
 const forbiddenInlineFontSize = /\bfontSize\s*(?:=|:)\s*(?:\{\s*)?["']?(?:\d|clamp\(|calc\()/g;
 for (const file of webFiles.filter(({ path: file }) => !/\.(?:test|preview)\.tsx$/.test(file) && !/ItemGallery(?:\.preview)?\.tsx$/.test(file))) {
+  if (/<Button\b[^>]*\baction=["']retry["']/.test(file.source)) {
+    fail(`${path.relative(root, file.path)} uses Button action="retry"; use ActionButton context="recovery"`);
+  }
   for (const match of file.source.matchAll(forbiddenTypographyClass)) {
     const line = file.source.slice(0, match.index).split("\n").length;
     fail(`${path.relative(root, file.path)}:${line} uses a nonstandard typography class; use text-minimal, text-compact, text-regular, or text-comfortable`);

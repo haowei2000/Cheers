@@ -14,6 +14,7 @@ import {
   KeyRound,
   Link2,
   LogOut,
+  ListFilter,
   MailQuestion,
   Maximize2,
   Minimize2,
@@ -48,6 +49,7 @@ export type CommonActionContext =
   | "dialog"
   | "confirmation"
   | "security"
+  | "recovery"
   | "settings";
 
 export type CommonActionKey = Extract<
@@ -55,6 +57,7 @@ export type CommonActionKey = Extract<
   | "back"
   | "block"
   | "add"
+  | "attach"
   | "cancel"
   | "check"
   | "changePassword"
@@ -70,6 +73,7 @@ export type CommonActionKey = Extract<
   | "enable"
   | "expand"
   | "forgotPassword"
+  | "filter"
   | "link"
   | "manageTwoFactor"
   | "more"
@@ -122,6 +126,8 @@ const commonActionPresentations = {
   },
   toolbar: {
     add: { content: "icon", icon: Plus, variant: "ghost" },
+    attach: { content: "icon", icon: Link2, variant: "ghost" },
+    filter: { content: "icon", icon: ListFilter, variant: "ghost" },
     search: { content: "icon", icon: Search, variant: "ghost" },
     collapse: { content: "icon", icon: Minimize2, variant: "ghost" },
     delete: { content: "icon", icon: Trash2, variant: "danger" },
@@ -194,6 +200,11 @@ const commonActionPresentations = {
     switch: { content: "iconText", icon: RefreshCw, variant: "secondary" },
     test: { content: "text", variant: "secondary" },
   },
+  recovery: {
+    check: { content: "iconText", icon: RefreshCw, variant: "secondary" },
+    restart: { content: "iconText", icon: RefreshCw, variant: "secondary" },
+    retry: { content: "iconText", icon: RefreshCw, variant: "secondary" },
+  },
 } as const satisfies Record<CommonActionContext, Partial<Record<CommonActionKey, Presentation>>>;
 
 type CommonActionIntent = {
@@ -220,7 +231,7 @@ export type ActionButtonProps = Omit<
 export const ActionButton = forwardRef<HTMLButtonElement, ActionButtonProps>(
   ({ action, context, accessibleLabel, controlSize, type = "button", wideLabel, variant, ...props }, ref) => {
     const presentation = (commonActionPresentations[context] as Partial<Record<CommonActionKey, Presentation>>)[action] as Presentation;
-    const resolvedSize = useControlSize(controlSize);
+    const resolvedSize = controlSize ?? (context === "windowChrome" ? "compact" : useControlSize());
     const Icon = presentation.icon;
     const label = accessibleLabel ?? actionLabel(action);
     const visibleLabel = presentation.label ?? wideLabel;

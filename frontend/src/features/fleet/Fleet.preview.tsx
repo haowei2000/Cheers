@@ -217,7 +217,6 @@ function FleetPreviewApp() {
               onError={() => {}} onChanged={() => {}} onPoll={() => {}} onAddHost={() => {}} />
               : detailHost ? <FleetHostDetail host={selectedHost} binding={selectedBindings[0]} bindings={selectedBindings}
                 tab={hostTab} selectedSession={selectedSession} onChanged={() => {}} onOpenSession={() => {}}
-                manageableBotIds={new Set(["bot-1", "bot-2"])} onWorkspaceCreated={() => setDetailHost(null)}
                 onSelectSession={(binding, session: HostSession | null) => setSelectedSession(session
                   ? { botId: binding.bot_id, sessionId: session.session_id } : undefined)} /> : <SettingsSection
               title={section === "bots" ? "Bots" : "Hosts"}

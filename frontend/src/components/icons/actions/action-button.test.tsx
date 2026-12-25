@@ -50,6 +50,7 @@ describe("ActionButton", () => {
     );
     expect(markup).toContain('aria-label="Close settings"');
     expect(markup).toContain('data-button-content="icon"');
+    expect(markup).toContain('data-control-size="compact"');
   });
 
   it("uses labelled icon-only actions in toolbars", () => {
@@ -98,6 +99,16 @@ describe("ActionButton", () => {
     expect(enable).toContain("bg-content-strong");
     expect(enable).toContain("text-content-on-light");
     expect(retry).toContain("bg-control");
+  });
+
+  it("keeps recovery actions labelled, secondary, and regular", () => {
+    const markup = renderToStaticMarkup(
+      <ActionButton action="check" context="recovery" accessibleLabel="Check host" />,
+    );
+    expect(markup).toContain('data-button-content="iconText"');
+    expect(markup).toContain('data-control-size="regular"');
+    expect(markup).toContain("bg-control");
+    expect(markup).toContain(">Check</span>");
   });
 
   it("uses secondary and danger tones for security row actions", () => {
