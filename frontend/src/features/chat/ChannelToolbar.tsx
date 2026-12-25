@@ -10,6 +10,7 @@ import { MembersPopover } from "./MembersPopover";
 import { PopoverPanel } from "@/components/ui/popover";
 import { MenuOption } from "@/components/ui/menu-option";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
+import { cn } from "@/lib/cn";
 import { LANE_WINDOWS } from "@/features/chat/panels/laneWindows";
 import type { PanelContribution } from "@/features/chat/panels/registry";
 import type { SpawnKind } from "@/features/chat/workbench/laneSnap";
@@ -170,7 +171,7 @@ export function ChannelToolbar(props: Props) {
           selected={windowOpen[viewBoardWindow.id]}
           aria-pressed={windowOpen[viewBoardWindow.id]}
           onClick={toggleWindow[viewBoardWindow.id]}
-          className="hidden md:inline-flex"
+          className={cn("hidden md:inline-flex", props.viewBoardOpen && "md:hidden")}
         >
           <viewBoardWindow.icon className={iconClass} aria-hidden="true" />
           <span className="hidden text-compact font-utility lg:inline">{viewBoardWindow.title}</span>
@@ -190,7 +191,7 @@ export function ChannelToolbar(props: Props) {
               ? props.onToggleActivity()
               : activityBoard && props.onOpenBoard(activityBoard.id)
           }
-          className="hidden md:inline-flex"
+          className={cn("hidden md:inline-flex", props.activityOpen && "md:hidden")}
         >
           <Activity className={iconClass} aria-hidden="true" />
           <span className="hidden text-compact font-utility lg:inline">Activity</span>
