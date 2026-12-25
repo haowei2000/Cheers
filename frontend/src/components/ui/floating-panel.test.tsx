@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { FloatingPanel, floatingPanelNavigationBudget } from "./floating-panel";
 import { ManagedPanelProvider, type ManagedPanel } from "./managed-panel";
+import { DropdownSelect } from "./dropdown-select";
 
 // FloatingPanel became the host for the Workbench and ViewBoard drawers, which used to
 // hand-roll their own shells. Those two need three things the other callers never did,
@@ -309,7 +310,15 @@ describe("FloatingPanel window chrome", () => {
             { id: "changes", label: "Changes" },
           ],
         }}
-        panelContext={<select aria-label="Select a bot"><option>Bot</option></select>}
+        panelContext={(
+          <DropdownSelect
+            ariaLabel="Select a bot"
+            label="Bot"
+            value="bot"
+            options={[{ value: "bot", label: "Bot" }]}
+            onSelect={() => {}}
+          />
+        )}
       >
         <p>workspace-content</p>
       </FloatingPanel>
@@ -340,6 +349,11 @@ describe("FloatingPanel window chrome", () => {
     expect(markup).toContain("--floating-panel-safe-top");
     expect(markup).toContain("--floating-panel-safe-top:3.5rem");
     expect(markup).toContain("workspace-content");
+    const contextStart = markup.indexOf('data-floating-panel-context=""');
+    const contextEnd = markup.indexOf('data-floating-panel-actions=""');
+    expect(contextStart).toBeGreaterThan(-1);
+    expect(contextEnd).toBeGreaterThan(contextStart);
+    expect(markup.slice(contextStart, contextEnd)).toContain('data-control-size="compact"');
   });
 
   it("keeps floating chrome in the corners and off the content", () => {
