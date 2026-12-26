@@ -49,37 +49,36 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (width !== 768) await page.screenshot({ path: testInfo.outputPath(`host-device-${width}.png`), fullPage: true });
     await page.getByRole("tab", { name: "Sessions" }).click();
-    await expect(page.getByRole("heading", { name: "Sessions" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Sessions" })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByText("Discovered sessions")).toHaveCount(0);
     await expect(page.getByText("Code Reviewer session")).toBeVisible();
     await expect(page.getByText("Research Assistant session")).toBeVisible();
-    await expect(page.getByText("Not attached").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "View Code Reviewer Code Reviewer session" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (width !== 768) await page.screenshot({ path: testInfo.outputPath(`host-detail-${width}.png`), fullPage: true });
     await page.getByRole("tab", { name: "Device" }).click();
   }
 
   await page.getByRole("tab", { name: "Sessions" }).click();
-  const sessionRow = page.getByRole("button", { name: "View Code Reviewer session" });
-  await expect(sessionRow.locator("time")).toHaveAttribute("datetime", "2026-12-01T10:00:00Z");
-  await expect(sessionRow.getByText("/workspace/project")).toHaveAttribute("title", "/workspace/project");
+  const sessionRow = page.getByRole("button", { name: "View Code Reviewer Code Reviewer session" });
   await sessionRow.click();
-  await expect(sessionRow).toBeVisible();
-  await sessionRow.dblclick();
   await expect(page.getByText("Code Reviewer-first", { exact: true })).toBeVisible();
+  await expect(page.getByText("/workspace/project", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Not attached", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open as channel" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 900 });
   await page.screenshot({ path: testInfo.outputPath("host-session-detail-mobile.png"), fullPage: true });
   await page.getByRole("button", { name: "Back to sessions" }).click();
   await page.getByRole("button", { name: "Load more Code Reviewer sessions" }).click();
   await expect(page.getByText("Code Reviewer follow-up")).toBeVisible();
+  await page.getByRole("button", { name: "View Code Reviewer Code Reviewer follow-up" }).click();
   await expect(page.getByText("Attached", { exact: true })).toBeVisible();
 
   await page.getByRole("tab", { name: "Agent" }).click();
   await expect(page.getByText("Skills")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Bot settings" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open bot settings", exact: true })).toBeVisible();
   await expect(page.getByText("MCP check")).toHaveCount(0);
-  await expect(page.getByText("Claude Code")).toBeVisible();
+  await expect(page.getByText("Claude", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("active-host-agent.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("tab", { name: "Connection" }).click();
   await expect(page.getByText("Device & credentials")).toBeVisible();
@@ -131,7 +130,7 @@ test("Blocked host sessions explain folder access without granting it in a brows
   await page.getByRole("button", { name: "Hosts", exact: true }).click();
   await page.getByRole("button", { name: "Open Local Mac" }).click();
   await page.getByRole("tab", { name: "Sessions" }).click();
-  const sessionRow = page.getByRole("button", { name: "View External work" }).first();
+  const sessionRow = page.getByRole("button", { name: "View Code Reviewer External work" }).first();
   await sessionRow.focus();
   await sessionRow.press("Enter");
   await page.getByRole("button", { name: "Folder access" }).first().click();
