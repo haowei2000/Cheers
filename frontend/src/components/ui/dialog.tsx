@@ -6,6 +6,7 @@ import { ActionButton } from "@/components/icons";
 import { disarmHover } from "@/lib/hoverIntent";
 import { Button } from "./button";
 import { PageSubTabs, type PageSubTabItem } from "./page-layout";
+import { overlayBackdropClasses, overlaySurfaceClasses } from "./surface";
 
 const DialogCloseContext = createContext<(() => void) | null>(null);
 /** Nested detail headers must use the same guarded close as dialog chrome. */
@@ -146,7 +147,7 @@ export function Dialog({
   const content = (
     <DialogCloseContext.Provider value={requestClose}>
     <div
-      className="fixed inset-0 z-100 flex items-start justify-center bg-black/50 pt-24 max-md:items-end max-md:pt-0"
+      className={cn("fixed inset-0 z-100 flex items-start justify-center pt-24 max-md:items-end max-md:pt-0", overlayBackdropClasses)}
       role="presentation"
       onClick={(event) => {
         if (event.target === event.currentTarget) requestClose();
@@ -164,7 +165,8 @@ export function Dialog({
         tabIndex={-1}
         className={cn(
           // Borderless (DESIGN.md §2.4): the dimmed backdrop provides the separation.
-          `w-full ${maxWidth} rounded-sm bg-panel elevation-overlay outline-none flex flex-col`,
+          `w-full ${maxWidth} outline-none flex flex-col`,
+          overlaySurfaceClasses,
           "max-h-[calc(100dvh-7rem)] overflow-hidden",
           "max-md:max-w-none max-md:rounded-b-none",
           fullScreenOnMobile

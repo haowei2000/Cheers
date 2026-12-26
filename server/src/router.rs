@@ -234,6 +234,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::activity_stacks::list_stacks).post(api::activity_stacks::create_stack),
         )
         .route(
+            "/api/v1/channels/:channel_id/activity-stacks/canvases",
+            post(api::activity_stacks::create_canvas),
+        )
+        .route(
             "/api/v1/channels/:channel_id/activity-stacks/types",
             get(api::activity_stacks::list_types).post(api::activity_stacks::create_type),
         )

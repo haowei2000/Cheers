@@ -5,7 +5,7 @@ import { cn } from "@/lib/cn";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Breadcrumb, type BreadcrumbItem } from "./breadcrumb";
 import { ButtonGroup } from "./button-group";
-import type { ControlSize } from "./control-size";
+import { ControlSizeProvider, type ControlSize } from "./control-size";
 import { HelpLabel } from "./help-text";
 import { contentIconClasses } from "./content-size";
 import { TabOption } from "./tab-option";
@@ -16,6 +16,8 @@ export interface PageSubTabItem<Id extends string> {
   leading?: ReactNode;
   disabled?: boolean;
 }
+
+const PAGE_HEADER_CONTROL_SIZE = "regular" as const;
 
 /**
  * Top-bar second-level tab strip for `PageLayout`'s `subNavigation` slot.
@@ -29,6 +31,7 @@ export function PageSubTabs<Id extends string>({
   onSelect,
   controlSize = "regular",
   className,
+  actions,
 }: {
   ariaLabel: string;
   items: readonly PageSubTabItem<Id>[];
@@ -36,25 +39,29 @@ export function PageSubTabs<Id extends string>({
   onSelect: (id: Id) => void;
   controlSize?: ControlSize;
   className?: string;
+  actions?: ReactNode;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      className={cn("flex items-center gap-1 overflow-x-auto", className)}
-    >
-      {items.map((item) => (
-        <TabOption
-          key={item.id}
-          label={item.label}
-          leading={item.leading}
-          selected={item.id === selected}
-          disabled={item.disabled}
-          controlSize={controlSize}
-          className="shrink-0"
-          onClick={() => onSelect(item.id)}
-        />
-      ))}
+    <div className="flex min-w-0 items-center justify-between gap-4">
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        className={cn("flex min-w-0 items-center gap-1 overflow-x-auto", className)}
+      >
+        {items.map((item) => (
+          <TabOption
+            key={item.id}
+            label={item.label}
+            leading={item.leading}
+            selected={item.id === selected}
+            disabled={item.disabled}
+            controlSize={controlSize}
+            className="shrink-0"
+            onClick={() => onSelect(item.id)}
+          />
+        ))}
+      </div>
+      {actions}
     </div>
   );
 }
@@ -114,13 +121,14 @@ export function PageLayout({
     <div className="flex h-full flex-col overflow-hidden bg-canvas text-content-primary">
       <div className="sticky top-0 z-10 shrink-0 bg-canvas">
         <RouteChromeHeader actions={actions}>
+          <ControlSizeProvider size={PAGE_HEADER_CONTROL_SIZE}>
           <header className="mx-auto flex w-full max-w-5xl items-center gap-4 px-6 py-5 max-md:px-4">
-            <ActionButton action="back" context="windowChrome" accessibleLabel={backLabel} onClick={onBack ?? (() => navigate("/chat"))} />
+            <ActionButton action="back" context="windowChrome" controlSize={PAGE_HEADER_CONTROL_SIZE} accessibleLabel={backLabel} onClick={onBack ?? (() => navigate("/chat"))} />
             <Icon className={`${contentIconClasses.regular} shrink-0 text-content-primary`} />
             {resolvedBreadcrumb && resolvedBreadcrumb.length > 0 ? (
               <div className="min-w-0 flex-1">
                 <h1 className="sr-only">{title}</h1>
-                <Breadcrumb items={resolvedBreadcrumb} controlSize="regular" />
+                <Breadcrumb items={resolvedBreadcrumb} />
               </div>
             ) : (
               <h1 className="min-w-0 flex-1 font-display text-regular font-semibold text-content-strong">
@@ -129,6 +137,7 @@ export function PageLayout({
             )}
             {actions && <ButtonGroup label={`${title} actions`} className="ms-auto shrink-0">{actions}</ButtonGroup>}
           </header>
+          </ControlSizeProvider>
         </RouteChromeHeader>
       </div>
       <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-6 px-6 pt-6 max-md:px-4 max-md:pt-4 max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:flex-row sm:overflow-hidden">

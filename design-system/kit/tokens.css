@@ -62,7 +62,7 @@
   --ui-bg-selected-active: rgb(var(--_selected-active));
   --ui-bg-emphasis:   rgb(var(--_emphasis));
   --ui-bg-emphasis-hover: rgb(var(--_emphasis-hover));
-  --ui-overlay:       rgb(0 0 0 / 0.5);
+  --ui-overlay:       rgb(0 0 0 / 0.4);
 
   /* --- Four-level foreground hierarchy (non-negotiable) ------------------- */
   --ui-fg-strong:     rgb(var(--_text-strong));
@@ -136,9 +136,9 @@
     0 2px 4px -2px rgb(var(--_elev-shadow) / calc(var(--_elev-alpha) * 0.5)),
     0 0 0 1px rgb(var(--_hairline) / var(--_hairline-alpha));
   --ui-shadow-2:
-    0 20px 48px -8px rgb(var(--_elev-shadow) / var(--_elev-alpha)),
-    0 4px 12px -2px rgb(var(--_elev-shadow) / calc(var(--_elev-alpha) * 0.6)),
-    0 0 0 1px rgb(var(--_elev-edge) / var(--_elev-edge-alpha));
+    0 12px 20px -4px rgb(var(--_elev-shadow) / calc(var(--_elev-alpha) * 0.82)),
+    0 3px 6px -2px rgb(var(--_elev-shadow) / calc(var(--_elev-alpha) * 0.55)),
+    0 0 0 1px rgb(var(--_elev-edge) / calc(var(--_elev-edge-alpha) * 0.7));
   --ui-shadow-3:
     0 28px 64px -12px rgb(var(--_elev-shadow) / calc(var(--_elev-alpha) * 1.3)),
     0 8px 24px -4px rgb(var(--_elev-shadow) / calc(var(--_elev-alpha) * 0.8)),
@@ -200,7 +200,7 @@
     --_hairline: 28 29 32;    --_hairline-alpha: 0.12;
     --ui-danger-bg: rgb(var(--_danger-bg)); --ui-warning-bg: rgb(var(--_warning-bg));
     --ui-success-bg: rgb(var(--_success-bg)); --ui-info-bg: rgb(var(--_info-bg));
-    --ui-overlay: rgb(36 34 30 / 0.35);
+    --ui-overlay: rgb(36 34 30 / 0.3);
   }
 }
 :root[data-theme="light"] {
@@ -225,7 +225,7 @@
   --_hairline: 28 29 32;    --_hairline-alpha: 0.12;
   --ui-danger-bg: rgb(var(--_danger-bg)); --ui-warning-bg: rgb(var(--_warning-bg));
   --ui-success-bg: rgb(var(--_success-bg)); --ui-info-bg: rgb(var(--_info-bg));
-  --ui-overlay: rgb(36 34 30 / 0.35);
+  --ui-overlay: rgb(36 34 30 / 0.3);
 }
 
 /* Squircle where supported; plain border-radius is the fallback. */

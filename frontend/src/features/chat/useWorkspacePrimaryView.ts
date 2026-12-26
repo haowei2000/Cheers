@@ -1,8 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   File,
-  GitCompare,
-  History,
   Terminal as TerminalIcon,
 } from "@/components/icons/actions/action-icons";
 
@@ -10,20 +8,16 @@ export type WorkspacePrimaryView = "files" | "changes" | "history" | "terminal";
 
 export interface UseWorkspacePrimaryViewArgs {
   botId: string | null;
-  hasGit: boolean;
-  changeCount: number;
   onLeaveDiff?: () => void;
 }
 
 /**
- * Manages the Host panel's top-level view tabs (`Files`, `Changes`, `History`,
- * and first-class `Terminal`) so `RemoteWorkspaceDialog` stays focused on file
- * browsing, editing, and git operations.
+ * Manages the Host panel's two top-level surfaces (`Files` and `Terminal`).
+ * Git details remain available inside the file workspace instead of competing
+ * with the primary Files/Terminal switch.
  */
 export function useWorkspacePrimaryView({
   botId,
-  hasGit,
-  changeCount,
   onLeaveDiff,
 }: UseWorkspacePrimaryViewArgs) {
   const [leftView, setLeftView] = useState<"files" | "changes" | "history">("files");
@@ -52,25 +46,6 @@ export function useWorkspacePrimaryView({
         selected: !terminalOpen && leftView === "files",
         onSelect: () => selectPrimaryView("files"),
       },
-      ...(hasGit
-        ? [
-            {
-              id: "changes",
-              label: "Changes",
-              icon: GitCompare,
-              badge: changeCount || undefined,
-              selected: !terminalOpen && leftView === "changes",
-              onSelect: () => selectPrimaryView("changes"),
-            },
-            {
-              id: "history",
-              label: "History",
-              icon: History,
-              selected: !terminalOpen && leftView === "history",
-              onSelect: () => selectPrimaryView("history"),
-            },
-          ]
-        : []),
       {
         id: "terminal",
         label: "Terminal",
@@ -83,7 +58,7 @@ export function useWorkspacePrimaryView({
       ariaLabel: "Workspace views",
       items,
     };
-  }, [botId, hasGit, changeCount, leftView, terminalOpen, selectPrimaryView]);
+  }, [botId, leftView, terminalOpen, selectPrimaryView]);
 
   return {
     leftView,

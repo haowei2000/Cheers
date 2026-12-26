@@ -13,5 +13,5 @@ export function WindowChromeActions({ children }: { children: ReactNode }) {
   if (!target) return null;
   // Route actions inherit the titlebar's navigation size, so every button in the
   // bar shares one height and one hover/selected surface.
-  return createPortal(<ControlSizeProvider size="regular">{children}</ControlSizeProvider>, target);
+  return createPortal(<ControlSizeProvider size="compact">{children}</ControlSizeProvider>, target);
 }

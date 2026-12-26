@@ -70,6 +70,8 @@ import { TextLink } from "./text-link";
 import { Textarea } from "./textarea";
 import { ThemeSelector } from "./theme-selector";
 import { UnreadBadge } from "./unread-badge";
+import { overlayBackdropClasses, overlaySurfaceClasses } from "./surface";
+import { cn } from "@/lib/cn";
 
 type PyramidLayer =
   | "all"
@@ -271,6 +273,17 @@ export function UiPyramidGallery() {
                       <span className="text-minimal text-content-muted">rounded-sm</span>
                     </div>
                   </div>
+                </div>
+                <div className="rounded-sm bg-panel p-4 space-y-2 sm:col-span-2">
+                  <p className="text-compact font-medium text-content-secondary">Overlay Material · 浮层材质</p>
+                  <div className={cn("relative flex h-24 items-center justify-center overflow-hidden rounded-sm", overlayBackdropClasses)}>
+                    <div className={cn("px-4 py-3 text-compact text-content-primary", overlaySurfaceClasses)}>
+                      Modal / Popover surface
+                    </div>
+                  </div>
+                  <p className="text-minimal text-content-muted">
+                    Shared backdrop opacity and elevation tokens; Dialog and Popover consume the same primitive.
+                  </p>
                 </div>
               </div>
             </LayerBlock>

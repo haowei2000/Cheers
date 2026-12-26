@@ -21,6 +21,19 @@
 - 涉及实现细节时，先以当前代码和用户/运维文档为准进行核实。
 - 历史设计笔记可能描述的是规划中的功能；存疑时，以 README、`docs/help/` 和当前代码为权威。
 
+## 前端 UI 继承标准（强制）
+
+前端 UI 采用受控的继承模型：容器定义环境，组件默认继承，语义变化必须显式声明并使用已注册的 token。
+
+- 页面、对话框、工具栏、浮动面板 chrome、表单区等 surface 边界应使用 `ControlSizeProvider`（或所属共享原语）定义环境。子控件默认通过 `useControlSize()` 读取继承值。
+- `controlSize`、字体密度、surface/material 和交互密度默认从父级继承。
+- `variant`、`role`、`presentation`、`content`、`controlWidth`、选中状态和工作流行为属于语义，应由组件或调用方显式声明。
+- 只有在表单主操作、数据行操作、紧凑工具栏操作或移动端舒适控件等明确语义边界，才允许显式覆盖 `controlSize`，且只能使用 `compact`、`regular`、`comfortable`。
+- 同一视觉 band 内的控件必须使用同一个有效 `controlSize`，不能因为来自不同 feature 就混用尺寸。
+- feature 组件不得无理由重新定义局部尺寸 token，也不得用局部 `h-*`、`min-h-*`、padding、shadow、opacity 或 border 修补共享原语能够表达的规则。
+- 修改继承或覆盖规则时，应增加或更新 focused primitive/component test，断言最终渲染出的 token。
+- 必须保持 design-system check 通过；若现有原语无法表达新模式，应先扩展共享原语，再迁移调用方。
+
 ## 问题优先修复（强制）
 
 - **不要**为了通过编译而添加临时兼容占位（例如假参数 `_after`、`_after_limit`、`TODO`

@@ -84,6 +84,7 @@ export const slotActionLabels = {
   collapse: "Collapse",
   expand: "Expand",
   forgotPassword: "Recovery",
+  filter: "Filter",
   forward: "Forward",
   manageTwoFactor: "2FA",
   update: "Update",

@@ -8,6 +8,7 @@ import { preferredAgent, type AgentType } from "@/api/bots";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Field } from "@/components/ui/field";
+import { HelpLabel } from "@/components/ui/help-text";
 import { Input } from "@/components/ui/input";
 import { pickFolder } from "@/lib/desktop";
 import { messageOf } from "@/lib/notify";
@@ -144,7 +145,7 @@ export function LocalHostSetup(props: SetupProps) {
   const status = statusText[setup.phase];
   return <div className="space-y-4">
     <LocalBotField setup={setup} bots={props.bots} />
-    {saved ? <p className="text-body-secondary">Agent: {agent}</p> :
+    {saved ? <p className="text-body-secondary"><HelpLabel help="The agent selected for this host.">{agent}</HelpLabel></p> :
       <fieldset disabled={busy}><Field label="Agent">
         <AgentPicker allowCustom={false} value={agent} onPick={key => setup.choose(botId, key)} />
       </Field></fieldset>}

@@ -11,8 +11,8 @@ use crate::{
     api::middleware::Claims,
     app_state::AppState,
     domain::activity_stacks::{
-        self, AttachItemInput, CreateStackInput, CreateStackTypeInput, LinkItemsInput,
-        UpdateStackInput,
+        self, AttachItemInput, CreateCanvasInput, CreateStackInput, CreateStackTypeInput,
+        LinkItemsInput, UpdateStackInput,
     },
     errors::AppError,
     gateway::realtime::frame::WireFrame,
@@ -99,6 +99,19 @@ pub async fn list_stacks(
     ensure_member(&state, &channel, &claims.sub, false).await?;
     let snapshot = activity_stacks::list_snapshot(&state.db, &channel).await?;
     Ok(Json(json!(snapshot)))
+}
+
+pub async fn create_canvas(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(channel_id): Path<Uuid>,
+    Json(body): Json<CreateCanvasInput>,
+) -> Result<Json<Value>, AppError> {
+    let channel = channel_id.to_string();
+    ensure_member(&state, &channel, &claims.sub, true).await?;
+    let canvas = activity_stacks::create_canvas(&state.db, &channel, &claims.sub, body).await?;
+    notify_stacks_changed(&state, channel_id).await;
+    Ok(Json(json!({ "canvas": canvas })))
 }
 
 pub async fn create_stack(

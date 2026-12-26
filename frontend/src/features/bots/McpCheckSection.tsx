@@ -67,7 +67,7 @@ export function McpCheckSection({
       actions={<ButtonGroup label="Cheers MCP check controls">
           <ActionButton
             action="check"
-            context="settings"
+            context="recovery"
             accessibleLabel={`Check Cheers MCP for ${deviceName}`}
             loading={checking}
             disabled={checking}

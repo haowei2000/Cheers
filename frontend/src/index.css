@@ -48,9 +48,15 @@
      drop tuned for crisp paper stacks without diffuse grey smears. */
   .elevation-overlay {
     box-shadow:
-      0 16px 24px -4px rgb(var(--elevation-shadow) / var(--elevation-alpha)),
-      0 4px 8px -2px rgb(var(--elevation-shadow) / calc(var(--elevation-alpha) * 0.7)),
-      0 0 0 1px rgb(var(--glass-edge) / var(--glass-edge-alpha));
+      0 12px 20px -4px rgb(var(--elevation-shadow) / calc(var(--elevation-alpha) * 0.82)),
+      0 3px 6px -2px rgb(var(--elevation-shadow) / calc(var(--elevation-alpha) * 0.55)),
+      0 0 0 1px rgb(var(--glass-edge) / calc(var(--glass-edge-alpha) * 0.7));
+  }
+
+  /* Shared modal/popover backdrop primitive. Keep opacity in the theme token so
+     every overlay uses the same visual weight in light and dark appearances. */
+  .overlay-backdrop {
+    background-color: rgb(var(--overlay-backdrop) / var(--overlay-backdrop-alpha));
   }
 
   .elevation-raised {
@@ -471,6 +477,8 @@ textarea::selection,
   --surface-control-hover: 58 60 66;
   --surface-control-active: 70 72 80;
   --surface-glass: 40 42 47;
+  --overlay-backdrop: 0 0 0;
+  --overlay-backdrop-alpha: 0.4;
 
   /* Floating material and window elevation. Dark mode reflects stone slate / carbon
      wash paper stacks with crisp edge definition and controlled elevation. */
@@ -654,6 +662,8 @@ textarea::selection,
   --surface-control-active: 213 207 195;
   /* Paper layer overlay material: tactile paper sheet with distinct tone. */
   --surface-glass: 222 217 206;
+  --overlay-backdrop: 36 34 30;
+  --overlay-backdrop-alpha: 0.3;
   --glass-alpha: 0.92;
   --glass-alpha-opaque: 0.98;
   --glass-brightness: 0.99;

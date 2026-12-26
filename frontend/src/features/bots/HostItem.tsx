@@ -22,12 +22,13 @@ import { Badge } from "@/components/ui/badge";
 import { DateTimeText, formatDateTime } from "@/components/ui/date-time-text";
 import { Banner } from "@/components/ui/banner";
 import { MetaRow } from "@/components/ui/field";
-import { ItemList, NavigationItem, OperationsItem } from "@/components/ui/item";
+import { OperationsItem } from "@/components/ui/item";
 import { SettingsCard, SettingsCardSection } from "@/components/ui/settings-card";
 import { Tip } from "@/components/ui/tip";
 import { cn } from "@/lib/cn";
 import { messageOf, notify } from "@/lib/notify";
 import { hostDisplayName } from "@/lib/hostName";
+import { AgentGlyph, agentIconFor } from "@/components/icons/brands";
 import {
   HostActions,
   hostStatusLabel,
@@ -206,6 +207,7 @@ export function HostDetailPanel({
   };
 
   const agentLabel = details?.agent_profile?.display_name ?? host.agent_type;
+  const agentBrand = agentIconFor(agentLabel);
   const tokenRefreshStatus = details?.mcp_header_refresh;
   const refresh = async () => {
     setRevision((value) => value + 1);
@@ -217,11 +219,24 @@ export function HostDetailPanel({
   };
   return (
     <SettingsCard
-      title={view === "agent" ? "Agent" : "Cheers connection"}
-      icon={Laptop}
+      title={view === "agent" ? (
+        <span className="inline-flex min-w-0 items-center gap-2">
+          {agentBrand && (
+            <span
+              data-design-system-exempt="identity"
+              className="inline-flex size-5 shrink-0 items-center justify-center rounded-full"
+              style={{ backgroundColor: agentBrand.bg, color: agentBrand.fg }}
+              title={agentBrand.title}
+            >
+              <AgentGlyph icon={agentBrand} className="size-3" />
+            </span>
+          )}
+          <span className="truncate">{item.bot_name ?? agentLabel}</span>
+        </span>
+      ) : "Cheers connection"}
+      icon={view === "connection" ? Laptop : undefined}
       status={
         <div className="flex flex-wrap items-center gap-2">
-          {item.bot_name && <span className="font-utility text-regular text-content-secondary">{item.bot_name}</span>}
           {view === "connection" && <Badge tone={statusBadgeTone} indicator>{hostStatusLabel(host)}</Badge>}
         </div>
       }
@@ -231,13 +246,33 @@ export function HostDetailPanel({
         {error && <Banner severity="error">{error}</Banner>}
 
         {view === "agent" && <div className="space-y-3">
-          <MetaRow label="Agent type">{agentLabel}</MetaRow>
+          <MetaRow label="Agent type">
+            <span className="inline-flex min-w-0 items-center gap-2 font-medium">
+              {agentBrand && (
+                <span
+                  data-design-system-exempt="identity"
+                  className="inline-flex size-5 shrink-0 items-center justify-center rounded-full"
+                  style={{ backgroundColor: agentBrand.bg, color: agentBrand.fg }}
+                  title={agentBrand.title}
+                >
+                  <AgentGlyph icon={agentBrand} className="size-3" />
+                </span>
+              )}
+              <span className="truncate">{agentBrand?.title ?? agentLabel}</span>
+            </span>
+          </MetaRow>
           {details?.agent_profile?.verified_version_range && <MetaRow label="Verified versions">{details.agent_profile.verified_version_range}</MetaRow>}
-          {onOpenBotSettings && <ItemList presentationLevel="medium" controlSize="regular">
-            <NavigationItem title="Bot settings" subtitle="Permissions and session configuration"
-              trailing={<ChevronRight className="size-4 text-content-muted" aria-hidden="true" />}
-              onClick={onOpenBotSettings} />
-          </ItemList>}
+          {onOpenBotSettings && <SettingsCardSection
+            title="Bot settings"
+            description="Permissions and session configuration"
+            actions={<ActionButton
+              action="open"
+              context="settings"
+              wideLabel="Open settings"
+              accessibleLabel="Open bot settings"
+              onClick={onOpenBotSettings}
+            />}
+          />}
         </div>}
 
         {view === "connection" && !pending && <div className="space-y-3">

@@ -648,6 +648,18 @@ export function ActivityStackTopology({
         onConnect={async (sourceId, targetId, handles) => {
           await runBusy(() => onConnectStacks(sourceId, targetId, handles));
         }}
+        onConnectToCanvas={async (sourceId, position, handles) => {
+          await runBusy(async () => {
+            const created = await onCreateStack({
+              type_key: types[0]?.key ?? "development",
+              title: "New stack",
+              meta: { x: Math.round(position.x), y: Math.round(position.y) },
+            });
+            if (!created) return;
+            await onConnectStacks(sourceId, created.id, handles);
+            toast.success("Created and connected a new stack");
+          });
+        }}
       />
 
       {(creatingStack || creatingChildOf !== null) && (

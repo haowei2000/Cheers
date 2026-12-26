@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at FROM activity_stacks WHERE channel_id = $1 ORDER BY updated_at DESC, created_at DESC LIMIT $2",
+  "query": "SELECT id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at FROM activity_stacks WHERE channel_id = $1 ORDER BY updated_at DESC, created_at DESC LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -15,56 +15,61 @@
       },
       {
         "ordinal": 2,
-        "name": "type_key",
+        "name": "canvas_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 3,
-        "name": "title",
+        "name": "type_key",
         "type_info": "Varchar"
       },
       {
         "ordinal": 4,
-        "name": "status",
+        "name": "title",
         "type_info": "Varchar"
       },
       {
         "ordinal": 5,
+        "name": "status",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
         "name": "meta",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "revision",
         "type_info": "Int8"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "created_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "created_by_type",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "updated_by",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "updated_by_type",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "updated_at",
         "type_info": "Timestamptz"
       }
@@ -78,6 +83,7 @@
     "nullable": [
       false,
       false,
+      true,
       false,
       false,
       false,
@@ -91,5 +97,5 @@
       false
     ]
   },
-  "hash": "592a07f0fa4cdb3f50da5b380e4f5c8902fc3f91e51a4ea307f50b13a62964f6"
+  "hash": "639e9d576556f58d631afec3d0982e1a53c22f6be220ffeacd9f25aa1f1d40cc"
 }

@@ -244,7 +244,7 @@ export function AnnotationProvider({
           ? "w-[min(960px,calc(100vw-2rem))] h-[min(840px,88%)]"
           : "h-[min(40rem,calc(100dvh-10rem))] w-96 max-w-[calc(100vw-2rem)]"
       }
-      chromeTitle={<>Annotations <span className="font-normal tabular-nums text-content-muted">{visible.length}</span></>}
+      chromeTitle={!externalHost ? <>Annotations <span className="font-normal tabular-nums text-content-muted">{visible.length}</span></> : undefined}
             panelContext={searchOpen ? (
               <SearchInput
                 ref={searchRef}

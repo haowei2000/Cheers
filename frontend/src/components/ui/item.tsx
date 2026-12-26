@@ -50,19 +50,10 @@ interface ItemRowBaseProps
   containerRole?: "listitem" | "presentation";
 }
 
-export type ItemRowProps = ItemRowBaseProps &
-  (
-    | {
-        /** Render one semantic full-row button. */
-        onClick: ButtonHTMLAttributes<HTMLButtonElement>["onClick"];
-        actions?: never;
-      }
-    | {
-        /** Composite rows remain containers and expose controls through `actions`. */
-        onClick?: undefined;
-        actions?: ReactNode;
-      }
-  );
+export type ItemRowProps = ItemRowBaseProps & {
+  /** Full-row activation. When actions are present, the row becomes a keyboard-accessible composite container. */
+  onClick?: ButtonHTMLAttributes<HTMLButtonElement>["onClick"];
+};
 
 /**
  * Canonical anatomy for semantic list items across navigation, identity,
@@ -94,7 +85,7 @@ export function ItemRow({
   const subtitleId = useId();
   const describeSubtitle = level === "medium" && typeof subtitle === "string" && Boolean(subtitle);
   const describedBy = [buttonProps["aria-describedby"], describeSubtitle ? subtitleId : undefined].filter(Boolean).join(" ") || undefined;
-  const content = (
+  const rowContent = (
     <>
       {leading && <span className="flex shrink-0 items-center">{leading}</span>}
       <span className="min-w-0 flex-1 text-left">
@@ -128,12 +119,15 @@ export function ItemRow({
         )}
       </span>
       {trailing && <span className="ml-auto flex shrink-0 items-center">{trailing}</span>}
-      {actions && (
-        <span className="ml-auto flex shrink-0 items-center gap-1" data-item-actions="">
-          {actions}
-        </span>
-      )}
     </>
+  );
+  const actionControls = actions && (
+    <span
+      className="ml-auto flex shrink-0 items-center gap-1 [&>button]:transition-colors [&>button]:duration-100 [&>button:hover]:bg-control-hover [&>button:hover]:text-content-strong [&>button:active]:bg-control-active [&>button:focus-visible]:ring-2 [&>button:focus-visible]:ring-zinc-700/60 dark:[&>button:focus-visible]:ring-zinc-300/60"
+      data-item-actions=""
+    >
+      {actions}
+    </span>
   );
   const classes = cn(
     "group/item flex w-full min-w-0 items-center gap-2 rounded-sm px-2 text-left transition-colors duration-150",
@@ -148,7 +142,7 @@ export function ItemRow({
     className
   );
 
-  if (onClick) {
+  if (onClick && !actions) {
     return (
       <button
         type="button"
@@ -167,12 +161,42 @@ export function ItemRow({
         {...buttonProps}
         aria-describedby={describedBy}
       >
-        {content}
+        {rowContent}
       </button>
     );
   }
 
-  /* eslint-disable jsx-a11y/no-static-element-interactions -- Composite rows retain separate keyboard-accessible action buttons. */
+  if (onClick && actions) {
+    return (
+      <div
+        role={containerRole}
+        data-item-kind={kind}
+        data-presentation-level={level}
+        data-control-size={size}
+        className={classes}
+      >
+        <ControlTrigger
+          type="button"
+          controlSize={size}
+          controlWidth="fill"
+          surface="transparent"
+          className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-700/60 dark:focus-visible:ring-zinc-300/60"
+          onClick={onClick}
+          onDoubleClick={onDoubleClick}
+          disabled={disabled}
+          {...buttonProps}
+          aria-current={kind === "navigation" && selected ? "page" : undefined}
+          aria-pressed={kind !== "navigation" && selected ? true : undefined}
+          aria-describedby={describedBy}
+          aria-label={buttonProps["aria-label"]}
+        >
+          {rowContent}
+        </ControlTrigger>
+        {actionControls}
+      </div>
+    );
+  }
+
   return (
     <div
       role={containerRole}
@@ -184,10 +208,10 @@ export function ItemRow({
       aria-describedby={describedBy}
       onDoubleClick={onDoubleClick}
     >
-      {content}
+      {rowContent}
+      {actionControls}
     </div>
   );
-  /* eslint-enable jsx-a11y/no-static-element-interactions */
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

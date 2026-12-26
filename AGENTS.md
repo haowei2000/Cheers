@@ -21,6 +21,44 @@ This is the English default edition prepared for the open-source documentation s
 - For implementation details, verify against the current code and the user/operations documentation first.
 - Historical design notes may describe planned features; when in doubt, treat README, `docs/help/`, and the current code as authoritative.
 
+## Frontend UI Inheritance Standard (Mandatory)
+
+The frontend UI follows a controlled inheritance model. Containers define the
+ambient visual environment; components inherit it by default; semantic changes
+are explicit and must use registered tokens.
+
+- Use `ControlSizeProvider` (or the owning shared primitive) at surface
+  boundaries such as pages, dialogs, toolbars, floating-panel chrome, and form
+  sections. Child controls must read the inherited value through
+  `useControlSize()` unless their semantic role is intentionally different.
+- Inherit visual-density concerns by default: `controlSize`, typography density,
+  surface/material, and interaction density belong to the parent environment.
+- Keep semantic behavior explicit: `variant`, `role`, `presentation`,
+  `content`, `controlWidth`, selection state, and workflow behavior must be
+  declared by the component or its caller.
+- An explicit `controlSize` override is allowed only at a documented semantic
+  boundary, such as a form primary action, data-table row action, compact
+  toolbar action, or comfortable mobile control. It must use a registered
+  `ControlSize` token (`compact`, `regular`, or `comfortable`), never an ad-hoc
+  height, padding, or width class.
+- Controls in the same visual band must share one effective `controlSize`.
+  Navigation, context selectors, and actions in one toolbar or floating-panel
+  chrome must not mix sizes merely because they come from different features.
+- Feature components must not re-declare a local size token that overrides the
+  ambient surface without a semantic reason. Role tokens such as
+  `workbenchControlSize` describe defaults for that role, not permission to
+  override a stronger parent surface contract.
+- Shared primitives remain the source of truth for geometry, focus, selected
+  state, hover/active feedback, and accessibility. Do not repair a mismatch in
+  a feature component with local `h-*`, `min-h-*`, padding, shadow, opacity, or
+  border classes when a primitive/token can express the rule.
+- Add or update a focused primitive/component test when changing inheritance or
+  an override rule. Tests should assert the effective rendered token (for
+  example `data-control-size`), not only the prop passed by a caller.
+- The design-system check must remain clean. If a new pattern cannot be
+  expressed through the existing primitives and tokens, extend the shared
+  primitive first, then migrate callers.
+
 ## Problem-First Fixing (Required)
 
 - Do **not** add temporary compatibility placeholders to pass compilation (for example, fake

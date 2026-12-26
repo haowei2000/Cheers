@@ -6,6 +6,7 @@ describe("ActionButton", () => {
   it.each(["request", "copy", "open", "refresh", "retry"] as const)("keeps card %s icon-only with an accessible name and tooltip", (action) => {
     const markup = renderToStaticMarkup(<ActionButton action={action} context="resourceCard" controlSize="compact" accessibleLabel={`${action} report`} />);
     expect(markup).toContain('data-button-content="icon"');
+    expect(markup).toContain('data-control-size="compact"');
     expect(markup).toContain(`aria-label="${action} report"`);
     expect(markup).toContain(`title="${action} report"`);
     expect(markup).not.toContain('data-button-slot="label"');
@@ -50,6 +51,7 @@ describe("ActionButton", () => {
     );
     expect(markup).toContain('aria-label="Close settings"');
     expect(markup).toContain('data-button-content="icon"');
+    expect(markup).toContain('data-control-size="compact"');
   });
 
   it("uses labelled icon-only actions in toolbars", () => {
@@ -67,6 +69,7 @@ describe("ActionButton", () => {
     expect(searchMarkup).toContain('aria-label="Search discussions"');
     expect(searchMarkup).toContain('title="Search discussions"');
     expect(searchMarkup).toContain('data-button-content="icon"');
+    expect(searchMarkup).toContain('data-control-size="compact"');
   });
 
   it("keeps disabled security actions labelled and legible", () => {
@@ -98,6 +101,16 @@ describe("ActionButton", () => {
     expect(enable).toContain("bg-content-strong");
     expect(enable).toContain("text-content-on-light");
     expect(retry).toContain("bg-control");
+  });
+
+  it("keeps recovery actions labelled, secondary, and regular", () => {
+    const markup = renderToStaticMarkup(
+      <ActionButton action="check" context="recovery" accessibleLabel="Check host" />,
+    );
+    expect(markup).toContain('data-button-content="iconText"');
+    expect(markup).toContain('data-control-size="regular"');
+    expect(markup).toContain("bg-control");
+    expect(markup).toContain(">Check</span>");
   });
 
   it("uses secondary and danger tones for security row actions", () => {

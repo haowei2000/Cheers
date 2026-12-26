@@ -3,6 +3,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { messageOf } from "@/lib/notify";
 import { connectPairedHost, type PairingProgress } from "./localHostConnection";
 import { validPairingCode } from "./pairingCode";
@@ -153,6 +154,6 @@ function PairingProgressDialog({ stage, busy, error, retry, close }: {
   return <Dialog title="Finish connecting this Mac" onClose={close} busy={busy} dirty={saving} maxWidth="max-w-lg">
     <p role="status" className="text-regular text-content-secondary">{busy ? progress : recovery}</p>
     {error && <p role="alert" className="text-compact text-danger-400">{error}</p>}
-    {!busy && <div className="flex justify-end"><Button action="retry" onClick={retry} /></div>}
+    {!busy && <div className="flex justify-end"><ActionButton action="retry" context="recovery" onClick={retry} /></div>}
   </Dialog>;
 }

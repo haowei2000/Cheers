@@ -13,6 +13,8 @@ import type { BotItem } from "@/types";
 import { FleetBots } from "./FleetBots";
 import { FleetHosts } from "./FleetHosts";
 import { FleetHostDetail } from "./FleetHostDetail";
+import { HostWorkspaceDialog } from "./HostWorkspaceDialog";
+import { ActionButton } from "@/components/icons/actions/action-button";
 import { BotDetailPanel, BotDetailTabs } from "@/features/bots/BotDetailPanel";
 import "@/index.css";
 import { hostDisplayName } from "@/lib/hostName";
@@ -178,11 +180,12 @@ function FleetPreviewApp() {
   const [detailBot, setDetailBot] = useState<string | null>(null);
   const [botTab, setBotTab] = useState("overview");
   const [hostTab, setHostTab] = useState<"device" | "agent" | "connection" | "sessions">("device");
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSession, setSelectedSession] = useState<{ botId: string; sessionId: string } | undefined>();
   const detailOpen = Boolean(detailBot || detailHost);
   const selectedHost = [SAMPLE_DEVICE, SAMPLE_EMPTY_DEVICE, SAMPLE_PENDING_DEVICE].find((host) => host.host_id === detailHost);
   const selectedBindings = SAMPLE_HOSTS.filter((host) => host.host_id === detailHost);
-  const closeDetail = () => { setDetailBot(null); setDetailHost(null); };
+  const closeDetail = () => { setDetailBot(null); setDetailHost(null); setWorkspaceOpen(false); };
   return (
     <MemoryRouter>
       <ThemeProvider>
@@ -200,7 +203,10 @@ function FleetPreviewApp() {
             subNavigation={detailBot ? <BotDetailTabs tab={botTab} onSelect={setBotTab} /> : detailHost ?
               <PageSubTabs ariaLabel="Host details" selected={hostTab} onSelect={(tab) => { setHostTab(tab); setSelectedSession(undefined); }}
                 items={[{ id: "device", label: "Device" }, { id: "agent", label: "Agent" },
-                  { id: "connection", label: "Connection" }, { id: "sessions", label: "Sessions" }]} /> : undefined}
+                  { id: "connection", label: "Connection" }, { id: "sessions", label: "Sessions" }]}
+                actions={hostTab === "sessions" && selectedHost && selectedBindings.some((item) => item.status === "active" && item.online)
+                  ? <ActionButton action="add" context="toolbar" accessibleLabel="Create workspace from host"
+                      onClick={() => setWorkspaceOpen(true)} /> : undefined} /> : undefined}
             navigation={
               <SectionNav
                 ariaLabel="Fleet sections"
@@ -217,7 +223,6 @@ function FleetPreviewApp() {
               onError={() => {}} onChanged={() => {}} onPoll={() => {}} onAddHost={() => {}} />
               : detailHost ? <FleetHostDetail host={selectedHost} binding={selectedBindings[0]} bindings={selectedBindings}
                 tab={hostTab} selectedSession={selectedSession} onChanged={() => {}} onOpenSession={() => {}}
-                manageableBotIds={new Set(["bot-1", "bot-2"])} onWorkspaceCreated={() => setDetailHost(null)}
                 onSelectSession={(binding, session: HostSession | null) => setSelectedSession(session
                   ? { botId: binding.bot_id, sessionId: session.session_id } : undefined)} /> : <SettingsSection
               title={section === "bots" ? "Bots" : "Hosts"}
@@ -230,6 +235,9 @@ function FleetPreviewApp() {
               )}
             </SettingsSection>}
           </PageLayout>
+          {workspaceOpen && selectedHost && <HostWorkspaceDialog hostId={selectedHost.host_id}
+            deviceName={selectedHost.device_name} bindings={selectedBindings.filter((item) => item.status === "active")}
+            onClose={() => setWorkspaceOpen(false)} onCreated={() => setWorkspaceOpen(false)} />}
         </div>
       </ThemeProvider>
     </MemoryRouter>

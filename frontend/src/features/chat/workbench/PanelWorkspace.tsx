@@ -118,6 +118,8 @@ export function PanelWorkspace({
   );
   const [dragging, setDragging] = useState(false);
   const [isOverDock, setIsOverDock] = useState(false);
+  const [dockEdge, setDockEdge] = useState<"left" | "right" | "top" | "bottom" | null>(null);
+  const [splitSecondary, setSplitSecondary] = useState<SpawnKind | null>(null);
   const [restoredChannel, setRestoredChannel] = useState<string | null>(null);
   const cleanupRef = useRef<(() => void) | null>(null);
   const previousOpen = useRef<SpawnKind[]>([]);
@@ -139,14 +141,14 @@ export function PanelWorkspace({
     Math.min(1 - 244 / Math.max(488, stageHeight), ratio),
   );
   const splitIds = useMemo(
-    () =>
-      split && stageHeight >= 488
-        ? [
-            effectiveActive,
-            docked.find((panel) => panel.id !== effectiveActive)?.id,
-          ].filter(Boolean)
-        : [effectiveActive],
-    [docked, effectiveActive, split, stageHeight],
+    () => {
+      if (!split || stageHeight < 488) return [effectiveActive];
+      const secondary = splitSecondary && docked.some((panel) => panel.id === splitSecondary)
+        ? splitSecondary
+        : docked.find((panel) => panel.id !== effectiveActive)?.id;
+      return [effectiveActive, secondary].filter(Boolean);
+    },
+    [docked, effectiveActive, split, splitSecondary, stageHeight],
   );
 
   useLayoutEffect(() => {
@@ -391,6 +393,7 @@ export function PanelWorkspace({
       window.removeEventListener("pointercancel", onCancel);
       setDragging(false);
       setIsOverDock(false);
+      setDockEdge(null);
     };
     const onEnd = (next: PointerEvent) => {
       if (next.pointerId === event.pointerId) {
@@ -404,14 +407,30 @@ export function PanelWorkspace({
     window.addEventListener("pointercancel", onCancel);
     cleanupRef.current = cleanup;
   }, []);
-  const dock = useCallback((id: SpawnKind) => {
+  const dock = useCallback((id: SpawnKind, edge: "left" | "right" | "top" | "bottom" = "right") => {
+    const previousActive = effectiveActive;
     const next = { ...floatsRef.current };
     delete next[id];
     setFloats(next);
-    remember(requestedWidth, split, ratio, id, next);
-    setActive(id);
+    const nextSplit = edge === "top" || edge === "bottom";
+    const nextActive = edge === "bottom" ? previousActive ?? id : id;
+    remember(requestedWidth, nextSplit, ratio, nextActive, next);
+    if (edge === "top") {
+      setSplit(true);
+      setSplitSecondary(previousActive && previousActive !== id ? previousActive : null);
+      setActive(id);
+    } else if (edge === "bottom") {
+      setSplit(true);
+      setSplitSecondary(id);
+      setActive(previousActive ?? id);
+    } else {
+      setSplit(false);
+      setSplitSecondary(null);
+      if (edge === "left") setExpanded(true);
+      setActive(id);
+    }
     setShowWork(true);
-  }, [ratio, remember, requestedWidth, setFloats, split]);
+  }, [effectiveActive, ratio, remember, requestedWidth, setFloats]);
   const isDockZone = useCallback((
     clientX: number,
     clientY: number,
@@ -437,6 +456,17 @@ export function PanelWorkspace({
     }
 
     return false;
+  }, []);
+  const getDockEdge = useCallback((clientX: number, clientY: number): "left" | "right" | "top" | "bottom" | null => {
+    const root = rootRef.current?.getBoundingClientRect();
+    if (!root) return null;
+    const edge = 32;
+    const dockColumn = clientX >= root.right - 160;
+    if (clientX <= root.left + edge && clientY > root.top + edge && clientY < root.bottom - edge) return "left";
+    if (clientX >= root.right - 96) return "right";
+    if (dockColumn && clientY <= root.top + edge) return "top";
+    if (dockColumn && clientY >= root.bottom - edge) return "bottom";
+    return null;
   }, []);
   const initialGeometry = useCallback((): Geometry => {
     const rect = rootRef.current?.getBoundingClientRect();
@@ -571,8 +601,10 @@ export function PanelWorkspace({
                 left: rawX,
                 width: origin.w,
               });
+              const edge = getDockEdge(next.clientX, next.clientY);
               lastDock.current = inDock;
-              setIsOverDock(inDock);
+              setIsOverDock(inDock || Boolean(edge));
+              setDockEdge(edge);
 
               // Sticky-note edge snapping
               let nextX = rawX;
@@ -630,10 +662,13 @@ export function PanelWorkspace({
                 delete panelEl.dataset.snapped;
               }
               setIsOverDock(false);
+              const edge = getDockEdge(next.clientX, next.clientY);
+              setDockEdge(null);
               if (!moved) return;
 
               const shouldDock =
                 lastDock.current ||
+                Boolean(edge) ||
                 isDockZone(next.clientX, next.clientY, {
                   right: lastPos.x + origin.w,
                   left: lastPos.x,
@@ -641,7 +676,7 @@ export function PanelWorkspace({
                 });
 
               if (shouldDock) {
-                dock(id);
+                dock(id, edge ?? "right");
               } else {
                 remember(requestedWidth, split);
               }
@@ -697,6 +732,7 @@ export function PanelWorkspace({
     dock,
     expanded,
     floats,
+    getDockEdge,
     hasDock,
     initialGeometry,
     isDockZone,
@@ -839,7 +875,6 @@ export function PanelWorkspace({
             data-workspace-expanded={expanded || undefined}
             className={cn(
               "flex min-h-0 shrink-0 flex-col bg-panel",
-              !expanded && "border-l border-control/80",
             )}
             style={{
               width: hasDock
@@ -908,10 +943,14 @@ export function PanelWorkspace({
         {dragging && (
           <div
             className={cn(
-              "pointer-events-none absolute inset-y-0 right-0 z-50 flex w-28 items-center justify-center rounded-l-sm border-l-2 text-compact font-medium transition-all duration-150",
+              "pointer-events-none absolute z-50 flex items-center justify-center text-compact font-medium transition-all duration-150",
+              dockEdge === "left" && "inset-0 bg-selected/35",
+              dockEdge === "top" && "inset-x-0 top-0 h-1/2 bg-selected/30",
+              dockEdge === "bottom" && "inset-x-0 bottom-0 h-1/2 bg-selected/30",
+              (!dockEdge || dockEdge === "right") && "inset-y-0 right-0 w-28 rounded-l-sm",
               isOverDock
-                ? "border-content-strong bg-selected/80 text-content-strong shadow-md"
-                : "border-control/60 bg-panel/80 text-content-secondary",
+                ? "text-content-strong"
+                : "bg-panel/80 text-content-secondary",
             )}
           >
             <div className="flex flex-col items-center gap-1 px-2 text-center">
@@ -922,7 +961,15 @@ export function PanelWorkspace({
                 )}
               />
               <span className="font-semibold tracking-tight">
-                {isOverDock ? "Release to dock" : "Dock here"}
+                {isOverDock
+                  ? dockEdge === "top"
+                    ? "Release to top split"
+                    : dockEdge === "bottom"
+                      ? "Release to bottom split"
+                      : dockEdge === "left"
+                        ? "Release to full screen"
+                        : "Release to dock"
+                  : "Dock here"}
               </span>
             </div>
           </div>

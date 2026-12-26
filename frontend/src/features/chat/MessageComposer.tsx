@@ -1057,11 +1057,7 @@ function MessageComposerImpl({
             )}
           </div>
         )}
-        {contextBar && (
-          <div className="min-w-0 bg-control/20 px-2 py-1">
-            {contextBar}
-          </div>
-        )}
+        {contextBar}
         <div className="relative min-h-9 w-full">
           {hasMentionHighlights && (
             <div
@@ -1123,7 +1119,7 @@ function MessageComposerImpl({
             }
             // text-comfortable (16px) below md stops iOS Safari's auto-zoom on focus.
             className={cn(
-              "relative block min-h-9 max-h-[200px] w-full resize-none bg-transparent px-3 pb-2 pt-2 font-reading text-comfortable leading-reading outline-none placeholder:font-ui placeholder-zinc-400 md:text-regular",
+              "relative block min-h-9 max-h-[200px] w-full resize-none bg-transparent px-3 pb-2 pt-2 font-reading text-comfortable leading-reading outline-none placeholder:font-ui placeholder:text-content-primary/50 md:text-regular",
               hasMentionHighlights
                 ? "text-transparent caret-content-primary selection:bg-accent-400/25"
                 : "text-content-primary",
@@ -1245,7 +1241,7 @@ function MessageComposerImpl({
                 "ml-auto shrink-0",
                 canSend
                   ? "bg-content-strong text-content-on-light hover:opacity-90 active:scale-[0.98] cursor-pointer shadow-sm"
-                  : "bg-control text-content-primary opacity-50 cursor-not-allowed"
+                  : "bg-transparent text-content-primary opacity-50 cursor-not-allowed"
               )}
               title="Send message"
             >

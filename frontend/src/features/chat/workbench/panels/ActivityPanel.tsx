@@ -5,9 +5,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { Activity, Bot, CircleDot, Plus, Search, SlidersHorizontal, UserRound } from "@/components/icons/actions/action-icons";
+import { Activity, Bot, Check, CircleDot, Layers, Plus, Search, SlidersHorizontal, UserRound, X } from "@/components/icons/actions/action-icons";
 import {
   attachActivityStackItem,
+  createActivityStackCanvas,
   createActivityStack,
   deleteActivityStack,
   detachActivityStackItem,
@@ -21,8 +22,14 @@ import { AsyncContent } from "@/components/ui/async-content";
 import { Avatar } from "@/components/ui/avatar";
 import { Button as UiButton } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { FloatingPanel, FloatingPanelActionPortal, type FloatingPanelAction } from "@/components/ui/floating-panel";
+import {
+  FloatingPanel,
+  FloatingPanelActionPortal,
+  FloatingPanelContextPortal,
+  type FloatingPanelAction,
+} from "@/components/ui/floating-panel";
 import { SearchInput } from "@/components/ui/search-input";
+import { Input } from "@/components/ui/input";
 import { PanelShell, usePanelTickRefetch } from "@/features/chat/panels/definePanel";
 import type { PanelContext } from "@/features/chat/panels/registry";
 import { useMembersIndex } from "../useMembersIndex";
@@ -62,6 +69,9 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
   const [creatingStack, setCreatingStack] = useState(false);
+  const [selectedCanvasId, setSelectedCanvasId] = useState<string | null>(null);
+  const [creatingCanvas, setCreatingCanvas] = useState(false);
+  const [newCanvasTitle, setNewCanvasTitle] = useState("");
   const membersIndex = useMembersIndex(ctx.channelId);
   const loadSeqRef = useRef(0);
 
@@ -90,10 +100,27 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
 
   usePanelTickRefetch(ctx, "activity", load);
 
-  const types = snapshot?.types ?? [];
-  const stacks = snapshot?.stacks ?? [];
-  const items = snapshot?.items ?? [];
-  const links = snapshot?.links ?? [];
+  const canvases = useMemo(() => snapshot?.canvases ?? [], [snapshot?.canvases]);
+  const types = useMemo(() => snapshot?.types ?? [], [snapshot?.types]);
+  const stacks = useMemo(() => snapshot?.stacks ?? [], [snapshot?.stacks]);
+  const items = useMemo(() => snapshot?.items ?? [], [snapshot?.items]);
+  const links = useMemo(() => snapshot?.links ?? [], [snapshot?.links]);
+
+  useEffect(() => {
+    if (canvases.length === 0) {
+      setSelectedCanvasId(null);
+      return;
+    }
+    if (!selectedCanvasId || !canvases.some((canvas) => canvas.id === selectedCanvasId)) {
+      setSelectedCanvasId(canvases[0].id);
+    }
+  }, [canvases, selectedCanvasId]);
+
+  const activeCanvasId = selectedCanvasId ?? canvases[0]?.id ?? null;
+  const canvasStacks = useMemo(
+    () => (activeCanvasId ? stacks.filter((stack) => stack.canvas_id === activeCanvasId) : stacks),
+    [activeCanvasId, stacks],
+  );
 
   const typeMap = useMemo(() => new Map(types.map((t) => [t.key, t])), [types]);
   const stackTypeOptions = useMemo(
@@ -152,7 +179,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
 
   const filteredStacks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return stacks.filter((s) => {
+    return canvasStacks.filter((s) => {
       const effectiveStatus = s.status;
       if (typeFilter !== "all" && s.type_key !== typeFilter) return false;
       if (statusFilter !== "all" && effectiveStatus !== statusFilter) return false;
@@ -172,7 +199,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
       }
       return true;
     });
-  }, [stacks, typeFilter, statusFilter, priorityFilter, ownerFilter, tagFilter, actorFilter, searchQuery]);
+  }, [canvasStacks, typeFilter, statusFilter, priorityFilter, ownerFilter, tagFilter, actorFilter, searchQuery]);
 
   const searchAction = useMemo<FloatingPanelAction>(
     () => ({
@@ -230,6 +257,31 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
   );
 
   const panelActive = ctx.visible !== false;
+  const canvasSelector = (
+    <DropdownSelect
+      controlSize="compact"
+      controlWidth="content"
+      ariaLabel="Activity canvas"
+      label={canvases.find((canvas) => canvas.id === activeCanvasId)?.title ?? "Canvas"}
+      value={activeCanvasId ?? ""}
+      onSelect={setSelectedCanvasId}
+      actions={[
+        {
+          value: "new-canvas",
+          label: "New canvas",
+          leading: <Plus className="h-3.5 w-3.5 text-content-muted" />,
+        },
+      ]}
+      onAction={(action) => {
+        if (action === "new-canvas") setCreatingCanvas(true);
+      }}
+      options={canvases.map((canvas) => ({
+        value: canvas.id,
+        label: canvas.title,
+        leading: <Layers className="h-3.5 w-3.5 text-content-muted" />,
+      }))}
+    />
+  );
 
   return (
     <PanelShell
@@ -242,7 +294,54 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
       <FloatingPanelActionPortal action={searchAction} active={panelActive} />
       <FloatingPanelActionPortal action={filterAction} active={panelActive} />
       <FloatingPanelActionPortal action={addAction} active={panelActive} />
+      {panelActive && <FloatingPanelContextPortal>{canvasSelector}</FloatingPanelContextPortal>}
       <div className="flex h-full flex-col">
+        {creatingCanvas && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-control/50 px-3 py-2">
+            <Input
+              aria-label="New canvas title"
+              controlSize="compact"
+              value={newCanvasTitle}
+              onChange={(event) => setNewCanvasTitle(event.target.value)}
+              placeholder="Canvas title"
+              className="min-w-40 flex-1"
+            />
+            <UiButton
+              type="button"
+              action="create"
+              variant="secondary"
+              controlSize="compact"
+              disabled={!newCanvasTitle.trim()}
+              onClick={async () => {
+                try {
+                  const result = await createActivityStackCanvas(ctx.channelId, { title: newCanvasTitle.trim() });
+                  setNewCanvasTitle("");
+                  setCreatingCanvas(false);
+                  setSelectedCanvasId(result.canvas.id);
+                  await load();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Failed to create canvas");
+                }
+              }}
+            >
+              <Check className="h-3.5 w-3.5" />
+              Create
+            </UiButton>
+            <UiButton
+              type="button"
+              action="clear"
+              variant="ghost"
+              controlSize="compact"
+              aria-label="Cancel new canvas"
+              onClick={() => {
+                setCreatingCanvas(false);
+                setNewCanvasTitle("");
+              }}
+            >
+              <X className="h-3.5 w-3.5" />
+            </UiButton>
+          </div>
+        )}
         {(searchOpen || filterOpen) && (
           <div className="flex flex-wrap items-center gap-2 border-b border-control/50 px-3 py-2">
             {searchOpen && (
@@ -349,7 +448,7 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
               channelId={ctx.channelId}
               sendResourceReq={ctx.sendResourceReq}
               stacks={filteredStacks}
-              allStacks={stacks}
+              allStacks={canvasStacks}
               types={types}
               items={filteredItems}
               links={filteredLinks}
@@ -358,7 +457,10 @@ function ActivityBody({ ctx }: { ctx: PanelContext }) {
               onCloseCreateStack={() => setCreatingStack(false)}
               onCreateStack={async (input) => {
                 try {
-                  const res = await createActivityStack(ctx.channelId, input);
+                  const res = await createActivityStack(ctx.channelId, {
+                    ...input,
+                    ...(activeCanvasId ? { canvas_id: activeCanvasId } : {}),
+                  });
                   await load();
                   return res.stack;
                 } catch (err) {
@@ -487,7 +589,6 @@ export function ActivityStacksWindow({
   return (
     <FloatingPanel
       title="Activity Stacks"
-      chromeTitle="Activity Stacks"
       icon={Activity}
       onClose={onClose}
       storageKey="cheers.float.activity"

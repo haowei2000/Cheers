@@ -8,6 +8,9 @@ import { Select as UiSelect } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
 import { Disclosure } from "@/components/ui/disclosure";
 import { SettingsCardSection } from "@/components/ui/settings-card";
+import { ControlSizeProvider } from "@/components/ui/control-size";
+import { HelpLabel } from "@/components/ui/help-text";
+import { Tip } from "@/components/ui/tip";
 import { useState } from "react";
 import { notify, messageOf } from "@/lib/notify";
 import {
@@ -75,21 +78,23 @@ export function BotPostureSection({ botId }: { botId: string }) {
   const configOptions = perms.config_options;
 
   return (
+    <ControlSizeProvider size="compact">
     <SettingsCardSection
       title="Agent settings"
       description="Settings apply to new sessions and remain within the host’s allow-list. Mode controls when the agent asks for approval."
       actions={
         <ButtonGroup label="Agent settings actions">
           {posture && (
-            <Badge tone="neutral">
-              <BrandIcon name={posture.agent_type} className="h-3.5 w-3.5" />
-              <span>Agent: {posture.agent_type}</span>
-            </Badge>
+            <HelpLabel help={`Agent type: ${posture.agent_type}`} helpLabel="Agent type">
+              <Badge tone="neutral">
+                <BrandIcon name={posture.agent_type} className="h-3.5 w-3.5" />
+                <span>{posture.agent_type}</span>
+              </Badge>
+            </HelpLabel>
           )}
           <ActionButton
             action="refresh"
             context="windowChrome"
-            controlSize="compact"
             accessibleLabel="Refresh agent options"
             loading={loading}
             disabled={loading}
@@ -107,11 +112,15 @@ export function BotPostureSection({ botId }: { botId: string }) {
             tip="Mode controls when the agent stops to ask you before acting."
           >
             {posture.allowed_modes.length > 0 ? (
-              <UiSelect aria-label="Agent mode" value={posture.permission_mode ?? ""} disabled={busy || loading} onChange={(e) => changePosture(e.target.value)} controlSize="regular">
+              <UiSelect aria-label="Agent mode" value={posture.permission_mode ?? ""} disabled={busy || loading} onChange={(e) => changePosture(e.target.value)}>
                 {posture.permission_mode == null && <option value="">(unset)</option>}
                 {posture.allowed_modes.map((mode) => <option key={mode} value={mode}>{mode}</option>)}
               </UiSelect>
-            ) : <p className="pt-2 text-compact text-content-muted">This agent controls its own mode.</p>}
+            ) : (
+              <HelpLabel help="This agent controls its own mode." helpLabel="Mode status">
+                <Badge tone="neutral">Agent-managed</Badge>
+              </HelpLabel>
+            )}
           </Field>
         )}
 
@@ -122,7 +131,7 @@ export function BotPostureSection({ botId }: { botId: string }) {
                 {opt.name}
                 {configOptions.desired[opt.id] != null && <span className="text-minimal normal-case tracking-normal text-accent-400">Override</span>}
               </span>}>
-              <UiSelect aria-label={opt.name} value={current} disabled={busy || loading} onChange={(e) => changeConfigOption(opt.id, e.target.value)} controlSize="regular">
+              <UiSelect aria-label={opt.name} value={current} disabled={busy || loading} onChange={(e) => changeConfigOption(opt.id, e.target.value)}>
                 {current && !opt.options.some((value) => value.value === current) && <option value={current}>{current}</option>}
                 {opt.options.map((value) => <option key={value.value} value={value.value}>{value.name}</option>)}
               </UiSelect>
@@ -132,11 +141,12 @@ export function BotPostureSection({ botId }: { botId: string }) {
       </div>
 
       {(!configOptions || configOptions.advertised.length === 0) && (
-        <Disclosure label="Advanced configuration override">
+        <Disclosure label={
+          <Tip content="Set a config ID and value before the agent advertises dynamic options." textTrigger={false}>
+            <span>Manual override</span>
+          </Tip>
+        }>
           <div className="space-y-3">
-            <p className="text-compact text-content-muted">
-              Dynamic agent options appear after the agent starts a session. You can pre-set an override by config ID below.
-            </p>
             {configOptions && Object.keys(configOptions.desired).length > 0 && (
               <div className="space-y-1 text-compact text-content-muted">
                 {Object.entries(configOptions.desired).map(([id, value]) => (
@@ -145,14 +155,15 @@ export function BotPostureSection({ botId }: { botId: string }) {
               </div>
             )}
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-              <UiInput aria-label="Config ID" value={manualConfigId} disabled={busy} onChange={(e) => setManualConfigId(e.target.value)} placeholder="Config ID" controlSize="regular" />
-              <UiInput aria-label="Config value" value={manualConfigValue} disabled={busy} onChange={(e) => setManualConfigValue(e.target.value)} placeholder="Value" controlSize="regular" />
-              <UiButton action="update" variant="secondary" type="button" disabled={busy || !manualConfigId.trim() || !manualConfigValue.trim()} onClick={submitManualConfig} controlSize="regular">Set</UiButton>
+              <UiInput aria-label="Config ID" value={manualConfigId} disabled={busy} onChange={(e) => setManualConfigId(e.target.value)} placeholder="Config ID" />
+              <UiInput aria-label="Config value" value={manualConfigValue} disabled={busy} onChange={(e) => setManualConfigValue(e.target.value)} placeholder="Value" />
+              <UiButton action="update" variant="secondary" type="button" disabled={busy || !manualConfigId.trim() || !manualConfigValue.trim()} onClick={submitManualConfig}>Set</UiButton>
             </div>
           </div>
         </Disclosure>
       )}
       </div>
     </SettingsCardSection>
+    </ControlSizeProvider>
   );
 }

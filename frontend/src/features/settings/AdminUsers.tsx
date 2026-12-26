@@ -117,7 +117,7 @@ export function AdminUsers() {
             action="refresh"
             context="windowChrome"
             accessibleLabel="Refresh members"
-            controlSize="regular"
+            controlSize="compact"
             loading={loading}
             onClick={() => load(filter)}
           />
@@ -166,7 +166,7 @@ export function AdminUsers() {
                   <IconButton
                     label={user.is_suspended ? `Unsuspend ${name}` : `Suspend ${name}`}
                     tone={user.is_suspended ? "success" : "neutral"}
-                    controlSize="regular"
+                    controlSize="compact"
                     disabled={busy === user.user_id}
                     onClick={() => void setSuspended(user, !user.is_suspended)}
                   >
@@ -182,7 +182,7 @@ export function AdminUsers() {
                     action="delete"
                     context="toolbar"
                     accessibleLabel={`Delete ${name}`}
-                    controlSize="regular"
+                    controlSize="compact"
                     disabled={busy === user.user_id}
                     onClick={() => setDeletingId(user.user_id)}
                   />

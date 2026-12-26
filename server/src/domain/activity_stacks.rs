@@ -28,6 +28,7 @@ pub struct StackTypeRow {
 pub struct StackRow {
     pub id: String,
     pub channel_id: String,
+    pub canvas_id: Option<String>,
     pub type_key: String,
     pub title: String,
     pub status: String,
@@ -37,6 +38,17 @@ pub struct StackRow {
     pub created_by_type: String,
     pub updated_by: String,
     pub updated_by_type: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct CanvasRow {
+    pub id: String,
+    pub channel_id: String,
+    pub title: String,
+    pub meta: Value,
+    pub created_by: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -72,10 +84,18 @@ pub struct StackLinkRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ChannelStacksSnapshot {
+    pub canvases: Vec<CanvasRow>,
     pub types: Vec<StackTypeRow>,
     pub stacks: Vec<StackRow>,
     pub items: Vec<StackItemRow>,
     pub links: Vec<StackLinkRow>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CreateCanvasInput {
+    pub title: String,
+    #[serde(default)]
+    pub meta: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -94,6 +114,8 @@ pub struct CreateStackTypeInput {
 pub struct CreateStackInput {
     pub type_key: String,
     pub title: String,
+    #[serde(default)]
+    pub canvas_id: Option<String>,
     #[serde(default = "default_status")]
     pub status: String,
     #[serde(default)]
@@ -185,6 +207,48 @@ async fn ensure_stack_type_exists(
         )));
     }
     Ok(())
+}
+
+pub async fn list_canvases(db: &PgPool, channel_id: &str) -> Result<Vec<CanvasRow>, AppError> {
+    Ok(sqlx::query_as!(
+        CanvasRow,
+        "SELECT id, channel_id, title, meta, created_by, created_at, updated_at
+         FROM activity_stack_canvases
+         WHERE channel_id = $1
+         ORDER BY created_at ASC, id ASC",
+        channel_id
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+pub async fn create_canvas(
+    db: &PgPool,
+    channel_id: &str,
+    actor_id: &str,
+    input: CreateCanvasInput,
+) -> Result<CanvasRow, AppError> {
+    let title = input.title.trim();
+    if title.is_empty() || title.len() > 256 {
+        return Err(AppError::BadRequest(
+            "canvas title must be 1..256 characters".into(),
+        ));
+    }
+    let meta = validate_meta_object(input.meta)?;
+    let id = Uuid::new_v4().to_string();
+    Ok(sqlx::query_as!(
+        CanvasRow,
+        "INSERT INTO activity_stack_canvases (id, channel_id, title, meta, created_by)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, channel_id, title, meta, created_by, created_at, updated_at",
+        &id,
+        channel_id,
+        title,
+        &meta,
+        actor_id
+    )
+    .fetch_one(db)
+    .await?)
 }
 
 /// Apply an RFC 7396 JSON Merge Patch onto a JSON object.
@@ -368,10 +432,11 @@ async fn list_snapshot_with_limit(
     channel_id: &str,
     limit: i64,
 ) -> Result<ChannelStacksSnapshot, AppError> {
+    let canvases = list_canvases(db, channel_id).await?;
     let types = list_types(db, channel_id).await?;
     let stacks = sqlx::query_as!(
         StackRow,
-        "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
+        "SELECT id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks \
          WHERE channel_id = $1 \
          ORDER BY updated_at DESC, created_at DESC \
@@ -383,6 +448,7 @@ async fn list_snapshot_with_limit(
     .await?;
     if stacks.is_empty() {
         return Ok(ChannelStacksSnapshot {
+            canvases,
             types,
             stacks,
             items: Vec::new(),
@@ -418,6 +484,7 @@ async fn list_snapshot_with_limit(
         .await?
     };
     Ok(ChannelStacksSnapshot {
+        canvases,
         types,
         stacks,
         items,
@@ -432,7 +499,7 @@ pub async fn get_stack_detail(
 ) -> Result<(StackRow, Vec<StackItemRow>, Vec<StackLinkRow>), AppError> {
     let stack = sqlx::query_as!(
         StackRow,
-        "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
+        "SELECT id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks WHERE channel_id = $1 AND id = $2",
         channel_id,
         stack_id
@@ -494,13 +561,45 @@ pub async fn create_stack(
     let meta = validate_meta_object(input.meta)?;
     let id = Uuid::new_v4().to_string();
 
+    let canvas_id = if let Some(canvas_id) = input.canvas_id.as_deref() {
+        let exists: Option<String> = sqlx::query_scalar!(
+            "SELECT id FROM activity_stack_canvases WHERE channel_id = $1 AND id = $2",
+            channel_id,
+            canvas_id
+        )
+        .fetch_optional(db)
+        .await?;
+        exists.ok_or_else(|| AppError::BadRequest("canvas does not belong to this channel".into()))?
+    } else if let Some(existing) = sqlx::query_scalar!(
+        "SELECT id FROM activity_stack_canvases WHERE channel_id = $1 ORDER BY created_at ASC LIMIT 1",
+        channel_id
+    )
+    .fetch_optional(db)
+    .await?
+    {
+        existing
+    } else {
+        create_canvas(
+            db,
+            channel_id,
+            actor_id,
+            CreateCanvasInput {
+                title: "Default canvas".into(),
+                meta: None,
+            },
+        )
+        .await?
+        .id
+    };
+
     let row = sqlx::query_as!(
         StackRow,
-        "INSERT INTO activity_stacks (id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type) \
-         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $7, $8) \
-         RETURNING id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
+        "INSERT INTO activity_stacks (id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $8, $9) \
+         RETURNING id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
         &id,
         channel_id,
+        &canvas_id,
         &type_key,
         title,
         &status,
@@ -523,7 +622,7 @@ pub async fn update_stack(
 ) -> Result<StackRow, AppError> {
     let current = sqlx::query_as!(
         StackRow,
-        "SELECT id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
+        "SELECT id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at \
          FROM activity_stacks WHERE channel_id = $1 AND id = $2",
         channel_id,
         stack_id
@@ -588,7 +687,7 @@ pub async fn update_stack(
          SET title = $3, status = $4, type_key = $5, meta = $6, revision = revision + 1, \
              updated_by = $7, updated_by_type = $8, updated_at = NOW() \
          WHERE channel_id = $1 AND id = $2 AND revision = $9 \
-         RETURNING id, channel_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
+         RETURNING id, channel_id, canvas_id, type_key, title, status, meta, revision, created_by, created_by_type, updated_by, updated_by_type, created_at, updated_at",
         channel_id,
         stack_id,
         next_title,
@@ -597,7 +696,7 @@ pub async fn update_stack(
         next_meta,
         actor_id,
         actor_type,
-        current.revision,
+        current.revision
     )
     .fetch_optional(db)
     .await?
@@ -749,6 +848,25 @@ pub async fn link_items(
     .await?;
     if count != 2 {
         return Err(AppError::NotFound);
+    }
+    let same_canvas: bool = sqlx::query_scalar!(
+        "SELECT COALESCE(src.canvas_id, '') = COALESCE(dst.canvas_id, '') AS \"same_canvas!\"
+         FROM activity_stack_items src_item
+         JOIN activity_stacks src ON src.id = src_item.stack_id
+         JOIN activity_stack_items dst_item ON dst_item.id = $3 AND dst_item.channel_id = $1
+         JOIN activity_stacks dst ON dst.id = dst_item.stack_id
+         WHERE src_item.channel_id = $1 AND src_item.id = $2",
+        channel_id,
+        &input.source_item_id,
+        &input.target_item_id
+    )
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(false);
+    if !same_canvas {
+        return Err(AppError::BadRequest(
+            "stacks must belong to the same canvas".into(),
+        ));
     }
 
     let id = Uuid::new_v4().to_string();

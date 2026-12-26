@@ -49,11 +49,11 @@ describe("RemoteWorkspaceDialog gestures", () => {
     expect(source.match(/useContextSurface\(/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("places bot/host identity in panel chrome and keeps the file tree collapsible (collapsed by default)", () => {
+  it("places the workdir identity in panel chrome and keeps the file tree collapsible", () => {
     expect(source).toContain("panelContext={workspaceIdentityBar}");
     expect(source).toContain('id:"toggle-tree"');
-    expect(source).toContain("const [treeOpen, setTreeOpen] = useState(false)");
-    expect(source).toContain("<WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} />");
+    expect(source).toContain("const [treeOpen, setTreeOpen] = useState(true)");
+    expect(source).toContain("<WorkspacePathLabel treeRoot={treeRoot} cwd={cwd} onNavigate=");
     expect(source).toContain('id: "refresh"');
     expect(source).not.toContain('title="Refresh"');
   });
@@ -74,16 +74,17 @@ describe("WorkspacePathLabel", () => {
 
   it("keeps the navigated path whole and lets the root truncate first", () => {
     const markup = renderToStaticMarkup(
-      <WorkspacePathLabel treeRoot="/Users/haowei/.cheers/workspace" cwd="docs/api" />
+      <WorkspacePathLabel treeRoot="/Users/haowei/.cheers/workspace" cwd="docs/api" onNavigate={() => {}} />
     );
     expect(markup).toContain('title="/Users/haowei/.cheers/workspace/docs/api"');
-    // The root gives way under pressure; the part you navigated does not.
-    expect(markup).toMatch(/truncate[^"]*">\/Users\/haowei\/\.cheers\/workspace</);
-    expect(markup).toMatch(/shrink-0">\/docs\/api</);
+    expect(markup).toContain('aria-label="Workspace path"');
+    expect(markup).toContain(">docs<");
+    expect(markup).toContain(">api<");
+    expect(markup).toContain("aria-current=\"page\"");
   });
 
   it("falls back to the relative path before the root is known", () => {
-    const markup = renderToStaticMarkup(<WorkspacePathLabel treeRoot={null} cwd="docs" />);
+    const markup = renderToStaticMarkup(<WorkspacePathLabel treeRoot={null} cwd="docs" onNavigate={() => {}} />);
     expect(markup).toContain('title="/docs"');
   });
 });

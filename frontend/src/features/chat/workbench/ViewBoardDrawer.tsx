@@ -2,7 +2,6 @@ import { memo, useMemo } from "react";
 import { Button as UiButton } from "@/components/ui/button";
 import { AddContextIcon } from "@/components/icons/features/editorial-icons";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
-import { workbenchControlSize } from "./workbench-control";
 import { FloatingPanel } from "@/components/ui/floating-panel";
 import { PageSubTabs } from "@/components/ui/page-layout";
 import { LayoutDashboard, ListFilter } from "@/components/icons/actions/action-icons";
@@ -110,7 +109,6 @@ export const ViewBoardScopeSelector = memo(function ViewBoardScopeSelector({
         value={scope}
         options={options}
         onSelect={onSelect}
-        controlSize={workbenchControlSize.tab}
         menuClassName="max-w-80"
       />
     </div>

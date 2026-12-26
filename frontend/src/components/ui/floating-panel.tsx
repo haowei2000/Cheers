@@ -1,5 +1,4 @@
 import { useManagedPanel } from "./managed-panel";
-import { IconButton } from "./icon-button";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type ComponentType, type DragEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GripHorizontal, type LucideIcon } from "@/components/icons/actions/action-icons";
@@ -671,7 +670,13 @@ export function FloatingPanel({
                   data-floating-panel-context=""
                   className="pointer-events-auto flex min-w-0 max-w-full flex-nowrap items-center gap-1 overflow-hidden"
                 >
-                  {panelContext && <div className="min-w-0 max-w-full">{panelContext}</div>}
+                  {panelContext && (
+                    <div className="min-w-0 max-w-full">
+                      <ControlSizeProvider size={FLOATING_CHROME_CONTROL_SIZE}>
+                        {panelContext}
+                      </ControlSizeProvider>
+                    </div>
+                  )}
                   <div
                     ref={setDesktopContextTarget}
                     className={cn(

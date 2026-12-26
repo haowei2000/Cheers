@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(src.canvas_id, '') = COALESCE(dst.canvas_id, '') AS \"same_canvas!\"\n         FROM activity_stack_items src_item\n         JOIN activity_stacks src ON src.id = src_item.stack_id\n         JOIN activity_stack_items dst_item ON dst_item.id = $3 AND dst_item.channel_id = $1\n         JOIN activity_stacks dst ON dst.id = dst_item.stack_id\n         WHERE src_item.channel_id = $1 AND src_item.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "same_canvas!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "41017a7bed9e68335b191b65d3bf3b274aa1252b5a787f55b840228db387cce4"
+}

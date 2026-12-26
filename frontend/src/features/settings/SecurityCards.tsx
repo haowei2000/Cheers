@@ -603,16 +603,15 @@ export function TwoFactorCard() {
                     accessibleLabel="Back to two-step verification methods"
                   />
                 </div>
-                <Button
+                <ActionButton
                   action="retry"
-                  variant="ghost"
-                  controlWidth="content"
+                  context="recovery"
+                  wideLabel={emailCooldown > 0 ? `Resend in ${emailCooldown}s` : "Resend code"}
                   controlSize="compact"
+                  accessibleLabel="Resend email code"
                   disabled={emailCooldown > 0 || sendingEmailCode}
                   onClick={() => void sendEmailCode()}
-                >
-                  {emailCooldown > 0 ? `Resend in ${emailCooldown}s` : "Resend code"}
-                </Button>
+                />
               </div>
             </div>
           )}
@@ -744,7 +743,7 @@ export function TrustedDevicesCard() {
             actions={
               <ActionButton
                 action="retry"
-                context="settings"
+                context="recovery"
                 accessibleLabel="Retry loading remembered devices"
                 onClick={reload}
               />
