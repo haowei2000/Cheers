@@ -2,6 +2,9 @@
 #![cfg(feature = "integration")]
 
 use server::{
+    domain::bot_execution::interactions::{
+        ApprovalDecision, DeliveryState, InteractionKind, InteractionSource, InteractionState,
+    },
     domain::bot_execution::turns::{RunStatus, TurnOrigin, TurnProfile, TurnState},
     domain::sessions::{ActivityState, RuntimeSessionStatus, SessionCloseReason, SessionScopeType},
     infra::db::migrate,
@@ -254,6 +257,12 @@ async fn session_enum_labels_round_trip_through_postgres_and_json(db: PgPool) {
         }};
     }
     round_trip!(TurnOrigin, "turn_origin", 5);
+    round_trip!(TurnProfile, "turn_profile", 4);
+    round_trip!(InteractionSource, "interaction_source", 3);
+    round_trip!(InteractionKind, "interaction_kind", 4);
+    round_trip!(InteractionState, "interaction_state", 4);
+    round_trip!(ApprovalDecision, "approval_decision", 2);
+    round_trip!(DeliveryState, "delivery_state", 3);
     round_trip!(TurnState, "turn_state", 6);
     round_trip!(RunStatus, "bot_run_status", 7);
     round_trip!(ActivityState, "activity_state", 4);
@@ -565,9 +574,6 @@ async fn interactions_upgrade_closes_pending_cards_and_preserves_history(db: PgP
         ..sqlx::migrate::Migrator::DEFAULT
     };
     prefix.run(&db).await.unwrap();
-    use server::domain::bot_execution::interactions::{
-        ApprovalDecision, DeliveryState, InteractionKind, InteractionSource, InteractionState,
-    };
     sqlx::raw_sql(r#"
         INSERT INTO workspaces(workspace_id,name) VALUES ('w','w');
         INSERT INTO channels(channel_id,workspace_id,name) VALUES ('c','w','test');
@@ -592,4 +598,99 @@ async fn interactions_upgrade_closes_pending_cards_and_preserves_history(db: PgP
     assert_eq!(rows[1].2, InteractionState::Resolved);
     assert_eq!(rows[1].3, Some(ApprovalDecision::Allow));
     assert!(rows[1].4.is_none() && rows[1].5.is_none());
+}
+
+#[sqlx::test(migrations = false)]
+async fn execution_preflight_matches_upgrade_from_each_supported_version(db: PgPool) {
+    async fn upgrade_to(db: &PgPool, version: i64) {
+        let migrations = sqlx::migrate!("./migrations");
+        sqlx::migrate::Migrator {
+            migrations: migrations
+                .iter()
+                .take_while(|m| m.version <= version)
+                .cloned()
+                .collect(),
+            ..sqlx::migrate::Migrator::DEFAULT
+        }
+        .run(db)
+        .await
+        .unwrap();
+    }
+
+    async fn inventory(db: &PgPool, version: i64) -> Vec<(String, String, i64)> {
+        let mut tx = db.begin().await.unwrap();
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let rows: Vec<(i64, Option<String>, String, i64)> = sqlx::query_as(include_str!(
+            "../../scripts/bot-execution-0152-preflight.sql"
+        ))
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        rows.into_iter()
+            .map(|(v, bot, finding, count)| {
+                assert_eq!(v, version);
+                (bot.unwrap_or_default(), finding, count)
+            })
+            .collect()
+    }
+
+    upgrade_to(&db, 149).await;
+    assert_eq!(
+        inventory(&db, 149).await,
+        [("".into(), "no_findings".into(), 0)]
+    );
+    sqlx::raw_sql(r#"
+        INSERT INTO workspaces(workspace_id,name) VALUES ('w','w');
+        INSERT INTO channels(channel_id,workspace_id,name) VALUES ('c','w','test');
+        INSERT INTO bots(bot_id,username,mcp_narrow_to_sender) VALUES ('a','legacy',false),('b','normal',true);
+        INSERT INTO bot_runs(bot_run_id,task_id,channel_id,bot_id,trigger_msg_id,placeholder_msg_id,status,execution_id,origin)
+        VALUES ('t','job','c','a','src','p','accepted','exec','user'),
+               ('u','auto','c','a','src2','p2','accepted','autoexec','scheduled'),
+               ('v','finished','c','b','src3','p3','completed','finishedexec','user');
+        INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content,msg_type,content_data) VALUES
+           ('1','c','a','bot','question','permission','{"request_id":"shared","resolved":false}'),
+           ('2','c','b','bot','question','elicitation','{"request_id":"shared","resolved":true}'),
+           ('3','c','a','bot','question','auth_required','{}'),
+           ('4','c','a','bot','bad data','permission','[]'),
+           ('5','c','a','bot','approval','permission','{"request_id":"grant","kind":"mcp_approval","resolved":true,"chosen_kind":"allow_once"}'),
+           ('6','c','a','bot','expired','permission','{"request_id":"past","resolved_kind":"expired","resolved":true}'),
+           ('7','c','a','bot','used','permission','{"request_id":"used","kind":"mcp_approval","resolved":true,"chosen_kind":"allow_once","consumed_at":"2026-01-01"}');
+    "#).execute(&db).await.unwrap();
+    for version in 149..=151 {
+        if version > 149 {
+            upgrade_to(&db, version).await;
+        }
+        let mut expected = vec![
+            ("a".into(), "active_turns".into(), 2),
+            ("a".into(), "missing_initiator".into(), 1),
+            ("a".into(), "pending_cards".into(), 2),
+            ("a".into(), "skipped_cards".into(), 1),
+            ("a".into(), "unlinked_request_ids".into(), 2),
+            ("a".into(), "unspent_mcp_approvals".into(), 1),
+            ("b".into(), "unlinked_request_ids".into(), 1),
+        ];
+        if version == 149 {
+            expected.insert(1, ("a".into(), "delegation_opt_out".into(), 1));
+        }
+        assert_eq!(inventory(&db, version).await, expected);
+    }
+    upgrade_to(&db, 152).await;
+    assert_eq!(
+        inventory(&db, 152).await,
+        [("".into(), "unsupported_schema".into(), 0)]
+    );
+    let counts: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE state='cancelled'),
+         count(*) FILTER (WHERE external_request_id IS NULL),
+         count(*) FILTER (WHERE source='mcp' AND execution_id IS NOT NULL)
+         FROM interactions",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(counts, (6, 2, 3, 0));
 }

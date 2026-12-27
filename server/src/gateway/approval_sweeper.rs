@@ -18,11 +18,13 @@
 
 use std::time::Duration;
 
+use crate::gateway::realtime::fanout::Fanout;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 
 use crate::app_state::AppState;
 use crate::domain::approval::{self, PendingPermission};
-use crate::domain::bot_execution::interactions::{self, InteractionState};
+use crate::domain::bot_execution::interactions::{self, Termination};
 use crate::domain::trace;
 use crate::gateway::realtime::frame::WireFrame;
 
@@ -79,49 +81,48 @@ pub(crate) async fn finalize_expired(
     pending: &PendingPermission,
     reason: &str,
 ) -> bool {
-    let request_id = pending
-        .content_data
-        .get("request_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-
     let terminal = if reason.contains("timeout") || reason.contains("expired") {
-        InteractionState::Expired
+        Termination::Expired(reason)
     } else {
-        InteractionState::Cancelled
+        Termination::Cancelled(reason)
     };
-    let patch = match interactions::end(&state.db, pending.msg_id, terminal, reason).await {
-        Ok(Some(patch)) => patch,
-        Ok(None) => return false,
+    match interactions::end(&state.db, pending.msg_id, terminal).await {
+        Ok(Some(card)) => {
+            publish_terminal(&state.db, state.fanout.as_ref(), card).await;
+            true
+        }
+        Ok(None) => false,
         Err(e) => {
-            tracing::warn!(error=%e,request_id,"interaction finalization failed");
-            return false;
+            tracing::warn!(error=%e,msg_id=%pending.msg_id,"interaction finalization failed");
+            false
         }
-    };
-    let outcome = patch["resolved_kind"].as_str().unwrap_or("cancelled");
-    if pending.msg_type != "permission" {
-        let mut data = pending.content_data.clone();
-        if let (Some(target), Some(src)) = (data.as_object_mut(), patch.as_object()) {
-            target.extend(src.clone());
-        }
-        let wire = crate::gateway::ws::agent_bridge::bot_card_frame(
-            pending.channel_id,
-            pending.msg_id,
-            pending.channel_seq,
-            pending.bot_id,
-            &pending.content,
-            &pending.msg_type,
-            data,
-        );
-        state
-            .fanout
-            .broadcast_channel(pending.channel_id, wire)
-            .await;
-        return true;
     }
+}
 
-    // Sibling trace-timeline row for the expiry, anchored to the bot turn.
+/// Publish the committed projection, never a speculative patch on the old
+/// request. Permission traces and cards share the same live SEE audience.
+pub(crate) async fn publish_terminal(db: &PgPool, fanout: &dyn Fanout, pending: PendingPermission) {
+    let wire = crate::gateway::ws::agent_bridge::bot_card_frame(
+        pending.channel_id,
+        pending.msg_id,
+        pending.channel_seq,
+        pending.bot_id,
+        &pending.content,
+        &pending.msg_type,
+        pending.content_data.clone(),
+    );
+    if pending.msg_type != "permission" {
+        fanout.broadcast_channel(pending.channel_id, wire).await;
+        return;
+    }
+    let request_id = pending.content_data["request_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let outcome = pending.content_data["resolved_kind"]
+        .as_str()
+        .unwrap_or("cancelled");
+    // Sibling trace-timeline row for the terminal decision, anchored to the bot turn.
     let anchor = pending
         .content_data
         .get("source_msg_id")
@@ -129,7 +130,7 @@ pub(crate) async fn finalize_expired(
         .map(str::to_string)
         .unwrap_or_else(|| pending.msg_id.to_string());
     let _ = trace::record(
-        &state.db,
+        db,
         trace::TraceEvent {
             msg_id: anchor.clone(),
             channel_id: pending.channel_id.to_string(),
@@ -145,15 +146,15 @@ pub(crate) async fn finalize_expired(
     )
     .await;
 
-    let approval_seers = crate::gateway::ws::agent_bridge::allowed_seers(
-        state,
+    let approval_seers = crate::gateway::ws::agent_bridge::channel_seers(
+        db,
+        fanout,
         pending.bot_id,
         pending.channel_id,
         crate::domain::bot_event_policy::EV_PERMISSION_REQUEST,
     )
     .await;
-    state
-        .fanout
+    fanout
         .broadcast_channel_to_users(
             pending.channel_id,
             approval_trace_wire(
@@ -170,26 +171,9 @@ pub(crate) async fn finalize_expired(
         )
         .await;
 
-    let mut content_data = pending.content_data.clone();
-    if let (Value::Object(target), Value::Object(src)) = (&mut content_data, &patch) {
-        for (k, v) in src {
-            target.insert(k.clone(), v.clone());
-        }
-    }
-    let wire = crate::gateway::ws::agent_bridge::bot_card_frame(
-        pending.channel_id,
-        pending.msg_id,
-        pending.channel_seq,
-        pending.bot_id,
-        &pending.content,
-        "permission",
-        content_data,
-    );
-    state
-        .fanout
+    fanout
         .broadcast_channel_to_users(pending.channel_id, wire, approval_seers)
         .await;
-    true
 }
 
 /// One sweep: finalize every pending card older than `ttl_secs` as `expired`.

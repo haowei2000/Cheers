@@ -121,11 +121,15 @@ Bot 所有者或管理员在 **Agent Access → Tool permissions** 配置。[注
 3. `tools/list` 按本轮权限过滤。包含多个资源的 Scope 仍需逐个校验目标，审批申请同样检查目标权限。Bot 或角色收紧立即生效，放宽不能突破快照。审批只授权一次精确调用。
 4. Connector 的 Direct、Gateway、ACP 都使用本轮凭证。旧路由不会切换到新执行。忽略新服务器配置的 Agent 会失去 MCP 访问。该限制只覆盖 Cheers 资源，本地 Shell、文件系统和其他 MCP 服务使用各自的权限机制。
 
+旧版主动发帖没有 execution 时，只有唯一匹配且没有执行记录的旧任务链可用于保留取消状态和级联限制。存在多条候选链时保留发帖，停止子任务派发。两种情况都不推断委托用户或 Turn 权限。
+
 ### INT-01 交互记录
 
 Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝也属于 resolved。ACP 可由 Owner、符合操作范围的受托人或获 RESPOND 授权的用户处理，保留原始 option ID。需要回传时单独记录投递结果。MCP 强制审批仅允许指定用户决定，绑定 Bot、频道、执行、资源及参数摘要，执行前复核权限、有效期并原子消费一次。消息仅展示，审计追加记录。只有实际阻塞前台工作的请求才触发 requires_action。
 
-[交互模块](../../server/src/domain/bot_execution/interactions.rs) 与消息在同一事务内创建记录。更新以数据库时钟和有效执行为准，触发器同步更新消息和 audit_approvals。修改消息 JSON 无法更改选项、授权或已消费状态。Turn 正常结束或被回收时取消未决请求。
+[交互模块](../../server/src/domain/bot_execution/interactions.rs) 与消息在同一事务内创建记录。更新以数据库时钟和有效执行为准，触发器同步更新消息和 audit_approvals。修改消息 JSON 无法更改选项、授权或已消费状态。
+
+插入关联 Turn 的交互时，事务对匹配且仍处于 accepted 的执行加共享锁，持有到提交。若执行已结束，卡片和频道序号一并回滚。Turn 正常结束或被回收时取消未决请求，提交后广播已保存的卡片。若迟到响应先于扫描器完成过期处理，网关在返回 HTTP 409 前广播过期卡片。权限审批的 Trace 和卡片使用同一份实时可见性检查结果。
 
 - ACP 的 delivery_state 单独记录回传。delivered 表示网关已将决定放入原数据连接对应的控制队列，无法证明 Agent 已执行。连接被替换或入队失败时显示 failed。扫描器将超过一分钟仍未确认投递的决定标记为失败，不自动重放。表单提交值仅转发，不写入交互响应、消息或审批审计。
 - MCP 无需通过 ACP 回传，delivery_state 为空。授权从创建时起最多有效十分钟。使用前重新检查本轮权限，按原始用户、执行和参数摘要原子消费一次。
@@ -151,6 +155,22 @@ Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝�
 8. 部署 [0150](../../server/migrations/0150_bot_resource_permissions.sql) 前停止旧网关写入，备份数据库并记录关闭过用户权限限制的 Bot。迁移会删除旧开关，所有 Bot 继承资源默认值。网关和 Web 同步升级。检查依赖旧开关的自动化，回滚须恢复备份并核对新增写入。
 9. 升级 [0151](../../server/migrations/0151_turn_profiles.sql) 前停止旧网关写入并备份。历史 Turn 使用升级时 Bot 权限回填，无法复原历史角色。同步升级 Connector 至 0.1.66，旧本地代理可能复用跨轮凭证。
 10. 升级 [0152](../../server/migrations/0152_interactions.sql) 前停止旧网关写入，备份数据库并尽量处理完待审批项。迁移保留历史结果，取消无法验证原连接的旧待处理卡，旧授权不可消费。需要继续时重新发起请求。
+
+### 0149 至 0151 升级前的只读检查
+
+在旧网关停止写入后运行[升级预检](../../scripts/bot-execution-0152-preflight.sql)。从仓库根目录执行下方命令，使用指向待检查数据库的只读连接。结果按 Bot 汇总，同一条记录可能出现在多行。脚本纳入软删除的卡片，与 0152 迁移范围一致。
+
+```sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/bot-execution-0152-preflight.sql
+```
+
+| 结果 | 上线前的处理 |
+|---|---|
+| `delegation_opt_out` | 仅 0149 可查。核对依赖旧权限开关的自动化，0150 会删除该开关。 |
+| `active_turns`、`missing_initiator` | 核对已接受且无终态回执的任务。后者为其中缺少原始委托人的用户或 Bot 任务，不能补用 Bot 所有者身份。 |
+| `pending_cards`、`unspent_mcp_approvals` | 尽量完成待处理请求。后者统计最近十分钟已批准但尚未消费的 MCP 请求。升级会取消旧待处理卡，旧授权需重新申请。 |
+| `skipped_cards`、`unlinked_request_ids` | 前者的 JSON 不是对象，迁移会跳过。后者的请求 ID 缺失、长度无效或重复，保留历史但不关联外部请求 ID。 |
+| `no_findings`、`unsupported_schema` | 前者表示本次检查未发现受影响的记录。后者提示核对迁移版本及成功标记，不能当作零风险结果。 |
 
 ### Host 与配对接口
 
@@ -212,6 +232,7 @@ Bot 所有者或管理员通过 `GET /api/v1/bots/{bot_id}/turns/{turn_id}` 读�
   - 基于 253e7c19 的工作树使用隔离库运行 task_acceptance_ws、bot_visibility_policy、dispatch_intents 和 session_migrations 的定向用例。覆盖并发响应、连接替换、表单隐私、拒绝及过期授权、修改消息、跨轮重放、空库与 0151 升级。SQLx 校验通过，网关无缓存构建并强制重建，专属验证库迁移 152/152，健康检查通过。
   - Web 通过 18 项定向单测和 3 项使用模拟 HTTP 响应的 Chromium 审批卡测试。类型检查和生产构建通过，设计扫描当时报告了 SessionsPanel.tsx 问题。
   - 面板复查通过。优先级采用 InlineEditActions，取消后保留原值。解绑会话归入独立的 ItemSection，使用 OperationsItem 执行重新绑定。7 处违规已修复。Web 通过 pnpm design-system:check、20 项定向单测、5 项 Chromium 测试、两类类型检查及生产构建。
+  - 基于 64f0d7e6 的复查覆盖了分配频道序号时的竞争、正常结束和异常回收时的取消、事务回滚不广播，以及审批、表单、登录确认三类迟到响应。[WebSocket 测试](../../server/tests/task_acceptance_ws.rs)核对实时卡片与持久化结果。[回收测试](../../server/tests/abandoned_execution_recovery.rs)分别注入语句失败和提交失败。
 - [x] **REC-01 · Connector** 在接受后、终态落盘后和 ACK 丢失时分别杀进程重启。核对未重复执行、结果按原 ID 重传且只提交一次，跨账户或 Host 不回放。
   - 基于 253e7c19 的工作树，使用独立 PostgreSQL 测试库、真实网关、Connector 0.1.66 和模拟 ACP Agent。[进程测试](../../server/tests/support/connector_recovery.rs)在本地拦截指定帧，强制终止测试专用 Connector。两项测试均通过，未使用真实模型。Connector 常规测试通过 293 项，跳过一项需外部 Agent 的测试。
   - 首次 prompt 进入后杀进程，重启并重复投递相同任务，网关返回 owned，调用日志只有一次。将占位消息调至宽限期外并重启网关，回收后原执行 ID 保留，无成功回执。

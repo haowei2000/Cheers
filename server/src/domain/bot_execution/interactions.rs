@@ -36,7 +36,9 @@ interaction_enum!(ApprovalDecision, "approval_decision", Allow, Reject);
 interaction_enum!(DeliveryState, "delivery_state", Pending, Delivered, Failed);
 
 /// Only a freshly inserted, server-built card in the caller's transaction
-/// can seed the request. Subsequent message edits never change its authority.
+/// can seed the request. The channel sequence has already been allocated.
+/// Hold the exact run through commit. If termination wins the lock first,
+/// the missing INSERT rolls the caller's card and sequence allocation back.
 pub(crate) async fn open(
     tx: &mut Transaction<'_, Postgres>,
     msg: Uuid,
@@ -58,16 +60,29 @@ pub(crate) async fn open(
              msg_id,NULLIF(COALESCE(content_data->>'approver_user_id',content_data->>'initiating_user_id'),''),
              content_data#>>'{tool,kind}',content_data->>'resource',content_data->>'args_hash',
              content_data,created_at+make_interval(secs=>$4),$5
-         FROM messages WHERE msg_id=$1 AND sender_type='bot'",
+         FROM messages m WHERE msg_id=$1 AND sender_type='bot'
+           AND ((m.turn_id IS NULL AND (m.content_data->>'execution_id') IS NULL AND $2::interaction_source='acp')
+             OR EXISTS (SELECT FROM bot_runs r
+                 WHERE r.bot_run_id=m.turn_id AND r.execution_id=m.content_data->>'execution_id'
+                   AND r.bot_id=m.sender_id AND r.channel_id=m.channel_id
+                   AND r.session_id IS NOT DISTINCT FROM m.session_id
+                   AND r.status='accepted' AND r.terminal_committed_at IS NULL FOR SHARE))
+         RETURNING msg_id",
         msg.to_string(), source as InteractionSource,kind as InteractionKind,
         ttl_secs as f64,connection.map(|id|id.to_string())
-    ).execute(&mut **tx).await?;
+    ).fetch_one(&mut **tx).await?;
     sqlx::query_scalar!(
         r#"SELECT card AS "card!" FROM interaction_cards WHERE msg_id=$1"#,
         msg.to_string()
     )
     .fetch_one(&mut **tx)
     .await
+}
+
+pub(crate) enum Resolution {
+    Resolved,
+    Conflict,
+    Expired(PendingPermission),
 }
 
 /// A decision wins once. The database clock and the exact execution must
@@ -78,7 +93,7 @@ pub(crate) async fn resolve(
     actor: Uuid,
     decision: Option<ApprovalDecision>,
     response: &Value,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Resolution, sqlx::Error> {
     let won = sqlx::query!(
         "UPDATE interactions i SET state='resolved',resolved_by=$2,decision=$3,
              response=$4,resolved_at=clock_timestamp(),updated_at=clock_timestamp(),
@@ -94,58 +109,81 @@ pub(crate) async fn resolve(
          pending.msg_id.to_string(),actor.to_string(),decision as Option<ApprovalDecision>,response
     ).execute(db).await?;
     if won.rows_affected() == 1 {
-        return Ok(true);
+        return Ok(Resolution::Resolved);
     }
-    // The sweep interval can be much longer than an HTTP response. Settle a
-    // missed deadline immediately, without overwriting a competing decision.
-    sqlx::query!("UPDATE interactions SET state='expired',resolved_at=clock_timestamp(),updated_at=clock_timestamp(),
-        response=jsonb_build_object('resolved_kind','expired','status','expired','resolved_reason','deadline','chosen_action','cancel')
-        WHERE msg_id=$1 AND state='pending' AND expires_at<=clock_timestamp()", pending.msg_id.to_string())
-        .execute(db).await?;
-    Ok(false)
+    // A competing response and an unauthorized actor must never close a
+    // still-live interaction. Only the deadline winner publishes an expiry.
+    Ok(
+        match end(db, pending.msg_id, Termination::Deadline).await? {
+            Some(card) => Resolution::Expired(card),
+            None => Resolution::Conflict,
+        },
+    )
+}
+
+pub(crate) enum Termination<'a> {
+    Deadline,
+    Expired(&'a str),
+    Cancelled(&'a str),
 }
 
 pub(crate) async fn end(
     db: &PgPool,
     msg: Uuid,
-    state: InteractionState,
-    reason: &str,
-) -> Result<Option<Value>, sqlx::Error> {
-    let status = match state {
-        InteractionState::Cancelled => "cancelled",
-        InteractionState::Expired => "expired",
-        _ => {
-            return Err(sqlx::Error::Protocol(
-                "invalid interaction termination".into(),
-            ))
-        }
+    termination: Termination<'_>,
+) -> Result<Option<PendingPermission>, sqlx::Error> {
+    let (state, reason) = match termination {
+        Termination::Deadline => (InteractionState::Expired, "deadline"),
+        Termination::Expired(reason) => (InteractionState::Expired, reason),
+        Termination::Cancelled(reason) => (InteractionState::Cancelled, reason),
     };
     let patch = json!({
-        "resolved":true, "interaction_state":state, "resolved_at":chrono::Utc::now(),
-        "status":status, "resolved_kind":status, "resolved_reason":reason, "chosen_action":"cancel"
+        "status":state, "resolved_kind":state, "resolved_reason":reason, "chosen_action":"cancel"
     });
-    let row = sqlx::query!(
+    let mut tx = db.begin().await?;
+    let ids = sqlx::query_scalar!(
         "UPDATE interactions SET state=$2,response=$3,resolved_at=clock_timestamp(),updated_at=clock_timestamp()
-         WHERE msg_id=$1 AND state='pending'",
-         msg.to_string(),state as InteractionState,patch
-    ).execute(db).await?;
-    if row.rows_affected() == 0 {
-        return Ok(None);
-    }
-    Ok(Some(patch))
+         WHERE msg_id=$1 AND state='pending' AND (NOT $4 OR expires_at<=clock_timestamp())
+         RETURNING msg_id",
+         msg.to_string(),state as InteractionState,patch,matches!(termination, Termination::Deadline)
+    ).fetch_all(&mut *tx).await?;
+    let card = terminal_cards(&mut tx, &ids).await?.pop();
+    tx.commit().await?;
+    Ok(card)
 }
 
-/// Called inside both normal completion and abandoned-turn recovery.
 pub(crate) async fn cancel_turn(
     tx: &mut Transaction<'_, Postgres>,
     turn: &str,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+) -> Result<Vec<PendingPermission>, sqlx::Error> {
+    let ids = sqlx::query_scalar!(
         "UPDATE interactions SET state='cancelled',resolved_at=clock_timestamp(),updated_at=clock_timestamp(),
-         response=jsonb_build_object('resolved_kind','cancelled','status','cancelled','resolved_reason','turn_ended')
-         WHERE turn_id=$1 AND state='pending'",turn
-    ).execute(&mut **tx).await?;
-    Ok(())
+         response=jsonb_build_object('resolved_kind','cancelled','status','cancelled','resolved_reason','turn_ended','chosen_action','cancel')
+         WHERE turn_id=$1 AND state='pending' RETURNING msg_id",turn
+    ).fetch_all(&mut **tx).await?;
+    terminal_cards(tx, &ids).await
+}
+
+// Read the trigger's projection in the same transaction, after the UPDATE.
+// Only the winning rows are eligible for publication after commit.
+async fn terminal_cards(
+    tx: &mut Transaction<'_, Postgres>,
+    ids: &[String],
+) -> Result<Vec<PendingPermission>, sqlx::Error> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query_as!(
+        crate::infra::db::query_rows::PermissionRow,
+        r#"SELECT msg_id AS "msg_id!",channel_id AS "channel_id!",bot_id AS "sender_id!",channel_seq,
+           content AS "content!",card AS "content_data?",data_connection_id,msg_type AS "msg_type!"
+           FROM interaction_cards WHERE msg_id=ANY($1) AND NOT is_deleted ORDER BY channel_seq"#,
+        ids
+    ).fetch_all(&mut **tx).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(crate::domain::approval::row_to_pending)
+        .collect())
 }
 
 /// Delivery means accepted by the original Bridge control queue. Never replay

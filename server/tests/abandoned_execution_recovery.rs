@@ -398,6 +398,48 @@ impl Fixture {
     }
 }
 
+async fn pending_form(db: &PgPool, fixture: &Fixture, turn: &Turn) -> String {
+    let id = Uuid::new_v4().to_string();
+    let request = Uuid::new_v4().to_string();
+    let mut tx = db.begin().await.unwrap();
+    let seq = server::domain::channel_seq::allocate(&mut tx, fixture.channel)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content,msg_type,channel_seq,turn_id,session_id)
+         SELECT $1,channel_id,bot_id,'bot','Input','elicitation',$2,bot_run_id,session_id FROM bot_runs WHERE execution_id=$3")
+        .bind(&id).bind(seq).bind(turn.execution.unwrap().to_string()).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO interactions(source,kind,external_request_id,bot_id,channel_id,turn_id,execution_id,msg_id,request,expires_at)
+         SELECT 'acp','elicitation',$1,bot_id,channel_id,bot_run_id,execution_id,$2,$3,now()+interval '1 hour' FROM bot_runs WHERE execution_id=$4")
+        .bind(&request).bind(&id).bind(json!({"request_id":request})).bind(turn.execution.unwrap().to_string())
+        .execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+#[sqlx::test]
+async fn abandoned_turn_publishes_only_committed_cancellations(db: PgPool) {
+    let fixture = Fixture::seed(&db).await;
+    let turn = fixture.human(&db, true).await;
+    let id = pending_form(&db, &fixture, &turn).await;
+    fixture.events.clear();
+    fixture.offline();
+    assert_eq!(fixture.sweep(&db).await.reclaimed, 1);
+    assert_eq!(fixture.periodic(&db).await, 0);
+    let stored: Value = sqlx::query_scalar("SELECT content_data FROM messages WHERE msg_id=$1")
+        .bind(&id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored["interaction_state"], "cancelled");
+    let events = fixture.events.snapshot();
+    let cards: Vec<_> = events
+        .iter()
+        .filter(|e| e["data"]["msg_id"] == id)
+        .collect();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["data"]["content_data"], stored);
+}
+
 #[sqlx::test]
 async fn accepted_claim_reclamation_atomically_settles_every_projection_without_a_terminal_receipt(
     db: PgPool,
@@ -617,6 +659,7 @@ async fn abandonment_does_not_reopen_a_closed_session(db: PgPool) {
 async fn assert_reclaim_fault_rolls_back(db: &PgPool, deferred: bool) {
     let fixture = Fixture::seed(db).await;
     let turn = fixture.claim(db, true, true).await;
+    let card = pending_form(db, &fixture, &turn).await;
     let before = fixture.snapshot(db, &turn).await;
     fixture.offline();
     fixture.events.clear();
@@ -638,11 +681,27 @@ async fn assert_reclaim_fault_rolls_back(db: &PgPool, deferred: bool) {
         vec![fixture.channel]
     );
     assert!(fixture.events.snapshot().is_empty());
+    let state: String = sqlx::query_scalar("SELECT state::text FROM interactions WHERE msg_id=$1")
+        .bind(&card)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(state, "pending");
     sqlx::raw_sql("DROP TRIGGER reject_abandoned_settlement ON bot_runs; DROP FUNCTION reject_abandoned_settlement()")
         .execute(db).await.unwrap();
     assert_eq!(fixture.sweep(db).await.reclaimed, 1);
     assert_eq!(fixture.events.count("bot_unavailable"), 1);
     assert_eq!(fixture.events.count("task_claim_updated"), 1);
+    let events = fixture.events.snapshot();
+    let cards: Vec<_> = events
+        .iter()
+        .filter(|e| e["data"]["msg_id"] == card)
+        .collect();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(
+        cards[0]["data"]["content_data"]["interaction_state"],
+        "cancelled"
+    );
 }
 
 #[sqlx::test]

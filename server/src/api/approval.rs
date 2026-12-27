@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::domain::bot_execution::interactions::{
-    self, ApprovalDecision, DeliveryState, InteractionState,
+    self, ApprovalDecision, DeliveryState, InteractionState, Resolution,
 };
 use crate::{
     api::middleware::Claims,
@@ -27,6 +27,39 @@ use crate::{
     gateway::realtime::frame::WireFrame,
     infra::db::models::MESSAGE_SCHEMA_VERSION,
 };
+
+/// A late click can win the expiry race against the background sweep.
+/// Publish its committed projection before returning the same HTTP conflict.
+async fn resolve_interaction(
+    state: &AppState,
+    pending: &approval::PendingPermission,
+    actor: Uuid,
+    decision: Option<ApprovalDecision>,
+    patch: &Value,
+) -> Result<bool, AppError> {
+    match interactions::resolve(&state.db, pending, actor, decision, patch).await? {
+        Resolution::Resolved => return Ok(true),
+        Resolution::Expired(card) => {
+            crate::gateway::approval_sweeper::publish_terminal(
+                &state.db,
+                state.fanout.as_ref(),
+                card,
+            )
+            .await;
+        }
+        Resolution::Conflict if pending.msg_type == "permission" => {
+            if let Some(request_id) = pending.content_data["request_id"].as_str() {
+                if let Ok(Some(latest)) =
+                    approval::find_pending(&state.db, pending.channel_id, request_id).await
+                {
+                    rebroadcast_permission_card(state, pending.channel_id, &latest).await;
+                }
+            }
+        }
+        Resolution::Conflict => {}
+    }
+    Ok(false)
+}
 
 pub(crate) fn user_id(claims: &Claims) -> Result<Uuid, AppError> {
     claims
@@ -304,11 +337,7 @@ pub async fn resolve_permission(
         "chosen_option_id": option_id,
         "chosen_kind": kind,
     });
-    if !interactions::resolve(&state.db, &pending, uid, Some(decision), &patch).await? {
-        if let Ok(Some(latest)) = approval::find_pending_by_request_id(&state.db, &request_id).await
-        {
-            rebroadcast_permission_card(&state, channel_id, &latest).await;
-        }
+    if !resolve_interaction(&state, &pending, uid, Some(decision), &patch).await? {
         return Err(AppError::Conflict("approval already resolved".into()));
     }
 
@@ -768,7 +797,7 @@ pub async fn ack_auth_required(
         "chosen_action": action,
         "chosen_method_id": method_id,
     });
-    if !interactions::resolve(&state.db, &pending, uid, None, &patch).await? {
+    if !resolve_interaction(&state, &pending, uid, None, &patch).await? {
         return Err(AppError::Conflict("auth request already resolved".into()));
     }
 
@@ -963,7 +992,7 @@ pub async fn resolve_elicitation(
         "resolved_by": uid.to_string(),
         "resolved_at": now,
     });
-    if !interactions::resolve(&state.db, &pending, uid, None, &patch).await? {
+    if !resolve_interaction(&state, &pending, uid, None, &patch).await? {
         return Err(AppError::Conflict("elicitation already resolved".into()));
     }
     if pending

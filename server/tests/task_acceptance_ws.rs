@@ -159,6 +159,25 @@ impl Fixture {
         }
     }
 
+    async fn subscribe(&self) -> Socket {
+        let (mut socket, _) =
+            connect_async(format!("{}/ws", self.base.replacen("http:", "ws:", 1)))
+                .await
+                .unwrap();
+        send(&mut socket, json!({"type":"auth","token":self.token})).await;
+        next_type(&mut socket, "auth_ok").await;
+        send(
+            &mut socket,
+            json!({"type":"subscribe","channel_id":self.channel}),
+        )
+        .await;
+        assert_eq!(
+            next_type(&mut socket, "subscribed").await["channel_id"],
+            self.channel.to_string()
+        );
+        socket
+    }
+
     async fn socket(&self, bot: &Bot, stream: &str) -> Socket {
         let url = format!(
             "{}/ws/agent-bridge/{stream}",
@@ -2434,6 +2453,7 @@ async fn parallel_sessions_keep_turns_tools_approvals_and_tokens_separate(db: Pg
         assert_eq!(tools[0]["session_id"], task["session_id"]);
         assert_eq!(tools[0]["run_id"], "provider-session");
     }
+    let mut viewer = fixture.subscribe().await;
     let done = terminal(&b, eb, Uuid::new_v4(), "result B");
     let mut wrong = done.clone();
     wrong["session_id"] = a["session_id"].clone();
@@ -2450,6 +2470,11 @@ async fn parallel_sessions_keep_turns_tools_approvals_and_tokens_separate(db: Pg
             .await
             .unwrap();
     assert_eq!(state, "cancelled");
+    let cancelled = next_type(&mut viewer, "message").await;
+    let card = &cancelled["data"]["content_data"];
+    assert_eq!(card["execution_id"], eb.to_string());
+    assert_eq!(card["interaction_state"], "cancelled");
+    assert_eq!(card["resolved_reason"], "turn_ended");
     let receipt = ledger(&db, &b).await;
     assert_eq!(receipt["turn_state"], "completed");
     assert_eq!(terminal_ack(&mut bridge.data, &done).await["ok"], true);
@@ -3851,6 +3876,50 @@ async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: Pg
 }
 
 #[sqlx::test]
+async fn turn_ending_between_activity_and_card_insert_leaves_no_pending_card(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    // Block sequence allocation until the Bridge has accepted the activity.
+    // Model the recovery transaction winning the run lock before insertion.
+    let mut tx = db.begin().await.unwrap();
+    let seq: i64 =
+        sqlx::query_scalar("SELECT next_seq FROM channels WHERE channel_id=$1 FOR NO KEY UPDATE")
+            .bind(fixture.channel.to_string())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(ledger(&db, &task).await["started_at"].is_null());
+    let id = Uuid::new_v4();
+    send(&mut bridge.data, json!({"v":1,"type":"permission_request","client_msg_id":Uuid::new_v4(),
+        "request_id":id,"channel_id":task["channel_id"],"msg_id":task["placeholder_msg_id"],
+        "execution_id":execution,"task_id":task["task_id"],"title":"Read","body":"Allow read?","options":[]})).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while ledger(&db, &task).await["started_at"].is_null() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE bot_runs SET status='failed',last_event_type='reclaimed' WHERE execution_id=$1",
+    )
+    .bind(execution.to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], false);
+    let after: (i64, bool, bool) = sqlx::query_as(
+        "SELECT next_seq, EXISTS(SELECT FROM messages WHERE content_data->>'request_id'=$2),
+         EXISTS(SELECT FROM interactions WHERE external_request_id=$2) FROM channels WHERE channel_id=$1")
+        .bind(fixture.channel.to_string()).bind(id.to_string()).fetch_one(&db).await.unwrap();
+    assert_eq!(after, (seq, false, false));
+}
+
+#[sqlx::test]
 async fn interactions_have_one_winner_and_never_follow_a_new_connection(db: PgPool) {
     let fixture = Fixture::start(&db).await;
     let mut bridge = fixture.bridge(true).await;
@@ -3898,6 +3967,7 @@ async fn interactions_have_one_winner_and_never_follow_a_new_connection(db: PgPo
     let events:Vec<String>=sqlx::query_scalar("SELECT event_type FROM audit_approvals WHERE request_id=$1 AND interaction_id IS NOT NULL ORDER BY event_type")
         .bind(rid.to_string()).fetch_all(&db).await.unwrap();
     assert_eq!(events, ["delivery_delivered", "requested", "resolved"]);
+    let mut viewer = fixture.subscribe().await;
     sqlx::query(
         "UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1",
     )
@@ -3916,6 +3986,29 @@ async fn interactions_have_one_winner_and_never_follow_a_new_connection(db: PgPo
             .await
             .unwrap();
     assert_eq!(expired_state, "expired");
+    let live_trace = next_type(&mut viewer, "bot_trace").await;
+    assert_eq!(live_trace["data"]["request_id"], expired.to_string());
+    let live_card = next_type(&mut viewer, "message").await;
+    let stored: Value =
+        sqlx::query_scalar("SELECT card FROM interaction_cards WHERE external_request_id=$1")
+            .bind(expired.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(live_card["data"]["content_data"], stored);
+    assert_eq!(stored["resolved_kind"], "expired");
+    assert_eq!(
+        resolve(expired, "opaque-id").await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM message_traces WHERE request_id=$1 AND decision='expired'",
+    )
+    .bind(expired.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(traces, 1);
     // Race a Bridge timeout against an HTTP decision, then drain the data
     // stream through a ping before inspecting the resulting audit.
     let timeout = async {
@@ -4013,13 +4106,14 @@ async fn interactive_forms_forward_answers_without_persisting_them(db: PgPool) {
     .await
     .unwrap();
     assert_eq!(status, "completed");
+    let mut late_form = form.clone();
     let auth = Uuid::new_v4();
     form["type"] = json!("auth_required");
     form["client_msg_id"] = json!(Uuid::new_v4());
     form["request_id"] = json!(auth);
     form["methods"] = json!([{"method_id":"device","name":"Device"}]);
     form["method_id"] = json!("device");
-    send(&mut bridge.data, form).await;
+    send(&mut bridge.data, form.clone()).await;
     let ack = next_type(&mut bridge.data, "send_ack").await;
     assert_eq!(ack["ok"], true, "{ack}");
     let result = fixture
@@ -4031,6 +4125,49 @@ async fn interactive_forms_forward_answers_without_persisting_them(db: PgPool) {
     assert_eq!(result["delivery_state"], "delivered");
     let reply = next_type(&mut bridge.control, "auth_acknowledged").await;
     assert_eq!(reply["method_id"], "device");
+
+    // Both non-permission endpoints publish the stored expiry even though
+    // the HTTP response is a conflict. No submitted value reaches the card.
+    for (frame, route, action, answer) in [
+        (
+            &mut late_form,
+            "elicitations",
+            "resolve",
+            json!({"action":"accept","content":{"label":"late-private-answer"}}),
+        ),
+        (
+            &mut form,
+            "auth-required",
+            "ack",
+            json!({"action":"retry","method_id":"device"}),
+        ),
+    ] {
+        let id = Uuid::new_v4();
+        frame["request_id"] = json!(id);
+        frame["client_msg_id"] = json!(Uuid::new_v4());
+        send(&mut bridge.data, frame.clone()).await;
+        assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], true);
+        let mut viewer = fixture.subscribe().await;
+        sqlx::query("UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1")
+            .bind(id.to_string()).execute(&db).await.unwrap();
+        let response = fixture
+            .client
+            .post(format!(
+                "{}/api/v1/channels/{}/{route}/{id}/{action}",
+                fixture.base, fixture.channel
+            ))
+            .bearer_auth(&fixture.token)
+            .json(&answer)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let wire = next_type(&mut viewer, "message").await;
+        let card = &wire["data"]["content_data"];
+        assert_eq!(card["request_id"], id.to_string());
+        assert_eq!(card["interaction_state"], "expired");
+        assert!(!card.to_string().contains("late-private-answer"));
+    }
 }
 
 #[cfg(unix)]

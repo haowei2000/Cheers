@@ -101,7 +101,28 @@ pub(crate) async fn enqueue_message_children(
         .fetch_one(&mut **tx)
         .await?
     } else {
-        None
+        // Pre-ledger placeholders have no execution identity. Preserve only
+        // their cancellation and cascade limits, never a user or permission
+        // snapshot. A cancelled chain must reach the status check below.
+        let legacy = sqlx::query_scalar!(
+            r#"SELECT DISTINCT m.chain_id AS "chain_id!"
+               FROM messages m
+               WHERE m.channel_id=$1 AND m.sender_id=$2 AND m.sender_type='bot'
+                 AND m.is_partial AND NOT m.is_deleted AND m.chain_id IS NOT NULL
+                 AND m.turn_id IS NULL
+                 AND NOT EXISTS (SELECT FROM bot_runs r WHERE r.placeholder_msg_id=m.msg_id)
+               LIMIT 2"#,
+            channel_id.to_string(),
+            author_bot_id.to_string(),
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        match legacy.as_slice() {
+            [] => None,
+            [chain] => Some(chain.clone()),
+            // Keep the post, but do not guess a parent or restart a cascade.
+            _ => return Ok(0),
+        }
     };
     if let Some(chain) = &chain {
         sqlx::query!(

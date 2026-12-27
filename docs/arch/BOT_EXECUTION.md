@@ -121,11 +121,15 @@ Choose **Tools** in the composer for the next message. Successful delivery reset
 3. `tools/list` filters the catalog. A scope shared by several resources still requires a check of the exact target, including nested approval requests. Live revocations apply immediately. Promotions cannot exceed the snapshot. An approval authorizes one matching invocation.
 4. Direct, Gateway and ACP delivery use per-execution credentials. Previous routes never follow a later execution. Agents that ignore changed server configuration lose MCP access. These controls cover Cheers resources. Local shell access, the host filesystem and other MCP servers have their own permissions.
 
+For a legacy proactive post without an execution, a single matching pre-ledger chain preserves cancellation and cascade limits. Multiple candidate chains suppress child dispatch. Neither case supplies a delegated identity or turn permissions.
+
 ### INT-01 interactions
 
 Atomically transition pending to resolved, cancelled or expired. Rejection also resolves a request. ACP permissions allow owners, eligible delegates or authorized responders. Preserve the original option ID and track delivery separately. Bind mandatory MCP approvals to the designated user, bot, channel, execution, resource and argument digest. Recheck permissions and expiry before atomic single use. Messages display the result. Append audit records. Only blocking requests imply requires_action.
 
-The [interaction module](../../server/src/domain/bot_execution/interactions.rs) opens the request in the same transaction as the card. Decisions use the database clock and the live execution. A trigger projects changes to messages and audit_approvals. Editing chat JSON cannot change the options, decision or consumption. Completion and reclamation cancel outstanding requests.
+The [interaction module](../../server/src/domain/bot_execution/interactions.rs) opens the request in the same transaction as the card. Decisions use the database clock and the live execution. A trigger projects changes to messages and audit_approvals. Editing chat JSON cannot change the options, decision or consumption.
+
+For a turn-bound card, insertion locks the matching accepted execution until commit. If the turn has ended, the transaction rolls back the card and channel sequence allocation. Completion and reclamation cancel pending interactions and publish the stored cards after commit. A late response that wins the expiry race publishes the expired card before returning HTTP 409. Permission traces and cards share the same live visibility check.
 
 - For ACP, delivered means the original data connection's control queue accepted the response. Agent execution remains unconfirmed. A replaced connection or enqueue failure produces failed. The sweeper marks unconfirmed deliveries older than one minute as failed without replay. Submitted form values are forwarded only and omitted from responses stored in interactions, messages and approval audit entries.
 - MCP has no ACP delivery step. Its delivery_state is null. A grant expires ten minutes after creation. Consumption rechecks the current authorization and binds the exact execution, user and argument digest.
@@ -151,6 +155,22 @@ See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorizati
 8. Before [0150](../../server/migrations/0150_bot_resource_permissions.sql), drain old gateways, back up and inventory bots with delegation disabled. Migration drops the opt-out and starts all bots on registry defaults. Upgrade the gateway and Web together. Check automation that relied on the exception. Restore the backup and reconcile later writes for rollback.
 9. Drain old writers and back up before [0151](../../server/migrations/0151_turn_profiles.sql). Historical turns use bot policy at upgrade time. Historical membership roles cannot be reconstructed. Upgrade connectors to 0.1.66 alongside the gateway. Earlier local proxies may reuse credentials across turns.
 10. Drain old gateway writers, back up and settle outstanding requests before [0152](../../server/migrations/0152_interactions.sql). Historical decisions stay visible. Pending cards lack a verifiable original connection and are cancelled. Existing grants cannot be consumed. Request a new approval to continue.
+
+### Read-only inventory on 0149 through 0151
+
+After draining writers, run the [preflight](../../scripts/bot-execution-0152-preflight.sql) from the repository root with a read-only connection to the target database. Counts are per bot and can overlap. Soft-deleted cards are included to match migration 0152.
+
+```sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/bot-execution-0152-preflight.sql
+```
+
+| Finding | Review before rollout |
+|---|---|
+| `delegation_opt_out` | Available only on 0149. Check automation relying on this exception before 0150 drops the switch. |
+| `active_turns`, `missing_initiator` | Review accepted runs without terminal receipts. The latter counts user or bot runs missing the original delegating user. Never substitute the bot owner. |
+| `pending_cards`, `unspent_mcp_approvals` | Settle outstanding requests where possible. The latter counts unused MCP approvals granted on requests created in the last ten minutes. The upgrade cancels pending cards and requires fresh grants. |
+| `skipped_cards`, `unlinked_request_ids` | The migration skips non-object JSON. Cards with absent, invalid-length or duplicate request IDs retain their history without an external ID. |
+| `no_findings`, `unsupported_schema` | The first means no records matched these checks. For the second, verify the migration version and success flags before interpreting the report. |
 
 ### Host and pairing API
 
@@ -212,6 +232,7 @@ Session, host, turn, resource authorization, interaction and Connector recovery 
   - On the worktree based on 253e7c19, focused task_acceptance_ws, bot_visibility_policy, dispatch_intents and session_migrations tests used dedicated databases. Coverage includes competing responses, reconnects, form privacy, denied and expired grants, message edits, cross-turn replay, fresh startup and the 0151 upgrade. SQLx verification passed. An uncached build and forced recreation upgraded the isolated test gateway to 152/152 with a healthy response.
   - Web passed 18 focused unit tests, 3 Chromium card tests with mocked HTTP responses, both type checks and production build. At this stage the scanner flagged SessionsPanel.tsx.
   - Panel follow-up fixed all seven findings. InlineEditActions supports saving or cancelling priority changes. Unbound sessions use OperationsItem in their own ItemSection. The Web design scan, 20 focused unit tests, five Chromium tests, both type checks and production build passed.
+  - Follow-up on 64f0d7e6 verified the sequence-allocation race, cancellation on completion and recovery, rollback without publication, and late responses for permission, elicitation and authentication cards. [WebSocket tests](../../server/tests/task_acceptance_ws.rs) compare live and stored outcomes. [Recovery tests](../../server/tests/abandoned_execution_recovery.rs) inject statement and commit failures.
 - [x] **REC-01 · Connector** Kill and restart after acceptance, durable terminal write and lost ACK. Verify no duplicate execution, same-ID result replay, one commit and no replay across accounts or hosts.
   - On the worktree based on 253e7c19, both [process tests](../../server/tests/support/connector_recovery.rs) passed with dedicated PostgreSQL databases, the real gateway, Connector 0.1.66 and a synthetic ACP agent. The loopback harness held selected frames and killed only the test connector. The Connector suite passed 293 tests and skipped one requiring an external agent.
   - Killed during the first prompt, then offered the same task after restart. The gateway replied owned and the journal contained one prompt. After aging the placeholder and restarting the gateway, reclamation preserved the execution ID without recording a successful result.

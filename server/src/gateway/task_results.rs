@@ -272,12 +272,17 @@ pub(crate) type TaskClaimUpdate = crate::domain::task_claims::ClaimUpdate;
 
 /// Finish a granted execution and its approved claim under the result's existing
 /// message/run locks. The shared grant/terminal gate precedes all final writes.
+pub(crate) struct Completion {
+    pub claim_update: Option<TaskClaimUpdate>,
+    pub cancelled: Vec<crate::domain::approval::PendingPermission>,
+}
+
 pub(crate) async fn complete(
     tx: &mut Transaction<'_, Postgres>,
     request: &TerminalRequest,
     bot_id: Uuid,
     expected_claim_id: Option<Uuid>,
-) -> Result<Option<TaskClaimUpdate>, TerminalError> {
+) -> Result<Completion, TerminalError> {
     let execution = &request.execution;
     let claim_id = crate::domain::task_claims::lock_execution_claim(
         tx,
@@ -334,11 +339,14 @@ pub(crate) async fn complete(
             "task execution disappeared before its receipt was recorded",
         ));
     };
-    crate::domain::bot_execution::interactions::cancel_turn(tx, &result.bot_run_id)
+    let cancelled = crate::domain::bot_execution::interactions::cancel_turn(tx, &result.bot_run_id)
         .await
         .map_err(TerminalError::database("close pending interactions"))?;
     let Some(claim_id) = claim_id else {
-        return Ok(None);
+        return Ok(Completion {
+            claim_update: None,
+            cancelled,
+        });
     };
     let updated = sqlx::query!(
         "UPDATE task_claim_requests SET status=$5,updated_at=NOW()
@@ -363,5 +371,8 @@ pub(crate) async fn complete(
     let update = crate::domain::task_claims::project_update_tx(tx, claim_id)
         .await
         .map_err(TerminalError::database("project terminal task claim"))?;
-    Ok(Some(update))
+    Ok(Completion {
+        claim_update: Some(update),
+        cancelled,
+    })
 }

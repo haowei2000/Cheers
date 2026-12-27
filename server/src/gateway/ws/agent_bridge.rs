@@ -1887,7 +1887,24 @@ pub(crate) async fn allowed_seers(
     channel_id: Uuid,
     event_class: &str,
 ) -> Vec<Uuid> {
-    let online = state.fanout.online_users(channel_id);
+    channel_seers(
+        &state.db,
+        state.fanout.as_ref(),
+        bot_id,
+        channel_id,
+        event_class,
+    )
+    .await
+}
+
+pub(crate) async fn channel_seers(
+    db: &PgPool,
+    fanout: &dyn crate::gateway::realtime::fanout::Fanout,
+    bot_id: Uuid,
+    channel_id: Uuid,
+    event_class: &str,
+) -> Vec<Uuid> {
+    let online = fanout.online_users(channel_id);
     if online.is_empty() {
         return Vec::new();
     }
@@ -1895,7 +1912,7 @@ pub(crate) async fn allowed_seers(
     let bot_id = bot_id.to_string();
     let channel_id = channel_id.to_string();
     let members = match crate::domain::bot_event_policy::live_seers(
-        &state.db,
+        db,
         &bot_id,
         &channel_id,
         &online_ids,
@@ -1916,7 +1933,7 @@ pub(crate) async fn allowed_seers(
                 &channel_id,
                 &online_ids,
             )
-            .fetch_all(&state.db)
+            .fetch_all(db)
             .await
             {
                 Ok(admins) => admins,
@@ -2205,11 +2222,6 @@ async fn handle_permission_request_frame(
             .map_err(crate::gateway::log_db_err(
                 "permission_request: allocate channel_seq",
             ))?;
-    if let Some(turn) = &turn {
-        turns::lock_execution(&mut tx, bot.bot_id, channel_id, &turn.execution_id)
-            .await
-            .map_err(|_| "turn is no longer active")?;
-    }
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
@@ -2580,11 +2592,6 @@ async fn handle_elicitation_request_frame(
             .map_err(crate::gateway::log_db_err(
                 "elicitation: allocate channel_seq",
             ))?;
-    if let Some(turn) = &turn {
-        turns::lock_execution(&mut tx, bot.bot_id, channel_id, &turn.execution_id)
-            .await
-            .map_err(|_| "turn is no longer active")?;
-    }
     sqlx::query!(
         "INSERT INTO messages
          (msg_id, channel_id, sender_type, sender_id, content, msg_type,
@@ -2809,11 +2816,6 @@ async fn handle_auth_required_frame(
             .map_err(crate::gateway::log_db_err(
                 "auth_required: allocate channel_seq",
             ))?;
-    if let Some(turn) = &turn {
-        turns::lock_execution(&mut tx, bot.bot_id, channel_id, &turn.execution_id)
-            .await
-            .map_err(|_| "turn is no longer active")?;
-    }
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,

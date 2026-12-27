@@ -488,11 +488,24 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
     sessions::touch_session(&db, foreign.session_id)
         .await
         .unwrap();
-    let mut claim_result = fixture.result(&claim_task, claim_execution, "done");
-    // The frame cannot choose which session is finalized; only persisted turn
-    // metadata owns that transition.
-    claim_result["session_id"] = json!(foreign.session_id);
-    claim_result["provider_session_key"] = json!(foreign.provider_session_key);
+    let claim_result = fixture.result(&claim_task, claim_execution, "done");
+    // A mismatched session must not consume the receipt or finish the claim.
+    let mut wrong_session = claim_result.clone();
+    wrong_session["session_id"] = json!(foreign.session_id);
+    wrong_session["provider_session_key"] = json!(foreign.provider_session_key);
+    let rejected = stream::handle_done(
+        &fixture.registry,
+        &fixture.fanout,
+        &db,
+        &fixture.locator,
+        fixture.bot,
+        &wrong_session,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(rejected.code, "TERMINAL_FORBIDDEN");
+    assert_eq!(fixture.claim_state(&db).await["status"], "executing");
+    assert!(fixture.run(&db).await["terminal_committed_at"].is_null());
     assert_eq!(
         stream::handle_done(
             &fixture.registry,

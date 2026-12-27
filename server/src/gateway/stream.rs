@@ -840,7 +840,7 @@ pub async fn handle_done(
         ));
     }
     let task_claim_id = stored_id("task_claim_id")?;
-    let claim_update = task_results::complete(&mut tx, &request, bot_id, task_claim_id).await?;
+    let completion = task_results::complete(&mut tx, &request, bot_id, task_claim_id).await?;
     let content_data = match message.content_data {
         Some(data) => Some(crate::resource::messages::finalize_card_metadata(
             data,
@@ -948,6 +948,10 @@ pub async fn handle_done(
         guard.remove();
     }
 
+    for card in completion.cancelled {
+        super::approval_sweeper::publish_terminal(db, fanout.as_ref(), card).await;
+    }
+
     let channel_id = details
         .channel_id
         .parse()
@@ -996,7 +1000,7 @@ pub async fn handle_done(
         }),
     );
     fanout.broadcast_channel(channel_id, wire).await;
-    if let Some(update) = claim_update {
+    if let Some(update) = completion.claim_update {
         super::resource_effects::publish_claim_update(fanout.as_ref(), &update).await;
     }
 

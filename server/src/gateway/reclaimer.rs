@@ -26,6 +26,7 @@ use super::registry::BotLocator;
 use super::stream::StreamRegistry;
 
 struct ReclaimedPlaceholder {
+    cancelled: Vec<crate::domain::approval::PendingPermission>,
     channel_id: Uuid,
     bot_id: Uuid,
     claim_update: Option<crate::domain::task_claims::ClaimUpdate>,
@@ -158,7 +159,7 @@ async fn reclaim_placeholder(
         "task placeholder reclaimed",
     )
     .await?;
-    if let Some(run) = run {
+    let cancelled = if let Some(run) = run {
         sqlx::query!(
             "UPDATE bot_runs SET status='failed',last_event_type='reclaimed',
                  error_message='task placeholder reclaimed',dispatch_input=NULL,task_frame=NULL,
@@ -166,8 +167,10 @@ async fn reclaim_placeholder(
              WHERE bot_run_id=$1",
             run.bot_run_id,
         ).execute(&mut *tx).await?;
-        crate::domain::bot_execution::interactions::cancel_turn(&mut tx, &run.bot_run_id).await?;
-    }
+        crate::domain::bot_execution::interactions::cancel_turn(&mut tx, &run.bot_run_id).await?
+    } else {
+        Vec::new()
+    };
     sqlx::query!("DELETE FROM messages WHERE msg_id=$1", msg_id.to_string())
         .execute(&mut *tx)
         .await?;
@@ -211,19 +214,28 @@ async fn reclaim_placeholder(
     }
     tx.commit().await?;
     Ok(ReclaimOutcome::Removed(ReclaimedPlaceholder {
+        cancelled,
         channel_id,
         bot_id,
         claim_update,
     }))
 }
 
-async fn publish_reclaimed(fanout: &Arc<dyn Fanout>, msg_id: Uuid, removed: ReclaimedPlaceholder) {
+async fn publish_reclaimed(
+    db: &PgPool,
+    fanout: &Arc<dyn Fanout>,
+    msg_id: Uuid,
+    removed: ReclaimedPlaceholder,
+) {
     fanout
         .broadcast_channel(
             removed.channel_id,
             bot_unavailable_frame(removed.channel_id, msg_id, removed.bot_id),
         )
         .await;
+    for card in removed.cancelled {
+        super::approval_sweeper::publish_terminal(db, fanout.as_ref(), card).await;
+    }
     if let Some(update) = removed.claim_update {
         super::resource_effects::publish_claim_update(fanout.as_ref(), &update).await;
     }
@@ -281,7 +293,7 @@ pub async fn sweep_once(
         .await
         {
             Ok(ReclaimOutcome::Removed(removed)) => {
-                publish_reclaimed(fanout, msg_id, removed).await;
+                publish_reclaimed(db, fanout, msg_id, removed).await;
                 reclaimed += 1;
                 tracing::info!(msg_id = %msg_id, "orphan reclaimer: placeholder removed; bot unavailable notified");
             }
@@ -393,7 +405,7 @@ pub async fn sweep_bot(
                 if let Some(claim) = claim {
                     claim.remove();
                 }
-                publish_reclaimed(fanout, msg_id, removed).await;
+                publish_reclaimed(db, fanout, msg_id, removed).await;
                 report.reclaimed += 1;
             }
             // The DB row already completed or disappeared. Remove only the old

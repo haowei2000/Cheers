@@ -280,7 +280,9 @@ pub struct PendingPermission {
     pub content_data: Value,
 }
 
-fn row_to_pending(r: crate::infra::db::query_rows::PermissionRow) -> Option<PendingPermission> {
+pub(crate) fn row_to_pending(
+    r: crate::infra::db::query_rows::PermissionRow,
+) -> Option<PendingPermission> {
     Some(PendingPermission {
         data_connection_id: r.data_connection_id.and_then(|id| id.parse().ok()),
         msg_type: r.msg_type,
