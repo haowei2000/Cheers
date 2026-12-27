@@ -206,7 +206,6 @@ export function ItemRow({
       className={classes}
       aria-label={buttonProps["aria-label"]}
       aria-describedby={describedBy}
-      onDoubleClick={onDoubleClick}
     >
       {rowContent}
       {actionControls}

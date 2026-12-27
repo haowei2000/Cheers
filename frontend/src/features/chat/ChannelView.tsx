@@ -1208,6 +1208,8 @@ export function ChannelView({
       botLabels,
       selectChannel,
       jumpToMessage,
+      setFilesFocus,
+      setFilesOpen,
       setWbTarget,
       openBoard,
       setWbOpen,

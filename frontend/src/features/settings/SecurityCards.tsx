@@ -36,7 +36,6 @@ import {
 } from "@/api/auth";
 import { createPasskey, passkeyTransactionId } from "@/lib/webauthn";
 import { ActionButton } from "@/components/icons";
-import { Button } from "@/components/ui/button";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog } from "@/components/ui/dialog";
 import { ItemList, OperationsItem } from "@/components/ui/item";

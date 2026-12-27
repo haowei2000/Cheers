@@ -26,7 +26,6 @@ import {
   Crosshair,
   Eye,
   EyeOff,
-  Layers,
   Pin,
   PinOff,
   Link as LinkIcon,
@@ -39,11 +38,7 @@ import { CollaboratorPills, ConflictBanner } from "../collabView";
 import { useAnnotations, resolveAnnotation } from "../annotations";
 import { inspectableIdLineRange } from "../contextSource";
 import { AnnotationComposer, type PendingAnnotation } from "../AnnotationComposer";
-import { AnnotationsButton } from "../AnnotationsButton";
 import type { LensContextTarget } from "../lens/registry";
-import { PinToggle } from "../PinToggle";
-import { AttachContextButton } from "@/features/chat/context/ContextPickBar";
-import { addToContextTitle } from "@/features/chat/context/contextLabels";
 import {
   useContextPickStore,
   selectionLineRange,
@@ -51,7 +46,6 @@ import {
 } from "@/features/chat/context/contextPick";
 import { formatLocator } from "@/features/chat/locator";
 import { viewFor } from "../renderers/registry";
-import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { FloatingPanelActionPortal } from "@/components/ui/floating-panel";
 import { RendererHost } from "../renderers/RendererHost";
 import { isComposing } from "@/lib/ime";
@@ -243,14 +237,6 @@ export function FilePanel({ ctx, initialTreeOpen = true, showTree = true, onDirt
     showRaw(selected, true);
     setRevealLine(range.start);
   }, [openInspectableId, openTarget, selected, session.path, session.version, session.parsedText, session.status, showRaw]);
-  const onRevealNote = useCallback(
-    (range: { start: number; end: number }) => {
-      if (!selected) return;
-      showRaw(selected, true);
-      setRevealLine(range.start);
-    },
-    [selected, showRaw]
-  );
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
   useEffect(() => {
     setPendingNote(null);

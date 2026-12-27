@@ -879,7 +879,7 @@ export function RemoteWorkspaceDialog({
       setDiff(null);
       setLog(null);
     }
-  }, [git]);
+  }, [git, setLeftView]);
 
   // Load a change's diff (path === "" = the whole working tree) into the right pane,
   // without disturbing any open/dirty editor buffer. `staged` picks the index diff

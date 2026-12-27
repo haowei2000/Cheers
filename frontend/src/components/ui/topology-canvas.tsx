@@ -477,7 +477,7 @@ function buildWorkflowLayout(nodes: TopologyNode[], edges: TopologyEdge[]): Reco
     children.push(node);
     childrenByParent.set(node.parentId, children);
   }
-  for (const [parentId, children] of childrenByParent) {
+  for (const children of childrenByParent.values()) {
     children.sort((a, b) => a.id.localeCompare(b.id));
     children.forEach((child, index) => {
       const col = index % 2;

@@ -631,16 +631,12 @@ function TraceItem({
     return (
       <div
         ref={surfaceRef}
+        role="group"
+        aria-label="Approval request"
+        tabIndex={-1}
         className="w-full min-w-0"
         id={`trace-source-${event.msg_id}-${event.event_id ?? event.id}`}
-        onContextMenu={contextSurface.onContextMenu}
-        onKeyDown={contextSurface.onKeyDown}
-        onPointerDown={contextSurface.onPointerDown}
-        onPointerMove={contextSurface.onPointerMove}
-        onPointerUp={contextSurface.onPointerUp}
-        onPointerCancel={contextSurface.onPointerCancel}
-        onPointerLeave={contextSurface.onPointerLeave}
-        onClickCapture={contextSurface.onClickCapture}
+        {...contextSurface}
       >
         <PermissionCard
           message={pendingApproval}
@@ -657,16 +653,12 @@ function TraceItem({
   return (
     <div
       ref={surfaceRef}
+      role="group"
+      aria-label={displayTitle}
+      tabIndex={-1}
       className="w-full min-w-0"
       id={`trace-source-${event.msg_id}-${event.event_id ?? event.id}`}
-      onContextMenu={contextSurface.onContextMenu}
-      onKeyDown={contextSurface.onKeyDown}
-      onPointerDown={contextSurface.onPointerDown}
-      onPointerMove={contextSurface.onPointerMove}
-      onPointerUp={contextSurface.onPointerUp}
-      onPointerCancel={contextSurface.onPointerCancel}
-      onPointerLeave={contextSurface.onPointerLeave}
-      onClickCapture={contextSurface.onClickCapture}
+      {...contextSurface}
     >
       <ControlTrigger controlWidth="fill"
         surface="subtle"

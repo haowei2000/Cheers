@@ -1,3 +1,4 @@
+import { useFocusOnOpen } from "@/hooks/useFocusOnOpen";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, ChevronDown, ChevronRight, Pencil, Plus, Search, Send, Trash2, X } from "@/components/icons/actions/action-icons";
 import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
@@ -105,6 +106,7 @@ export function AnnotationProvider({
   );
   const [active, setActive] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const editorRef = useFocusOnOpen<HTMLTextAreaElement>(mode === "add" || mode === "edit");
   const [error, setError] = useState<string | null>(null);
   const [discard, setDiscard] = useState<"close" | "cancel" | null>(null);
   const [revealed, setRevealed] = useState<SavedAnnotation | null>(null);
@@ -178,7 +180,7 @@ export function AnnotationProvider({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         rows={3}
-        autoFocus
+        ref={editorRef}
         disabled={store.pending}
         maxLength={16384}
         aria-label={item ? `Edit ${item.label}` : "Annotation note"}

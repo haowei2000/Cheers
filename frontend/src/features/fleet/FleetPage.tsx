@@ -1,3 +1,4 @@
+import { useFocusOnOpen } from "@/hooks/useFocusOnOpen";
 import { isActiveBinding } from "@/api/hosts";
 import { SettingsSection } from "@/components/ui/settings-card";
 import { AsyncContent } from "@/components/ui/async-content";
@@ -136,6 +137,7 @@ export default function FleetPage() {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [sessionsRevision, setSessionsRevision] = useState(0);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const searchFieldRef = useFocusOnOpen<HTMLInputElement>(sessionSearchOpen);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [sessionFilterOpen, setSessionFilterOpen] = useState(false);
   const [sessionFilter, setSessionFilter] = useState<"all" | "available" | "attached">("all");
@@ -231,7 +233,7 @@ export default function FleetPage() {
         <ActionButton action="search" context="toolbar" accessibleLabel="Search sessions"
           onClick={() => { setSessionSearchOpen((value) => !value); setSessionFilterOpen(false); }} />
         {sessionSearchOpen && <PopoverPanel placement="down" align="end" className="w-64 p-3">
-          <Input autoFocus value={sessionSearchQuery} onChange={(event) => setSessionSearchQuery(event.target.value)}
+          <Input ref={searchFieldRef} value={sessionSearchQuery} onChange={(event) => setSessionSearchQuery(event.target.value)}
             placeholder="Search sessions" aria-label="Search sessions" controlSize="compact" />
         </PopoverPanel>}
       </div>

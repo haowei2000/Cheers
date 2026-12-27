@@ -77,7 +77,7 @@ export function LensView({
   // Pick attaches it to the next message; annotate leaves a note on it that outlives the
   // message. Both address the same target the lens handed us, so the two never disagree
   // about which row you meant.
-  const requestContextPick = (event: React.MouseEvent<Element>, target: LensContextTarget) => {
+  const requestContextPick: NonNullable<LensProps["requestContextPick"]> = (event, target) => {
     // Resolved against `parsedText`, not `text`: the lens is pointing into the document
     // its data came from, and lines from any other revision would anchor elsewhere.
     const range = target.inspectableId
@@ -103,10 +103,13 @@ export function LensView({
     event.preventDefault();
     event.stopPropagation();
     const existing = annotations ? notesOnTarget(annotations.doc, path, target) : [];
+    const keyboard = "key" in event;
+    const origin = keyboard && event.target instanceof HTMLElement ? event.target : event.currentTarget;
+    const anchor = keyboard ? origin.getBoundingClientRect() : pointRect(event.clientX, event.clientY);
     open({
-      anchor: pointRect(event.clientX, event.clientY),
-      source: "pointer",
-      restoreFocus: event.currentTarget instanceof HTMLElement ? event.currentTarget : null,
+      anchor,
+      source: keyboard ? "keyboard" : "pointer",
+      restoreFocus: origin instanceof HTMLElement ? origin : null,
       actions: [
         {
           id: "add-context",
@@ -143,7 +146,7 @@ export function LensView({
           icon: <AnnotationIcon className="h-4 w-4" />,
           // The click point travels with the target: the composer opens on the row you
           // right-clicked, not in a chrome slot somewhere else in the panel.
-          run: () => annotations.onAnnotate(target, { x: event.clientX, y: event.clientY }),
+          run: () => annotations.onAnnotate(target, { x: anchor.left, y: anchor.top }),
         }] : []),
         // The notes already on THIS target, listed where they were made — the only place
         // you would think to look for them.

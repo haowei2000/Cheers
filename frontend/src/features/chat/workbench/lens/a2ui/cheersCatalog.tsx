@@ -30,6 +30,8 @@ import {
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/checkbox-field";
+import { ControlTrigger } from "@/components/ui/control-trigger";
+import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -224,13 +226,32 @@ function CheersTabsView({ tabs, buildChild }: { tabs: unknown; buildChild?: (id:
 
 function CheersModalView({ triggerId, contentId, buildChild }: { triggerId: unknown; contentId: unknown; buildChild?: (id: string, basePath?: string) => ReactNode }) {
   const [open, setOpen] = useState(false);
+  const surface = useA2uiSurface();
+  const trigger = typeof triggerId === "string" ? surface?.componentsModel.get(triggerId) : undefined;
+  const show = () => setOpen(true);
   return (
     <div className="min-w-0">
-      <div onClick={() => setOpen(true)} className="inline-block">
-        {renderChild(triggerId, buildChild)}
-      </div>
+      {trigger?.type === "Button" && typeof triggerId === "string" ? (
+        <CheersButtonView
+          id={triggerId}
+          childId={trigger.properties.child}
+          actionProp={trigger.properties.action}
+          onOpenDialog={show}
+          buildChild={buildChild}
+        />
+      ) : trigger?.type === "Text" ? (
+        <ControlTrigger controlWidth="content" aria-haspopup="dialog" onClick={show}>
+          {renderChild(triggerId, buildChild)}
+        </ControlTrigger>
+      ) : (
+        <div className="flex items-center gap-2">
+          {renderChild(triggerId, buildChild)}
+          <ActionButton context="resourceCard" action="open" aria-haspopup="dialog"
+            accessibleLabel="Open dialog" onClick={show} />
+        </div>
+      )}
       {open && (
-        <div role="dialog" aria-modal="true" className="mt-3 space-y-3 rounded-sm bg-panel p-4 shadow-md">
+        <Dialog ariaLabel="Interactive dialog" onClose={() => setOpen(false)}>
           {renderChild(contentId, buildChild)}
           <div className="flex justify-end">
             <ActionButton
@@ -241,7 +262,7 @@ function CheersModalView({ triggerId, contentId, buildChild }: { triggerId: unkn
               onClick={() => setOpen(false)}
             />
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );
@@ -420,16 +441,19 @@ function CheersButtonView({
   childId,
   actionProp,
   onInvoke,
+  onOpenDialog,
   buildChild,
 }: {
   id: string;
   childId: unknown;
   actionProp?: unknown;
   onInvoke?: () => void;
+  onOpenDialog?: () => void;
   buildChild?: (id: string, basePath?: string) => ReactNode;
 }) {
   const surface = useA2uiSurface();
   const handleClick = () => {
+    onOpenDialog?.();
     if (onInvoke) {
       onInvoke();
       return;
@@ -446,9 +470,10 @@ function CheersButtonView({
       {renderChild(childId, buildChild)}
       <ActionButton
         context="resourceCard"
-        action="request"
+        action={onOpenDialog ? "open" : "request"}
+        aria-haspopup={onOpenDialog ? "dialog" : undefined}
         controlSize="compact"
-        accessibleLabel="Run action"
+        accessibleLabel={onOpenDialog ? "Open dialog" : "Run action"}
         onClick={handleClick}
       />
     </div>

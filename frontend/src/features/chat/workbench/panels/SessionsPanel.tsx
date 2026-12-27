@@ -1,3 +1,4 @@
+import { useFocusOnOpen } from "@/hooks/useFocusOnOpen";
 import { sessionActivity } from "@/features/bot-execution/sessionActivity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
@@ -87,6 +88,7 @@ function SessionRowItem({
   const canEditRoots = !!controls?.can_set_config_option;
   const canCfg = canEditRoots && (controls?.config_options.length ?? 0) > 0;
   const [priorityDraft, setPriorityDraft] = useState<string | null>(null);
+  const priorityRef = useFocusOnOpen<HTMLInputElement>(priorityDraft !== null);
   const [confirmClose, setConfirmClose] = useState(false);
   const priority = Number(priorityDraft ?? s.priority);
   const validPriority = priorityDraft !== "" && Number.isInteger(priority) && priority >= 0 && priority <= 2147483647;
@@ -255,7 +257,7 @@ function SessionRowItem({
                 <span className="w-16 shrink-0">Priority</span>
                 {controls?.can_set_primary && priorityDraft !== null ? (
                   <div className="min-w-0 flex-1 basis-28">
-                    <Input type="number" aria-label="Binding priority" autoFocus min={0} step={1} max={2147483647}
+                    <Input type="number" aria-label="Binding priority" ref={priorityRef} min={0} step={1} max={2147483647}
                       controlSize="compact" disabled={busy} error={!validPriority}
                       value={priorityDraft} onChange={(e) => setPriorityDraft(e.target.value)}
                       onKeyDown={(e) => {

@@ -100,6 +100,11 @@ test("SES-03 shows gateway order and distinguishes unbind, rebind and close", as
   const edit = panel.getByRole("button", { name: "Edit priority" });
   await edit.click();
   const priority = panel.getByLabel("Binding priority");
+  await expect(priority).toBeFocused();
+  await priority.press("Escape");
+  await expect(priority).toHaveCount(0);
+  await edit.press("Enter");
+  await expect(priority).toBeFocused();
   await priority.fill("100");
   await panel.getByRole("button", { name: "Cancel editing priority" }).click();
   await edit.click();

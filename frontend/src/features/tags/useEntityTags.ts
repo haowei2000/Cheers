@@ -53,7 +53,7 @@ export function useEntityTags(targetUris: string[]): Record<string, Tag[]> {
     [targetUris],
   );
   const [version, setVersion] = useState(cacheVersion);
-  const [loadedTick, setLoadedTick] = useState(0);
+  const [, setLoadedTick] = useState(0);
 
   useEffect(() => {
     const listener = () => setVersion(cacheVersion);
@@ -92,13 +92,11 @@ export function useEntityTags(targetUris: string[]): Record<string, Tag[]> {
     };
   }, [key, version, sessionGeneration]);
 
-  return useMemo(() => {
-    if (!key) return {};
-    const out: Record<string, Tag[]> = {};
-    for (const uri of key.split("\n")) {
-      const cached = tagCache.get(uri);
-      if (cached && cached.length > 0) out[uri] = cached;
-    }
-    return out;
-  }, [key, version, loadedTick, sessionGeneration]);
+  // The cache is mutable. Read its current contents on every notified render.
+  const out: Record<string, Tag[]> = {};
+  for (const uri of targetUris) {
+    const cached = tagCache.get(uri);
+    if (cached && cached.length > 0) out[uri] = cached;
+  }
+  return out;
 }

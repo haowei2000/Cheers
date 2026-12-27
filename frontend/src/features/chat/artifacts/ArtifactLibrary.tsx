@@ -1,3 +1,4 @@
+import { copyDropTarget } from "@/components/ui/drop-target";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Copy, FileText, MessageSquarePlus, Pencil, Plus, RefreshCw, Trash2, Upload, Workflow } from "@/components/icons/actions/action-icons";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -482,22 +483,16 @@ export function ArtifactLibrary({ ctx, target, onDirtyChange, onChromeChange }: 
         dragActive && "rounded-sm bg-selected/20 ring-1 ring-inset ring-accent-400/60",
       )}
       aria-busy={loading}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes("Files")) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
-        if (!dragActive) setDragActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        setDragActive(false);
-      }}
-      onDrop={(event) => {
-        if (!event.dataTransfer.files?.length) return;
-        event.preventDefault();
-        setDragActive(false);
-        void handleDroppedFiles(event.dataTransfer.files);
-      }}
+      {...copyDropTarget(
+        "Artifact library",
+        (data) => data.types.includes("Files"),
+        setDragActive,
+        (data) => {
+          if (!data.files.length) return false;
+          void handleDroppedFiles(data.files);
+          return true;
+        },
+      )}
     >
       {naming && <div className="mb-3 flex items-center gap-2 px-1">
         <Workflow className="h-4 w-4 shrink-0 text-content-muted" aria-hidden="true" />

@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import type { ArtifactReferenceStore } from "../../artifacts/referenceStore";
 import type { PatchOp } from "../patchOps";
 import type { ContextItem } from "@/features/chat/context/contextPick";
@@ -52,7 +52,7 @@ export interface LensProps {
    *  onChange is not enough — the affordance itself has to be absent. Distinct from
    *  `Lens.viewOnly`, which is a lens saying it never edits ANY data. */
   readOnly?: boolean;
-  requestContextPick?: (event: MouseEvent<Element>, target: LensContextTarget) => void;
+  requestContextPick?: (event: MouseEvent<Element> | KeyboardEvent<Element>, target: LensContextTarget) => void;
   /** Navigate the user's view to a `cheers:` locator (e.g. opening a referenced file in the Workbench). */
   openLocator?: (uri: string) => void;
   /** The channel's shared cache of referenced artifacts (title, availability, head of

@@ -9,7 +9,6 @@ import { ItemList, OperationsItem } from "@/components/ui/item";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Textarea } from "@/components/ui/textarea";
-import toast from "react-hot-toast";
 import { History } from "@/components/icons/actions/action-icons";
 import { useIsAdmin } from "@/stores/authStore";
 import {
