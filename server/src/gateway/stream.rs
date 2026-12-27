@@ -1192,23 +1192,30 @@ pub async fn handle_send(
     {
         params["idempotency_key"] = json!(format!("bridge.send:{client_id}"));
     }
-    let created =
-        crate::resource::messages::handle_create(db, &Principal::bot(bot_id), &params, bot_locator)
-            .await
-            .map_err(|(code, detail)| {
-                tracing::warn!(%bot_id, %code, %detail, "bot message command rejected");
-                match code.as_str() {
-                    "INTERNAL_ERROR" => "db error",
-                    "NOT_MEMBER" | "PERMISSION_DENIED" => {
-                        "bot is not allowed to write to the target channel"
-                    }
-                    "MEMBER_NOT_FOUND" => "invalid mention",
-                    "E_IDEMPOTENCY_KEY_REUSED" => {
-                        "client_msg_id was reused for a different message"
-                    }
-                    _ => "invalid message",
+    let principal = Principal::bot(bot_id);
+    crate::domain::bot_execution::authorization::enforce(
+        db,
+        &principal,
+        "channel.messages.create",
+        &params,
+        None,
+    )
+    .await
+    .map_err(|_| "bot is not allowed to write to the target channel")?;
+    let created = crate::resource::messages::handle_create(db, &principal, &params, bot_locator)
+        .await
+        .map_err(|(code, detail)| {
+            tracing::warn!(%bot_id, %code, %detail, "bot message command rejected");
+            match code.as_str() {
+                "INTERNAL_ERROR" => "db error",
+                "NOT_MEMBER" | "PERMISSION_DENIED" => {
+                    "bot is not allowed to write to the target channel"
                 }
-            })?;
+                "MEMBER_NOT_FOUND" => "invalid mention",
+                "E_IDEMPOTENCY_KEY_REUSED" => "client_msg_id was reused for a different message",
+                _ => "invalid message",
+            }
+        })?;
     let msg_id = created
         .get("msg_id")
         .and_then(Value::as_str)

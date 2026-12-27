@@ -530,6 +530,7 @@ pub async fn handle_create(
         msg_id,
         channel_seq,
         principal.principal_id,
+        principal.task,
         &mentions,
         &ready_targets,
         admission_key.as_deref(),

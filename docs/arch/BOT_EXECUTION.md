@@ -35,7 +35,7 @@ Selected columns only. Preserve existing business fields and timestamps. Interna
 | bot_host_bindings | binding_id PK, bot_id, host_id, agent_type, status, root_scope JSONB?, revoked_at?, UNIQUE(bot_id, host_id) |
 | agent_sessions | session_id PK, bot_id, host_id?, provider, provider_account_id, provider_agent_id, provider_session_key UNIQUE, provider_session_id?, status, state, state_updated_at?, metadata JSONB, last_used_at, closed_at?, close_reason? |
 | agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
-| bot_runs | bot_run_id PK, task_id, execution_id? UNIQUE, chain_id?, session_id?, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, status, turn_state (generated), stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
+| bot_runs | bot_run_id PK, task_id, execution_id? UNIQUE, chain_id?, session_id?, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, profile turn_profile, permissions JSONB, status, turn_state (generated), stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
 | messages | msg_id PK, channel_id, channel_seq?, sender_id, sender_type, session_id?, turn_id?, task_id?, msg_type, content, content_data JSONB, is_partial, is_deleted |
 | interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id?, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, delivery_state?, created_at, updated_at |
 | channel_memberships | channel_id, member_id, member_type, role, joined_at, added_by? |
@@ -52,6 +52,7 @@ RuntimeSessionStatus  active | busy | idle | paused | terminated | revoked | exp
 SessionCloseReason    closed | revoked | expired
 SessionScopeType      channel | task | workspace | user | global
 RunStatus             placeholder_created | pending | prepared | accepted | completed | failed | cancelled
+TurnProfile           default | read_only | edit | custom
 TurnOrigin            user | bot | scheduled | autonomous | system
 InteractionSource     acp | mcp | cheers
 InteractionKind       permission | approval | elicitation | confirmation
@@ -63,6 +64,8 @@ ChannelRole           owner | admin | member | readonly
 EventSubjectKind      role | user
 EventCapability       initiate | see | respond
 EventAccessDecision   allow | deny
+BotPermission         channel.read | channel.write | messages.write | files.read | files.write
+                      files.delete | workspace.read | membership.write | profile.write
 ```
 
 ## Derived states and projections
@@ -90,6 +93,36 @@ EventSource          cheers | gateway | connector | acp | mcp
 
 Map registry operations to bots.permissions, for example `{"files.read":"allow","files.write":"ask","files.delete":"deny"}`. Deny unclassified sensitive actions. Validate token, host, binding, scope, channel and execution. Intersect bot settings, bot membership, delegating user rights and resource rules across entry points. Deny outranks ask, which outranks allow. Keep the original human identity through delegation. Authorize automation separately. bot_event_access controls initiation, visibility and response.
 
+### AUTH-01 behavior
+
+Owners and administrators configure **Agent Access → Tool permissions**. The [registry](../../packages/cheers-mcp-server/src/registry.rs) maps each resource to one of the nine groups above. The [authorization module](../../server/src/domain/bot_execution/authorization.rs) checks live rights on every call. Ordinary replies still use Turn delivery.
+
+- `GET /api/v1/bots/{bot_id}/mcp-policy` returns the `permissions` overrides, `defaults` and `approvable` keys. PUT on the same path merges one setting atomically, such as `{"permission":"files.write","effect":"ask"}`. The old `narrow_to_sender` parameter is rejected.
+- Classified operations default to allow except deletion and moves, which default to ask. Only `messages.write`, `files.write` and `files.delete` offer ask. Deleting or moving requires an admin or owner role and always needs approval on a person's task. Tightening file writes expires pending upload tickets.
+- User and bot-chain executions require the original user. A channel-only token cannot substitute for a delegated execution in that channel. Clients unable to refresh per execution should use gateway or acp delivery. Scheduled, autonomous and system tasks may run as the bot. Ask fails closed without a requester.
+- For Bridge images, the task ID in the Connector’s `client_file_id` must resolve to one active execution for the authenticated bot, host and channel. The gateway checks the delegating user again and rejects expired or ambiguous tasks.
+- Only the requester can approve. The card expires ten minutes after creation. Posting and using it each require the target tool scope and live rights. A policy or membership refusal leaves it unused. After validation it is consumed atomically. A later resource failure requires a new approval.
+
+### AUTH-02 and AUTH-03 behavior
+
+[ExecutionContext](../../server/src/domain/bot_execution/execution_context.rs) resolves a live execution. [Authorization](../../server/src/domain/bot_execution/authorization.rs) decides access. A session preserves conversation history. Each turn has its own ceiling, independent of changes to the primary session or model.
+
+Choose **Tools** in the composer for the next message. Successful delivery resets the selection and failed sends retain it. Clients can also send `turn_profile` to `POST /api/v1/channels/{channel_id}/messages`. Only `custom` takes and requires `turn_permissions`. For example, `{"content":"Check the references","turn_profile":"custom","turn_permissions":{"channel.read":"allow","files.read":"allow","messages.write":"ask"}}`.
+
+| Profile | Maximum access requested for this turn |
+|---|---|
+| `default` | Inherit bot policy and both channel roles at admission |
+| `read_only` | Read channels, files and shared workspaces. Ordinary turn replies still work |
+| `edit` | Read, post messages and write files. Moves and deletes require approval. Channel administration, membership and bot status changes are denied |
+| `custom` | Explicit groups only. Omitted groups are denied. An empty object disables all Cheers tools |
+
+1. The message and each target bot's snapshot commit together. The turn endpoint returns `profile` and `permissions`. Terminal handoffs and MCP message children inherit the exact parent execution's user and ceiling, then apply the child bot's limits.
+2. Mint and renewal intersect requested scopes with eligible registry operations. An empty intersection returns `invalid_scope`. Every MCP request checks the host credential, binding, bot, channel, execution and initiating user. Completed executions return 403. Channel credentials cannot stand in for an active turn there.
+3. `tools/list` filters the catalog. A scope shared by several resources still requires a check of the exact target, including nested approval requests. Live revocations apply immediately. Promotions cannot exceed the snapshot. An approval authorizes one matching invocation.
+4. Direct, Gateway and ACP delivery use per-execution credentials. Previous routes never follow a later execution. Agents that ignore changed server configuration lose MCP access. These controls cover Cheers resources. Local shell access, the host filesystem and other MCP servers have their own permissions.
+
+### INT-01 target behavior
+
 Atomically transition pending to resolved, cancelled or expired. Rejection also resolves a request. ACP permissions allow owners, eligible delegates or authorized responders. Preserve the original option ID and track delivery separately. Bind mandatory MCP approvals to the designated user, bot, channel, execution, resource and argument digest. Recheck permissions and expiry before atomic single use. Messages display the result. Append audit records. Only blocking requests imply requires_action.
 
 ## Rollout and acceptance
@@ -101,7 +134,7 @@ Atomically transition pending to resolved, cancelled or expired. Rejection also 
 
 See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorization](MCP_AUTH_ISOLATION.md) and [ACP approval](ACP_APPROVAL_FLOW.md).
 
-### Deploying and verifying 0144 → 0149
+### Deploying and verifying 0144 → 0151
 
 1. Drain old gateway writers, back up the database and save the [read-only preflight](../../scripts/session-0145-preflight.sql) results. Review detached timestamps and scopes with zero or multiple primaries per bot. The old unique index includes provider fields. Confirm ambiguous routes before proceeding.
 2. Deploy the gateway embedding 0147, 0146 and [0145](../../server/migrations/0145_session_lifecycle_and_binding_priority.sql). Old writers omit priority and cannot run alongside this version. Rolling back to 0144 requires restoring a backup and reconciling new writes before restarting the old binary.
@@ -110,6 +143,8 @@ See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorizati
 5. For a 0146 installation, run the [enum preflight](../../scripts/session-0147-preflight.sql) before rollout. Resolve unexpected scopes or conflicting DM and channel bindings. Drain older gateways, back up the database and allow time for exclusive locks and table rewrites. [0147](../../server/migrations/0147_session_enums.sql) maps dm to channel and recreates the route view. Compare sessions, bindings and defaults after migration. Rollback requires restoring the backup and reconciling new writes.
 6. [0148](../../server/migrations/0148_host_lifecycle.sql) removes hosts.status, adds is_disabled and disconnected_at and converts bot_host_bindings.status to a PostgreSQL enum. Drain previous gateway versions and back up first. Rollback requires restoring the backup and reconciling later writes. The migration moves legacy pending device IDs, binding IDs and names onto codes, removes uncredentialed pending devices and revokes codes without valid reservations.
 7. Drain writers and back up before [0149](../../server/migrations/0149_turn_lifecycle.sql). Run the [read-only preflight](../../scripts/turn-0149-preflight.sql) on 0148. Unknown dispatch states and duplicate execution IDs block migration. Reconcile grants and receipts before continuing. Never silently reassign IDs. Allow for table rewrites and index creation. Restore a backup and reconcile later writes for rollback.
+9. Drain old writers and back up before [0151](../../server/migrations/0151_turn_profiles.sql). Historical turns use bot policy at upgrade time. Historical membership roles cannot be reconstructed. Upgrade connectors to 0.1.66 alongside the gateway. Earlier local proxies may reuse credentials across turns.
+8. Before [0150](../../server/migrations/0150_bot_resource_permissions.sql), drain old gateways, back up and inventory bots with delegation disabled. Migration drops the opt-out and starts all bots on registry defaults. Upgrade the gateway and Web together. Check automation that relied on the exception. Restore the backup and reconcile later writes for rollback.
 
 ### Host and pairing API
 
@@ -133,11 +168,11 @@ Bot owners and administrators can read one turn with `GET /api/v1/bots/{bot_id}/
 
 Cancellation before execution yields cancelled. Orphan reclamation yields failed. A done or error frame commits the message and receipt together. A terminal result can follow acceptance directly if no intermediate activity was observed. A late prompt_finished can fill stop_reason without replacing a receipt. Queue notices, minting a token and listing tools leave started_at unset.
 
-Output messages and approval cards carry turn_id and session_id. Legacy Bridge frames use the placeholder as their anchor. The gateway checks supplied identifiers against the grant. Traces preserve the agent run_id and group tool events within one execution. Connector 0.1.65 separates local credentials and MCP server IDs by channel and provider_session_key. The token cache uses channel and execution_id. Direct clients receive task-bound tokens only when header renewal is confirmed. Other direct clients retain channel-scoped access.
+Output messages and approval cards carry turn_id and session_id. Legacy Bridge frames use the placeholder as their anchor. The gateway checks supplied identifiers against the grant. Traces preserve the agent run_id and group tool events within one execution. Connector 0.1.66 isolates local credentials and MCP server IDs by execution. All three transports bind ordinary tasks to their execution.
 
 ### Acceptance checklist by phase
 
-Session, host and turn work is complete. AUTH-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
+Session, host, turn and resource authorization work is complete. INT-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
 
 - [x] **WEB-01 · Web** Picker and panel agree for all four states and legacy mappings. Switching channels clears prior rows.
   - Working tree based on c1cbbe29. Chromium passed with real components and simulated data covering nine inputs, pending channel load and a late prior response. No live gateway. `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
@@ -158,7 +193,15 @@ Session, host and turn work is complete. AUTH-01 is next. Assess later phases se
   - Worktree based on 944e4f7f. Dedicated pools passed 13 [gateway and simulated Bridge tests](../../server/tests/task_acceptance_ws.rs), 10 dispatch and recovery cases, and two upgrade and enum cases. Coverage includes reused tool IDs, conflicting claims, cross-execution approval, host switching, receipt replay and independent token expiry. All 21 traceEvent and agentRunSummary tests passed.
   - Connector 0.1.65 passed 292 tests with `cargo test --locked --offline`, including same-channel isolation in both the credential gateway and MCP over ACP. The separate real codex-acp initialization test passed against a simulated MCP upstream without sending a model prompt.
   - The worktree gateway passed the 0149 preflight, backup, uncached build and forced recreation. All 149 migrations succeeded and /health returned ok. The isolated 0.1.65 release binary passed desktop_onboarding_smoke twice.
-- [ ] **AUTH-01 · Authorization** Remove bot, user, scope and resource rights independently. Each denial leaves no side effects. Missing delegation cannot elevate rights. Tightening access after approval blocks execution.
+- [x] **AUTH-01 · Authorization** Remove bot, user, scope and resource rights independently. Each denial leaves no side effects. Missing delegation cannot elevate rights. Tightening access after approval blocks execution.
+  - On the worktree based on 92f5f467, isolated pools passed 9 task_acceptance_ws, 3 agent_uploads, 11 flows and 2 session_migrations tests. Cases covered fresh startup, the 0149 opt-out upgrade, invalid enum values, revocation after approval, missing delegation, insufficient scopes, replay, Bridge images and ticket expiry. Denials preserved the file and approval and created no extra messages.
+  - All 37 MCP registry and catalog tests, 29 bot and Fleet component tests and 3 mocked Chromium Fleet route tests passed. Checked 390, 768 and 1280 px. Type checks and build passed. The changed files passed the component audit. The repository scanner still flags pre-existing SessionsPanel.tsx issues.
+  - SQLx offline metadata checks passed alongside 571 gateway unit tests and one isolated history import test. The uncached, force-recreated test gateway applied all 150 migrations to an empty database and returned `ok` from `/health`. The original development database was left untouched. Its legacy opt-out count remains unverified.
+- [x] **AUTH-02 · Execution context and authorization** Minting, dispatch, approvals, Bridge images and upload tickets share execution and resource checks. Ended grants, mismatched identities and revoked rights fail closed.
+  - The worktree based on 92f5f467 passed SQLx verification, 572 gateway unit tests and one isolated history import test. Dedicated databases passed 12 task_acceptance_ws, 11 flows, 3 agent_uploads and 3 session_migrations cases. These covered concurrent sessions, delegation, demotions, approval replay, ticket expiry, fresh startup and upgrades.
+- [x] **AUTH-03 · Turn profiles and isolation** Consecutive read-only, edit and custom prompts in one session verified scope narrowing, tool discovery, HTTP 403 for ended tokens, inherited child limits and frozen ceilings. An uncached build and forced recreation upgraded the isolated test gateway to 151/151 with a healthy response.
+  - Connector 0.1.66 passed 293 regular tests and an isolated release binary startup check. Local codex-acp completed initialization and tool discovery with a simulated upstream. Cross-turn tests used simulated agents without sending model prompts.
+  - Web passed 8 focused unit tests, 4 composer and 1 bot permission Chromium fixture tests, both type checks and production build. The repository design scanner still reports existing SessionsPanel.tsx issues.
 - [ ] **INT-01 · Interaction** Concurrent responses and expiry yield one terminal decision. Rejection, expiry, changed arguments and replay cannot authorize execution. Show failed delivery separately. Never apply old decisions to new requests.
 - [ ] **REC-01 · Connector** Kill and restart after acceptance, durable terminal write and lost ACK. Verify no duplicate execution, same-ID result replay, one commit and no replay across accounts or hosts.
 - [ ] **SQL-01 · SQLite** Only for SQLite adoption. Repeat import without duplicates. Verify committed mappings and pending results survive disk exhaustion, crash, writer contention and rollback.

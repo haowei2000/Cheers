@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bot_id, channel_id, execution_id, object_key, content_type, size_bytes, sha256,\n                  status, expires_at <= NOW() AS \"expired!\"\n           FROM agent_file_uploads WHERE upload_id = $1 AND ticket_hash = $2",
+  "query": "SELECT bot_id, channel_id, execution_id, on_behalf_of, object_key, content_type, size_bytes, sha256,\n                  status, expires_at <= NOW() AS \"expired!\"\n           FROM agent_file_uploads WHERE upload_id = $1 AND ticket_hash = $2",
   "describe": {
     "columns": [
       {
@@ -20,31 +20,36 @@
       },
       {
         "ordinal": 3,
-        "name": "object_key",
+        "name": "on_behalf_of",
         "type_info": "Varchar"
       },
       {
         "ordinal": 4,
-        "name": "content_type",
+        "name": "object_key",
         "type_info": "Varchar"
       },
       {
         "ordinal": 5,
+        "name": "content_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
         "name": "size_bytes",
         "type_info": "Int4"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "sha256",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "status",
         "type_info": "Varchar"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "expired!",
         "type_info": "Bool"
       }
@@ -59,6 +64,7 @@
       false,
       false,
       true,
+      true,
       false,
       false,
       false,
@@ -67,5 +73,5 @@
       null
     ]
   },
-  "hash": "734c893b58c12ccfa02f4c40e0a44954ab223a510763dda73f4d693b1bda9ce1"
+  "hash": "2d4ef1de2ff390c65ed0cd5bcfd7b5e6f344cb2d017bfcfeb97e74bc1fad133a"
 }

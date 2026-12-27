@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::header::{self, HeaderValue};
 use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
@@ -95,6 +96,14 @@ impl AcpMcpServer {
         SessionRoute::bind(&mut *self.routes.write().await, id, channel_id, execution);
     }
 
+    pub(crate) async fn unbind(&self, id: &str) {
+        self.routes.write().await.remove(id);
+        self.protocol_by_server
+            .write()
+            .await
+            .remove(&format!("{SERVER_ID_PREFIX}{id}"));
+    }
+
     /// Serves one `mcp/message` request: returns its ACP result, which carries
     /// either the inner MCP `result` or the inner MCP `error`.
     pub(crate) async fn handle(&self, params: &Value) -> Result<Value, EnvelopeError> {
@@ -158,9 +167,12 @@ impl AcpMcpServer {
         Ok(outcome)
     }
 
-    /// The `MCP-Protocol-Version` for a request: the revision `initialize`
-    /// offers, then the one it negotiated.
+    /// Stateless metadata takes precedence for this call only. Legacy
+    /// initialization still negotiates a revision per route.
     async fn protocol_for(&self, server_id: &str, method: &str, params: Option<&Value>) -> String {
+        if let Some(version) = params.and_then(request_version) {
+            return version.to_owned();
+        }
         if method == "initialize" {
             if let Some(offered) = params
                 .and_then(|params| params.get("protocolVersion"))
@@ -215,7 +227,7 @@ impl AcpMcpServer {
             .bearer(channel_id, execution_id)
             .await
             .context("minting the channel's MCP token")?;
-        let response = self
+        let mut request = self
             .http
             .post(&self.upstream)
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
@@ -224,13 +236,42 @@ impl AcpMcpServer {
                 header::ACCEPT,
                 HeaderValue::from_static("application/json, text/event-stream"),
             )
-            .header("MCP-Protocol-Version", protocol)
+            .header("MCP-Protocol-Version", protocol);
+        // ACP carries JSON rather than HTTP headers. Mirror the fields the
+        // stateless gateway validates without modifying the tool arguments.
+        if request_version(&body["params"]).is_some() {
+            let method = body["method"].as_str().context("missing MCP method")?;
+            request = request.header("Mcp-Method", method);
+            let name = match method {
+                "tools/call" | "prompts/get" => body["params"]["name"].as_str(),
+                "resources/read" => body["params"]["uri"].as_str(),
+                _ => None,
+            };
+            if let Some(name) = name {
+                let header = if name.bytes().all(|b| b.is_ascii_graphic())
+                    && !name.starts_with("=?base64?")
+                {
+                    name.to_owned()
+                } else {
+                    format!("=?base64?{}?=", STANDARD.encode(name))
+                };
+                request = request.header("Mcp-Name", header);
+            }
+        }
+        let response = request
             .body(body.to_string())
             .send()
             .await
             .context("sending to the Gateway")?;
         Ok((response, token))
     }
+}
+
+fn request_version(params: &Value) -> Option<&str> {
+    params
+        .get("_meta")?
+        .get("io.modelcontextprotocol/protocolVersion")?
+        .as_str()
 }
 
 /// Maps the Gateway's HTTP reply to the ACP `mcp/message` result.
@@ -320,6 +361,8 @@ mod tests {
         for session in ["a", "b"] {
             server.handle(&send(session)).await.unwrap();
         }
+        server.unbind("a").await;
+        assert!(server.handle(&send("a")).await.is_err());
         let seen = fake.seen.lock().await;
         assert_eq!(
             seen.iter()
@@ -328,10 +371,50 @@ mod tests {
             [
                 "Bearer exec-b",
                 "Bearer exec-a",
-                "Bearer exec-c",
+                "Bearer exec-a",
                 "Bearer exec-b"
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn stateless_metadata_and_execution_reach_the_gateway_without_initialize() {
+        let fake = spawn_gateway(false).await;
+        let server = server_for(&fake.base).await;
+        server
+            .bind_session("turn", "channel-a", Some("exec-a"))
+            .await;
+        let meta = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities":{}});
+        for (method, params) in [
+            (
+                "tools/call",
+                json!({"_meta":meta,"name":"artifact_read","arguments":{}}),
+            ),
+            (
+                "resources/read",
+                json!({"_meta":meta,"uri":"cheers:desk/文件"}),
+            ),
+        ] {
+            server.handle(&json!({"serverId":"cheers:turn","requestId":"req","method":method,"params":params})).await.unwrap();
+        }
+        server
+            .handle(&json!({"serverId":"cheers:turn","requestId":"legacy","method":"tools/list"}))
+            .await
+            .unwrap();
+        let seen = fake.seen.lock().await;
+        assert_eq!(seen[0].authorization.as_deref(), Some("Bearer exec-a"));
+        assert_eq!(seen[0].protocol.as_deref(), Some("2026-07-28"));
+        assert_eq!(seen[0].method.as_deref(), Some("tools/call"));
+        assert_eq!(seen[0].name.as_deref(), Some("artifact_read"));
+        assert_eq!(
+            seen[1].name,
+            Some(format!(
+                "=?base64?{}?=",
+                STANDARD.encode("cheers:desk/文件")
+            ))
+        );
+        assert_eq!(seen[2].protocol.as_deref(), Some(DEFAULT_PROTOCOL_VERSION));
     }
 
     #[tokio::test]

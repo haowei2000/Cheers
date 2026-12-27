@@ -1,3 +1,5 @@
+import type { TurnPolicy } from "@/api/bots";
+
 export interface User {
   user_id: string;
   username?: string;
@@ -350,7 +352,7 @@ export interface Message {
   _status?: "sending" | "failed";
   /** Client-only: the original send arguments, kept on a failed message so it can
    *  be re-sent verbatim (mentions, attachments, reply target, session route). */
-  _sendParams?: {
+  _sendParams?: TurnPolicy & {
     content: string;
     mention_ids?: string[];
     mention_names?: string[];

@@ -531,12 +531,7 @@ pub(crate) async fn store_session_history(
             "session history does not belong to this bot's session".into(),
         ));
     }
-    let principal = crate::resource::Principal {
-        principal_type: crate::resource::PrincipalType::Bot,
-        principal_id: bot_id,
-        on_behalf_of: None,
-        task: None,
-    };
+    let principal = crate::resource::Principal::bot(bot_id);
     let channel_uuid = Uuid::parse_str(&channel_id)
         .map_err(|_| AppError::BadRequest("invalid channel_id".into()))?;
     crate::resource::authorize_channel_write(&state.db, &principal, channel_uuid)

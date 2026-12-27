@@ -2220,6 +2220,14 @@ impl Fixture {
     /// `client_credentials` for this fixture's channel, optionally bound to a
     /// task execution.
     async fn mint(&self, execution: Option<Uuid>) -> (StatusCode, Value) {
+        self.mint_scoped(
+            execution,
+            "cheers:read cheers:messages:write cheers:workspace:write",
+        )
+        .await
+    }
+
+    async fn mint_scoped(&self, execution: Option<Uuid>, scope: &str) -> (StatusCode, Value) {
         let metadata: Value = self
             .client
             .get(format!(
@@ -2235,7 +2243,7 @@ impl Fixture {
         let mut form = json!({
             "grant_type":"client_credentials","client_id":self.bot.host,
             "client_secret":self.bot.credential,"resource":metadata["resource"],
-            "scope":"cheers:read cheers:messages:write cheers:workspace:write","cheers_channel":self.channel,
+            "scope":scope,"cheers_channel":self.channel,
         });
         if let Some(execution) = execution {
             form["cheers_execution"] = json!(execution);
@@ -2504,6 +2512,166 @@ async fn switching_hosts_cannot_transfer_an_accepted_turn_token(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn turn_profile_follows_the_exact_mcp_parent_to_child(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let child = fixture.seed_bot(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let mut control = fixture.socket(&child, "control").await;
+    let _data = fixture.socket(&child, "data").await;
+    ready(&mut control, true).await;
+    fixture
+        .post(
+            &format!("/channels/{}/messages", fixture.channel),
+            json!({
+                "content":"handoff","mention_ids":[fixture.bot.id],
+                "turn_profile":"custom","turn_permissions":{"messages.write":"allow"}
+            }),
+        )
+        .await;
+    let parent = next_type(&mut bridge.control, "task").await;
+    let execution = Uuid::new_v4();
+    accept(
+        &mut bridge.control,
+        acceptance(&parent, execution),
+        "granted",
+    )
+    .await;
+    let (_, issued) = fixture.mint(Some(execution)).await;
+    assert_eq!(issued["scope"], "cheers:messages:write");
+    let token = issued["access_token"].as_str().unwrap();
+    assert_eq!(fixture.tools_list_status(token).await, StatusCode::OK);
+    let sibling = dispatch_second_session(&fixture, &db, &mut bridge.control).await;
+    assert_ne!(sibling["session_id"], parent["session_id"]);
+    let posted=fixture.tool(token,"post_message",json!({
+        "channel_id":fixture.channel,"text":"child","mention_ids":[child.id],"idempotency_key":"child-policy"
+    })).await;
+    assert_eq!(posted["isError"], false, "{posted}");
+    let task = next_type(&mut control, "task").await;
+    let row = ledger(&db, &task).await;
+    assert_eq!(row["profile"], "custom");
+    assert_eq!(row["initiator_user_id"], fixture.user.to_string());
+    assert_eq!(row["chain_id"], ledger(&db, &parent).await["chain_id"]);
+    assert_eq!(row["permissions"]["files.read"], "deny");
+    assert_eq!(row["permissions"]["messages.write"], "allow");
+}
+
+#[sqlx::test]
+async fn turn_profiles_isolate_consecutive_prompts_in_one_session(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let path = format!("/channels/{}/messages", fixture.channel);
+    let send_turn = |profile: &str| json!({"content":"test turn policy","mention_ids":[fixture.bot.id],"turn_profile":profile});
+    fixture.post(&path, send_turn("read_only")).await;
+    let a = next_type(&mut bridge.control, "task").await;
+    let ea = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&a, ea), "granted").await;
+    let row = ledger(&db, &a).await;
+    assert_eq!(row["profile"], "read_only");
+    assert_eq!(row["permissions"]["files.write"], "deny");
+    let (_, ta) = fixture.mint(Some(ea)).await;
+    assert_eq!(ta["scope"], "cheers:read");
+    let old = ta["access_token"].as_str().unwrap();
+    let list: Value = fixture
+        .client
+        .post(format!("{}/mcp", fixture.base))
+        .bearer_auth(old)
+        .header("MCP-Protocol-Version", "2026-07-28")
+        .header("Mcp-Method", "tools/list")
+        .header("Accept", "application/json, text/event-stream")
+        .json(
+            &json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{
+              "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities":{}
+            }}}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list["result"]["ttlMs"], 0, "{list}");
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "artifact_read"));
+    assert!(!tools
+        .iter()
+        .any(|t| t["name"] == "artifact_create" || t["name"] == "request_approval"));
+    let denied = fixture.post_message_with(old, "cannot-write").await;
+    assert!(
+        result_text(&denied).starts_with("[SCOPE_REQUIRED]"),
+        "{denied}"
+    );
+    let (_, none) = fixture.mint_scoped(Some(ea), "cheers:messages:write").await;
+    assert_eq!(none["error"], "invalid_scope");
+    let ack = terminal_ack(
+        &mut bridge.data,
+        &terminal(&a, ea, Uuid::new_v4(), "reply remains available"),
+    )
+    .await;
+    assert_eq!(ack["ok"], true, "{ack}");
+
+    fixture.policy("files.write", "deny").await;
+    fixture.post(&path, send_turn("edit")).await;
+    let b = next_type(&mut bridge.control, "task").await;
+    assert_eq!(a["session_id"], b["session_id"]);
+    let eb = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&b, eb), "granted").await;
+    assert_eq!(fixture.tools_list_status(old).await, StatusCode::FORBIDDEN);
+    fixture.policy("files.write", "allow").await;
+    let (_, tb) = fixture.mint(Some(eb)).await;
+    assert!(
+        tb["scope"]
+            .as_str()
+            .unwrap()
+            .contains("cheers:messages:write"),
+        "{tb}"
+    );
+    let token = tb["access_token"].as_str().unwrap();
+    assert_eq!(ledger(&db, &b).await["permissions"]["files.write"], "deny");
+    assert_eq!(
+        fixture.post_message_with(token, "can-write").await["isError"],
+        false
+    );
+    fixture.policy("messages.write", "deny").await;
+    let denied = fixture.post_message_with(token, "revoked").await;
+    assert!(
+        result_text(&denied).starts_with("[PERMISSION_DENIED]"),
+        "{denied}"
+    );
+    let (_, fresh) = fixture.mint(Some(eb)).await;
+    assert!(!fresh["scope"]
+        .as_str()
+        .unwrap()
+        .contains("cheers:messages:write"));
+    let ack = terminal_ack(&mut bridge.data, &terminal(&b, eb, Uuid::new_v4(), "done")).await;
+    assert_eq!(ack["ok"], true, "{ack}");
+
+    let mut custom = send_turn("custom");
+    custom["turn_permissions"] = json!({"channel.read":"allow"});
+    fixture.post(&path, custom).await;
+    let c = next_type(&mut bridge.control, "task").await;
+    let ec = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&c, ec), "granted").await;
+    let (_, tc) = fixture.mint(Some(ec)).await;
+    assert_eq!(tc["scope"], "cheers:read");
+    let denied = fixture
+        .tool(
+            tc["access_token"].as_str().unwrap(),
+            "desk_read",
+            json!({"channel_id":fixture.channel,"path":"notes/private.md"}),
+        )
+        .await;
+    assert!(
+        result_text(&denied).starts_with("[PERMISSION_DENIED]"),
+        "{denied}"
+    );
+    assert_eq!(
+        fixture.tools_list_status(token).await,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[sqlx::test]
 async fn a_task_bound_mcp_token_works_only_while_its_execution_runs(db: PgPool) {
     let fixture = Fixture::start(&db).await;
     let mut bridge = fixture.bridge(true).await;
@@ -2550,7 +2718,7 @@ async fn a_task_bound_mcp_token_works_only_while_its_execution_runs(db: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_read_only_senders_task_cannot_write_through_mcp_until_the_owner_opts_out(db: PgPool) {
+async fn a_read_only_senders_task_cannot_be_widened_or_lose_its_delegation(db: PgPool) {
     let fixture = Fixture::start(&db).await;
     let mut bridge = fixture.bridge(true).await;
     let task = fixture.dispatch(&mut bridge.control).await;
@@ -2574,16 +2742,17 @@ async fn a_read_only_senders_task_cannot_write_through_mcp_until_the_owner_opts_
         .await;
     assert_eq!(narrowed["isError"], true, "{narrowed}");
     let text = narrowed["content"][0]["text"].as_str().unwrap();
-    assert!(text.starts_with("[PERMISSION_DENIED]"), "{text}");
+    assert_eq!(token["scope"], "cheers:read");
+    assert!(text.starts_with("[SCOPE_REQUIRED]"), "{text}");
 
-    // A channel-only token acts with the bot's own role.
+    // The host cannot substitute a channel-only token for a user grant.
     let (_, plain) = fixture.mint(None).await;
     let own_role = fixture
         .post_message_with(plain["access_token"].as_str().unwrap(), "narrow-2")
         .await;
-    assert_eq!(own_role["isError"], false, "{own_role}");
+    assert_eq!(own_role["isError"], true, "{own_role}");
 
-    // The owner opts this bot out; tokens minted from now on are not narrowed.
+    // Owners cannot opt out of mandatory narrowing.
     let response = fixture
         .client
         .put(format!(
@@ -2595,15 +2764,47 @@ async fn a_read_only_senders_task_cannot_write_through_mcp_until_the_owner_opts_
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success(), "{}", response.status());
-    let (_, token) = fixture.mint(Some(execution)).await;
-    let opted_out = fixture
-        .post_message_with(token["access_token"].as_str().unwrap(), "narrow-3")
-        .await;
-    assert_eq!(opted_out["isError"], false, "{opted_out}");
+    assert!(response.status().is_client_error());
+    let token = token["access_token"].as_str().unwrap();
+    sqlx::query("UPDATE bot_runs SET initiator_user_id=NULL WHERE execution_id=$1")
+        .bind(execution.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture.tools_list_status(token).await,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body) = fixture.mint(Some(execution)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_grant");
+    let posted: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE content='narrowed?'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(posted, 0);
 }
 
 impl Fixture {
+    async fn policy(&self, permission: &str, effect: &str) -> Value {
+        let response = self
+            .client
+            .put(format!(
+                "{}/api/v1/bots/{}/mcp-policy",
+                self.base, self.bot.id
+            ))
+            .bearer_auth(&self.token)
+            .json(&json!({"permission":permission,"effect":effect}))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let result: Value = response.json().await.unwrap();
+        assert!(status.is_success(), "{status} {result}");
+        assert_eq!(result["permissions"][permission], effect);
+        result
+    }
+
     async fn tool(&self, token: &str, name: &str, arguments: Value) -> Value {
         let response = self
             .client
@@ -2630,69 +2831,33 @@ fn result_text(result: &Value) -> String {
         .to_string()
 }
 
-#[sqlx::test]
-async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool) {
-    let fixture = Fixture::start(&db).await;
-    let mut bridge = fixture.bridge(true).await;
-    let task = fixture.dispatch(&mut bridge.control).await;
-    let execution = Uuid::new_v4();
-    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
-    let (_, token) = fixture.mint(Some(execution)).await;
-    let token = token["access_token"].as_str().unwrap().to_string();
-    let channel = fixture.channel.to_string();
-    // The bot's own channel role needs workspace write, like the human's.
-    sqlx::query("UPDATE channel_memberships SET role='admin' WHERE channel_id=$1 AND member_id=$2")
-        .bind(&channel)
-        .bind(fixture.bot.id.to_string())
-        .execute(&db)
-        .await
-        .unwrap();
-
-    let written = fixture
-        .tool(
-            &token,
-            "desk_write",
-            json!({"channel_id":channel,"path":"notes/old.md","content":"x"}),
-        )
-        .await;
-    assert_eq!(written["isError"], false, "{written}");
-
-    assert_eq!(ledger(&db, &task).await["turn_state"], "running");
-    let rm = json!({"channel_id":channel,"path":"notes/old.md"});
-    let refused = fixture.tool(&token, "desk_rm", rm.clone()).await;
-    assert_eq!(refused["isError"], true, "{refused}");
-    assert!(
-        result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
-        "{refused}"
-    );
-
+async fn approve_call(
+    fixture: &Fixture,
+    db: &PgPool,
+    token: &str,
+    tool: &str,
+    args: &Value,
+) -> String {
     // request_approval waits for the person; answer the card it posts.
-    let asked = {
-        let fixture = &fixture;
-        let token = token.clone();
-        let rm = rm.clone();
-        let channel = channel.clone();
-        async move {
-            fixture
-                .tool(
-                    &token,
-                    "request_approval",
-                    json!({"channel_id":channel,
-                    "tool":"desk_rm","arguments_json":rm.to_string(),"reason":"cleanup"}),
-                )
-                .await
-        }
-    };
+    let channel = fixture.channel.to_string();
+    let asked = fixture.tool(
+        token,
+        "request_approval",
+        json!({
+            "channel_id":channel, "tool":tool, "arguments_json":args.to_string(),
+            "reason":"Confirm this operation",
+        }),
+    );
     let answer = async {
         let approval_id: String = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let found: Option<String> = sqlx::query_scalar(
                     "SELECT content_data->>'request_id' FROM messages
                      WHERE channel_id=$1 AND msg_type='permission'
-                       AND content_data->>'kind'='mcp_approval'",
+                       AND content_data->>'kind'='mcp_approval' AND content_data->>'resolved'='false'",
                 )
                 .bind(&channel)
-                .fetch_optional(&db)
+                .fetch_optional(db)
                 .await
                 .unwrap();
                 if let Some(found) = found {
@@ -2714,7 +2879,192 @@ async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool)
     assert_eq!(asked["isError"], false, "{asked}");
     let approved = &asked["structuredContent"];
     assert_eq!(approved["decision"], "approved", "{asked}");
-    let approval_id = approved["approval_id"].as_str().unwrap();
+    approved["approval_id"].as_str().unwrap().to_string()
+}
+
+#[sqlx::test]
+#[ignore = "needs object storage: set INTEGRATION_S3_ENDPOINT"]
+async fn bridge_images_use_the_exact_delegated_grant(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let task_id = task["task_id"].as_str().unwrap();
+    let upload = |id: &str| {
+        json!({
+            "type":"file_upload","v":1,"client_file_id":format!("{id}:0123456789abcdef"),
+            "channel_id":fixture.channel,"filename":"task.png","content_type":"image/png",
+            "data_b64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        })
+    };
+    send(&mut bridge.data, upload(&Uuid::new_v4().to_string())).await;
+    let refused = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(refused["code"], "PERMISSION_DENIED", "{refused}");
+    send(&mut bridge.data, upload(task_id)).await;
+    let stored = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(stored["ok"], true, "{stored}");
+    fixture.policy("files.write", "deny").await;
+    send(&mut bridge.data, upload(task_id)).await;
+    let refused = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(refused["code"], "PERMISSION_DENIED", "{refused}");
+    fixture.policy("files.write", "allow").await;
+    sqlx::query(
+        "UPDATE channel_memberships SET role='readonly' WHERE channel_id=$1 AND member_id=$2",
+    )
+    .bind(fixture.channel.to_string())
+    .bind(fixture.user.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    send(&mut bridge.data, upload(task_id)).await;
+    let refused = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(refused["code"], "PERMISSION_DENIED", "{refused}");
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE channel_id=$1")
+        .bind(fixture.channel.to_string())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test]
+async fn bot_resource_policy_applies_to_running_tasks_and_bridge_sends(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let (_, plain) = fixture.mint(None).await;
+    let policy = fixture.policy("messages.write", "deny").await;
+    assert_eq!(policy["defaults"]["files.delete"], "ask");
+    assert_eq!(policy["defaults"]["files.write"], "allow");
+    let denied = fixture
+        .post_message_with(plain["access_token"].as_str().unwrap(), "blocked")
+        .await;
+    assert!(
+        result_text(&denied).starts_with("[PERMISSION_DENIED]"),
+        "{denied}"
+    );
+    send(
+        &mut bridge.data,
+        json!({
+            "type":"send","v":1,"client_msg_id":"blocked",
+            "channel_id":fixture.channel,"content":"bridge blocked"
+        }),
+    )
+    .await;
+    let ack = next_type(&mut bridge.data, "send_ack").await;
+    assert_eq!(ack["ok"], false, "{ack}");
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let (_, token) = fixture.mint(Some(execution)).await;
+    let token = token["access_token"].as_str().unwrap();
+    let policy = fixture.policy("files.write", "ask").await;
+    assert_eq!(policy["permissions"]["messages.write"], "deny");
+    let args = json!({"channel_id":fixture.channel,"path":"notes/new.md","content":"permitted"});
+    let refused = fixture.tool(token, "desk_write", args.clone()).await;
+    assert!(
+        result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
+        "{refused}"
+    );
+    let ask_to_post = json!({
+        "channel_id":fixture.channel, "tool":"post_message",
+        "arguments_json":json!({"channel_id":fixture.channel,"text":"blocked"}).to_string()
+    });
+    let forbidden = fixture
+        .tool(token, "request_approval", ask_to_post.clone())
+        .await;
+    assert!(
+        result_text(&forbidden).starts_with("[SCOPE_REQUIRED]"),
+        "{forbidden}"
+    );
+
+    // The approval tool's own scope cannot replace the target's scope.
+    fixture.policy("messages.write", "ask").await;
+    let (_, limited) = fixture
+        .mint_scoped(Some(execution), "cheers:read cheers:workspace:write")
+        .await;
+    let forbidden = fixture
+        .tool(
+            limited["access_token"].as_str().unwrap(),
+            "request_approval",
+            ask_to_post,
+        )
+        .await;
+    assert!(
+        result_text(&forbidden).starts_with("[SCOPE_REQUIRED]"),
+        "{forbidden}"
+    );
+    let side_effects: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages WHERE content IN ('narrowed?','bridge blocked') OR msg_type='permission'"
+    ).fetch_one(&db).await.unwrap();
+    assert_eq!(side_effects, 0);
+    let approval_id = approve_call(&fixture, &db, token, "desk_write", &args).await;
+    let mut approved = args;
+    approved["approval_id"] = json!(approval_id);
+    let written = fixture.tool(token, "desk_write", approved).await;
+    assert_eq!(written["isError"], false, "{written}");
+    fixture.policy("files.read", "deny").await;
+    let read = fixture
+        .tool(
+            token,
+            "desk_read",
+            json!({"channel_id":fixture.channel,"path":"notes/new.md"}),
+        )
+        .await;
+    assert!(
+        result_text(&read).starts_with("[PERMISSION_DENIED]"),
+        "{read}"
+    );
+    let locator = fixture
+        .tool(
+            token,
+            "read_locator",
+            json!({"channel_id":fixture.channel,"uri":"cheers:desk/notes/new.md"}),
+        )
+        .await;
+    assert!(
+        result_text(&locator).starts_with("[PERMISSION_DENIED]"),
+        "{locator}"
+    );
+}
+
+#[sqlx::test]
+async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let channel = fixture.channel.to_string();
+    // Both roles must permit destructive actions at admission and at use.
+    sqlx::query("UPDATE channel_memberships SET role='admin' WHERE channel_id=$1 AND member_id=$2")
+        .bind(&channel)
+        .bind(fixture.bot.id.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let (_, token) = fixture.mint(Some(execution)).await;
+    let token = token["access_token"].as_str().unwrap().to_string();
+    let written = fixture
+        .tool(
+            &token,
+            "desk_write",
+            json!({"channel_id":channel,"path":"notes/old.md","content":"x"}),
+        )
+        .await;
+    assert_eq!(written["isError"], false, "{written}");
+
+    assert_eq!(ledger(&db, &task).await["turn_state"], "running");
+    let rm = json!({"channel_id":channel,"path":"notes/old.md"});
+    let refused = fixture.tool(&token, "desk_rm", rm.clone()).await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
+        "{refused}"
+    );
+
+    let approval_id = approve_call(&fixture, &db, &token, "desk_rm", &rm).await;
 
     // Different arguments are not what was approved.
     let other = fixture
@@ -2752,6 +3102,60 @@ async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool)
     assert!(
         result_text(&crossed).starts_with("[APPROVAL_REQUIRED]"),
         "{crossed}"
+    );
+    // A decision cannot replace any live authorization check. Restore each
+    // grant independently and verify that the exact card remains usable.
+    fixture.policy("files.delete", "deny").await;
+    let blocked = fixture.tool(&token, "desk_rm", approved_rm.clone()).await;
+    assert!(
+        result_text(&blocked).starts_with("[PERMISSION_DENIED]"),
+        "{blocked}"
+    );
+    fixture.policy("files.delete", "allow").await;
+    for member in [fixture.user, fixture.bot.id] {
+        let original: String = sqlx::query_scalar(
+            "SELECT role FROM channel_memberships WHERE channel_id=$1 AND member_id=$2",
+        )
+        .bind(&channel)
+        .bind(member.to_string())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE channel_memberships SET role='member' WHERE channel_id=$1 AND member_id=$2",
+        )
+        .bind(&channel)
+        .bind(member.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+        let blocked = fixture.tool(&token, "desk_rm", approved_rm.clone()).await;
+        assert!(
+            result_text(&blocked).starts_with("[PERMISSION_DENIED]"),
+            "{blocked}"
+        );
+        sqlx::query("UPDATE channel_memberships SET role=$3 WHERE channel_id=$1 AND member_id=$2")
+            .bind(&channel)
+            .bind(member.to_string())
+            .bind(original)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let intact = fixture.tool(&token, "desk_read", rm.clone()).await;
+    assert_eq!(intact["isError"], false, "{intact}");
+    let (status, limited) = fixture.mint_scoped(Some(execution), "cheers:read").await;
+    assert!(status.is_success());
+    let refused = fixture
+        .tool(
+            limited["access_token"].as_str().unwrap(),
+            "desk_rm",
+            approved_rm.clone(),
+        )
+        .await;
+    assert!(
+        result_text(&refused).starts_with("[SCOPE_REQUIRED]"),
+        "{refused}"
     );
     let removed = fixture.tool(&token, "desk_rm", approved_rm.clone()).await;
     assert_eq!(removed["isError"], false, "{removed}");

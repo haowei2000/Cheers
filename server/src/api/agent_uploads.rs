@@ -35,7 +35,7 @@ pub async fn receive_upload(
     let refused = || AppError::Unauthorized("invalid upload ticket".into());
     let ticket_hash = crypto::sha256_hex(bearer(&headers).ok_or_else(refused)?);
     let upload = sqlx::query!(
-        r#"SELECT bot_id, channel_id, execution_id, object_key, content_type, size_bytes, sha256,
+        r#"SELECT bot_id, channel_id, execution_id, on_behalf_of, object_key, content_type, size_bytes, sha256,
                   status, expires_at <= NOW() AS "expired!"
            FROM agent_file_uploads WHERE upload_id = $1 AND ticket_hash = $2"#,
         &upload_id,
@@ -54,21 +54,22 @@ pub async fn receive_upload(
     if upload.expired {
         return Err(AppError::Forbidden("upload ticket has expired".into()));
     }
-    if let Some(execution_id) = &upload.execution_id {
-        let running = crate::domain::bot_execution::turns::execution_is_running(
-            &state.db,
-            &upload.bot_id,
-            &upload.channel_id,
-            execution_id,
-            None,
-        )
-        .await?;
-        if !running {
-            return Err(AppError::Forbidden(
-                "the task this upload belongs to has ended".into(),
-            ));
-        }
-    }
+    // A ticket authorizes only the bytes of a previously authorized prepare.
+    // Recheck identity, membership and policy before accepting any body.
+    let parse_id = |raw: &str| uuid::Uuid::parse_str(raw).map_err(|_| refused());
+    let principal = crate::resource::Principal::bot_for(
+        parse_id(&upload.bot_id)?,
+        upload.on_behalf_of.as_deref().map(parse_id).transpose()?,
+    )
+    .for_task(upload.execution_id.as_deref().map(parse_id).transpose()?);
+    crate::domain::bot_execution::authorization::check(
+        &state.db,
+        &principal,
+        "channel.artifacts.upload_prepare",
+        &json!({"channel_id":upload.channel_id}),
+    )
+    .await
+    .map_err(|(_, message)| AppError::Forbidden(message))?;
     let _slot = UPLOAD_SLOTS
         .try_acquire()
         .map_err(|_| AppError::TooManyRequests {

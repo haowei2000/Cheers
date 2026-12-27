@@ -708,6 +708,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "channel_id": {
           "type": "string"
         },
@@ -745,6 +748,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "artifact_id": {
           "type": "string"
         },
@@ -861,6 +867,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "channel_id": {
           "type": "string"
         },
@@ -904,6 +913,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "channel_id": {
           "type": "string"
         },
@@ -945,6 +957,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "channel_id": {
           "type": "string"
         },
@@ -1074,7 +1089,7 @@
       "destructiveHint": false,
       "readOnlyHint": false
     },
-    "description": "Ask the person whose task this is to approve one destructive call (artifact_delete, artifact_rename, desk_rm, desk_mv) with these exact arguments. Waits for their answer (up to 10 minutes) and returns decision approved, denied or expired, plus approval_id to pass to that call.",
+    "description": "Ask the person whose task this is to approve one call that returned APPROVAL_REQUIRED with these exact arguments. Waits for their answer (up to 10 minutes) and returns decision approved, denied or expired, plus approval_id to pass to that call.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1145,6 +1160,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "cards_json": {
           "type": "string"
         },
@@ -1202,6 +1220,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "channel_id": {
           "type": "string"
         },
@@ -1236,6 +1257,9 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "approval_id": {
+          "type": "string"
+        },
         "cards_json": {
           "type": "string"
         },

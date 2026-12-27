@@ -876,6 +876,14 @@ fn req(resource: &str, params: Value) -> Value {
     serde_json::json!({ "req_id": "t", "resource": resource, "params": params })
 }
 
+async fn allow_unattended_file_removal(db: &PgPool, bot: Uuid) {
+    sqlx::query(r#"UPDATE bots SET permissions='{"files.delete":"allow"}' WHERE bot_id=$1"#)
+        .bind(bot.to_string())
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 /// fs.write → read → ls → edit → read → rm → read(404)，全程经 `dispatch`，
 /// 用 `Principal::bot` 模拟外接 agent 的资源访问路径。
 #[sqlx::test]
@@ -962,17 +970,24 @@ async fn m2_fs_roundtrip_through_dispatch(db: PgPool) {
     .await;
     assert_eq!(r["data"]["content"], "world", "edit 后内容应更新");
 
-    // rm
-    let r = dispatch(
-        &db,
-        who,
-        &req(
-            "fs.rm",
-            serde_json::json!({ "channel_id": cid, "path": "notes/a.md" }),
-        ),
-        &resource_locator,
-    )
-    .await;
+    // A standalone bot cannot satisfy ask, and an explicit allow still
+    // needs an admin role. Neither refusal may remove the file.
+    let remove = req(
+        "fs.rm",
+        serde_json::json!({ "channel_id": cid, "path": "notes/a.md" }),
+    );
+    let denied = dispatch(&db, who, &remove, &resource_locator).await;
+    assert_eq!(denied["error"]["code"], "PERMISSION_DENIED", "{denied}");
+    allow_unattended_file_removal(&db, bot).await;
+    let denied = dispatch(&db, who, &remove, &resource_locator).await;
+    assert_eq!(denied["error"]["code"], "PERMISSION_DENIED", "{denied}");
+    sqlx::query("UPDATE channel_memberships SET role='admin' WHERE channel_id=$1 AND member_id=$2")
+        .bind(&cid)
+        .bind(bot.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = dispatch(&db, who, &remove, &resource_locator).await;
     assert_eq!(r["ok"], true, "fs.rm 应成功: {r}");
 
     // read → NOT_FOUND
@@ -990,7 +1005,7 @@ async fn m2_fs_roundtrip_through_dispatch(db: PgPool) {
     assert_eq!(r["error"]["code"], "NOT_FOUND", "删后再读应 NOT_FOUND: {r}");
 }
 
-/// 非频道成员的 bot：读写都应 NOT_MEMBER（channel-role 是唯一授权事实源）。
+/// 非频道成员的 bot：读写都应 NOT_MEMBER（默认资源权限不能绕过成员校验）。
 #[sqlx::test]
 async fn m2_fs_authz_non_member_rejected(db: PgPool) {
     let resource_locator: Arc<dyn BotLocator> = InProcessBotLocator::new();
@@ -1094,7 +1109,7 @@ async fn m2_dispatch_unknown_resource(db: PgPool) {
 //
 // 浏览器 WS 经 `resource_req` → `dispatch_user(Principal::user)`。在通用 dispatch
 // 的 channel-role 鉴权之上，破坏性 `fs.rm`/`fs.mv` 收紧到 owner/admin（评审：
-// 普通 member 不应能一帧 `rm -r` 掉整个工作区，含 agent 记忆）。bot 路径不受此限。
+// 普通 member 不应能一帧 `rm -r` 掉整个工作区，含 agent 记忆）。Bot 还需要满足资源策略。
 
 /// member 可读写，但破坏性 `fs.rm` 被拒（PERMISSION_DENIED）。
 #[sqlx::test]
@@ -4321,7 +4336,8 @@ async fn interactive_files_validate_writes_and_renames(db: PgPool) {
     let ws = seed_workspace(&db).await;
     let ch = seed_channel(&db, ws).await;
     let bot = seed_bot(&db).await;
-    add_member(&db, ch, bot, "bot").await;
+    add_member_role(&db, ch, bot, "bot", "admin").await;
+    allow_unattended_file_removal(&db, bot).await;
     let contract = dispatch(
         &db,
         Principal::bot(bot),

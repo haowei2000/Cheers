@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.bot_run_id, r.session_id, r.channel_id, r.host_id, r.initiator_user_id,\n                      r.origin AS \"origin!: TurnOrigin\", r.profile AS \"profile!: TurnProfile\",\n                      r.permissions AS \"frozen!: Json<Permissions>\", b.permissions AS \"live!: Json<Permissions>\",\n                      m.role, u.role AS \"user_role?\"\n               FROM bot_runs r JOIN bots b ON b.bot_id=r.bot_id AND NOT b.is_disabled\n               JOIN channel_memberships m ON m.member_type='bot' AND m.member_id=r.bot_id AND m.channel_id=r.channel_id\n               LEFT JOIN channel_memberships u ON u.member_type='user' AND u.member_id=r.initiator_user_id AND u.channel_id=r.channel_id\n               WHERE r.execution_id=$1 AND r.bot_id=$2 AND ($3::varchar IS NULL OR r.channel_id=$3)\n                 AND ($4::varchar IS NULL OR r.host_id=$4)\n                 AND (r.origin NOT IN ('user','bot') OR r.initiator_user_id IS NOT NULL)\n                 AND (r.initiator_user_id IS NULL OR u.member_id IS NOT NULL)\n                 AND r.status='accepted' AND r.terminal_committed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_run_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "initiator_user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "origin!: TurnOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "turn_origin",
+            "kind": {
+              "Enum": [
+                "user",
+                "bot",
+                "scheduled",
+                "autonomous",
+                "system"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "profile!: TurnProfile",
+        "type_info": {
+          "Custom": {
+            "name": "turn_profile",
+            "kind": {
+              "Enum": [
+                "default",
+                "read_only",
+                "edit",
+                "custom"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "frozen!: Json<Permissions>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 8,
+        "name": "live!: Json<Permissions>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 9,
+        "name": "role",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "user_role?",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "16cbf55fb5a9673b46047307a00f8d77251d3e50e69057b57bce6786be957d13"
+}

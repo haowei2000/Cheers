@@ -84,29 +84,6 @@ pub async fn chain_of_message(db: &PgPool, msg_id: Uuid) -> Result<Option<String
     Ok(row.and_then(|r| r.chain_id.clone()))
 }
 
-/// 某个 bot 在某频道当前「进行中」任务所属的 chain：取该 bot 最新的未完成
-/// （`is_partial=TRUE`）占位的 `chain_id`。用于主动 post_message/send 路径——那里
-/// 拿不到当前任务上下文（与 depth-reset 同源），故用「进行中占位」做 best-effort
-/// 归属，让多跳 post_message 级联共享同一条链而不是各起一条。
-pub(crate) async fn chain_of_active_bot_task_tx(
-    tx: &mut Transaction<'_, Postgres>,
-    channel_id: Uuid,
-    bot_id: Uuid,
-) -> Result<Option<String>, sqlx::Error> {
-    let row = sqlx::query!(
-        "SELECT chain_id FROM messages
-         WHERE channel_id = $1 AND sender_id = $2 AND sender_type = 'bot'
-           AND is_partial = TRUE AND chain_id IS NOT NULL
-         ORDER BY created_at DESC
-         LIMIT 1",
-        channel_id.to_string(),
-        bot_id.to_string(),
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
-    Ok(row.and_then(|r| r.chain_id))
-}
-
 /// 取消一条链：原子地把 `active → cancelled`，并返回链上仍在进行中的 bot 占位
 /// `(placeholder_msg_id, bot_id)`，供上层对每个 bot 发既有的 per-msg cancel 帧。
 /// 幂等：非 active（已取消/已完成/未知）返回空，调用方无副作用。

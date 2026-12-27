@@ -99,3 +99,36 @@ test("pinned composer stays aligned in both themes, narrow layouts, and 200% equ
     }
   }
 });
+
+test("turn tools apply once and custom permissions start closed", async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto(fixture("ready"), { waitUntil: "domcontentloaded" });
+  const trigger = page.getByRole("button", { name: /^Tool permissions for next message/ });
+  const profile = page.getByRole("button", { name: "Turn profile" });
+  const editor = page.getByRole("textbox", { name: /^Message selected session/ });
+  const sent = page.getByLabel("Sent turn policy");
+  await trigger.click();
+  await profile.click();
+  await page.getByRole("option", { name: "Read only", exact: true }).click();
+  await expect(trigger).toContainText("Read only");
+  await page.keyboard.press("Escape");
+  await editor.fill("Read this");
+  await editor.press("Enter");
+  await expect(sent).toHaveText(JSON.stringify({ turn_profile: "read_only" }));
+  await expect(trigger).toContainText("Tools");
+
+  await trigger.click();
+  await profile.click();
+  await page.getByRole("option", { name: "Custom", exact: true }).click();
+  const write = page.getByRole("button", { name: "Post messages and cards" });
+  await expect(write).toHaveText("Deny");
+  await write.click();
+  await page.getByRole("option", { name: "Ask every time" }).click();
+  await expect(write).toHaveText("Ask every time");
+  await page.screenshot({ path: info.outputPath("turn-custom.png") });
+  await page.keyboard.press("Escape");
+  await editor.fill("Check with me");
+  await editor.press("Enter");
+  await expect(sent).toHaveText(JSON.stringify({ turn_profile: "custom", turn_permissions: { "messages.write": "ask" } }));
+  await expect(trigger).toContainText("Tools");
+});

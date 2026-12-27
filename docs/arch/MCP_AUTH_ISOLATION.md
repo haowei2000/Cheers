@@ -10,57 +10,27 @@ Related: [MCP_HTTP_OAUTH_TOOL_SCOPE](./MCP_HTTP_OAUTH_TOOL_SCOPE.md) ·
 
 ## 1. Principles
 
-1. **Stateless MCP, per-request authorization.** The endpoint keeps no
-   session. Every POST carries a bearer token, and the Gateway re-validates it
-   — signature, live host status, scope, channel — on each request.
-2. **We compute authority before the task; Agents do not ask for it.** Most
-   ACP Agents cannot run MCP OAuth themselves and none re-authorize on a
-   mid-call `insufficient_scope`. Authority is minted on our side and injected.
-3. **Authority is an intersection and only narrows.**
-   `bot role ∩ sender role ∩ token scope ∩ token channel ∩ live task`.
-   Acting on behalf of someone can only remove access, never add it.
-4. **Isolation is per boundary, not per token.** MCP, Agent memory, host
-   filesystem and bot-global state each need their own channel boundary; a
-   narrowed token protects only the first.
+1. **Stateless MCP, per-request authorization.** Each HTTP request presents a bearer token. A session preserves history. An accepted execution identifies the grant.
+2. **Turn ceiling.** The gateway captures the requested profile, bot policy and channel roles at admission. Live policy can restrict the snapshot. A role promotion cannot expand it.
+3. **Per-operation checks.** Check the target resource even when a sibling operation shares its OAuth scope. Require a matching one-time approval for an `ask` decision.
+4. **Separate boundaries.** The host filesystem, local processes, other MCP servers and agent memory have their own isolation requirements.
 
 ## 2. Architecture
 
 ```text
- User U posts in channel C, mentioning the bot
-          │
-          ▼
- ┌──────────── Cheers Gateway (OAuth AS + MCP resource server) ───────────────┐
- │ dispatcher ── task_dispatch(task T, channel C, sender U, [task_grant]) ──► │ Bridge
- │                                                                            │
- │ POST /oauth/token                                                          │
- │   client_credentials (today)        → token{bot, chan=C}                   │
- │   token-exchange + task_grant (P2/3) → token{sub=U, act=bot, chan=C, task=T}│
- │                                                                            │
- │ POST /mcp (stateless), every request:                                      │
- │   1 JWT signature / audience   2 host status (live lookup, revocable)      │
- │   3 protocol headers + _meta   4 tool scope (registry.rs)                  │
- │   5 chan == call channel_id    6 task still running (P2)                   │
- │   7 bot ∩ U role (P3)                                                      │
- │   → resource_req → resource/ (channel-role authz) → Postgres / S3          │
- │   ✗ → actionable tool error (P1)                                           │
- │                                                                            │
- │ request_approval (P4) → approval card to U → one-time approval_id          │
- └────────────────────────────────────────────────────────────────────────────┘
-          ▲ Bridge (WS)                                    ▲ HTTP MCP + Bearer
-          ▼                                                │
- ┌────────── host ─────────────────────────────────────────┼─────────────────┐
- │ connector                                                │                 │
- │   holds the long-lived host credential (never given      │                 │
- │   to the Agent); mints short-lived tokens per channel    │                 │
- │   (P2: per task)                                         │                 │
- │   credential gateway (M1): Agent gets 127.0.0.1 + local  │                 │
- │   secret; connector swaps in the real token per request  │                 │
- │   relays ACP elicitation / permission → asks only U      │                 │
- │        │ ACP (stdio)                                     │                 │
- │        ▼                                                 │                 │
- │   ACP Agent (Claude / Codex / Gemini / OpenCode) ──► gateway ──┘           │
- │   ACP session keyed by (channel, bot)                                      │
- └────────────────────────────────────────────────────────────────────────────┘
+User sends message with optional turn_profile
+  → gateway commits message, turn, initiator and permission ceiling
+  → connector accepts task and supplies execution_id
+  → POST /oauth/token with host credential, binding, channel, execution and requested scopes
+  ← short-lived JWT with sub=bot, obo=user, chan=channel, task=execution and narrowed scope
+  → agent receives a per-execution MCP server via session/new or session/load
+
+Every POST /mcp
+  → verify JWT, host credential, active binding and enabled bot
+  → load ExecutionContext and match the original initiator
+  → check channel and tool scope, resolve the resource and check live rights
+  → consume any required approval for this execution and exact arguments
+  → dispatch the authorized operation
 ```
 
 Code anchors:
@@ -68,6 +38,7 @@ Code anchors:
 | Concern | Location |
 |---|---|
 | MCP endpoint, auth, channel narrowing | `server/src/api/mcp.rs` (`mcp_http`, `authenticate_mcp`, `enforce_channel_scope`) |
+| Execution identity and limits | `server/src/domain/bot_execution/execution_context.rs` and `authorization.rs` |
 | Tool ↔ scope registry | `packages/cheers-mcp-server/src/registry.rs` |
 | MCP delivery mode | `policy.mcp.delivery` (`packages/cheers-acp-connector-rs/src/config.rs`), `credential_gateway.rs` |
 | Token minting and cache | `packages/cheers-acp-connector-rs/src/mcp_token.rs` |
@@ -115,8 +86,7 @@ ACP offers exactly one channel for MCP configuration: `mcpServers` on
 
 - The connector calls `session/load` with freshly minted `mcpServers`
   immediately before every `session/prompt`, so each turn carries a current
-  token. This is the per-prompt injection point and the hook for task-bound
-  tokens (P2).
+  token or a route to its execution credential.
 - The token must **never** be placed in prompt content: that puts it in the LLM
   context, where any prompt injection in the channel can exfiltrate it.
 - `session/prompt` `_meta` is not a standard credential carrier; Agents ignore
@@ -125,7 +95,7 @@ ACP offers exactly one channel for MCP configuration: `mcpServers` on
   (codex-acp 2.3.0) keeps the first header for a live session, so after the
   connector rotates the token Codex keeps sending the old one and starts
   failing once it expires. Header injection is therefore not a correct
-  long-running design; the credential gateway (§3.4.2) replaces it.
+  long-running design; the credential gateway (§3.4.2) handles renewal within each turn. Cross-turn access still requires the Agent to accept the new server configuration.
 
 ### 3.3 Rejected alternatives
 
@@ -135,7 +105,7 @@ ACP offers exactly one channel for MCP configuration: `mcpServers` on
 | URL-mode elicitation to authorize access to Cheers | The MCP spec forbids it ("MUST NOT rely on URL mode elicitation to authorize users for themselves"); the loopback `redirect_uri` on the host is unreachable from the user's browser; Agent support is sparse |
 | Token in prompt content | Leaks into LLM context |
 | SDK `agent-client-protocol-polyfill` as the universal path | It re-exports over loopback HTTP but speaks only MCP 2026-07-28 with no fallback; Codex and OpenCode use older MCP revisions, so it covers only Claude today |
-| A Cheers-specific ACP extension for credential callbacks | Unnecessary once MCP-over-ACP lands; per-session `serverId` already scopes authority without new wire fields |
+| A Cheers-specific ACP extension for credential callbacks | Unnecessary once MCP-over-ACP lands; per-execution `serverId` already scopes authority without new wire fields |
 
 Residual risk of header injection: the bearer is visible to the Agent process
 (not the LLM context), and Agents that ignore refreshed headers break after
@@ -200,8 +170,8 @@ A loopback HTTP endpoint inside the connector:
 
 ```text
 Agent ──HTTP, any MCP revision──► 127.0.0.1:<port>/mcp   (connector)
-        Authorization: Bearer <local per-session secret>
-                                   │ secret digest → session → channel and execution
+        Authorization: Bearer <local per-execution secret>
+                                   │ secret digest → immutable route → channel and execution
                                    │ swap in the real Cheers token (rotated freely)
                                    ▼
                               POST https://<gateway>/mcp
@@ -212,13 +182,13 @@ Agent ──HTTP, any MCP revision──► 127.0.0.1:<port>/mcp   (connector)
   `Content-Type`) are forwarded unchanged; only `Authorization` is replaced.
   2025-06-18, 2025-11-25 and 2026-07-28 clients all work, because `/mcp` serves
   every era statelessly. JSON and SSE responses stream back unchanged.
-- **The Agent's credential never changes for the Agent process's lifetime**,
-  so Agents that ignore refreshed headers (Codex) keep working. The gateway
-  lives as long as the connector's account runtime, which stops the Agent when
-  it exits, so an Agent never outlives its gateway's port or secrets. Token rotation happens inside
-  the connector, which also allows a TTL of minutes.
-- **The local secret is worthless off-host**: 32 random bytes per channel and
-  provider session within the account, header-only (never in the URL), and resolved by its SHA-256
+- **One secret per execution.** The connector can renew a token for the
+  same execution without changing the secret. When the prompt finishes the
+  connector removes the route and secret. Delayed requests retain their
+  original execution or fail. An Agent that ignores replacement MCP server
+  configurations on load may lose tool access on subsequent prompts.
+- **The local secret stays on the host.** It contains 32 random bytes, travels
+  in a header and resolves by its SHA-256
   digest so the lookup never compares the secret itself. The listener binds
   loopback only, rejects a non-loopback `Host` (DNS rebinding) or `Origin`,
   caps the body at the gateway's limit, and answers `GET`/`DELETE` with 405
@@ -251,13 +221,15 @@ neither the SDK's builder nor #805:
 
 - `mcp_over_acp::server_entry` declares `{type: "acp", name: "cheers-<route>",
   serverId: "cheers:<route>"}` on both `session/new` and `session/load`.
-  Since 0.1.65 the route identifies a channel and provider session. Only
+  Since 0.1.66 the route identifies a channel, provider session, task and execution. Only
   registered routes are accepted. Each has its own execution and MCP revision.
 - `mcp/message` goes adapter → runtime (`RuntimeEvent::McpMessage`) →
   `AcpMcpServer::handle`, which POSTs the inner message to `/mcp` with that
   channel's token. The token is task-bound and re-minted once on a 401. The
-  message carries the `MCP-Protocol-Version` from `initialize`, and the reply
-  (JSON or SSE) becomes the inner `result` or `error`. A malformed envelope
+  connector mirrors per-call `_meta` into `MCP-Protocol-Version` and adds
+  `Mcp-Method` plus `Mcp-Name` when required. Legacy calls use the revision
+  negotiated by `initialize`. JSON and SSE replies become the inner `result`
+  or `error`. A malformed envelope
   (unknown `serverId`, no `method`/`requestId`) is an outer `-32602`.
 - `auto` picks `acp` when the Agent advertises `mcpCapabilities.acp` and the
   Gateway allows it; `policy.mcp.delivery = "acp"` forces it and falls back as
@@ -270,13 +242,9 @@ neither the SDK's builder nor #805:
 
 Cheers design on top of it:
 
-- **One `serverId` per ACP session** (the RFD: "distinct offerings use distinct
-  server IDs"). The registration is bound to the session's channel, so the
-  connector knows which channel a call belongs to without any new wire field.
-- **Turn binding is Cheers-internal.** ACP runs one prompt per session at a
-  time, so the connector attributes a call to the session's active prompt
-  (task) and rejects calls that arrive after the turn ends. This is a Cheers
-  need — per-turn senders in multi-user channels — not a protocol gap.
+- **One `serverId` per execution.** The connector never rewrites an existing
+  route to point to a later prompt. Local cleanup removes the route and its
+  protocol negotiation. The gateway independently rejects expired executions.
 - The connector forwards to `POST /mcp` with a token it never hands out. That
   allows a TTL of minutes instead of 24h, DPoP later, and approvals (§6) at the
   connector.
@@ -286,7 +254,7 @@ Cheers design on top of it:
 
 Upstream engagement:
 [discussion #2584](https://github.com/orgs/agentclientprotocol/discussions/2584)
-asks to confirm per-session `serverId` as the intended way to scope authority,
+asks to confirm per-execution `serverId` as the intended way to scope authority,
 and offers a non-normative "credential-holding providers" Security note, Rust
 SDK help and adapter support for `mcpCapabilities.acp`.
 
@@ -389,21 +357,27 @@ independently.
 
 Goal: a token that means "bot acting for user U in channel C during task T".
 
-**Task binding (M5a, PR #815, as built).** The run ledger is the grant; no
-separate signed `task_grant` is issued. The connector already holds the
-task's `execution_id` from task acceptance, and sends it as
-`cheers_execution` with its host credential and `cheers_channel`. The Gateway
-checks the accepting host when recorded and mints only for an accepted
-execution of this bot in this channel without a terminal result (`bot_runs`), and adds a `task` claim. Every request with a
-`task` claim re-checks that the execution still runs and is refused with 403
-once it ends. The connector binds only where each new token reaches the Agent
-(`gateway` or `acp` delivery, or `direct` for an Agent judged to re-read headers);
-otherwise an Agent keeping an ended task's token would be refused at once.
+**Task binding (AUTH-02 and AUTH-03)**
 
-**Delegated narrowing (M5b, PR #816, as built).**
+The connector submits `cheers_execution` and `cheers_channel` with its
+host credentials. Every ordinary prompt uses its execution in all three
+delivery modes, including Direct before header refresh is known. A control
+session load without an execution receives no Cheers server. Proactive claim
+evaluations retain their separate channel flow. The gateway accepts task tokens
+only for the recorded accepting host, bot, channel and live execution. A
+terminal result ends that authority immediately and later requests return 403.
+
+The [turn profile contract](BOT_EXECUTION.md#auth-02-and-auth-03-behavior)
+defines the four presets. A token contains the requested scopes that still
+have an eligible target. A write-only custom turn can initialize and list
+eligible tools without gaining read access. The modern task catalog has zero
+cache TTL. Older protocol revisions use the same permission checks. Tools
+remain subject to current resource rules and approvals on each call.
+
+**Delegated narrowing (AUTH-01)**
 
 1. The gateway snapshots initiator_user_id at admission from the sender,
-   claim requester or chain root user. Token issuance reads the stored value.
+   claim requester or exact parent execution. Token issuance reads the stored value.
 2. The JWT keeps `sub = bot` and adds `obo = U` (with `chan = C`, `task = T`).
    A malformed `obo` rejects the token: dropping it would widen it.
 3. `Principal` gains `on_behalf_of`. The shared channel checks
@@ -411,34 +385,40 @@ otherwise an Agent keeping an ended task's token would be refused at once.
    lower of the bot's and U's role and refuse when U is not a member. A
    prompt-injected Agent working for an admin still has no more than the bot's
    own rights, and the bot cannot reach what U cannot.
-4. Each request re-checks that the task is running (M5a); U's membership and
-   role are read on every channel check.
-5. **No per-user consent.** Narrowing only removes access, so requiring consent
-   first would leave non-consenting users' tasks with the bot's full role. The
-   bot's owner can opt a bot out (`bot_accounts.mcp_narrow_to_sender`, `PUT
-   /api/v1/bots/:id/mcp-policy`) for automation that read-only members must
-   drive.
-
-Tasks with no human sender (scheduled, autonomous) keep the plain bot identity.
+4. Issuance and every request verify the execution and its original user.
+   User and bot-chain turns without a valid initiator are refused. A channel-only
+   credential cannot operate in a channel with an active execution.
+5. [Migration 0150](../../server/migrations/0150_bot_resource_permissions.sql)
+   removes the opt-out. The owner or administrator uses
+   `GET /api/v1/bots/{bot_id}/mcp-policy` and PUT on the same route to
+   [set individual resource limits](BOT_EXECUTION.md#auth-01-behavior).
+   Scheduled, autonomous and system turns without a person use the bot's own
+   rights. Operations that require a human decision fail closed in this case.
 
 ## 6. Runtime approval and actionable errors
 
 Agents do not obtain new authority mid-run, so the server must both refuse
 clearly and offer a legitimate next step.
 
-**Actionable errors.** Refusals are returned as `tools/call` results with
-`isError: true` — never only as protocol errors, which most clients hide from
-the model:
+**Actionable errors.** Tool refusals use `isError: true` so clients can
+show the model the reason. A missing approval returns the following fields.
 
 ```json
 {
   "isError": true,
-  "content": [{ "type": "text", "text": "[APPROVAL_REQUIRED] Writing desk/report.md needs the requesting user's approval.\nNext: call request_approval with {\"action\":\"desk_write\",\"path\":\"desk/report.md\"}, then retry with the returned approval_id.\nDo not retry without approval." }],
-  "structuredContent": {
-    "code": "APPROVAL_REQUIRED",
-    "retryable": true,
-    "next": { "tool": "request_approval", "arguments": { "action": "desk_write", "path": "desk/report.md" } }
-  }
+  "content": [{ "type": "text", "text": "[APPROVAL_REQUIRED] Call request_approval with tool desk_write and these exact arguments as arguments_json, then retry with the returned approval_id." }],
+  "structuredContent": { "code": "APPROVAL_REQUIRED" }
+}
+```
+
+The example below requests permission to write a file. The retry passes the
+approved arguments unchanged together with the returned `approval_id`.
+
+```json
+{
+  "channel_id": "bfb68a88-9ddf-400a-a377-b37d83588f8a",
+  "tool": "desk_write",
+  "arguments_json": "{\"channel_id\":\"bfb68a88-9ddf-400a-a377-b37d83588f8a\",\"path\":\"desk/report.md\",\"content\":\"Report\"}"
 }
 ```
 
@@ -449,7 +429,7 @@ the model:
 | `STATUS_OWNER_DM_ONLY` | `set_status` runs only from the owner↔bot DM; ask the owner there | no |
 | `NOT_MEMBER` | Not a member of that channel; ask a member to invite you | no |
 | `PERMISSION_DENIED` / `FORBIDDEN` | Your channel role is insufficient; ask a channel admin | no |
-| `APPROVAL_REQUIRED` | Call `request_approval`, then retry with `approval_id` | yes |
+| `APPROVAL_REQUIRED` | Request approval when missing. A denied or expired grant cannot be reused. | only after approval |
 | `SCOPE_REQUIRED` | The connector's token lacks a scope the Gateway gained after it started; the bot owner restarts the connector | no |
 | `NOT_FOUND` | Stay opaque; never disclose whether a resource exists elsewhere | no |
 
@@ -466,26 +446,26 @@ and a `Next:` line. Such tokens carry a `gty: "client_credentials"` claim; a
 token without it keeps the 403 challenge. This is a deliberate deviation from a
 SHOULD, signed off 2026-10-30 (M4c).
 
-**`request_approval` (M5c, as built).** Scope: the registry's destructive
-resources (`fs.rm`, `fs.mv`) on a person's task, i.e. a token with `task` and
-`obo`. These are the platform's own resources, so the platform enforces the
-ask, unlike ACP permission requests, which an agent can skip
-([ACP_APPROVAL_FLOW](./ACP_APPROVAL_FLOW.md) keeps deciding those).
+**`request_approval` (AUTH-01)** covers `files.write`, `files.delete` and
+`messages.write` when configured to ask. Deletion or movement on a person's
+task always requires approval, including the legacy Desk operations.
+Both principals must hold admin or owner rights for deletion and movement.
+[ACP permissions](./ACP_APPROVAL_FLOW.md) use their own responder policy.
 
 1. The gated call without a valid `approval_id` is refused with
    `APPROVAL_REQUIRED` and told to call `request_approval`.
-2. `request_approval {channel_id, tool, arguments_json, reason?}` posts a
+2. `request_approval {channel_id, tool, arguments_json, reason?}` requires
+   `cheers:workspace:write` and the target tool’s own scope. It posts a
    `permission` card of kind `mcp_approval`, bound in its `content_data` to
    task, person, resource and a SHA-256 of the exact arguments (`approval_id`
    excluded). It waits up to 10 minutes and returns `approved`, `denied` or
    `expired`; expiry finalizes the card so a late click cannot approve.
 3. Only the bound person can answer it through the existing resolve endpoint:
    not the bot owner, not a delegate. Nothing is sent to the connector.
-4. The retried call passes `approval_id`; the gate checks the binding and
-   consumes the card with a compare-and-set, so one approval allows one call.
-
-No migration and no new token: the approval lives in the card, and MCP stays
-stateless. Channel-only tokens and tasks without a person are not gated.
+4. Both the request and retry must pass the target scope, current bot policy,
+   execution and live role checks. A refusal at these gates leaves the approval
+   unused. The atomic consume checks the exact card and a ten-minute lifetime
+   measured from creation. A consumed grant remains spent if the resource call fails.
 
 ## 7. Status
 
@@ -494,7 +474,7 @@ stateless. Channel-only tokens and tasks without a person are not gated.
 | 2026-07-28 stateless protocol, legacy eras served statelessly, mirrored headers | ✅ (spec fixes in PR #799) |
 | Host-bound tokens, host re-validated per request | ✅ |
 | Channel-narrowed tokens, `enforce` default | ✅ |
-| Concurrent ACP sessions in one channel | ✅ Separate session routes since 0.1.65 |
+| Concurrent sessions and successive prompts | Separate immutable execution routes and local credentials since 0.1.66 |
 | Fresh token before every prompt via `session/load` (`direct`) | ⚠️ ignored by Codex (§3.4.4); `auto` moves such Agents to `gateway` (M2) |
 | Credential gateway pass-through, `policy.mcp.delivery` | ✅ M1, #806 |
 | Host profile, `auto` negotiation, generation test | ✅ M2, #811, #812 |
@@ -506,8 +486,8 @@ stateless. Channel-only tokens and tasks without a person are not gated.
 | Token lifetime per mode (10 min for `gateway`, 24h for `direct`) | ✅ M4b, #814 |
 | Scope refusals as tool errors for `client_credentials` tokens | ✅ M4c, #818 |
 | Task-bound tokens (`cheers_execution` → `task` claim, per-request running check) | ✅ M5a, #815 |
-| Delegated narrowing (bot ∩ sender, owner opt-out) | ✅ M5b, #816; owner toggle in the bot panel, #819 |
-| `request_approval` for destructive calls on a person's task | ✅ M5c, #816 |
+| Mandatory delegation and per-resource bot limits | ✅ AUTH-01 |
+| Single-use approval for restricted calls | ✅ AUTH-01 |
 | Fleet shows each host's delivery mode and reason | ❌ M2 follow-up |
 | DPoP upstream | ❌ optional, M5 follow-up |
 
@@ -523,20 +503,19 @@ alongside M1.
 
 | Milestone | Work | Touches |
 |---|---|---|
-| **M1 credential gateway** | Loopback pass-through (§3.4.2) with per-channel secrets, Host/Origin/body limits, 401 re-mint, SSE streaming, `NO_PROXY` for loopback; selected by `policy.mcp.delivery = "gateway"` (default stays `direct`); unit tests plus the Agent matrix end-to-end, including Codex across a token rotation; connector release | connector |
+| **M1 credential gateway** | Loopback pass-through (§3.4.2) with per-execution secrets, Host/Origin/body limits, 401 re-mint, SSE streaming, `NO_PROXY` for loopback; selected by `policy.mcp.delivery = "gateway"` (default stays `direct`); unit tests plus the Agent matrix end-to-end, including Codex across a token rotation; connector release | connector |
 | **M2 host profile and negotiation** | M2a: `McpDeliveryMode` and `McpDeliveryReport` in `bridge-protocol`; `ready` reports the mode; migration 0118 adds `mcp_header_refresh{,_agent,_at}`; `/mcp` tracks the newest `iat` per `(host, chan)`, records the verdict and sends `mcp_delivery_observed` (PR #811). M2b: `MCP_ALLOWED_DELIVERY_MODES` via hello; `delivery = "auto"` as default; verdict cache by Agent build; generation test; restart-when-idle to switch (PR #812). Later: Fleet shows mode and reason | connector, server, migration, frontend |
 | **M3 isolation** | Per-channel cwd under `default_cwd` (opt-out `shared_cwd`), #810; `set_status` only from the owner↔bot DM and `MCP_CHANNEL_SCOPE` off/warn removed, #809 | connector, server, mcp-server |
 | **M4 guidance and tightening** | M4a (#813): `Next:` guidance and `{code, retryable}` on refused tool calls; `OUT_OF_CHANNEL` / `CHANNEL_SCOPE_REQUIRED` codes. M4b (#814): `MCP_GATEWAY_ACCESS_TOKEN_TTL_SECS` (600 s) for `gateway`/`acp` hosts, 24h for `direct`. M4c (#818): tool-error scope refusals for `client_credentials` tokens (§9.4). M4d (#820): `STATUS_OWNER_DM_ONLY` | server |
-| **M5 task, delegation, approval** | M5a (#815): `cheers_execution` → `task` claim with per-request running-task check, bound only where each token reaches the Agent. M5b/c (#816, #819): RFC 8693 exchange with `sub=U, act=bot` and role intersection; `request_approval` with one-time `approval_id`; optional DPoP upstream | server, connector, frontend, migration |
-| **M6 native MCP-over-ACP** | Enable `unstable_mcp_over_acp` after #805; provider with one `serverId` per session, declared on `session/load` too; switch per Agent via M2 negotiation; help `claude-agent-acp` advertise `mcpCapabilities.acp` | connector, upstream |
+| **M5 task, delegation, approval** | M5a (#815): `cheers_execution` → `task` claim with per-request running-task check, bound for all ordinary prompts since 0.1.66. M5b/c (#816, #819): `sub=bot, obo=U` and role intersection; `request_approval` with one-time `approval_id`; optional DPoP upstream | server, connector, frontend, migration |
+| **M6 native MCP-over-ACP** | Enable `unstable_mcp_over_acp` after #805; provider with one `serverId` per execution, declared on `session/load` too; switch per Agent via M2 negotiation; help `claude-agent-acp` advertise `mcpCapabilities.acp` | connector, upstream |
 
 Upstream, in parallel: share the §3.4.4 matrix on discussion #2584 after M1's
 end-to-end run; send the Security-note PR if the RFD champion agrees.
 
 ## 9. Open decisions
 
-1. ~~Delegation consent~~ Decided 2026-10-29: always narrow, no per-user
-   consent (it would be backwards for a narrowing), owner opt-out per bot (#816).
+1. Delegation always narrows. AUTH-01 retired the owner opt-out introduced in #816.
 2. ~~Bot-to-bot chains~~ Decided: narrow to the chain's originating human; the
    chain engine's existing depth limit bounds the chain (#816).
 3. ~~Revoke on end~~ Decided: yes, by the per-request running-task check (#815).

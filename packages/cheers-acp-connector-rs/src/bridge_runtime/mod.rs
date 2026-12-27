@@ -550,7 +550,14 @@ fn git_stderr(out: &std::process::Output) -> String {
 /// Use a UUID-sized opaque identifier so the server name stays within
 /// agent tool-name limits and never discloses a provider session key.
 fn mcp_route_id(task: &TaskCommand) -> String {
-    let key = format!("{}\0{}", task.channel_id, task.provider_session_key);
+    let grant = task.execution.as_ref().map(|run| run.execution_id.as_str());
+    let key = json!([
+        task.channel_id,
+        task.provider_session_key,
+        grant,
+        task.task_id
+    ])
+    .to_string();
     etag_of(key.as_bytes())[..32].to_owned()
 }
 
@@ -2410,6 +2417,30 @@ impl RuntimeContext {
                 self.shared.turn_slots.acquire().await?
             }
         };
+        // Retire the local route on both successful and failed prompts, before
+        // releasing the session lock. In-flight requests keep the original grant.
+        let id = mcp_route_id(&task);
+        let execution = task.execution.clone();
+        let result = self.clone().run_prompt(task, evaluation_id).await;
+        if let Some(server) = &self.mcp_over_acp {
+            server.unbind(&id).await;
+        }
+        if let Some(gateway) = &self.credential_gateway {
+            gateway.unbind(&id).await;
+        }
+        if let (Some(provider), Some(run)) = (&self.mcp_token, execution) {
+            provider
+                .finish_execution(&run.channel_id, &run.execution_id)
+                .await;
+        }
+        result
+    }
+
+    async fn run_prompt(
+        self: Arc<Self>,
+        task: TaskCommand,
+        evaluation_id: Option<String>,
+    ) -> anyhow::Result<()> {
         // Evaluation turns retain Cheers MCP solely to record their decision
         // through the gateway-owned task-claim resource.
         let started = match self.session_start_options(&task).await {
@@ -3526,14 +3557,13 @@ impl RuntimeContext {
             );
             return Value::Array(servers);
         };
-        // Task binding only where each new token is known to reach the Agent
-        // (`mcp_delivery::Decision::bind_tasks`); an Agent that kept an ended
-        // task's token would otherwise be refused at once.
-        let execution = task
-            .execution
-            .as_ref()
-            .filter(|_| self.mcp_delivery.bind_tasks)
-            .map(|execution| execution.execution_id.as_str());
+        // Delivery mode never changes the authority of a real prompt.
+        // Control-plane session loads have no grant. Claim evaluations are
+        // separate from bot_runs and retain their existing channel flow.
+        let execution = task.execution.as_ref().map(|run| run.execution_id.as_str());
+        if execution.is_none() && task.trigger.as_deref() != Some("claim_evaluation") {
+            return Value::Array(servers);
+        }
         let route_id = mcp_route_id(task);
         if let Some(server) = self.mcp_over_acp.as_ref() {
             server
@@ -4694,7 +4724,6 @@ max_concurrent = {max_concurrent}
                 mode: McpDeliveryMode::Direct,
                 reason: "test".into(),
                 test_direct: false,
-                bind_tasks: false,
             },
             agent: "fixture-agent@0".into(),
             direct_test: Mutex::new(DirectTest::default()),
@@ -5648,9 +5677,19 @@ max_concurrent = {max_concurrent}
             })
             .await;
 
-        let servers = runtime
-            .mcp_servers_for_task(&fixture_task("channel-a"))
-            .await;
+        let mut task = fixture_task("channel-a");
+        let control = runtime.mcp_servers_for_task(&task).await;
+        assert!(control
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|server| server["type"] != "acp"));
+        task.execution = Some(TaskExecution {
+            task_id: task.task_id.clone(),
+            channel_id: task.channel_id.clone(),
+            execution_id: "first".into(),
+        });
+        let servers = runtime.mcp_servers_for_task(&task).await;
         let cheers: Vec<&Value> = servers
             .as_array()
             .unwrap()
@@ -5661,14 +5700,16 @@ max_concurrent = {max_concurrent}
                     .is_some_and(is_cheers_mcp_server_name)
             })
             .collect();
-        let route = mcp_route_id(&fixture_task("channel-a"));
+        let route = mcp_route_id(&task);
         assert_eq!(
             cheers,
             [
                 &json!({"type":"acp","name":cheers_mcp_server_name(&route),"serverId":format!("cheers:{route}")})
             ]
         );
-        let mut sibling = fixture_task("channel-a");
+        task.execution.as_mut().unwrap().execution_id = "second".into();
+        assert_ne!(route, mcp_route_id(&task));
+        let mut sibling = task;
         sibling.provider_session_key.push_str(":other");
         let other = runtime.mcp_servers_for_task(&sibling).await;
         let other = other

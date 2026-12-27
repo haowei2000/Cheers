@@ -1,3 +1,4 @@
+import type { TurnPolicy } from "./bots";
 import { apiJson } from "./client";
 import type { Message } from "@/types";
 import { parseLocator } from "@/features/chat/locator";
@@ -45,7 +46,7 @@ export function forwardMessages(channelId: string, forward: ForwardSource): Prom
 export async function sendMessage(
   channelId: string,
   content: string,
-  opts: {
+  opts: TurnPolicy & {
     file_ids?: string[];
     mention_ids?: string[];
     /** Group tokens (@all/@bots/@humans/@here) or names, resolved server-side. */

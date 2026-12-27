@@ -1,70 +1,95 @@
 import { useEffect, useState } from "react";
-import { getBotMcpPolicy, updateBotMcpPolicy } from "@/api/bots";
+import {
+  BotPermission,
+  PermissionEffect,
+  getBotMcpPolicy,
+  updateBotMcpPolicy,
+  type BotMcpPolicy,
+} from "@/api/bots";
+import { Banner } from "@/components/ui/banner";
+import { PermissionFields } from "@/features/bot-execution/PermissionFields";
 import { SettingsCardSection } from "@/components/ui/settings-card";
 import { SurfaceSpinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { messageOf, notify } from "@/lib/notify";
 
-/**
- * Owner opt-out for MCP narrowing (docs/arch/MCP_AUTH_ISOLATION.md §5): on a
- * person's task the bot's MCP calls use the lower of its role and theirs.
- * Turning it off lets read-only members drive automation that writes.
- */
 export function BotMcpPolicySection({ botId }: { botId: string }) {
-  const [narrow, setNarrow] = useState<boolean | null>(null);
+  // Remount on navigation so a late save can never replace another bot's policy.
+  return <PolicyEditor key={botId} botId={botId} />;
+}
+
+function PolicyEditor({ botId }: { botId: string }) {
+  const [policy, setPolicy] = useState<BotMcpPolicy | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
-    setNarrow(null);
+    setFailure(undefined);
     getBotMcpPolicy(botId)
-      .then((policy) => live && setNarrow(policy.narrow_to_sender))
-      .catch((e) => notify.error(messageOf(e)));
+      .then((result) => {
+        if (live) setPolicy(result);
+      })
+      .catch((error) => {
+        if (live) setFailure(messageOf(error));
+      });
     return () => {
       live = false;
     };
-  }, [botId]);
+  }, [botId, attempt]);
 
-  if (narrow === null) return <SurfaceSpinner />;
+  if (failure) {
+    return (
+      <Banner severity="error" action={{ label: "Retry", onClick: () => setAttempt(attempt + 1) }}>
+        Could not load tool permissions. {failure}
+      </Banner>
+    );
+  }
+  if (!policy) return <SurfaceSpinner />;
 
-  const change = (next: boolean) => {
+  const change = async (permission: BotPermission, effect: PermissionEffect) => {
+    if (busy) return;
     setBusy(true);
-    updateBotMcpPolicy(botId, next)
-      .then((policy) => setNarrow(policy.narrow_to_sender))
-      .catch((e) => notify.error(messageOf(e)))
-      .finally(() => setBusy(false));
+    try {
+      setPolicy(await updateBotMcpPolicy(botId, permission, effect));
+    } catch (error) {
+      notify.error(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return <McpNarrowSwitch narrow={narrow} busy={busy} onChange={change} />;
+  return <BotPermissionFields policy={policy} busy={busy} onChange={change} />;
 }
 
-export function McpNarrowSwitch({
-  narrow,
-  busy,
-  onChange,
-}: {
-  narrow: boolean;
+export function BotPermissionFields({ policy, busy, onChange }: {
+  policy: BotMcpPolicy;
   busy: boolean;
-  onChange: (next: boolean) => void;
+  onChange: (permission: BotPermission, effect: PermissionEffect) => void;
 }) {
   return (
     <SettingsCardSection
-      title="Tool access on behalf of people"
-      description="Applies to MCP tokens issued after the change. The bot's normal replies are not affected."
+      title="Tool permissions"
+      status={busy ? "Saving…" : "Restrictions apply immediately. New access starts with the next turn."}
     >
-      <Switch
-        label="Limit tools to the requester's role"
-        labelPosition="start"
-        className="w-full"
-        stateText={
-          narrow
-            ? "On: when someone asks the bot, its tools can do only what that person could do in the channel."
-            : "Off: the bot's tools use the bot's own role, even when a read-only member asks."
-        }
-        checked={narrow}
-        disabled={busy}
-        onChange={(e) => onChange(e.target.checked)}
-      />
+      <div className="space-y-4">
+        <p className="text-regular text-content-secondary">
+          Both the bot and the requester need access. “Ask every time” requires the requester’s
+          approval and blocks unattended tasks.
+        </p>
+        <div className="grid gap-4 md:grid-cols-2">
+          <PermissionFields
+            values={{ ...policy.defaults, ...policy.permissions }}
+            approvable={policy.approvable}
+            busy={busy}
+            onChange={onChange}
+          />
+        </div>
+        <p className="text-compact text-content-secondary">
+          Deleting or moving files requires an admin or owner role. On a person’s task,
+          even “Allow” requires their approval.
+        </p>
+      </div>
     </SettingsCardSection>
   );
 }

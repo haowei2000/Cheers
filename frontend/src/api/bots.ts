@@ -19,6 +19,19 @@ export enum TurnOrigin {
   System = "system",
 }
 
+export enum TurnProfile {
+  Default = "default",
+  ReadOnly = "read_only",
+  Edit = "edit",
+  Custom = "custom",
+}
+
+export type TurnPermissions = Partial<Record<BotPermission, PermissionEffect>>;
+
+export type TurnPolicy =
+  | { turn_profile?: TurnProfile.Default | TurnProfile.ReadOnly | TurnProfile.Edit; turn_permissions?: never }
+  | { turn_profile: TurnProfile.Custom; turn_permissions: TurnPermissions };
+
 export interface BotTurn {
   turn_id: string;
   task_id: string;
@@ -32,6 +45,8 @@ export interface BotTurn {
   placeholder_msg_id: string;
   initiator_user_id: string | null;
   origin: TurnOrigin;
+  profile: TurnProfile;
+  permissions: TurnPermissions;
   state: TurnState;
   accepted_at: string | null;
   started_at: string | null;
@@ -711,20 +726,42 @@ export async function updateBotSocialPolicy(
   });
 }
 
-/** Whether the bot's MCP calls on a person's task are limited to that person's
- *  channel role (docs/arch/MCP_AUTH_ISOLATION.md §5). On by default. */
+export enum BotPermission {
+  ChannelRead = "channel.read",
+  ChannelWrite = "channel.write",
+  MessagesWrite = "messages.write",
+  FilesRead = "files.read",
+  FilesWrite = "files.write",
+  FilesDelete = "files.delete",
+  WorkspaceRead = "workspace.read",
+  MembershipWrite = "membership.write",
+  ProfileWrite = "profile.write",
+}
+
+export enum PermissionEffect {
+  Allow = "allow",
+  Ask = "ask",
+  Deny = "deny",
+}
+
 export interface BotMcpPolicy {
   bot_id: string;
-  narrow_to_sender: boolean;
+  permissions: Partial<Record<BotPermission, PermissionEffect>>;
+  defaults: Record<BotPermission, PermissionEffect>;
+  approvable: BotPermission[];
 }
 
 export async function getBotMcpPolicy(botId: string): Promise<BotMcpPolicy> {
   return apiJson<BotMcpPolicy>(`/bots/${botId}/mcp-policy`);
 }
 
-export async function updateBotMcpPolicy(botId: string, narrowToSender: boolean): Promise<BotMcpPolicy> {
+export async function updateBotMcpPolicy(
+  botId: string,
+  permission: BotPermission,
+  effect: PermissionEffect,
+): Promise<BotMcpPolicy> {
   return apiJson<BotMcpPolicy>(`/bots/${botId}/mcp-policy`, {
     method: "PUT",
-    body: JSON.stringify({ narrow_to_sender: narrowToSender }),
+    body: JSON.stringify({ permission, effect }),
   });
 }

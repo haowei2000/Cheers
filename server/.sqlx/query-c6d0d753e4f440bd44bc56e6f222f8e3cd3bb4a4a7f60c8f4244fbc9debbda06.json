@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE messages\n         SET content_data = content_data || jsonb_build_object('consumed_at', NOW())\n         WHERE msg_id = $1 AND content_data=$2 AND content_data->>'consumed_at' IS NULL\n           AND created_at > clock_timestamp() - make_interval(secs => $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c6d0d753e4f440bd44bc56e6f222f8e3cd3bb4a4a7f60c8f4244fbc9debbda06"
+}

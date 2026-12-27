@@ -1,0 +1,51 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO bot_runs\n         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at,session_id,origin,initiator_user_id,profile,permissions)\n         VALUES($11,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW(),$8,$9,\n            $10,$12,$13)\n         ON CONFLICT(placeholder_msg_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Jsonb",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "turn_origin",
+            "kind": {
+              "Enum": [
+                "user",
+                "bot",
+                "scheduled",
+                "autonomous",
+                "system"
+              ]
+            }
+          }
+        },
+        "Varchar",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "turn_profile",
+            "kind": {
+              "Enum": [
+                "default",
+                "read_only",
+                "edit",
+                "custom"
+              ]
+            }
+          }
+        },
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4eb6ea6a983ec93275a3652b4a639179cae0e0749857d4ddbfb37f4d29fdff2a"
+}

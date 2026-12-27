@@ -1,12 +1,12 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT mcp_narrow_to_sender FROM bots WHERE bot_id = $1",
+  "query": "SELECT permissions FROM bots WHERE bot_id=$1",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "mcp_narrow_to_sender",
-        "type_info": "Bool"
+        "name": "permissions",
+        "type_info": "Jsonb"
       }
     ],
     "parameters": {
@@ -18,5 +18,5 @@
       false
     ]
   },
-  "hash": "edebb6506d5c1cc1480629b33dc07351cedbe8609ddb5ebd887164a985227cbe"
+  "hash": "d081b3a43295af44aff977b86cd61c43b259af351b4bbfd5ed2d6d69f9d79c65"
 }

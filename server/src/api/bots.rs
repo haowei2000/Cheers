@@ -13,6 +13,7 @@ use crate::{
     app_state::AppState,
     domain::{
         auth_sessions,
+        bot_execution::authorization,
         messages::{self, CreateMessageParams},
         two_factor,
     },
@@ -986,6 +987,17 @@ pub async fn bot_self_status(
         ));
     }
 
+    let id = Uuid::parse_str(&bot_id).map_err(|_| AppError::NotFound)?;
+    authorization::enforce(
+        &state.db,
+        &crate::resource::Principal::bot(id),
+        "bot.status.write",
+        &Value::Null,
+        None,
+    )
+    .await
+    .map_err(|(_, msg)| AppError::Forbidden(msg))?;
+
     // Rate-limit per bot (audit item 2): min 5s between writes, so a runaway
     // connector can't fan a `member_updated` broadcast storm. Keyed by bot_id and
     // checked after auth so an unauthenticated probe never touches the limiter.
@@ -1355,53 +1367,25 @@ pub async fn update_bot_social_policy(
     })))
 }
 
-#[derive(Deserialize)]
-pub struct UpdateBotMcpPolicyRequest {
-    pub narrow_to_sender: bool,
-}
-
-/// Whether this bot's MCP calls on a human's task narrow to bot ∩ that
-/// human's channel role (docs/arch/MCP_AUTH_ISOLATION.md §5). On by default.
 pub async fn get_bot_mcp_policy(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Path(bot_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let narrow = sqlx::query_scalar!(
-        "SELECT mcp_narrow_to_sender FROM bots WHERE bot_id = $1",
-        &bot_id,
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    Ok(Json(
-        json!({ "bot_id": bot_id, "narrow_to_sender": narrow }),
-    ))
+    authorization::policy(&state.db, &bot_id).await.map(Json)
 }
 
-/// The owner's opt-out, for automation that read-only members must be able to
-/// drive. Applies to tokens minted from now on; a running task keeps its own.
 pub async fn update_bot_mcp_policy(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Path(bot_id): Path<String>,
-    Json(body): Json<UpdateBotMcpPolicyRequest>,
+    Json(body): Json<authorization::PolicyChange>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let updated = sqlx::query!(
-        "UPDATE bots SET mcp_narrow_to_sender = $1 WHERE bot_id = $2",
-        body.narrow_to_sender,
-        &bot_id,
-    )
-    .execute(&state.db)
-    .await?;
-    if updated.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(Json(
-        json!({ "bot_id": bot_id, "narrow_to_sender": body.narrow_to_sender }),
-    ))
+    authorization::update(&state.db, &bot_id, body)
+        .await
+        .map(Json)
 }
 
 /// Parse a strict semver triple "major.minor.patch"; tolerates a leading `v`.

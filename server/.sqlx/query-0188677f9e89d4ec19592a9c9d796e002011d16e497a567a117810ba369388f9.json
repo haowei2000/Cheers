@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.permissions AS \"permissions!: sqlx::types::Json<Permissions>\", m.role, u.role AS \"user_role?\"\n           FROM bots b JOIN channel_memberships m ON m.member_type='bot' AND m.member_id=b.bot_id AND m.channel_id=$2\n           LEFT JOIN channel_memberships u ON u.member_type='user' AND u.member_id=$3 AND u.channel_id=m.channel_id\n           WHERE b.bot_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "permissions!: sqlx::types::Json<Permissions>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 1,
+        "name": "role",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "user_role?",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0188677f9e89d4ec19592a9c9d796e002011d16e497a567a117810ba369388f9"
+}

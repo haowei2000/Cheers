@@ -1,5 +1,6 @@
 //! Durable Turn identity. A task may be offered repeatedly, an execution
 //! belongs to one Turn, and an ACP run_id can span several Turns.
+pub use super::authorization::TurnProfile;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -62,6 +63,8 @@ pub struct Turn {
     pub placeholder_msg_id: String,
     pub initiator_user_id: Option<String>,
     pub origin: TurnOrigin,
+    pub profile: TurnProfile,
+    pub permissions: Value,
     pub state: TurnState,
     pub accepted_at: Option<DateTime<Utc>>,
     pub started_at: Option<DateTime<Utc>>,
@@ -73,7 +76,7 @@ pub async fn get(db: &PgPool, bot: Uuid, turn: Uuid) -> Result<Option<Turn>, sql
     sqlx::query_as!(Turn,
         r#"SELECT bot_run_id AS turn_id, task_id, bot_id, channel_id, session_id,
                execution_id, host_id, chain_id, trigger_msg_id, placeholder_msg_id,
-               initiator_user_id, origin AS "origin!: TurnOrigin", turn_state AS "state!: TurnState",
+               initiator_user_id, profile AS "profile!: TurnProfile", permissions, origin AS "origin!: TurnOrigin", turn_state AS "state!: TurnState",
                accepted_at, started_at, terminal_committed_at, stop_reason
            FROM bot_runs WHERE bot_id=$1 AND bot_run_id=$2"#,
         bot.to_string(), turn.to_string()
@@ -224,61 +227,6 @@ pub(crate) async fn lock_execution(
 fn activity_error(err: sqlx::Error) -> &'static str {
     tracing::error!(%err,"turn activity lookup or update failed");
     "turn unavailable"
-}
-
-pub(crate) struct RunningExecution {
-    pub on_behalf_of: Option<String>,
-}
-
-/// The initiator was captured during admission, including the root user for
-/// child turns. Changing primary session or deleting the trigger cannot widen
-/// a task token. Older grants may not identify the original device.
-pub(crate) async fn running_execution(
-    db: &PgPool,
-    bot_id: &str,
-    channel_id: &str,
-    execution_id: &str,
-    host_id: &str,
-) -> Result<Option<RunningExecution>, sqlx::Error> {
-    sqlx::query_as!(
-        RunningExecution,
-        r#"SELECT CASE WHEN b.mcp_narrow_to_sender THEN r.initiator_user_id END AS "on_behalf_of?"
-           FROM bot_runs r JOIN bots b ON b.bot_id=r.bot_id
-           WHERE r.execution_id=$1 AND r.bot_id=$2 AND r.channel_id=$3
-             AND (r.host_id IS NULL OR r.host_id=$4)
-             AND r.status='accepted' AND r.terminal_committed_at IS NULL"#,
-        execution_id,
-        bot_id,
-        channel_id,
-        host_id
-    )
-    .fetch_optional(db)
-    .await
-}
-
-/// Upload tickets are already bound to the execution. Bearer tokens must
-/// additionally match the issuing device when the grant identifies one.
-pub(crate) async fn execution_is_running(
-    db: &PgPool,
-    bot_id: &str,
-    channel_id: &str,
-    execution_id: &str,
-    host_id: Option<&str>,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS(
-            SELECT 1 FROM bot_runs
-            WHERE execution_id=$1 AND bot_id=$2 AND channel_id=$3
-              AND ($4::varchar IS NULL OR host_id IS NULL OR host_id=$4)
-              AND status='accepted' AND terminal_committed_at IS NULL
-         ) AS "value!" "#,
-        execution_id,
-        bot_id,
-        channel_id,
-        host_id
-    )
-    .fetch_one(db)
-    .await
 }
 
 /// A tool invocation is evidence of execution even with Bridge tracing off.

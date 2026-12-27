@@ -5,11 +5,9 @@
 //! up a renewed one. Codex does not (docs/arch/MCP_AUTH_ISOLATION.md §3.4.4),
 //! so its live sessions keep presenting a token that eventually expires.
 //!
-//! The gateway removes both problems. The Agent is given a loopback URL and a
-//! per-session local secret that never changes for the life of the Agent
-//! process; each request is forwarded to the Gateway's `/mcp` with the real,
-//! channel-narrowed token swapped in. The local secret is worthless off this
-//! host, and rotation happens here, where the Agent cannot see it.
+//! Each execution gets its own loopback secret. Token renewal stays local
+//! to that execution. A client ignoring updated servers loses access when
+//! the turn ends and cannot borrow its successor's credential.
 //!
 //! It is a pass-through, not an MCP implementation: the body and the MCP
 //! headers are forwarded unchanged, so 2025-06-18, 2025-11-25 and 2026-07-28
@@ -127,7 +125,15 @@ impl CredentialGateway {
         &self.local_url
     }
 
-    /// Update the target and issue its stable local secret under one lock.
+    pub(crate) async fn unbind(&self, id: &str) {
+        let mut routes = self.state.routes.write().await;
+        routes.targets.remove(id);
+        if let Some(secret) = routes.secret_by_session.remove(id) {
+            routes.session_by_digest.remove(&digest(&secret));
+        }
+    }
+
+    /// Issue one local secret per immutable route under the same lock.
     pub(crate) async fn bind_session(
         &self,
         id: &str,
@@ -434,6 +440,7 @@ pub(crate) mod tests {
         pub(crate) authorization: Option<String>,
         pub(crate) protocol: Option<String>,
         pub(crate) method: Option<String>,
+        pub(crate) name: Option<String>,
         pub(crate) origin: Option<String>,
         pub(crate) body: String,
     }
@@ -482,10 +489,11 @@ pub(crate) mod tests {
                                     .and_then(|v| v.to_str().ok())
                                     .map(str::to_string)
                             };
-                            let (authorization, protocol, method, origin_header) = (
+                            let (authorization, protocol, method, name, origin_header) = (
                                 header("authorization"),
                                 header("mcp-protocol-version"),
                                 header("mcp-method"),
+                                header("mcp-name"),
                                 header("origin"),
                             );
                             let body = request.into_body().collect().await.unwrap().to_bytes();
@@ -520,6 +528,7 @@ pub(crate) mod tests {
                                     authorization,
                                     protocol,
                                     method,
+                                    name,
                                     origin: origin_header,
                                     body: String::from_utf8_lossy(&body).to_string(),
                                 });
@@ -624,12 +633,17 @@ pub(crate) mod tests {
         );
         assert!(send(&b).await.unwrap().status().is_success());
         assert!(send(&a).await.unwrap().status().is_success());
+        gateway.unbind("session-a").await;
+        assert_eq!(
+            send(&a).await.unwrap().status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
         let seen = fake.seen.lock().await;
         assert_eq!(
             seen.iter()
                 .map(|r| r.authorization.as_deref().unwrap())
                 .collect::<Vec<_>>(),
-            ["Bearer exec-a", "Bearer exec-b", "Bearer exec-c"]
+            ["Bearer exec-a", "Bearer exec-b", "Bearer exec-a"]
         );
     }
 

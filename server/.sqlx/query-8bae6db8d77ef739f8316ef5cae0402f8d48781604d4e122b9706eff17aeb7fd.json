@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bots SET permissions=permissions || $2::jsonb WHERE bot_id=$1 RETURNING permissions",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "permissions",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8bae6db8d77ef739f8316ef5cae0402f8d48781604d4e122b9706eff17aeb7fd"
+}

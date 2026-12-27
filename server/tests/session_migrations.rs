@@ -2,7 +2,7 @@
 #![cfg(feature = "integration")]
 
 use server::{
-    domain::bot_execution::turns::{RunStatus, TurnOrigin, TurnState},
+    domain::bot_execution::turns::{RunStatus, TurnOrigin, TurnProfile, TurnState},
     domain::sessions::{ActivityState, RuntimeSessionStatus, SessionCloseReason, SessionScopeType},
     infra::db::migrate,
 };
@@ -411,4 +411,144 @@ async fn turn_upgrade_preserves_placeholder_links_and_rejects_ambiguous_grants(d
         .unwrap();
         assert_eq!(projected, state);
     }
+}
+
+#[sqlx::test(migrations = false)]
+async fn bot_permissions_upgrade_closes_opt_out_and_validates_the_registry(db: PgPool) {
+    let migrations = sqlx::migrate!("./migrations");
+    let prefix = sqlx::migrate::Migrator {
+        migrations: migrations
+            .iter()
+            .take_while(|m| m.version <= 149)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    prefix.run(&db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO bots(bot_id,username,mcp_narrow_to_sender) VALUES ('legacy','legacy',false)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    migrate(&db).await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../migrations/0150_bot_resource_permissions.sql"
+    ))
+    .execute(&db)
+    .await
+    .unwrap();
+    migrate(&db).await.unwrap();
+    let policy: serde_json::Value =
+        sqlx::query_scalar("SELECT permissions FROM bots WHERE bot_id='legacy'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(policy, serde_json::json!({}));
+    let deprecated: bool = sqlx::query_scalar(
+        "SELECT to_jsonb(b) ? 'mcp_narrow_to_sender' FROM bots b WHERE bot_id='legacy'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(!deprecated);
+
+    for key in cheers_mcp_server::registry::catalog()
+        .iter()
+        .filter_map(|s| s.permission())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        for effect in ["deny", "ask", "allow"] {
+            let patch = serde_json::json!(std::collections::BTreeMap::from([(key, effect)]));
+            let result = sqlx::query("UPDATE bots SET permissions=$1 WHERE bot_id='legacy'")
+                .bind(&patch)
+                .execute(&db)
+                .await;
+            assert_eq!(
+                result.is_ok(),
+                effect != "ask" || key.supports_approval(),
+                "{patch}: {result:?}"
+            );
+        }
+    }
+    for invalid in [
+        r#"{"unknown.action":"allow"}"#,
+        r#"{"files.read":"always"}"#,
+        r#"{"files.write":null}"#,
+        "[]",
+        "false",
+    ] {
+        let err = sqlx::query("UPDATE bots SET permissions=$1::text::jsonb WHERE bot_id='legacy'")
+            .bind(invalid)
+            .execute(&db)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.as_database_error().unwrap().code().as_deref(),
+            Some("23514"),
+            "{invalid}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn turn_profiles_upgrade_freezes_existing_permissions_once(db: PgPool) {
+    let migrations = sqlx::migrate!("./migrations");
+    let prefix = sqlx::migrate::Migrator {
+        migrations: migrations
+            .iter()
+            .take_while(|m| m.version <= 150)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    prefix.run(&db).await.unwrap();
+    sqlx::raw_sql(r#"
+        INSERT INTO workspaces(workspace_id,name) VALUES ('w','w');
+        INSERT INTO channels(channel_id,workspace_id,name) VALUES ('c','w','test');
+        INSERT INTO bots(bot_id,username,permissions) VALUES ('bot','legacy','{"messages.write":"deny"}');
+        INSERT INTO bot_runs(bot_run_id,task_id,channel_id,bot_id,trigger_msg_id,placeholder_msg_id,status,execution_id)
+            VALUES ('t','job','c','bot','source','p','accepted','exec');
+    "#).execute(&db).await.unwrap();
+    migrate(&db).await.unwrap();
+    sqlx::query("UPDATE bots SET permissions='{}'")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0151_turn_profiles.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    let (profile, permissions): (TurnProfile, serde_json::Value) =
+        sqlx::query_as("SELECT profile,permissions FROM bot_runs WHERE bot_run_id='t'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(profile, TurnProfile::Default);
+    assert_eq!(permissions["messages.write"], "deny");
+    assert_eq!(permissions["files.delete"], "ask");
+    assert_eq!(permissions.as_object().unwrap().len(), 9);
+    for value in [
+        TurnProfile::Default,
+        TurnProfile::ReadOnly,
+        TurnProfile::Edit,
+        TurnProfile::Custom,
+    ] {
+        let saved: TurnProfile = sqlx::query_scalar("SELECT $1::turn_profile")
+            .bind(value)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(saved, value);
+        assert_eq!(
+            serde_json::from_value::<TurnProfile>(serde_json::to_value(value).unwrap()).unwrap(),
+            value
+        );
+    }
+    assert!(
+        sqlx::query(r#"UPDATE bot_runs SET permissions='{"files.read":"ask"}'"#)
+            .execute(&db)
+            .await
+            .is_err()
+    );
 }

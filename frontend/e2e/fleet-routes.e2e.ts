@@ -104,3 +104,60 @@ test("An external host session opens as a private Code channel", async ({ page }
   expect(requests).toContain("POST /channels/channel-1/bots/bot-1/sessions/attach");
   expect(requests).toContain("POST /channels/channel-1/bots/bot-1/sessions/cheers-1/primary");
 });
+
+test("Bot tool permissions save one operation and keep the requester limit", async ({ page }, testInfo) => {
+  const permissions: Record<string, string> = { "files.write": "deny" };
+  const writes: unknown[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.slice("/api/v1".length);
+    if (path === "/bots/bot-1/mcp-policy" && route.request().method() === "PUT") {
+      const body = route.request().postDataJSON() as { permission: string; effect: string };
+      writes.push(body);
+      permissions[body.permission] = body.effect;
+    }
+    const data: Record<string, unknown> = {
+      "/auth/refresh": { access_token: "test-token", user_id: "user-1", username: "tester", role: "user" },
+      "/fleet": { approvals: [], bots: [fleetBot] },
+      "/bots": [bot],
+      "/bots/bot-1/hosts": { hosts: [host] },
+      "/bots/bot-1/permissions": {
+        posture: { agent_type: "codex", allowed_modes: [] },
+        config_options: { advertised: [], desired: {} },
+      },
+      "/bots/bot-1/event-access": { rules: [], groups: [], effective: [], initiate_events: [], see_events: [], respond_events: [] },
+      "/bots/bot-1/bot-grants": { grants: [], grant_kinds: [], subjects: [] },
+      "/bots/bot-1/mcp-policy": {
+        bot_id: bot.bot_id, permissions,
+        defaults: {
+          "channel.read": "allow", "channel.write": "allow", "messages.write": "allow",
+          "files.read": "allow", "files.write": "allow", "files.delete": "ask",
+          "workspace.read": "allow", "membership.write": "allow", "profile.write": "allow",
+        },
+        approvable: ["messages.write", "files.write", "files.delete"],
+      },
+    };
+    await route.fulfill({ json: data[path] ?? {} });
+  });
+
+  await page.goto("/fleet/bots/bot-1/agent");
+  const write = page.getByRole("button", { name: "Create, edit and upload files", exact: true });
+  await expect(write).toHaveText("Deny");
+  await write.click();
+  await page.getByRole("option", { name: "Ask every time" }).click();
+  await expect(write).toHaveText("Ask every time");
+  expect(writes).toEqual([{ permission: "files.write", effect: "ask" }]);
+  const read = page.getByRole("button", { name: "Read files and artifacts", exact: true });
+  await read.click();
+  await expect(page.getByRole("option", { name: "Ask every time" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await expect(write).toHaveText("Ask every time");
+  await expect(page.getByText(/Both the bot and the requester need access/)).toBeVisible();
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: width === 390 ? 1400 : 900 });
+    await write.scrollIntoViewIfNeeded();
+    const section = write.locator("xpath=ancestor::section[1]");
+    expect(await section.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await section.screenshot({ path: testInfo.outputPath("tool-permissions-" + width + ".png") });
+  }
+});

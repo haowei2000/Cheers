@@ -2,6 +2,7 @@
 //! Only explicitly marked, unaccepted runs are recoverable. Acceptance remains
 //! the durable execution fence; a queued offer never proves delivery/execution.
 
+use crate::domain::bot_execution::authorization::{self, TurnPolicy};
 use crate::domain::bot_execution::turns::{RunStatus, TurnOrigin};
 use std::{sync::Arc, time::Duration};
 
@@ -245,12 +246,13 @@ impl From<HumanIntent> for DispatchInput {
 
 /// Called in the human message's transaction. No network/media IO and no BUSY
 /// transition occurs here. An existing tombstone always retains its identity.
-pub async fn enqueue_human(
+pub(crate) async fn enqueue_human(
     tx: &mut Transaction<'_, Postgres>,
+    policy: &TurnPolicy,
     intent: HumanIntent,
 ) -> Result<Uuid, AppError> {
     intent.validate()?;
-    enqueue(tx, DispatchInput::from(intent)).await
+    enqueue(tx, DispatchInput::from(intent), policy, None).await
 }
 
 pub async fn enqueue_bot(
@@ -274,6 +276,8 @@ pub async fn enqueue_bot(
             intent.trigger_message,
             intent.file_ids,
         ),
+        &TurnPolicy::default(),
+        Some((intent.author_bot_id, intent.parent_execution_id)),
     )
     .await
 }
@@ -281,6 +285,7 @@ pub async fn enqueue_bot(
 pub async fn enqueue_bot_message(
     tx: &mut Transaction<'_, Postgres>,
     intent: BotMessageIntent,
+    parent_execution: Option<Uuid>,
 ) -> Result<Uuid, AppError> {
     if intent.version != 2 {
         return Err(AppError::BadRequest(
@@ -297,6 +302,8 @@ pub async fn enqueue_bot_message(
             intent.trigger_message,
             intent.file_ids,
         ),
+        &TurnPolicy::default(),
+        parent_execution.map(|execution| (intent.author_bot_id, execution)),
     )
     .await
 }
@@ -319,6 +326,8 @@ pub async fn enqueue_claim(
             intent.trigger_message,
             intent.file_ids,
         ),
+        &TurnPolicy::default(),
+        None,
     )
     .await
 }
@@ -326,6 +335,8 @@ pub async fn enqueue_claim(
 async fn enqueue(
     tx: &mut Transaction<'_, Postgres>,
     intent: DispatchInput,
+    policy: &TurnPolicy,
+    parent: Option<(Uuid, Uuid)>,
 ) -> Result<Uuid, AppError> {
     intent.validate()?;
     let params = &intent.params;
@@ -343,16 +354,24 @@ async fn enqueue(
         .session_id
         .ok_or_else(|| AppError::BadRequest("missing dispatch session".into()))?
         .to_string();
+    let (profile, permissions, user) = authorization::snapshot(
+        tx,
+        params.bot_id,
+        params.channel_id,
+        initiator,
+        policy,
+        parent,
+    )
+    .await?;
     let inserted = sqlx::query!(
         "INSERT INTO bot_runs
-         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at,session_id,origin,initiator_user_id)
+         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at,session_id,origin,initiator_user_id,profile,permissions)
          VALUES($11,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW(),$8,$9,
-            COALESCE($10::varchar,(SELECT m.sender_id FROM task_chains c
-                JOIN messages m ON m.msg_id=c.root_msg_id AND m.sender_type='user' WHERE c.chain_id=$6::varchar)))
+            $10,$12,$13)
          ON CONFLICT(placeholder_msg_id) DO NOTHING",
         task_id.to_string(), params.channel_id.to_string(), params.trigger_msg_id.to_string(),
         params.bot_id.to_string(), placeholder_id.to_string(), params.chain_id, input,
-        session_id, origin as TurnOrigin, initiator.map(|id| id.to_string()),turn_id.to_string(),
+        session_id, origin as TurnOrigin, user,turn_id.to_string(),profile as authorization::TurnProfile,permissions,
     ).execute(&mut **tx).await?;
     if inserted.rows_affected() == 0 {
         let original = sqlx::query_scalar!(

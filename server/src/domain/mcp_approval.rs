@@ -1,4 +1,4 @@
-//! Server-enforced approval for destructive MCP calls
+//! Server-enforced approval for restricted MCP calls
 //! (docs/arch/MCP_AUTH_ISOLATION.md §6, M5c).
 //!
 //! On a human's task (a token with `task` and `obo`), a destructive resource
@@ -34,7 +34,7 @@ const OPTION_REJECT: &str = "reject_once";
 pub struct Binding<'a> {
     pub bot_id: Uuid,
     pub channel_id: Uuid,
-    pub task: &'a str,
+    pub task: String,
     pub approver: Uuid,
     pub resource: &'a str,
     pub args_hash: String,
@@ -66,6 +66,13 @@ pub async fn request(
     let msg_id = Uuid::new_v4();
     let title = format!("Approve {tool}?");
     let content = format!("{title}\n\n{summary}");
+    let kind = if cheers_mcp_server::registry::by_resource(binding.resource)
+        .is_some_and(|s| s.destructive)
+    {
+        "delete"
+    } else {
+        "edit"
+    };
     let mut content_data = json!({
         "kind": KIND,
         "request_id": approval_id,
@@ -75,7 +82,7 @@ pub async fn request(
         "args_hash": binding.args_hash,
         "title": title,
         "body": summary,
-        "tool": { "kind": "delete", "title": tool },
+        "tool": { "kind": kind, "title": tool },
         "options": [
             { "optionId": OPTION_ALLOW, "name": "Allow once", "kind": "allow_once" },
             { "optionId": OPTION_REJECT, "name": "Reject", "kind": "reject_once" }
@@ -88,7 +95,7 @@ pub async fn request(
         &mut tx,
         binding.bot_id,
         binding.channel_id,
-        binding.task,
+        &binding.task,
     )
     .await?;
     turn.stamp(&mut content_data);
@@ -194,12 +201,12 @@ pub enum Refusal {
 
 /// Checks `approval_id` against the call and consumes it once.
 pub async fn consume(
-    state: &AppState,
+    db: &sqlx::PgPool,
     approval_id: Option<&str>,
     binding: &Binding<'_>,
 ) -> Result<(), Refusal> {
     let approval_id = approval_id.ok_or(Refusal::Missing)?;
-    let card = approval::find_pending(&state.db, binding.channel_id, approval_id)
+    let card = approval::find_pending(db, binding.channel_id, approval_id)
         .await
         .ok()
         .flatten()
@@ -208,10 +215,13 @@ pub async fn consume(
     let consumed = sqlx::query!(
         "UPDATE messages
          SET content_data = content_data || jsonb_build_object('consumed_at', NOW())
-         WHERE msg_id = $1 AND content_data->>'consumed_at' IS NULL",
+         WHERE msg_id = $1 AND content_data=$2 AND content_data->>'consumed_at' IS NULL
+           AND created_at > clock_timestamp() - make_interval(secs => $3)",
         card.msg_id.to_string(),
+        &card.content_data,
+        WAIT.as_secs_f64(),
     )
-    .execute(&state.db)
+    .execute(db)
     .await
     .map_err(|error| {
         tracing::error!(%error, "mcp approval: consume failed");
@@ -220,7 +230,7 @@ pub async fn consume(
     if consumed.rows_affected() == 1 {
         Ok(())
     } else {
-        Err(Refusal::Used)
+        Err(Refusal::NotApproved)
     }
 }
 
@@ -232,7 +242,7 @@ fn check(card: &PendingPermission, binding: &Binding<'_>) -> Result<(), Refusal>
     let approver = binding.approver.to_string();
     let bound = card.bot_id == binding.bot_id
         && field("kind") == Some(KIND)
-        && field("task") == Some(binding.task)
+        && field("task") == Some(binding.task.as_str())
         && field("approver_user_id") == Some(approver.as_str())
         && field("resource") == Some(binding.resource)
         && field("args_hash") == Some(binding.args_hash.as_str());
@@ -301,7 +311,7 @@ mod tests {
         Binding {
             bot_id: Uuid::nil(),
             channel_id: Uuid::nil(),
-            task: "exec-1",
+            task: "exec-1".into(),
             approver: Uuid::from_u128(7),
             resource: "fs.rm",
             args_hash: args_hash.into(),

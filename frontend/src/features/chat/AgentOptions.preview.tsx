@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { BotPostureSection } from "@/features/bots/BotPostureSection";
 import { SessionChip } from "./SessionChip";
+import { ComposerTurnPolicy, useTurnPolicy } from "./ComposerTurnPolicy";
 import { ComposerModelPopover } from "./ComposerModelPopover";
 import { MessageComposer } from "./MessageComposer";
 import type { ConfigOption } from "@/api/bots";
@@ -70,17 +71,21 @@ const sendResourceReq: SendResourceReq = async (verb) => {
 };
 
 function Example() {
+  const { policy, change, sent } = useTurnPolicy(channelId);
+  const [last, setLast] = useState<string>();
   const [selected, setSelected] = useState(scenario === "empty" ? "" : "pinned");
   return <main className="min-h-screen space-y-6 bg-canvas p-4 text-content-primary">
     <h1 className="text-title">Agent options · {scenario}</h1>
     <BotPostureSection botId={botId} />
     <div className="min-h-[240px]" aria-hidden="true" />
     <MessageComposer channelId={channelId} channelName="preview" sessionTargetName={selected ? botName : undefined}
-      onSend={async () => {}}
+      onSend={async () => { setLast(JSON.stringify(policy)); sent(); }}
       toolbar={<>
         <SessionChip channelId={channelId} bots={[{ botId, name: botName }]} value={selected} onChange={setSelected} sendResourceReq={sendResourceReq} onManageSessions={() => {}} />
         <ComposerModelPopover channelId={channelId} bots={[{ botId, name: botName }]} selectedSessionId={selected} />
+        <ComposerTurnPolicy policy={policy} onChange={change} />
       </>} />
+    {last && <output aria-label="Sent turn policy">{last}</output>}
   </main>;
 }
 

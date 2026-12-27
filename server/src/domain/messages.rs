@@ -91,7 +91,26 @@ pub async fn create_message(
     fanout: &Arc<dyn Fanout>,
     stream_registry: &StreamRegistry,
     bot_locator: &Arc<dyn BotLocator>,
+    params: CreateMessageParams,
+) -> Result<MessageDto, AppError> {
+    create_message_with_policy(
+        db,
+        fanout,
+        stream_registry,
+        bot_locator,
+        params,
+        Default::default(),
+    )
+    .await
+}
+
+pub(crate) async fn create_message_with_policy(
+    db: &PgPool,
+    fanout: &Arc<dyn Fanout>,
+    stream_registry: &StreamRegistry,
+    bot_locator: &Arc<dyn BotLocator>,
     mut params: CreateMessageParams,
+    policy: super::bot_execution::authorization::TurnPolicy,
 ) -> Result<MessageDto, AppError> {
     info!(user_id = %params.user_id, channel_id = %params.channel_id, "create_message start");
 
@@ -421,6 +440,7 @@ pub async fn create_message(
         };
         dispatch_intents::enqueue_human(
             &mut tx,
+            &policy,
             HumanIntent {
                 version: 1,
                 author_id: params.user_id,

@@ -98,9 +98,8 @@ fn key(channel_id: &str, execution_id: Option<&str>) -> TokenKey {
     (channel_id.to_string(), execution_id.map(str::to_string))
 }
 
-/// A stable local MCP client belongs to one channel and provider session.
-/// The session lock serializes turns within that client. A control-plane
-/// resume without a grant must never downgrade a task-bound client.
+/// A route is immutable. A delayed request can never follow another turn
+/// to its credential, even if an old route ID is presented again.
 #[derive(Clone)]
 pub(crate) struct SessionRoute {
     pub channel_id: String,
@@ -114,13 +113,10 @@ impl SessionRoute {
         channel: &str,
         execution: Option<&str>,
     ) {
-        let route = routes.entry(id.to_owned()).or_insert_with(|| Self {
+        routes.entry(id.to_owned()).or_insert_with(|| Self {
             channel_id: channel.to_owned(),
-            execution_id: None,
+            execution_id: execution.map(str::to_owned),
         });
-        if let Some(execution) = execution {
-            route.execution_id = Some(execution.to_owned());
-        }
     }
 }
 
@@ -309,6 +305,13 @@ impl McpTokenProvider {
             value: token.access_token,
             renew_after: Instant::now() + renew_margin(token.expires_in),
         })
+    }
+
+    pub(crate) async fn finish_execution(&self, channel: &str, execution: &str) {
+        self.cached
+            .lock()
+            .await
+            .remove(&key(channel, Some(execution)));
     }
 
     /// Resolves the token endpoint and scope set once, then caches them.

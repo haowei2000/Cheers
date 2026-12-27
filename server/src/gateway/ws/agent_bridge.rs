@@ -1591,6 +1591,21 @@ async fn handle_file_upload_frame(frame: &Value, state: &AppState, bot: &BotInfo
     let Some(client_file_id) = client_file_id else {
         return file_upload_ack_err(None, "INVALID_FRAME", "client_file_id required");
     };
+    let Some(channel) = frame.get("channel_id").and_then(Value::as_str) else {
+        return file_upload_ack_err(Some(client_file_id), "INVALID_FRAME", "channel_id required");
+    };
+    let principal = match crate::domain::bot_execution::authorization::upload_principal(
+        &state.db,
+        bot.bot_id,
+        bot.host_id,
+        channel,
+        client_file_id,
+    )
+    .await
+    {
+        Ok(principal) => principal,
+        Err((code, message)) => return file_upload_ack_err(Some(client_file_id), &code, &message),
+    };
     let req = json!({
         "type": "resource_req",
         "v": 1,
@@ -1604,12 +1619,7 @@ async fn handle_file_upload_frame(frame: &Value, state: &AppState, bot: &BotInfo
             "idempotency_key": format!("file_upload:{client_file_id}"),
         },
     });
-    let res = crate::gateway::resource_effects::dispatch_with_effects(
-        state,
-        crate::resource::Principal::bot(bot.bot_id),
-        &req,
-    )
-    .await;
+    let res = crate::gateway::resource_effects::dispatch_with_effects(state, principal, &req).await;
     if res.get("ok").and_then(Value::as_bool) == Some(true) {
         return file_upload_ack_ok(client_file_id, res.get("data").unwrap_or(&Value::Null));
     }
