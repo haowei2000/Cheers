@@ -2,9 +2,7 @@
 
 > 版本：v1
 > 分支：`break/rust-gateway-arch`
-> 配套：[BOT_PERMISSION](./BOT_PERMISSION.md) · [ACP_INTEGRATION](./ACP_INTEGRATION.md)
-
-本文定义 Cheers 的安全架构，包括传输安全、设备认证、三方安全边界，以及 bot 级可选端到端加密（**当前可选**，默认关闭）。
+> **设计与交付的界限。** 下文保留早期威胁分析与方案。文中的证书、配置项和加密计划不能证明某个版本已启用相应保护。检查部署时先核对[部署指南](../help/deployment.zh-CN.md)、[身份会话](../../server/src/domain/auth_sessions.rs)、[执行权限](BOT_EXECUTION.zh-CN.md#权限与审批)和 [MCP 认证隔离](MCP_AUTH_ISOLATION.md)。安全问题按[私下报告流程](../governance/SECURITY.zh-CN.md)提交。
 
 > **范围定调（已锁定）**：本期主线依旧是 **层级 A —— 传输安全 + 静态加密 + 设备认证**。
 > **ACP 端点 E2EE 改为 bot 可选项**：默认关闭，默认行为等同明文；若 `binding_config.acp_security.enabled=true`，网关走可选协商通道（目前为字段下发，不含 payload 加解密）。

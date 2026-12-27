@@ -7,29 +7,10 @@
 > two-class Resource API consistency model, the channel operations log, Bot@Bot
 > task chains with cancel, and the opt-in runaway budget.
 >
-> This is **design intent ahead of code**. It extends
-> [context-and-environment.md](./context-and-environment.md) (the two-class file
-> model is the foundation here) and [ARCHITECTURE_OVERVIEW.md](./ARCHITECTURE_OVERVIEW.md).
-> Verify against `gateway/src/` before implementing — most of this is net-new or
-> fills in explicit Phase-1 stubs (see §10).
-
----
-
-> ## ⚠️ Partly superseded (see CURRENT MODEL, 2026-06-23)
->
-> Parts of this doc describe a **superseded** model. The dead concepts that appear
-> below are: the `memory_entries` layer model (ANCHOR/DECISIONS/PROGRESS), the
-> `channel.memory` / `channel.memory.update` verbs (and the `resource/memory.rs`
-> path), `Grant` / `trust_level` fine-grained authz, and the notion of a pushed
-> platform "memory" as a hardcoded layer.
->
-> **Current model:** no separate *memory* concept; files are the only substrate;
-> a Context = plugin-curated files; the agent always **pulls** (no body injection);
-> authorization is **channel-role only**. See the
-> [⚠️ CURRENT MODEL (2026-06-23)](./context-and-environment.md) declaration at the
-> top of `context-and-environment.md`. The `fs.*` / `context_files` direction this
-> doc already points to is correct; the inline ⚠️ notes mark only the spots that
-> still present a dead concept as live.
+> **Historical proposal.** For current routing, read [Session selection](SESSION_MODEL.md#routing)
+> and [message admission](../../server/src/domain/messages.rs). See [resource references](../design/RESOURCE_CONTEXT.md)
+> and [execution authorization](BOT_EXECUTION.md) for the later decisions on prompts,
+> memory and access. The mention-only and memory-layer assumptions below belong to the original proposal.
 
 ---
 

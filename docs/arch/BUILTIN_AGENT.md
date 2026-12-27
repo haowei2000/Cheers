@@ -1,24 +1,13 @@
 # External-Agent-First: no built-in runtime
 
-> **Status**: Design (v1) · **Decided**: 2026-05-31 · **Language**: English default
->
-> This document supersedes the earlier "one generic built-in runtime" direction.
-> The platform is **external-agent-first**: there is no built-in Python Agent Service.
-> Intelligence comes entirely from user-connected ACP agents (OpenCode, Claude,
-> Codex, or any ACP-compatible agent). The `cheers-mcp-server` package is the
-> standard bridge for MCP-capable agents to participate as ACP bots.
+**Historical decision · 2026-05-31.** Cheers continues to use external Agents. The
+stdio bridge, tool access and memory assumptions in this record describe an earlier
+design. Start with [Bot execution](BOT_EXECUTION.md), [HTTP MCP and OAuth](MCP_HTTP_OAUTH_TOOL_SCOPE.md)
+and [resource references in prompts](../design/RESOURCE_CONTEXT.md). The Rust
+[Connector](../../packages/cheers-acp-connector-rs/) connects a Host to the Gateway.
 
-> ⚠️ **Partly superseded — see CURRENT MODEL.** Parts of this doc describe a
-> SUPERSEDED model. The dead concepts that still appear here are: the hardcoded
-> memory layers (`ANCHOR` / `DECISIONS` / `PROGRESS`) and agent-side "memory
-> distillation" as a first-class platform concern. Current model: there is no
-> independent `memory` concept; files are the only substrate; Context = the files
-> a plugin curates; agents always **pull** (existence announced via system prompt,
-> never pushed as body); authorization is **channel-role only**. See the
->「⚠️ CURRENT MODEL (2026-06-23)」declaration at the top of
-> [context-and-environment.md](./context-and-environment.md).
-
----
+<details>
+<summary>Original external Agent proposal</summary>
 
 ## 1. The decision
 
@@ -154,3 +143,5 @@ No Python service on the platform side.
 | [REFACTOR_PLAN](./REFACTOR_PLAN.md) | Phase 1 Python Agent Service checklist removed; effort redirected to Rust mesh schema + resource layer |
 | [BOT_PERMISSION](./BOT_PERMISSION.md) | `system` trust level removed from enum; trust ladder is `trusted > standard > untrusted` |
 | [DECENTRALIZED_MESH](./DECENTRALIZED_MESH.md) | No change needed — mesh design is agent-agnostic |
+
+</details>

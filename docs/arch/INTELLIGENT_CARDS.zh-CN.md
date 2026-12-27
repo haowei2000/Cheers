@@ -1,7 +1,7 @@
 # Intelligent UI / 智能卡片
 
 > 状态：部分实现，2026-10-12。已接入有界 A2UI renderer、网关校验、流式附卡、
-> ACP 结构化请求、回复内 Desk minimal 预览与 Mac 打开适配；全局 URI 和远端 operation 任务仍是提案。
+> ACP 结构化请求、回复内 Desk minimal 预览与 Mac 打开适配。现行 URI 格式见[资源标识](../help/INTERACTIVE_RESOURCES.zh-CN.md#resource-identity)。
 > [使用说明](../help/INTERACTIVE_RESOURCES.zh-CN.md)。
 > [English](INTELLIGENT_CARDS.md)
 
@@ -185,7 +185,12 @@ v2 建议包含 `id`、`kind`、`target`、`view`、`title`、`description`、`a
 
 ## 全局 URI
 
-**已有局部 URI；建议增加完整限定的全局 URI。** 使用新的 `resource` host，
+使用服务返回的规范 URI。当前 `cheers:resource/…` 格式、别名与版本规则见[交互资源指南](../help/INTERACTIVE_RESOURCES.zh-CN.md#resource-identity)。[Gateway](../../server/src/api/resources.rs) 核对服务身份、资源和访问权限。
+
+<details>
+<summary>早期 cheers://resource 路由提案</summary>
+
+以下示例仅供追溯。原提案建议使用新的 `resource` host，
 与现有 `channel`、`auth`、`extension` 路由分开：
 
 ```text
@@ -213,6 +218,8 @@ file-id、路径别名和删除状态。`#^id` 用于支持稳定元素 id 的�
 
 打开 operation URI 只是查看记录，不能触发执行。Web 分享可增加配置 gateway 域名下
 的 HTTPS 链接，指向同一对象并执行相同鉴权。
+
+</details>
 
 ## 桌面端与移动端
 

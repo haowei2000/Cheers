@@ -175,9 +175,10 @@ persistent offline queue or an exactly-once external-device execution guarantee.
 
 The implemented loop is **MCP discovery → Desk write → current reply card →
 Workbench A2UI → typed user request → existing ACP prompt → versioned Desk update**.
-Native handoff uses the same dispatcher and existing Mac executor. General global
-URI resolution, remote desktop operation jobs/receipts, live A2UI wire streaming,
-Canvas embedding, non-Desk inline adapters, and SwiftUI/Compose renderers remain future work.
+Native handoff uses the same dispatcher and existing Mac executor. See
+[resource identity](#resource-identity) for supported service-qualified links.
+The early examples of remote jobs, live A2UI streaming and additional renderers
+have their own implementation requirements.
 Channel-relative `cheers:desk/…` is still scoped to the current channel. Message
 cards expose bounded Desk previews and navigate to the complete Workbench view.
 
@@ -197,7 +198,11 @@ continues to deny outbound form submissions and network access. The runtime is a
 installed local pnpm dependency with React peer dependencies, shared by development
 and Docker builds.
 
+<a name="resource-identity"></a>
+
 ## Global resource identity and private drafts
+
+[Supported types](../../packages/cheers-interactive-core/src/global_uri.rs) · [Gateway resolver and access checks](../../server/src/api/resources.rs) · [References in prompts](../design/RESOURCE_CONTEXT.md)
 
 `desk_write` and `desk_read` return the canonical `uri`. Prefer that exact value
 when attaching cards or sharing across channels:

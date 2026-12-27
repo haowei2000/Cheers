@@ -11,6 +11,8 @@ picking something *other* than Cheers when it fits you better.
 > documented focus*, not *impossible*. Corrections are welcome — open a PR against
 > this file.
 
+> The Cheers row uses this repository’s [license](../LICENSE) and [execution model](arch/BOT_EXECUTION.md). Other entries retain the original comparison date.
+
 ## Two camps: platform vs. bridge
 
 The single most useful distinction in this space is **who owns the chat surface**:
@@ -32,7 +34,7 @@ app. Cheers is a **platform**, and specifically the rare one that is also
 
 | Project | Camp | Agent protocol | Bots as peer members | Fine-grained permissions | Approvals + audit | Shared file workspace | Backend | Self-host | License |
 |---|---|---|---|---|---|---|---|---|---|
-| **Cheers** | Platform | **ACP + MCP** (external-first) | ✅ channel members | ✅ per-capability grant matrix | ✅ Viewboard audit + approvals | ✅ Workbench (`board.json` → kanban) | **Rust** (Axum/SQLx) | ✅ | MIT |
+| **Cheers** | Platform | **ACP + MCP** (external-first) | ✅ channel members | ✅ Bot policy and event access | ✅ Viewboard audit + approvals | ✅ Workbench (`board.json` → kanban) | **Rust** (Axum/SQLx) | ✅ | [AGPL-3.0-or-later](../LICENSE) |
 | ChatClaw | Platform | OpenAI-compatible / OpenClaw | ✅ group chat | — | — | — | — | ✅ | — |
 | OpenAgents | Platform | multi-agent network | ✅ shared threads | — | — | ✅ shared files/browser | — | ✅ | — |
 | OpenSail | Platform + workflow | MCP | partial (workflow-centric) | ✅ | ✅ approval gates + run history | ✅ sandboxed workspace | Tauri/desktop | ✅ | open-source |
@@ -64,17 +66,8 @@ Three things, in order of how distinctive they are:
    OpenAI-compatible protocol; most ACP projects are bridges that don't own a
    surface. Cheers is the intersection — a self-hosted, Slack-style surface that
    agents join over **ACP/MCP**. That combination is genuinely uncommon.
-2. **The deepest permission model in the field.** Every bot is governed by a
-   permission-grant matrix — who may message it, cancel its tasks, change its
-   settings, write files remotely, or answer its approval requests — targeting a
-   user, group, or role with precedence `user ▸ group ▸ role ▸ *`, deny wins ties,
-   sensitive capabilities owner-only by default. See
-   [Bot Permission & Trust](arch/BOT_PERMISSION.md).
-3. **Observability + shared work surface as first-class UI.** The **Viewboard**
-   (Plan / Cost / Sessions / Audit / Activity) keeps a permanent record of every
-   command an agent ran and who approved it; the **Workbench** is a shared file
-   tree that renders structured files live (a `board.json` becomes a kanban board)
-   for humans and agents to edit together.
+2. **Access by operation.** The [execution model](arch/BOT_EXECUTION.md#authorization-and-interaction) defines who can initiate work, view events or respond. Tool calls also depend on Bot policy, channel access and delegated authority.
+3. **Activity and collaboration.** Viewboard’s Audit panel shows recorded approval decisions. Replies with a trace expose the available steps. The Workbench lets teams edit structured files together.
 
 ## Where Cheers is behind today
 

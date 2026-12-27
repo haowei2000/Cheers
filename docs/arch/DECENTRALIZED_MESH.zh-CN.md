@@ -5,10 +5,7 @@
 > 本文记录用去中心化 bot 网格替代中央 coordinator 的设计、每频道事件时钟（`channel_seq`）、
 > 两类资源的一致性模型、频道操作日志、Bot@Bot 任务链与取消、以及可选的失控预算。
 >
-> 这是**先于代码的设计意图**。它扩展了
-> [context-and-environment.md](./context-and-environment.md)（两类文件模型是本文基础）与
-> [ARCHITECTURE_OVERVIEW.md](./ARCHITECTURE_OVERVIEW.md)。实现前请对照 `gateway/src/` 核验——
-> 大部分是净新增或填补明确的 Phase 1 占位（见 §10）。
+> **早期设计提案。** 下文的仅按提及路由、记忆分层和 Grant 等假设仅供追溯。现行行为请核对[会话路由](SESSION_MODEL.md#routing)、[消息提交](../../server/src/domain/messages.rs)、[资源引用](../design/RESOURCE_CONTEXT.md)和[执行授权](BOT_EXECUTION.zh-CN.md)。
 
 ---
 

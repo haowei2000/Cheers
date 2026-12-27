@@ -1,4 +1,39 @@
-# Cheers 架构重构总览
+# Cheers 多终端架构总览
+
+**2026-12-27 评审基线。** [设计分层与责任](README.zh-CN.md#layers) · [契约索引](README.zh-CN.md#contracts) · [架构决策](decisions/README.md) · [终端能力](../product/CAPABILITIES.zh-CN.md)
+
+下图展示各端共用的系统边界。各版本已接入的功能见[终端能力与现状](../product/CAPABILITIES.zh-CN.md)，实现差距按[跨端验收](../testing/README.zh-CN.md)核实。
+
+```mermaid
+flowchart TB
+    Web["React Web / PWA"] -->|REST + WS| Gateway
+    Desktop["Tauri + Web"] -->|REST + WS| Gateway
+    iOS["SwiftUI"] -->|REST + WS| Gateway
+    Android["Compose"] -->|REST + WS| Gateway
+    Gateway["Rust Gateway<br/>领域规则、鉴权、聚合查询和后台任务"] --> DB[("PostgreSQL")]
+    Gateway --> Object[("RustFS / S3")]
+    Gateway <-->|Agent Bridge| Connector["Rust ACP Connector"]
+    Connector <-->|ACP| Agent["外部 Agent"]
+    Agent -->|HTTP MCP + OAuth| Gateway
+```
+
+## 现行职责与部署
+
+| 边界 | 职责与依据 |
+|---|---|
+| 终端与 Gateway | 同一个 Rust Gateway 服务 Web、桌面与移动端。移动端共享[交互规则](../../design-system/mobile/INTERACTIONS.zh-CN.md)，保留各自的原生控件和生命周期。生产方维护公共类型，依照 [D-035](decisions/README.md#d-035) 按需派生 Schema 和端类型。 |
+| 业务与执行 | 业务对象见[术语表](../product/GLOSSARY.md)。Activity 和 Fleet 可以聚合查询，写入由所属领域裁决。Session 归 Bot，Binding 关联作用域，详见[执行模型](BOT_EXECUTION.zh-CN.md)和[会话路由](SESSION_MODEL.md#routing)。 |
+| 资源与授权 | Stack 与 Artifact 同属协作资源。[资源引用](../design/RESOURCE_CONTEXT.md)可加入给 Agent 的补充 Prompt。Agent 管理记忆和上下文窗口。资源访问按[当前执行权限](BOT_EXECUTION.zh-CN.md)复核，HTTP MCP 另受 [OAuth 范围](MCP_HTTP_OAUTH_TOOL_SCOPE.md)约束。 |
+| 消息与恢复 | Gateway 持久化业务状态并推送事件。历史分页、重连补齐与已读的现状和目标见[消息分页](MESSAGE_PAGINATION.md)。任务受理及终态回执见[任务投递](TASK_DELIVERY.md)。 |
+
+[D-031 至 D-034](decisions/README.md#d-031) 确认现阶段采用单实例模块化单体，后台任务在同一进程内按职责隔离。[启动入口](../../server/src/main.rs)使用进程内实时广播和 Bot 定位，[Helm 配置](../../deploy/helm/cheers/values.schema.json)限定一个 Gateway 副本。接入 Redis 本身无法实现跨实例连接路由。升级允许短暂停机，涉及数据迁移时按[执行模型的升级说明](BOT_EXECUTION.zh-CN.md)核对停写、预检、备份和恢复。
+
+## 早期重构记录
+
+以下保留早期拓扑、职责划分和迁移背景。文中的 Python 运行时、仅凭频道角色授权、Context 必须是文件等旧结论已被取代。
+
+<details>
+<summary>展开 v0.2 历史方案及当时的参考索引</summary>
 
 > 版本：v0.2
 > 分支：`break/rust-gateway-arch`
@@ -25,8 +60,7 @@
 
 > ⚠️ **本文部分内容描述的是已被取代的旧模型（SUPERSEDED）。** 本文中出现的死概念包括：
 > **Grant / trust_level 细粒度授权**（第四节资源写契约、第六节权限模型）与 **Python `features/memory/` 分层记忆**（第三节职责切分）。
-> 现行模型一句话：**无独立 memory 概念；文件是唯一基质；Context = 插件策展的文件；agent 一律 pull；授权唯 channel-role**。
-> 权威定义见 [context-and-environment.md](./context-and-environment.md) 顶部的「⚠️ CURRENT MODEL (2026-06-23)」声明。下文相关断言已就地加 ⚠️ 注，正文保留作历史记录。
+> 现行 Context 语义见[资源术语](../product/GLOSSARY.md#resources)，授权边界见 [Bot Execution](BOT_EXECUTION.zh-CN.md)。下文保留原始设计背景。
 
 ---
 
@@ -158,7 +192,7 @@ Browser / Mobile
 
 ---
 
-## 六、当前未决 / 需留意
+## 六、重构时的未决事项
 
 | # | 事项 | 状态 |
 |---|------|------|
@@ -182,3 +216,5 @@ Browser / Mobile
 - 数据库选型（继续 PostgreSQL；迁移工具为 sqlx，见 `server/migrations/`）
 - 多租户隔离模型变更（现有 workspace 模型不变）
 - Vector DB 选型（Phase 3 再评估）
+
+</details>

@@ -1,8 +1,30 @@
 # 移动端客户端策略
 
-> **语言**：[English](MOBILE_CLIENT_STRATEGY.md) | 中文
->
-> **状态**：已采纳 · **日期**：2026-07-06 · **修订**：2026-07-19 · **负责人**：haowei
+[English](MOBILE_CLIENT_STRATEGY.md) · 中文 · [决策清单](decisions/README.md)
+
+**2026-12-27 评审依据。** [决策清单中文栏](decisions/README.md#d-002)记录已确认方向。本文解释取舍并保留早期方案。首轮文档工作的范围见 [D-057](decisions/README.md#d-057)。
+
+## 为什么保留两套原生应用
+
+[iOS](../../apps/ios/) 使用 SwiftUI，[Android](../../apps/android/) 使用 Compose，便于直接接入系统导航、无障碍、通知与生命周期。恢复 Android 开发需要维护两套实现。若迁移到 Expo，还需重建已有的原生流程。按 [D-040](decisions/README.md#d-040)，窄屏浏览器和 PWA 由 [React Web](../../frontend/) 独立承载。
+
+Rust Gateway 负责业务裁决，双端共享组件语义和验收标准。从 iOS 现有交互出发，发现与已确认规则不符的行为时在双端一起纠正。技术选择和各端 Gallery 的职责见 [D-002 至 D-008](decisions/README.md#d-002)。
+
+| 问题 | 查阅入口 |
+|---|---|
+| 手机应支持哪些任务？ | [能力矩阵](../product/CAPABILITIES.zh-CN.md)中的目标范围、现状差距与降级方案 |
+| 功能从哪里进入？ | [导航与入口职责](CLIENT_NAV_IA.zh-CN.md) |
+| 双端应实现哪些行为？ | [移动交互契约](../../design-system/mobile/INTERACTIONS.zh-CN.md)中的现状基线、双端规则和暂缓提案 |
+| 如何判断双端对齐？ | [共享验收用例](../testing/README.zh-CN.md#session-reply)，从 Session 回复开始 |
+
+## 历史依据
+
+[D-003](decisions/README.md#d-003) 已解除 7 月的 Android 冻结。更早的 Expo 合并提案和 [7 月的原型与应用设计](MOBILE_APP_DESIGN.zh-CN.md)供历史查阅。下文的分支、清单与交付情况均对应记录时点。
+
+<details>
+<summary>存档 · 2026 年 7 月决策与 8 月补记</summary>
+
+> **原始记录** · 2026-07-06 · 修订于 2026-07-19
 
 Cheers 如何交付到手机的决策记录：三个移动分支怎么落地，以及原生 vs 跨平台的走向。
 
@@ -35,12 +57,9 @@ Cheers 如何交付到手机的决策记录：三个移动分支怎么落地，�
 >   若哪天这不可接受，该重新决策的是**安卓的客户端形态**，不是 iOS 的。
 > - **移动端吃不到 React 团队的人力红利**。移动端工作需要 Swift，在本团队里比 TypeScript
 >   的人手更窄。这是持续要付的真实代价。
-> - **`MOBILE_APP_DESIGN` 部分过时**。它里面 Expo 形态的章节（expo-router、
->   expo-secure-store、`apps/mobile/` 目录树）描述的是一个不会存在的代码库；产品/UX 和推送
->   两部分仍然有效。那份文档自带说明横幅。
+> - **7 月对 `MOBILE_APP_DESIGN` 的评估。** 当时已放弃 Expo 结构，部分产品与推送设计仍供 SwiftUI 应用参考。
 >
-> 2026-07-06 的分析原文保留在下方未作改动 —— 其中的分支落地决策（决策一）已经执行完毕，
-> 作为历史记录依然准确。
+> 下方保留 7 月 6 日的分析，记录当时的分支合并和后续方案变化。
 
 ## 背景
 
@@ -62,6 +81,8 @@ Cheers 如何交付到手机的决策记录：三个移动分支怎么落地，�
 workspace，动了 `Sidebar`/`ChatLayout`）。
 
 ## 决策
+
+> **历史记录。** 合并顺序记录当时的工作。[D-002 至 D-004](decisions/README.md#d-002) 已取代合并客户端的提案。
 
 **一 —— 现在就把三个分支全部落地，按此顺序。**
 
@@ -117,6 +138,8 @@ Expo（React Native）代码；两个原生分支作为已验证的 API/协议�
 
 ## 路线图
 
+> **历史记录。** 当前优先级见[产品路线图](../ROADMAP.zh-CN.md)。
+
 1. ✅ 决策记录（本文）。
 2. ✅ 三个分支合进 `develop`（按上面的顺序）。
 3. ~~用 Expo 起 `apps/mobile/` 脚手架~~ —— **2026-07-19 取消，从未开工。**
@@ -136,3 +159,5 @@ Expo（React Native）代码；两个原生分支作为已验证的 API/协议�
 - [线协议](WIRE_PROTOCOL.md) —— 两个原生 app 都实现的 `/ws` 帧协议
 - `apps/ios/README.md` —— 原生 iOS 说明（DTO↔serde、重连、主题）
 - 2026-07-04 构建笔记（Obsidian）—— 三个分支怎么造出来的
+
+</details>

@@ -1,290 +1,96 @@
 ---
-status: draft
-date: 2026-11-03
-tracking: TBD
+status: active
+date: 2026-12-27
 ---
 
-# Developer Traceability: Features, Bugs, E2E Cases, Plans
+# From a discussion to verified behavior
 
-> **Status**: 📝 Draft / Proposal. The docs layout below is in place; the rest is not built or enforced yet. See [Rollout](#8-rollout).
+[中文速览](#zh) · [Decision register](../arch/decisions/README.md) · [Acceptance plan](../testing/README.md) · [Contributing](../community/CONTRIBUTING.md)
 
-This doc proposes one way to answer four everyday developer questions without having
-to ask someone:
+<a name="github-workflow"></a>
 
-| Question | Today | Proposed answer |
+## How to track work on GitHub
+
+The repository holds the approved meaning and its verification criteria. GitHub tracks questions, work, review and delivery evidence. The [earlier catalog proposal](#proposal) is archived.
+
+| Question | Where to work | What to keep |
 |---|---|---|
-| *What features exist, and where is their code?* | Read the code, `docs/arch/*`, ask | `docs/features/featuremap.yaml` → generated `docs/features/README.md` |
-| *Which bugs are open for feature X? Was this fixed before?* | Search GitHub issues by keyword | Issues carry a Feature ID; fixes carry a regression test tagged with the issue |
-| *Which E2E / integration cases cover feature X? What should I run?* | grep `frontend/e2e/`, `server/tests/` | Tests are tagged with Feature IDs; generated `docs/testing/E2E_CATALOG.md`; PR impact comment |
-| *What is planned, and what is the status of design doc Y?* | `ROADMAP.md`, banners, obsidian notes | GitHub Project + Milestones for state; design-doc front matter for decisions |
+| What problem should we solve? | [Ideas](https://github.com/haowei2000/Cheers/discussions/categories/ideas) for options, [Q&A](https://github.com/haowei2000/Cheers/discussions/categories/q-a) for supported behavior | Context, alternatives, costs, unresolved points and the maintainer's conclusion. Poll results are advisory. |
+| What did we decide? | [Decision register](../arch/decisions/README.md) and the [owning contract](../arch/README.md#contracts) | Stable `D-xxx` link, rationale, human approval and a reference back to the public conversation when available. Preserve old IDs on replacement. |
+| What can we deliver? | [Issues](https://github.com/haowei2000/Cheers/issues) and [milestones](https://github.com/haowei2000/Cheers/milestones) | One user outcome per issue. Reuse an existing issue before creating one. Split separately deliverable work into sub-issues and mark actual dependencies. |
+| What changed and what was checked? | [Pull requests](https://github.com/haowei2000/Cheers/pulls) and [Actions](https://github.com/haowei2000/Cheers/actions) | Decision and case IDs, affected producers and consumers, compatible versions, concrete results and skips. Use a commit permalink for the reviewed contract. |
+| What shipped? | [Releases](https://github.com/haowei2000/Cheers/releases) and release issues | Version, commit, verified artifact digest, migration and recovery notes, outstanding limitations. |
 
-## 1. Core principle: state in GitHub, knowledge in git, joined by IDs
+Use [General](https://github.com/haowei2000/Cheers/discussions/categories/general) for open topics and [Announcements](https://github.com/haowei2000/Cheers/discussions/categories/announcements) for maintainer updates. Keep customer data, private conversations, credentials and suspected vulnerabilities out of public threads. Follow the [security policy](../governance/SECURITY.md) for private reporting.
 
-```
-            GitHub (state that changes daily)                git (knowledge versioned with code)
-   ┌──────────────────────────────────────────┐   ┌───────────────────────────────────────────┐
-   │ Issues (bugs, tasks, epics + sub-issues) │   │ docs/features/featuremap.yaml  (features) │
-   │ Project "Cheers Roadmap" (status/prio)   │◄─►│ frontend/e2e/*, server/tests/* (cases)    │
-   │ Milestones (= themes of work)            │   │ docs/arch/*, docs/design/*     (plans/ADR)│
-   │ PRs (Fixes #n, impact comment)           │   │ commits (Conventional + trailers)         │
-   └──────────────────────────────────────────┘   └───────────────────────────────────────────┘
-                         ▲                                         ▲
-                         └──────── stable IDs: F-…, #issue ────────┘
-```
+### Discussion outline
 
-Rules that follow from it:
+Use this short outline for a new [Ideas discussion](https://github.com/haowei2000/Cheers/discussions/new?category=ideas). Link an existing decision when revisiting it. If the behavior is already approved, start with the delivery issue.
 
-1. **Don't copy state into git.** No status columns in Markdown that need someone to
-   edit them by hand. "Open bugs for F-x" is a GitHub query; "% done" is a Project view.
-2. **Don't keep knowledge only in GitHub.** Whatever has to survive a refactor or match a
-   specific commit lives in the repo: what a feature is, where its code lives, which tests
-   prove it, and why it was designed that way.
-3. **Generate the indexes, never hand-write them.** Catalogs are built from the source of
-   truth (YAML + test tags), and CI fails if a catalog is stale. This avoids the drift
-   that led to the ⚠️ SUPERSEDED banners in `docs/arch/`.
-4. **One ID per feature, referenced everywhere.** `F-<area>-<slug>`, for example
-   `F-chat-personal-channels`. IDs are never reused. Renaming a feature does not change its ID.
-
-### 1.1 Docs layout
-
-| Directory | Holds | Rule |
-|---|---|---|
-| `docs/help/` | User and operator manuals | Current behavior; authoritative |
-| `docs/arch/` | Architecture and protocol docs | Status line at the top of each doc |
-| `docs/design/` | Product and UX designs, prototypes | Status line at the top of each doc |
-| `docs/developer/` | How to work on this repo | Current practice |
-| `docs/ops/` | Operational references, incident analyses | Current practice |
-| `docs/release/` | Release runbooks; `notes/` for release notes | One file per release |
-| `docs/bugs/` | Write-ups of severe bugs | Status stays in GitHub Issues |
-| `docs/archive/` | Point-in-time records | Never updated, never authoritative |
-| `docs/features/`, `docs/testing/` | Generated catalogs | Added in phase 1 and 2 |
-
-`docs/arch/` and `docs/design/` keep their paths even though they mix current and proposed
-docs: 116 files outside `docs/` reference them, including code comments, so status
-belongs in front matter (§5) rather than in the path.
-
-## 2. Feature map (git: source of truth)
-
-`docs/features/featuremap.yaml`: one entry per user-visible or operator-visible capability.
-Aim for 40–80 features, not 500, at about the granularity of a help-manual section.
-
-```yaml
-# docs/features/featuremap.yaml
-areas:            # same vocabulary as issue labels area:* and commit scopes
-  auth:     { owner: "@haowei2000" }
-  chat:     { owner: "@haowei2000" }
-  bridge:   { owner: "@haowei2000" }   # Agent Bridge, dispatch, task claims
-  connector: { owner: "@haowei2000" }  # packages/cheers-acp-connector-rs
-  workbench: {}
-  fleet:    {}
-  desktop:  {}
-  ios:      {}
-
-features:
-  - id: F-auth-register
-    name: Email registration and sign-in
-    area: auth
-    status: stable            # planned | beta | stable | deprecated
-    code:                     # globs, same syntax as .github/ci-paths.json
-      - server/src/api/auth*.rs
-      - frontend/src/features/auth/**
-    docs: [docs/help/普通用户使用说明.md]
-    tests:                    # optional explicit refs; tag scanning (§4) adds more
-      - server/tests/auth_flows.rs
-      - server/tests/password_reset_sessions.rs
-    milestone: null           # GitHub milestone (theme) this belongs to, if any
-
-  - id: F-chat-personal-channels
-    name: Personal workspace Public/Private channels
-    area: chat
-    status: stable
-    code: [frontend/src/features/chat/**, server/src/api/channels.rs, server/src/domain/channel_*.rs]
-    tests: [server/tests/personal_workspace_channels.rs]
-
-  - id: F-bridge-task-claims
-    name: Proactive task claims
-    area: bridge
-    status: beta
-    code: [server/src/domain/task_claims.rs]
-    docs: [docs/design/PROACTIVE_TASK_CLAIMS.md]
-    tests: [server/tests/task_claim_lifecycle.rs, server/tests/task_claim_scheduler_recovery.rs]
-
-  - id: F-integration-github
-    name: GitHub integration
-    area: bridge
-    status: planned
-    milestone: Pluggable integrations
+```markdown
+## User scenario and observed behavior
+## Existing decision or contract
+## Options, cost and compatibility
+## Proposed outcome and acceptance case
+## Maintainer conclusion and links
 ```
 
-From this file, `scripts/trace.py generate` writes `docs/features/README.md`:
+Record only the public summary. Link the decision and follow-up issue in the closing comment. Keep the approved rationale in Git so it travels with the release.
 
-| Feature | Status | Area | Docs | Tests (unit / integ / e2e) | Open bugs |
-|---|---|---|---|---|---|
-| F-chat-personal-channels | stable | chat | – | – / 1 / 1 | [query](#) |
+### Example using D-043
 
-"Open bugs" is a **link to a GitHub search** (`is:open label:bug "F-chat-personal-channels"`),
-not a count copied into git. This follows rule 1.
+Start from [D-043](../arch/decisions/README.md#d-043), the [mobile rule](../../design-system/mobile/INTERACTIONS.md#mobile-rules) and [acceptance cases](../testing/README.md#session-reply). This sample issue describes the expected outcome. Record actual results in the implementation PR.
 
-Why YAML in the repo instead of a GitHub Project field: the `code:` globs need to match
-the code at each commit, and CI tooling (§6) has to read them offline.
+```markdown
+[D-043] Preserve the intended Agent Session on reply
 
-## 3. Bugs (GitHub: state; git: regression evidence)
+A user replying to A in Auto expects A to receive the prompt even when B is primary.
 
-**Lifecycle**
-
-```
-Issue (bug template) ─ triage ─► labels: bug, area:<x>, sev:<1-3>; body: Feature ID
-        │
-        ▼
-Fix PR  "fix(chat): …"  body: "Fixes #538"
-        ├─ adds/updates a regression test tagged @issue-538   (required unless "no-test: <reason>")
-        └─ sev:1 only → short postmortem docs/bugs/2026-11-03-connector-pin-crashloop.md
-        │
-        ▼
-Merge → issue auto-closes → test keeps the bug from coming back, `git log --grep '#538'` finds the fix
+- Cover Gateway, Web, iOS and Android.
+- Run D-043.1 through D-043.5. Verify the dispatched Turn and the draft after target loss.
+- Attach the tested revision, build and result for each affected client.
 ```
 
-**Changes to `.github/ISSUE_TEMPLATE/bug_report.yml`**
+Search [existing D-043 issues and PRs](https://github.com/haowei2000/Cheers/issues?q=%22D-043%22) first. Use the existing [feature form](https://github.com/haowei2000/Cheers/issues/new?template=feature_request.yml) or [create an issue from a discussion](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue#creating-an-issue-from-discussion). Review the copied text and link the accepted record. Separate the Gateway check, affected clients and cross-client verification only when each can be assigned independently. Mark verification [blocked by](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-issue-dependencies) the builds it requires.
 
-- Replace the stale `Area` dropdown (it still lists "Memory") with the `areas:` list from
-  the feature map. A CI check keeps the two in sync.
-- Add an optional `Feature ID` input (`F-…`), filled in at triage if the reporter doesn't know it.
-- Add `Severity` (sev:1 data loss/security/outage, sev:2 broken feature, sev:3 degraded/cosmetic).
-- Add `Last known good` (version/commit). It makes `git bisect` straightforward.
+### Branches and evidence
 
-**Labels** (kept small; label sprawl is how this usually fails):
-`bug`, `enhancement`, `area:*` (one per area), `sev:1..3`, `needs-triage`,
-`regression`. Features go **in the body**, not in labels, because 60 `feat:*` labels can't be maintained.
+- For a working PR into `develop`, write `Refs #<issue>` as an ordinary reference. Include the relevant `D-xxx` link and results. The [Development sidebar](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue) can create a formal link. Closing keywords in a non-default branch PR description are ignored.
+- For a `develop` → `main` PR, use `Closes #<issue>` only for outcomes complete at that merge. If the criterion is deployment or device verification, leave the issue open until that evidence exists. Use ordinary references in intermediate commit messages too.
+- Copy a [permanent link](https://docs.github.com/en/repositories/working-with-files/using-files/getting-permanent-links-to-files) to the reviewed Markdown at a commit. Append an anchor such as `#d-043`. Use branch-relative links inside the repository to follow current guidance.
 
-**Postmortems** live in `docs/bugs/` only for sev:1 incidents or bugs with a non-obvious root cause:
-what broke, why, the fix commit, and the guard added. See [docs/bugs/](../bugs/README.md).
+### Maintainer planning
 
-## 4. E2E and integration cases (git: tests are the catalog)
+Maintainers use **Cheers Roadmap**, a private project linked under [Projects](https://github.com/haowei2000/Cheers/projects). Contributors can use public Discussions, issues and PRs without project access. Keep the decision ID, acceptance criteria and shareable evidence in public work items so readers can follow them independently.
 
-The test code *is* the case definition. We only add metadata so a catalog can be generated.
+Search for an existing issue before publishing a draft. Reuse the issue, assignees and thematic milestone when available. Review the draft for private material and confirm the scope for publication before creating a public issue. A draft priority carries no release commitment.
 
-**Playwright** (`frontend/e2e/*.e2e.ts`): use native tags:
+Separate work from reference material. Use `Record` to distinguish a delivery task, decision, capability or mobile case. Link back to the original definition. Reuse an existing entry when the scope matches.
 
-```ts
-test("an ordinary user registers, signs in, and creates persisted Public and Private channels in Personal",
-  { tag: ["@F-auth-register", "@F-chat-personal-channels"] },
-  async ({ page }) => { … });
+- A decision can be a standing constraint, linked to delivery, or deferred. A change to the meaning needs review in Git. Keep deferred proposals out of current acceptance.
+- A capability or scenario records evidence per platform. Code inspection establishes a baseline. To mark a platform verified, include its build, environment, case and observed outcome.
+- A work item has a primary `Decision`, one or more areas, priority, `Status` and `Evidence`. Record missing dependencies when blocked. Keep view filters and daily progress in the project.
 
-test("failed options are visible and retryable in both settings surfaces",
-  { tag: ["@F-bridge-agent-options", "@issue-N"] }, …);
-```
+For [channel replies](../product/CAPABILITIES.md#chat), [M09](../../design-system/mobile/INTERACTIONS.md#m09) describes the inspected iOS behavior. The expected target comes from [D-043](../arch/decisions/README.md#d-043). Attach the decision, applicable [D-043.1–5 cases](../testing/README.md#session-reply) and [build evidence](../testing/README.md#evidence) to the result. A successful send alone cannot establish [recovery after dispatch](../testing/README.md#d-043-5).
 
-Run a feature's cases with `pnpm exec playwright test --grep @F-chat-personal-channels`.
+Keep an issue open while acceptance evidence is missing. A closed sub-issue proves only its own scope. For a growing team, consider [CODEOWNERS](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) for sensitive paths and [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) for review and checks. Confirm reviewer availability and test required checks on affected and unaffected paths before enforcing them.
 
-**Rust integration tests** (`server/tests/*.rs`): use a module doc line (no new deps):
+<a name="zh"></a>
 
-```rust
-//! Real browser registration and Home creation against the existing PG fixture.
-//! cases: F-auth-register, F-chat-personal-channels
-```
+## 中文速览
 
-Per-test tags are optional: `/// cases: issue-538` on the `#[tokio::test]` fn.
+上面的讨论提纲和 D-043 示例可直接复用。已有结论沿用决策清单，新议题先写用户场景、现状、受影响契约、备选方案、成本、兼容性与验收标准，再由维护者补充结论和链接。
 
-**Manual cases** (iOS/macOS/App Store flows that aren't automated) go in
-`docs/testing/manual/<area>.md` as numbered checklists, each with a Feature ID. At release
-time, they're copied into the release issue as a checklist, so the *result* stays in GitHub (state).
+1. [Ideas](https://github.com/haowei2000/Cheers/discussions/categories/ideas) 讨论问题、方案与成本，[Q&A](https://github.com/haowei2000/Cheers/discussions/categories/q-a) 回答使用问题。投票供参考。公开讨论只放可分享的摘要，敏感报告走[私下渠道](../governance/SECURITY.zh-CN.md)。
+2. 人工确认后，将原因、选项、影响、验收和公开讨论链接写入[决策清单](../arch/decisions/README.md)或重要 ADR。讨论结论回链到决策。已有结论沿用编号，有变化时保留新旧链接。
+3. 按可交付结果建 Issue，先搜索去重。以 [D-043](../arch/decisions/README.md#d-043) 为例，父项追踪回复目标，独立子项负责服务端、各客户端和[联合验收](../testing/README.zh-CN.md#session-reply)。用依赖关系指出验收所缺的构建。一个决定可对应多个任务，已满足的决定无需补建工单。
+4. 工作 PR 进入 `develop`，正文用 `Refs #<编号>` 普通引用，附决策永久链接、用例、版本、结果与跳过项。需要正式关联时用 Development 侧栏。默认分支为 `main`，只有在合入时即满足验收的事项才在 `develop` → `main` 的 PR 中写 `Closes #<编号>`。等待发布或真机验证的事项在证据齐备后再关闭。
+5. 维护者通过仓库 [Projects](https://github.com/haowei2000/Cheers/projects) 中的私有看板 **Cheers Roadmap** 规划工作。公开贡献只需使用 Discussions、Issue 和 PR。公开条目应独立说明决策编号、验收条件和可分享的证据。优先复用现有 Issue、负责人和主题里程碑，发布新条目前先去除私有内容并确认公开范围。草稿优先级不承诺发布日期。
+6. 用 `Record` 区分交付工作、决策、终端能力和移动场景。持续约束按变更复核，已关联的决策查看对应工作，暂缓的提案不进入当前验收。工作项用 `Decision` 记录主要决策，用 `Area` 选择范围。`Status` 跟踪工作进度，`Evidence` 跟踪验收，阻塞时注明缺少的构建或评审。
+7. 能力和场景按端记录证据。静态核查只建立基线，标为通过前需有构建、环境、用例和实际结果。以[频道回复](../product/CAPABILITIES.zh-CN.md#chat)为例，[M09](../../design-system/mobile/INTERACTIONS.zh-CN.md#m09) 记录 iOS 现状，[D-043](../arch/decisions/README.md#d-043) 定义预期目标。结果附决策、适用的 [D-043.1～5 用例](../testing/README.zh-CN.md#session-reply)和[构建证据](../testing/README.zh-CN.md#evidence)。单次发送成功还需另测[派发后的恢复](../testing/README.zh-CN.md#d-043-5)。发布记录保留版本、提交、产物摘要与恢复说明。
 
-**Generated catalog** `docs/testing/E2E_CATALOG.md`: for each feature, the cases that cover it
-(file:line, test title, kind), the features with **no** e2e/integration coverage, and the
-manual cases. The run command for each group is included.
+<a name="proposal"></a>
 
-## 5. Plans (GitHub: state; git: decisions)
+## Earlier proposal · 历史提案
 
-| Layer | Where | Notes |
-|---|---|---|
-| Direction / strategy | `docs/ROADMAP.md` | Stays prose. Links to milestones, without copying their status. |
-| Themes of work | **Milestones** | As used today, e.g. `Pluggable integrations` (#566–#573). A milestone replaces a separate epic issue. |
-| Releases | Project field **Release** (`0.1.60`) | Milestones are already themes, and an issue can only have one, so versions go in a Project field. |
-| Board / priority | **GitHub Project v2 "Cheers Roadmap"** | Fields: Status, Priority, Area, Feature (text), Release. Views: Roadmap (timeline by milestone), Bugs by area, This release. |
-| Design / decision | `docs/arch/*.md`, `docs/design/*.md` | Add front matter (below). |
-
-**Design-doc front matter** makes the existing banners machine-readable:
-
-```yaml
----
-status: draft | accepted | implemented | superseded   # superseded → superseded_by required
-features: [F-bridge-task-claims]
-tracking: 571            # issue number or milestone name
-superseded_by: null
-date: 2026-07-20
----
-```
-
-`trace.py` then generates the "Planning and Draft Documents" section of `docs/INDEX.md`
-and checks two things: an `implemented` doc's features must not be `planned`, and a
-`superseded` doc must name its replacement.
-
-## 6. Git conventions and automation
-
-**Commits / PRs** (mostly formalizing current practice):
-
-- Conventional Commits with **scope = area**: `fix(chat): …`, `feat(bridge): …`.
-- Closing keywords in the PR body: `Fixes #538`, `Part of #571`.
-- PR template: replace the stale `pytest` / `gateway/migrations/` items, and add
-  *"Regression test for the fixed issue (tag `@issue-N`) or reason why not"*.
-  The "Features touched" section is filled in by the bot, not by hand.
-
-**`scripts/trace.py`** (Python, same style as `scripts/ci_tool.py`, stdlib + PyYAML):
-
-| Command | What it does | Where it runs |
-|---|---|---|
-| `validate` | Checks the YAML schema and unique IDs, that every `code:` glob matches ≥1 file, that every `@F-` tag and doc `features:` refers to a known ID, that issue-template areas match `areas:`, and that design-doc front matter is valid. Warns for a `stable` feature with zero integration/e2e cases. | CI `docs` lane, pre-commit |
-| `generate` | Writes `docs/features/README.md`, `docs/testing/E2E_CATALOG.md`, and the planning section of `docs/INDEX.md`. CI runs `generate --check` and fails on diff. | local + CI |
-| `impact <base>` | Runs `git diff --name-only <base>...HEAD`, matches the files against `code:` globs, and prints the features touched plus the e2e/integration cases to run. | PR workflow posts a sticky comment |
-| `who <path>` | Reverse lookup: file → feature(s) → owner, docs, and tests. | local |
-
-**PR impact comment** (example):
-
-```
-Features touched: F-chat-personal-channels (stable), F-auth-register (stable)
-Suggested cases:  pnpm exec playwright test --grep "@F-chat-personal-channels"
-                  cargo test -p server --features integration --test personal_workspace_channels
-Docs to review:   docs/help/普通用户使用说明.md
-Open bugs:        2 open in F-chat-personal-channels → <search link>
-```
-
-**Optional, later:** a weekly Action builds a "feature health" table (open bugs by severity,
-coverage, last commit date) and feeds it into `architecture-status.page.json`, so the
-existing status page reports live numbers instead of a hand-written snapshot.
-
-## 7. Workflows: how a developer uses it
-
-- **Onboarding to an area:** open `docs/features/README.md`, filter by area, then read the
-  feature's docs, open its code globs, and run its cases.
-- **"Where does this file belong?"**: `python scripts/trace.py who server/src/domain/task_claims.rs`.
-- **Picking up a bug:** the issue carries an F-ID, which leads to the code, existing cases,
-  and similar closed bugs (`is:closed "F-x"`). Write a failing test tagged `@issue-N`, fix it,
-  then open a PR with `Fixes #N`.
-- **"Was this fixed before?"**: `git log --grep '#538'`, `grep -r '@issue-538'`, or search closed issues by F-ID.
-- **Planning work:** create or reuse a milestone, add its issues to the Project, add the
-  F-ID as `planned` in the feature map, and write the design doc with front matter `status: draft`.
-- **Cutting a release:** read the Project's "This release" view for done/open, copy the manual cases
-  into the release issue, and draft release notes from its closed issues grouped by area.
-
-## 8. Rollout
-
-Each phase is usable on its own, and nothing blocks merges until phase 3.
-
-0. **Docs cleanup (done).** Layout in §1.1, broken links fixed, stale templates corrected.
-1. **Foundations (1 PR).** Seed `featuremap.yaml` with ~40 features from `frontend/src/features/*`,
-   `server/tests/*`, and the help manual. Add `trace.py validate|generate|who`. Fix the stale issue
-   and PR templates. Create `area:*` / `sev:*` labels and the Project. *(Labels and the Project are
-   GitHub-side changes; they need the maintainer's approval.)*
-2. **Tag tests.** Add F-tags to the 4 Playwright tests and ~36 `server/tests/*.rs`, and generate the
-   E2E catalog. Add front matter to the active design docs, and leave historical ones as `superseded`.
-3. **Enforce.** Make `generate --check` and `validate` required in CI, and add the PR impact comment.
-   Requiring regression tests for `Fixes #` PRs stays a template checkbox at first.
-4. **Optional.** Feed feature health into the architecture status page, and generate release
-   notes from the Project's Release field.
-
-## 9. Open decisions
-
-- **Granularity.** One F-ID per help-manual section (recommended), or per screen/endpoint.
-- **Feature field.** Feature ID in the issue body, parsed by tools (recommended for scale), or as `feat:*` labels.
-- **zh-CN.** The generated catalogs are English-only, with feature `name` optionally bilingual (`name_zh`).
-- **Ownership.** Whether `areas.owner` should also generate `.github/CODEOWNERS`.
+The [2026-11-03 feature catalog proposal](../archive/notes/2026-11-03-feature-catalog.md) preserves the original trade-offs and rollout options. 早期提案保留在存档中，便于追溯取舍。

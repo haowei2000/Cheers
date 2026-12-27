@@ -3,6 +3,10 @@
 Status: **FROZEN for MCP 2026-07-28 v1**  
 Frozen on: 2026-08-13
 
+> **Revision pending · [D-056](decisions/README.md#d-056).** The frozen v1 text below records the approved compatibility baseline. Section 4 assigns `cheers:task-claims:write` to `respond_to_task_claim_evaluation` alone. The current [tool registry](../../packages/cheers-mcp-server/src/registry.rs) also assigns it to Stack operations such as `create_activity_stack` and `apply_activity_graph`. The [runtime lookup](../../packages/cheers-mcp-server/src/lib.rs) uses the registry. This discrepancy requires review.
+>
+> The next revision must distinguish collaboration writes from task-claim decisions. Compare the effective tool set for an existing token, a [refresh of the same grant](../../server/src/api/mcp.rs) and a newly authorized grant. Retaining a scope string during refresh can still expand access if its mapping changes. Review existing grants, require fresh authorization where needed and run the [compatibility cases](../testing/README.md#compatibility). This note approves neither a new scope name nor a change to any grant.
+
 This document is the compatibility contract for the Cheers stateless HTTP MCP
 endpoint. Changes to public scope names, tool-to-scope mappings, token audience,
 or challenge semantics require a new protocol contract revision. The legacy

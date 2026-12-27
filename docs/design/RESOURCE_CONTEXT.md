@@ -1,8 +1,46 @@
-# Resource context — attachable Cheers resources as agent context
+# Resource references in the Agent prompt
 
-> Status: 📝 **Design accepted, not yet implemented** (2026-07)
-> Roadmap: multi-agent collaboration track. Supersedes the narrower
-> "handoff protocol" idea (bot@bot handoff becomes one *producer* here).
+**Reviewed 2026-12-27.** [Context](../product/GLOSSARY.md#resources) is supplementary
+prompt text for the Agent. It may include references selected through **Add to Context**.
+The Agent manages history selection, its context window, compression and memory.
+[D-026 through D-030](../arch/decisions/README.md#d-026) retain the existing message
+and prompt path. Context has no independent service, store or lifecycle.
+
+## Current reference path
+
+| Step | Current behavior and source |
+|---|---|
+| Select | The [Web picker](../../frontend/src/features/chat/context/contextPick.ts) associates references with the draft. The [mobile rules](../../design-system/mobile/INTERACTIONS.md#mobile-rules) describe the target experience without requiring drag and drop. See [client coverage](../product/CAPABILITIES.md) for implementation status. |
+| Submit | A [message request](../../server/src/api/messages.rs) can include `context_bundle`. The [normalizer](../../server/src/domain/context_bundle.rs) checks read verbs, stamps provenance and drops supplied item previews. A validated UI request can also carry `interaction` in the envelope. |
+| Admit | The [message transaction](../../server/src/domain/messages.rs) retains the normalized bundle with the message. Each Bot receives a separate set of references filtered by channel access and deduplicated by verb and parameters. [Bot handoffs](../../server/src/domain/chains.rs) use the same path for target filtering. |
+| Render | The [dispatcher](../../server/src/gateway/dispatcher.rs) carries the bundle in the task. The [Connector](../../packages/cheers-acp-connector-rs/src/bridge_runtime/prompt.rs) renders references as prompt text. The existing snapshot reader handles older messages. |
+| Read | The receiving Bot requests the referenced data through the [resource layer](../../server/src/resource/mod.rs). The Gateway checks current permissions for that execution and target. A reference does not delegate the sender's access. |
+
+## Resource identity and access
+
+An Activity Stack and an Artifact are ordinary collaboration resources. Direct
+channel navigation to Stacks does not change this. For example, the [locator
+adapter](../../packages/cheers-mcp-server/src/locator.rs) maps `cheers:stack/<uuid>`
+to `channel.stacks.get` and `cheers:artifact/<uuid>` to `channel.artifacts.read`.
+The envelope can carry the read verb and parameters. A client need not invent a
+new Context identifier or serialize every reference into the same URI form.
+
+Use the [Cheers URI parser](../../packages/cheers-interactive-core/src/cheers_uri.rs)
+for syntax. Check the [service-qualified descriptor parser](../../packages/cheers-interactive-core/src/global_uri.rs)
+and [Gateway resolver](../../server/src/api/resources.rs) before assuming a kind can
+be resolved through `resource.resolve`. Parsing alone establishes neither support
+for a read operation nor access to another server. Check [execution policy](../arch/BOT_EXECUTION.md)
+and the [MCP scope contract](../arch/MCP_HTTP_OAUTH_TOOL_SCOPE.md) when changing a tool.
+
+## Design history
+
+The July proposal below preserves examples, the rollout sequence and earlier
+alternatives. Its preview examples, permission assumptions and phase labels are
+historical. Use the linked producers above for the accepted request shape and
+current behavior.
+
+<details>
+<summary>July 2026 proposal, resource examples and rollout notes</summary>
 
 ## The one-sentence pitch
 
@@ -328,3 +366,5 @@ Three rules keep them clean (not a v1 merge):
 3. **F1 resource kinds** → **plan + file/board + message/thread** (the minimum
    useful set). `activity` and `session` follow (activity is anyway the workhorse
    of the F2 handoff auto-bundle).
+
+</details>

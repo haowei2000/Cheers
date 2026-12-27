@@ -1,11 +1,14 @@
 # Bot 权限闭环完善方案：成员同构版
 
-> 状态：实施方案草案
+> 状态：历史草案
 > 日期：2026-06-04
 > 适用范围：Rust Gateway、Agent Bridge、ACP Connector、Frontend 审批 UI
 > 配套：[AGENT_BRIDGE_RESOURCE](./AGENT_BRIDGE_RESOURCE.md) · [AGENT_BRIDGE_PROTOCOL](./AGENT_BRIDGE_PROTOCOL.md) · [ACP_CAPABILITY_DELEGATION](./ACP_CAPABILITY_DELEGATION.md) · [MCP_AGENT_SECURITY](./MCP_AGENT_SECURITY.md)
 
-> ⚠️ **本文部分内容描述已被取代的模型（2026-06-23）。** 本文涉及的废弃概念：可写的 `memory` 资源 / 记忆层（`append`/`replace` 动词、role 表中的 “写 memory”、`memory handler`，对应已 DROP 的 `memory_entries`）。**现行模型**：无独立 memory 概念；文件是唯一基质；Context = 插件策展的文件；agent 一律 pull；授权唯 channel-role。权威声明见 [context-and-environment.md](./context-and-environment.md) 顶部的「⚠️ CURRENT MODEL (2026-06-23)」。本文的「不引入 `trust_level`/`bot_grants`、改用 channel-role」这一主张与现行模型一致，保留。
+> **范围说明。** 下文的频道记忆层和早期授权假设保留为方案背景。查当前定义请看[术语表](../product/GLOSSARY.md#resources)、[执行授权](BOT_EXECUTION.zh-CN.md)和 [MCP 工具范围](MCP_HTTP_OAUTH_TOOL_SCOPE.md)。
+
+<details>
+<summary>查看成员同构方案的讨论背景与实施设想</summary>
 
 本文按新的设计方向重写 bot 权限闭环：
 
@@ -650,3 +653,5 @@ docker compose up -d --force-recreate --no-deps gateway
 - Agent Bridge token/capability 只证明身份和运行期有效性，不扩大资源权限。
 - 审批请求持久化，前端可处理，connector 可收到可靠的 `permission_resolution`。
 - 审计日志能统一记录 user 和 bot 的资源访问决策。
+
+</details>

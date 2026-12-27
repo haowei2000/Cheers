@@ -1,6 +1,8 @@
 # Engineering Execution Roadmap
 
-> **Status:** 🛠 Planning — actively-maintained engineering execution plan, **not** the current-state reference. For the current architecture see [ARCHITECTURE_OVERVIEW.md](./ARCHITECTURE_OVERVIEW.md); for the public product roadmap see [docs/ROADMAP.md](../ROADMAP.md).
+> **Historical execution plan, through August 2026.** The milestones and estimates describe the code at their recorded revisions. Use the [product roadmap](../ROADMAP.md), [architecture](ARCHITECTURE_OVERVIEW.md), [approved decisions](decisions/README.md) and [acceptance plan](../testing/README.md) for current work.
+>
+> **早期工程计划。** 以下里程碑、表数量和实现差距仅对应当时版本。当前范围见[产品路线图](../ROADMAP.zh-CN.md)和[契约索引](README.zh-CN.md#contracts)。
 
 > 版本：v1.10（2026-08-13）—— ACP v1 Elicitation 已接通 Connector / Bridge / Gateway / Web UI
 > 版本：v1.9（2026-08-13）—— M3.5：ACP 官方 runtime 0.1.37 已切换，legacy 删除等待验收

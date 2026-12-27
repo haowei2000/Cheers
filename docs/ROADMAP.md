@@ -1,173 +1,75 @@
 # Cheers Roadmap
 
-> **Language**: English | [中文](ROADMAP.zh-CN.md)
+English · [中文](ROADMAP.zh-CN.md) · [Project overview](PROJECT_OVERVIEW.md) · [Client capabilities](product/CAPABILITIES.md)
 
-The public, product-facing milestone roadmap and current preview status.
+**Product direction reviewed on 2026-12-27.** The [Chinese edition](ROADMAP.zh-CN.md) records the reviewed intent. The [decision register](arch/decisions/README.md) defines the agreed scope. Follow the [GitHub workflow](developer/TRACEABILITY.md#github-workflow) for delivery evidence tied to a specific build.
 
-This is the English default edition prepared for the open-source documentation set. The full Chinese version is preserved next to this file for readers who prefer Chinese or need the original historical wording.
+## Strategic direction
 
-> For the engineering **execution** plan (milestone-by-milestone build order, acceptance gates, refactor items R1–R14), see [docs/arch/ROADMAP.md](arch/ROADMAP.md) — that is a separate, working engineering document; this file is the public product roadmap.
+A team should be able to give work to an external Agent in a channel, see who is responsible, resolve requests for human input and find the result later. When several Bots work at once, members should still know which conversation each reply continues and which actions they have authorized. This applies to small and midsize teams on hosted and self-hosted deployments.
 
-## Key Topics
+## First shared outcome
 
-- M1 core chat path
-- M2 multi-agent collaboration
-- M3 Coordinator routing
-- Portal phase planning
-- Long-term reliability and knowledge-base work
+**Reply to the intended Agent Session.** Imagine that the same Bot has Sessions A and B in one channel, with B as the default. In Auto, replying to a message clearly from A should continue A. If you explicitly select B, the reply should go to B while retaining its link to A’s message. If the selected Session becomes unavailable, preserve the draft and ask for a new choice. Switching targets leaves the channel timeline and reading position intact.
 
-## Current Guidance
+[Decision D-043](arch/decisions/README.md#d-043) sets the rule. Use the [shared reply cases](testing/README.md#session-reply) on Web, iOS and Android to verify which Session actually receives the work. The [capability matrix](product/CAPABILITIES.md) notes the current Android send limitation.
 
-- Prefer the English `.md` file as the default public entry point.
-- Use the `.zh-CN.md` file as the Chinese mirror.
-- For implementation details, verify against the current code and the user/operations documentation first.
-- Historical design notes may describe planned features; when in doubt, treat README, `docs/help/`, and the current code as authoritative.
+## Client strategy and boundaries
 
-## Strategic Direction
+### Mobile collaboration
 
-> **Not a better Slack — the governance workspace for agent fleets. Chat is the
-> interface; governance is the product.**
+Resume native Android feature development in Kotlin and Jetpack Compose alongside SwiftUI on iOS. Start from the iOS flows, verify corresponding components in each platform’s Gallery and align task outcomes through the [mobile interaction contract](../design-system/mobile/INTERACTIONS.md). The [mobile strategy](arch/MOBILE_CLIENT_STRATEGY.md) explains the cost of supporting two implementations.
 
-Teams are heading toward running 5–20 agents, not one. At that point the hard
-questions — who may command which agent, whose budget it spends, who approved
-which action, where agents collaborate — can only be answered by the party that
-**owns the identity, permission, and audit model**. That is what Cheers builds:
-bots as first-class members of Cheers's *own* governance model, not guests inside
-someone else's chat app. (Full competitive analysis: [COMPARISON.md](COMPARISON.md).)
+A phone should cover basic team setup, Bot creation, remote Host pairing, chat, decisions and lightweight editing. Activity brings personal tasks together across channels. Fleet manages Bots and Hosts. A channel gives direct access to its Stacks.
 
-Three phases:
+### Add to Context
 
-1. **Make governance undeniable** — approval UX as smooth as reviewing a PR
-   (diff preview, one-click approve/deny, decision recorded to audit); per-bot /
-   per-channel **cost budgets** that pause and escalate on overrun (governance,
-   not just tracking); **audit export** and retention policy, turning the
-   Viewboard trail into a compliance feature for self-hosted enterprises.
-2. **Ship an official Slack/Discord bridge as the adoption funnel** — `@` a
-   Cheers bot from Slack; work runs in a Cheers channel under full permissions
-   and audit; results post back with a link to the full trail. Teams start
-   without migrating; the bridge is the funnel, the platform is the product.
-3. **Multi-agent orchestration** — a channel as the governed "meeting room"
-   where several external agents (ACP/MCP) and humans work under one grant
-   matrix, with the Workbench as the shared blackboard and humans as approval
-   nodes. As agents commoditize, the scarce layer is the governed space they
-   share.
+Let people choose resources by touch without dragging. An Artifact and a Stack both provide references. **Add to Context** supplements the Agent prompt with text and selected references. Access checks still apply. The Agent manages memory. Detailed Stack graph editing and shared ordering remain open for review. See [resource terms](product/GLOSSARY.md#resources) and the [reference format](design/RESOURCE_CONTEXT.md).
 
-Roadmap filter for new items: **does this make multi-agent governance stronger?**
+### Web and desktop
 
-### Fleet view — follow-ups
+React Web covers browsers, including narrow screens and PWA. Web and desktop support advanced administration and complex Workbench editing. The Tauri desktop client reuses Web on macOS and Windows, with local Connector controls and OS integration where supported. Messages and permission decisions go through the Gateway even when the Agent runs on the same machine.
 
-The Fleet view (workspace mission control: approvals inbox + bot roster) shipped
-its live P2 (`bot_processing` chips, rail approval badge). Recorded next:
+## Cross-client priorities
 
-- **Bot-to-bot dispatch under the grant matrix** (in progress) — an agent may
-  `@` another agent to hand off a subtask, but every such dispatch passes a new
-  `dispatch` capability in the `user ▸ group ▸ role ▸ *` matrix (deny wins,
-  owner-only default) and is audited. This is the governance edge no bridge can
-  match — see [docs/design/BOT_DISPATCH.md](design/BOT_DISPATCH.md).
-- **Fleet P3** (recorded, not started) — in-channel mini fleet strip (a compact
-  per-channel roster in the work lane) and approvals-inbox filters (by bot / by
-  operation kind / by channel).
+These priorities guide future implementation. [D-057](arch/decisions/README.md#d-057) limits the first round to documentation. Code, CI and database changes need separate implementation work.
 
-### Resource context — attachable Cheers resources as agent context
+| Priority | Outcome and entry criterion |
+|---|---|
+| P0 | Resolve conflicting guidance. Establish Android checks and [shared acceptance](testing/README.md), starting with Session replies. Verify permissions, precise read state with older clients, retries and release recovery before relying on those guarantees. |
+| P1 | Build out Galleries and mobile flows. Derive stable shared types where useful. Cover version differences, localization, accessibility and performance. |
+| P2 | Expand generation, multi-device testing or separate worker deployments when repeated maintenance cost, load or isolation needs justify them. |
+| P3 | Defer service decomposition, a shared client runtime, protocol replacement and general offline writes. |
 
-The Cheers-native `@context`: any participant attaches Cheers's own resources
-(plan, board, file, message/thread, decisions) as structured context to an agent
-invocation — two producers (human manual pick, bot automatic handoff) over one
-foundation, with consumer-governed reads. Design:
-[docs/design/RESOURCE_CONTEXT.md](design/RESOURCE_CONTEXT.md). Phases:
-F0 foundation → F1 human picker → F2 bot handoff → F3 suggested context.
+Two compatibility decisions matter before release. Older clients must preserve an account’s precise reading position in a channel once enabled. An existing task-claim authorization must never silently acquire permission to edit a Stack. See [D-055](arch/decisions/README.md#d-055), [D-056](arch/decisions/README.md#d-056) and the [compatibility cases](testing/README.md#compatibility).
 
-## Near-Term Plans
+## Related documentation
 
-### Next priorities (2026 H2)
+- [Help and operations](help/README.md) · [User manual](help/使用说明书.md)
+- [Design responsibilities](arch/README.md#layers) · [System architecture](arch/ARCHITECTURE_OVERVIEW.md) · [Bot execution](arch/BOT_EXECUTION.md)
+- [Engineering execution roadmap](arch/ROADMAP.md) covers earlier milestones and refactor items. Its implementation snapshots are dated.
 
-Product focus after the Passkey / iOS friends / desktop updater wave:
+## Earlier plans and proposals
 
-1. **iOS App hardening** (native `apps/ios` is shipped; no longer deferred behind PWA) — tracking [#318](https://github.com/haowei2000/Cheers/issues/318)
-   - [ ] **UI** — spacing-first / HIG alignment, localization gaps, dense-list and decorative-divider cleanup.
-   - [ ] **Tracing** — end-to-end client/gateway correlation for login, push, realtime reconnect, and approval deep-links (so mobile regressions are diagnosable).
-   - [ ] **Policy & security** — App Store / privacy disclosures, remote-operations copy, AI-consent surfaces, session/trusted-device behavior parity with web/desktop.
-2. **macOS desktop — security & policy polish** — tracking [#319](https://github.com/haowei2000/Cheers/issues/319)
-   - [ ] Ship and keep in sync the same policy surfaces as web (privacy, support, remote operations, account deletion) inside the Tauri shell / About / Settings.
-   - [ ] Harden updater + signing UX (Gatekeeper notes, trusted feed, Settings → About → Check for updates).
-   - [ ] Connector/daemon security defaults (least privilege, clear remote-ops warnings).
-3. **Plugin / Workbench mechanism — integration tests & optimization** — tracking [#320](https://github.com/haowei2000/Cheers/issues/320)
-   - [ ] Integration-test matrix for official plugins + template installs (load, fs bridge, save/reload, permission denials).
-   - [ ] Performance / reliability pass (cold start, large boards, failure recovery).
-   - [ ] Document the plugin contract for third-party authors and keep examples green in CI.
+<details>
+<summary>Prior work on clients, integrations and multi-agent governance</summary>
 
-### UI
+The [July mobile strategy](arch/MOBILE_CLIENT_STRATEGY.md) and this roadmap at commit `e091c6d2` preserve the detailed 2026 plans. Check each issue and release for actual progress.
 
-- [ ] Unify UI hover states.
-- [ ] Apply the spacing-first grouping rule to the native iOS surfaces; replace
-      presentation-only dividers while retaining row rules only for dense data.
-- [ ] Fix missing Chinese and English localization coverage.
-- [ ] Optimize default options.
+- **iOS hardening** [#318](https://github.com/haowei2000/Cheers/issues/318) covered spacing and dense lists, localization, diagnostics for login, push, reconnect and approval links, privacy disclosures, consent and trusted devices.
+- **macOS security and policy** [#319](https://github.com/haowei2000/Cheers/issues/319) covered policy links, account deletion, updater signing and least-privilege Connector defaults.
+- **Workbench and extensions** [#320](https://github.com/haowei2000/Cheers/issues/320) covered installation, file access, save and reload, access denials, large boards, recovery and examples for third-party authors.
+- **Desktop integration** considered sidecar start and recovery, tray and hotkey controls, logs, local editors and direct access to local files or streams. The proposed local path was limited to data. Authorization and message persistence stay with the Gateway.
+- **Governance** included [Bot handoffs](design/BOT_DISPATCH.md), compact channel rosters, approval filters, review previews, cost limits, audit retention and export. Earlier research also explored Slack, Discord and DingTalk bridges. See [competitive analysis](COMPARISON.md).
+- **Other proposals** covered workspace isolation, remote Bot working directories and cleanup, queue ownership, backup and recovery exercises, search, threads and human review of multi-step tasks.
 
-### Backend
+</details>
 
-- [ ] Clean up and organize backend code.
-- [ ] Clarify message queue responsibilities and flow.
-- [ ] Plan remote bot workspace isolation, including per-bot working directories, permission boundaries, cleanup policy, and deployment/runtime safeguards.
+<a name="early-milestones"></a>
 
-### Features
+<details>
+<summary>Early chat, multi-Agent and portal milestones</summary>
 
-- [ ] DingTalk integration.
-- [x] PWA + Web Push: installable web app; approval requests and @mentions
-      reach the approver's lock screen and deep-link back to the pending card.
-- [x] iOS native app (v1 shipped) — **next:** UI / tracing / policy & security (see Next priorities).
-- [ ] Android app — same gate as historical mobile strategy; revisit after iOS hardening.
+The [original Chinese milestone notes](ROADMAP.zh-CN.md#early-milestones) preserve the earlier chat, file upload, routing, public data and discovery plans. Their completion markers refer to that period. The built-in Coordinator and platform-managed memory belonged to the earlier design. Today Cheers connects external Agents, which manage their own memory.
 
-## Client Strategy & Boundaries
-
-Where each client surface starts and stops. Decided 2026-07 alongside the
-PWA/Web Push work; the guiding split: **the gateway is the control plane and
-sole source of truth; local machines are the data plane** (see
-[arch/ARCHITECTURE_OVERVIEW.md](arch/ARCHITECTURE_OVERVIEW.md)).
-
-### Mobile = consume + approve (PWA + native iOS)
-
-The mobile jobs are: approve a blocked permission request, glance at running
-work, reply when mentioned. PWA + Web Push
-(`frontend/src/sw.ts`, gateway `infra/web_push.rs`) remains the universal
-path; native iOS (`apps/ios`) is now shipping for push reliability and
-deeper OS integration. Near-term work is hardening (UI / tracing /
-policy & security), not green-field feature parity races with desktop.
-Android stays gated until iOS hardening proves the native investment.
-
-### Desktop = the chat shell + the connector's graphical home
-
-**Status: shipping (`apps/macos`, Tauri v2; desktop-v0.1.x releases).** The desktop client
-hosts the SAME built frontend as the web deployment (chat shell included —
-no UI rewrite), adds tray residency + native notifications (WKWebView has no
-Web Push, so nudges arrive over the user-scoped WS), and differentiates as
-**the graphical home of the connector daemon**. Near-term focus shifts to
-**security & policy polish** (see Next priorities). Its value, in priority order:
-
-1. **Daemon lifecycle** — bundle `cce-acp-connector` as a
-   sidecar, start-with-app + revive on crash (the macOS answer to the
-   systemd-linger pitfall), GUI start/stop/status/logs and TOML editing. This
-   converts connector onboarding from ops work into "install an app", and is
-   the only item that *requires* a native artifact.
-2. **Same-machine fast path (data plane only)** — when the desktop app detects
-   a co-located connector, bypass the gateway round-trip for bulk data:
-   open/transfer workspace files directly (the local ops already exist in
-   `bridge_runtime::handle_workspace_req`; they lack only a local entry point —
-   extend `loopback.rs` with a discoverable port+token under `CHEERS_ACP_HOME`),
-   attach to live terminal/output streams, and show approval context (command,
-   diff) read straight from the local daemon.
-3. Tray + global hotkey, "open in local editor" for agent-touched files.
-
-**Red lines** (violating these forfeits the product's core value):
-
-- Messages and permission *decisions* always go through the gateway — never a
-  local bypass. Persistence, multi-device sync, other members' visibility, and
-  the audit trail all hang off the gateway being the single source of truth.
-- No UI rewrite: the desktop shell hosts the same built frontend.
-- The same-machine link carries *data* (files, streams, context), not *control*.
-
-## Related Documentation
-
-- [Documentation Home](help/README.md)
-- [User Manual](help/使用说明书.md)
-- [Engineering execution roadmap](arch/ROADMAP.md)
+</details>

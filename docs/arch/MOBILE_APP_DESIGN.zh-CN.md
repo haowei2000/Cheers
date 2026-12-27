@@ -1,30 +1,18 @@
 # 移动 App 设计
 
-> **语言**: [English](MOBILE_APP_DESIGN.md) | 中文
->
-> **状态**: 草案 · **日期**: 2026-07-17 · **修订**: 2026-07-19 · **负责人**: haowei
+[English](MOBILE_APP_DESIGN.md) · 中文 · [原生策略](MOBILE_CLIENT_STRATEGY.zh-CN.md)
 
-> ## ⚠️ 先读这里 —— 本文中 Expo 相关部分已被取代
->
-> 本设计当初是为 `apps/mobile/` 下的 Expo（React Native）App 写的。**2026-07-19** 该方向
-> 已放弃：移动端客户端是 **`apps/ios` 的原生 SwiftUI App**，`apps/mobile/` 不会被创建。
-> 见 [MOBILE_CLIENT_STRATEGY.zh-CN.md](MOBILE_CLIENT_STRATEGY.zh-CN.md)。
->
-> | 章节 | 状态 |
-> |---|---|
-> | 产品/UX 设计、屏幕、信息架构 | **有效** —— 与平台无关，用 SwiftUI 实现 |
-> | §5 推送通知 | **有效** —— 已于 2026-07-18 改为直连 APNs + 中继 |
-> | 代码库表格、`apps/mobile/` 目录树、expo-router、expo-secure-store、NativeWind | **已取代** —— 读作「原生 App 需要提供的形态」，而非实施指令 |
->
-> Expo 特有的机制会**随原生实现推进逐段替换**，而不是一次性删除 —— 里面的论证仍然是
-> SwiftUI 实现必须回答的问题。
+**历史存档 · 2026 年 7 月。** [交互原型](../design/mobile-app-prototype.html)和下方编号章节保留当时的设计探索。7 月 19 日已放弃 Expo 提案，12 月 27 日评审解除 Android 冻结并取代抽屉优先的方案。原屏幕清单、里程碑与发布状态仅供追溯。
 
-Cheers 移动 App 设计文档。最初为 `apps/mobile/` 下整合的 Expo (React Native) 代码库撰写；
-现在的目标是 `apps/ios` 的原生 SwiftUI App（见上方横幅）。涵盖产品/UX
-设计、App 架构与推送通知系统（需要新的服务端工作，此处给出规格并作为后续任务跟踪）。
+| 当前工作 | 查阅入口 |
+|---|---|
+| 已确认方向与功能范围 | [决策清单](decisions/README.md)与[能力矩阵](../product/CAPABILITIES.zh-CN.md) |
+| 功能入口与移动端行为 | [导航职责](CLIENT_NAV_IA.zh-CN.md)与[移动交互契约](../../design-system/mobile/INTERACTIONS.zh-CN.md)中的 M01～M16，M17 暂缓 |
+| 恢复、草稿与通知操作 | [双端规则](../../design-system/mobile/INTERACTIONS.zh-CN.md#mobile-rules)与[兼容验收](../testing/README.zh-CN.md#compatibility) |
+| iOS 上架 | [发布负责人维护的提交清单](../release/IOS_APP_STORE_SUBMISSION.md) |
 
-配套交互原型：[docs/design/mobile-app-prototype.html](../design/mobile-app-prototype.html)
-（浏览器打开 —— 8 个关键屏幕 + 1 个浅色模式变体）。
+<details>
+<summary>存档 §1～4 · 随身辅助工具定位、Expo 工程与数据流</summary>
 
 ## 1. 背景与目标
 
@@ -45,6 +33,8 @@ DTO↔serde 映射、`/ws` 重连策略与深/浅 token 映射。本设计保留
 E2EE、workbench/ViewBoard 体系、管理后台（跳转 Web）。
 
 ## 2. 决策摘要
+
+> **已失效的提案。** 双端原生技术选择见 [D-002 至 D-008](decisions/README.md#d-002)。
 
 | 维度 | 决策 | 理由 |
 | --- | --- | --- |
@@ -129,12 +119,14 @@ Activity 收件箱、最近浏览频道的末 50 条消息。冷启动先渲染�
 **分页**：触顶时 `GET /channels/:id/messages?before=<oldest>`，`limit` ≤ 200，
 与 Web/iOS 一致。
 
+</details>
+
+<details>
+<summary>存档 §5～6 · 推送传输备选方案与认证假设</summary>
+
 ## 5. 推送通知
 
-网关**目前没有任何推送基础设施** ——「通知」只是应用内邀请收件箱
-（`GET /api/v1/notifications`）加上经 `server/src/api/notifications.rs` 的
-`push_notification()` 发出的尽力而为 user-scope WS 帧。本节给出 v1 推送系统
-规格。服务端工作是路线图（§8）跟踪的后续 PR，不属于 App 脚手架。
+最初的提案从应用内邀请收件箱和用户范围的 WebSocket 帧起步。7 月 18 日的 §5.1 修订补充了 APNs 和中继。实际传输路径见 [Gateway 通知](../../server/src/notify/mod.rs)、[APNs](../../server/src/notify/apns.rs) 与[中继](../../server/src/notify/relay.rs)。
 
 ### 5.1 传输：直连 APNs + 官方中继
 
@@ -223,6 +215,8 @@ payload 最小化**：推送只带 `{type, channel_id, request_id?, deep_link}` 
 
 ### 5.4 客户端：category、动作、深链、badge
 
+> **Expo 历史流程。** 快捷批准遵循 [D-044](decisions/README.md#d-044)。仅凭操作按钮或令牌无法证明有权批准。现有实现另查 [iOS 通知路由](../../apps/ios/Sources/Support/PushRouter.swift)。
+
 - **Category `acp-approval`** 携带 **Approve / Reject 动作按钮**。后台通知
   响应处理器从 SecureStore（`AFTER_FIRST_UNLOCK`）读 JWT，直接调用
   `POST /channels/:id/permissions/:req/resolve` —— 无需拉起 UI 即可批准。
@@ -251,14 +245,16 @@ payload 最小化**：推送只带 `{type, channel_id, request_id?, deep_link}` 
   设备级长效 token（至少限定在通知裁决端点），并保持 `token_version` 吊销
   语义。§8 跟踪。
 
+</details>
+
+<details>
+<summary>存档 §7 · 抽屉原型、屏幕清单、手势与视觉探索</summary>
+
 ## 7. UX 与信息架构
 
 ### 7.1 导航
 
-> **跨端 IA 锁定：** 目的地与 Settings 嵌套见
-> [CLIENT_NAV_IA.zh-CN.md](./CLIENT_NAV_IA.zh-CN.md)（与 Mac/web 共享）。
-> 移动端保留抽屉呈现；主入口标签收敛为 **Activity · Fleet · Friends · Settings**
-> （主入口不用 “Agents” 这个名字 —— Fleet 为规范名）。
+> **历史布局。** [导航职责](CLIENT_NAV_IA.zh-CN.md)保留 #355 的共享名称，各端可独立安排导航和 Settings 的层级。
 
 ```
 Root（登录门）
@@ -426,7 +422,14 @@ dark-only `frontend/DESIGN.md` 体系的派生浅色版），以 NativeWind 语�
   毛玻璃；Android 平面表面 + 居中标题）。底部 sheet
   （`@gorhom/bottom-sheet`）是两平台的主力容器。
 
+</details>
+
+<details>
+<summary>存档 §8～9 · 已取消的 Expo 里程碑与备选方案</summary>
+
 ## 8. 里程碑
+
+> **已取消。** M1～M3 属于旧 Expo 方案，与[移动交互用例](../../design-system/mobile/INTERACTIONS.zh-CN.md)分别编号。
 
 1. **M1 —— 聊天对等**：脚手架 `apps/mobile/` + `packages/core`；登录、
    Chats、聊天（流式、分页、补洞）、已读状态、You 基础。达到今日
@@ -448,14 +451,16 @@ dark-only `frontend/DESIGN.md` 体系的派生浅色版），以 NativeWind 语�
   服务。
 - **WatermelonDB/SQLite 离线同步** —— 对 v1 过重；Query persister + MMKV
   已覆盖冷启动渲染。
-- **双原生（保留 Swift + Kotlin）** / **仅 PWA** —— 已在
-  [MOBILE_CLIENT_STRATEGY.zh-CN.md](MOBILE_CLIENT_STRATEGY.zh-CN.md) 中否决。
+- 7 月提案曾否决双原生和仅 PWA 两个方案。[12 月的移动策略](MOBILE_CLIENT_STRATEGY.zh-CN.md)重新评估了这一取舍。
+
+</details>
+
+<details>
+<summary>存档 §10～11 · 7 月 18 日的发布状态与原始参考资料</summary>
 
 ## 10. App Store 上架就绪清单
 
-当前分支状态（2026-07-18）：`apps/ios/` SwiftUI target 已能通过
-`generic/platform=iOS Simulator` 构建，但**还不能直接正式提交 App Store**。
-剩余发布门槛如下：
+2026-07-18，`apps/ios/` 中的 SwiftUI 应用已能通过 `generic/platform=iOS Simulator` 构建，当时仍有以下待办。发布前请查阅[提交清单](../release/IOS_APP_STORE_SUBMISSION.md)。
 
 - **Apple 签名**：配置真实 Apple Developer Team（`DEVELOPMENT_TEAM`）和生产
   provisioning。当前工程使用 automatic signing，但没有记录 team id。
@@ -493,7 +498,7 @@ Apple 官方参考：
 
 ## 11. 参考
 
-- [MOBILE_CLIENT_STRATEGY.zh-CN.md](MOBILE_CLIENT_STRATEGY.zh-CN.md) —— 本设计实现的既定方向
+- [移动端客户端策略](MOBILE_CLIENT_STRATEGY.zh-CN.md)记录历史提案和后续决策
 - [WIRE_PROTOCOL.md](WIRE_PROTOCOL.md) —— `/ws` 帧协议契约（英文）
 - [MESSAGE_PAGINATION.md](MESSAGE_PAGINATION.md) —— App 复用的游标分页（英文）
 - [ACP_APPROVAL_FLOW.md](ACP_APPROVAL_FLOW.md) —— 权限请求/裁决语义（英文）
@@ -501,3 +506,5 @@ Apple 官方参考：
 - `apps/ios/Sources/Support/Theme.swift` —— 已验证的深/浅 token 映射
 - `frontend/src/features/chat/PermissionCard.tsx` —— 审批卡语义（allow*/reject* 选项、`delivered`、edit diff、staged git diff）
 - [docs/design/mobile-app-prototype.html](../design/mobile-app-prototype.html) —— 8 个关键屏幕的交互原型
+
+</details>

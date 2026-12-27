@@ -15,6 +15,8 @@ Repository agents should apply these rules through
 `.claude/skills/cheers-design-system/SKILL.md`; its review checklist turns the
 contract into an implementation and verification workflow.
 
+See the [mobile interaction contract](mobile/INTERACTIONS.md) ([中文](mobile/INTERACTIONS.zh-CN.md)) for the observed iOS baseline, agreed native behavior and shared acceptance scenarios.
+
 ## Platform mapping
 
 | Contract concept | Web | iOS | Android |

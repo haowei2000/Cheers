@@ -1,40 +1,22 @@
-# Cheers 文档总入口
+# Cheers 文档
 
-> **语言**：中文 | [English](README.md)
-
-欢迎来到仓库文档目录。当前文档按受众与职责进行了分层归档，下面是快速入口。
+[English](README.md) · 中文 · [按主题查找](INDEX.zh-CN.md) · [项目首页](../README.zh-CN.md)
 
 ## 快速入口
 
-- [文档索引（主入口）](INDEX.zh-CN.md)
-- [帮助与运维文档](help/README.md)
-- [架构索引](arch/ARCHITECTURE_OVERVIEW.md)
-- [安全与治理](governance/SECURITY.md)
-- [社区与贡献](community/CONTRIBUTING.md)
-- [发布说明](release/notes/README.zh-CN.md)
-- [开发者追溯体系（草案）](developer/TRACEABILITY.md)：功能、缺陷、E2E 用例与计划如何关联
+| 我要做什么 | 从这里开始 | 继续阅读 |
+|---|---|---|
+| 了解产品 | [项目概览](PROJECT_OVERVIEW.zh-CN.md) | [路线图](ROADMAP.zh-CN.md) · [终端能力](product/CAPABILITIES.zh-CN.md) |
+| 使用或部署 Cheers | [按角色查看帮助](help/README.zh-CN.md) | [部署](help/deployment.zh-CN.md) · [运维](ops/README.zh-CN.md) |
+| 修改一项功能 | [术语表](product/GLOSSARY.md) · [决策清单](arch/decisions/README.md) | [契约与责任方](arch/README.zh-CN.md#contracts) · [开发指南](developer/README.md) |
+| 设计客户端交互 | [导航职责](arch/CLIENT_NAV_IA.zh-CN.md) | [设计系统](../design-system/README.md) · [移动交互](../design-system/mobile/INTERACTIONS.zh-CN.md) |
+| 验收或发布 | [跨端用例](testing/README.zh-CN.md) | [GitHub 协作流程](developer/TRACEABILITY.md#zh) · [发布记录](release/notes/README.zh-CN.md) |
+| 参与贡献或报告问题 | [贡献指南](community/CONTRIBUTING.zh-CN.md) | [私下报告安全问题](governance/SECURITY.zh-CN.md) |
 
-## 正式参考（当前状态）
+## 应该以什么为准
 
-以下文档描述 Cheers 当前的真实运作方式。当它们与规划类文档冲突时，以这些为准。
+- **已发布行为**　核对目标版本的代码、[使用说明](help/README.zh-CN.md)与发布证据。
+- **已确认目标**　按决策编号查找[负责维护定义的模块](arch/README.zh-CN.md#layers)。发现差异时记录受影响的构建和缺口。
+- **工作进度**　在 GitHub 跟踪交付。[提案与存档](INDEX.zh-CN.md#history)用于了解历史背景。
 
-- [项目概览](PROJECT_OVERVIEW.zh-CN.md) / [English](PROJECT_OVERVIEW.md)
-- [产品路线图](ROADMAP.zh-CN.md) / [English](ROADMAP.md)
-- 帮助与操作文档：[`help`](help/)
-- 架构与协议文档：[`arch`](arch/)
-- 开发与集成：[`developer`](developer/)
-- 治理与合规：[`governance`](governance/)
-- 运维与问题复盘：[`ops`](ops/)
-- 发布说明与发布手册：[`release`](release/)
-- 缺陷记录：[`bugs`](bugs/)
-- 历史存档：[`archive`](archive/)
-
-## 草稿与规划文档
-
-工作文档——计划、提案与阶段性存档。每篇顶部都带有状态横幅，**并非**当前状态的权威参考。
-
-- 🛠 规划中 —— [工程执行路线图](arch/ROADMAP.md)、[数据流全景与改造计划](arch/DATA_FLOW_AND_REFACTOR_PLAN.md)、[网关重构计划](arch/REFACTOR_PLAN.md)
-- 📝 草稿 / 提案 —— [科研场景](arch/RESEARCH_SCENARIO.md)、[frontend-next Figma 设计稿说明](design/frontend-next/main-chat-full-base.figma-notes.md)
-- 🗄 历史存档 —— [M1 演示手册](archive/DEMO_M1.md)、[M1 安全评审](archive/SECURITY_REVIEW_M1.md)、[历史笔记](archive/README.md)
-
-完整清单见[文档索引](INDEX.zh-CN.md)。
+例如，核对回复是否投到正确会话时，依次查看[决策 D-043](arch/decisions/README.md#d-043)、[移动规则](../design-system/mobile/INTERACTIONS.zh-CN.md#mobile-rules)和[实际派发验收](testing/README.zh-CN.md#session-reply)。

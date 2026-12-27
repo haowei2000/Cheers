@@ -2,60 +2,71 @@
 
 > **Language**: English | [中文](README.zh-CN.md)
 
-This directory stores architecture, protocol, and gateway design docs.
+[Documentation index](../INDEX.md) · [Decisions](decisions/README.md) · [Contracts](#contracts) · [References](#reference)
 
-## Start Here
+```mermaid
+flowchart LR
+    A["Product tasks and capabilities"] --> B["Domain rules and decisions"]
+    B --> C["Module contracts and data definitions"]
+    C --> D["Gateway, clients and integrations"]
+    B --> E["Acceptance cases"]
+    D --> F["Builds and verification evidence"]
+    E --> F
+```
 
-- [Architecture Status Webpage](index.html) — generated from `architecture-status.page.json` by `make docs-pages`
-- [Architecture Overview](ARCHITECTURE_OVERVIEW.md)
-- [Bot execution and data model](BOT_EXECUTION.md)
-- [Frontend Rebuild Architecture](FRONTEND_REBUILD_ARCHITECTURE.md) / [中文](FRONTEND_REBUILD_ARCHITECTURE.zh-CN.md)
-- [Gateway Protocol](WIRE_PROTOCOL.md)
-- [Message Content Format](MESSAGE_CONTENT_FORMAT.md)
-- [Message Pagination](MESSAGE_PAGINATION.md)
-- [Task Delivery](TASK_DELIVERY.md)
-- [Gateway Architecture](GATEWAY_CODE_ARCH.md)
-- [Intelligent UI / Cards](INTELLIGENT_CARDS.md) — implemented A2UI/ACP Workbench loop and proposed global resource runtime
-- [Plugin System](PLUGIN_SYSTEM.md) — how integrations, workbench extensions, connectors and MCP servers relate, and how to maintain them
+<a name="layers"></a>
 
-## ACP and Agent Integration
+## Design layers and owners
 
-- [Agent Bridge Protocol](AGENT_BRIDGE_PROTOCOL.md)
-- [Client Daemon Architecture](CLIENT_DAEMON_ARCHITECTURE.md) / [中文](CLIENT_DAEMON_ARCHITECTURE.zh-CN.md)
-- [ACP Connection Model](ACP_CONNECTION_MODEL.md)
-- [ACP Capability Delegation](ACP_CAPABILITY_DELEGATION.md)
-- [Agent Bridge and ACP Compatibility](AGENT_BRIDGE_ACP_COMPATIBILITY.md)
-- [ACP Integration](ACP_INTEGRATION.md)
-- [Agent Bridge Resources](AGENT_BRIDGE_RESOURCE.md)
-- [MCP Agent Topology & Permission Boundary](MCP_AGENT_SECURITY.md)
-- [Built-in Agent Notes](BUILTIN_AGENT.md)
+L0–L11 index design responsibilities. The UI Pyramid uses its own numbering.
 
-## Security and Operations Context
+| Layer | Question | Owner and entry point |
+|---|---|---|
+| L0 principles, L1 product | Who uses each client and for what? | Product owns the [roadmap](../ROADMAP.md) and [capabilities](../product/CAPABILITIES.md) |
+| L2 domain, L3 architecture | Which objects, rules and module boundaries apply? | Domain and architecture owners maintain the [glossary](../product/GLOSSARY.md), [execution model](BOT_EXECUTION.md) and [architecture](ARCHITECTURE_OVERVIEW.md) |
+| L4 interaction, L7 clients | How do users navigate and act? | Design and client owners maintain the [design system](../../design-system/README.md), [mobile contract](../../design-system/mobile/INTERACTIONS.md) and [navigation](CLIENT_NAV_IA.md) |
+| L5 data, L6 contracts | Who owns persistence, interfaces and state? | Producers own [migrations](../../server/migrations/) and the definitions in the [contract index](#contracts) |
+| L8 cross-cutting concerns, L9 quality | What proves authorization, recovery and performance? | Security and QA own the [identity and access rules](BOT_EXECUTION.md#authorization-and-interaction) and [acceptance plan](../testing/README.md) |
+| L10 delivery, L11 governance | How do we ship, decide and collaborate? | Engineering maintains [operations](../ops/README.md), [decisions](decisions/README.md), [agent instructions](../../AGENTS.md) and [traceability](../developer/TRACEABILITY.md#github-workflow) |
 
-- [Security Baseline](SECURITY.md)
-- [Security & Convenience: the three planes](SECURITY_CONVENIENCE.md) — 📝 analysis + proposal; per-plane threat models (Web / Personal Bot-Host / collaboration) and the invoker-intersection gap
-- [Bot Permission Model](BOT_PERMISSION.md)
-- [Bot Config Layering](BOT_CONFIG_LAYERING.md)
-- [File Storage](FILE_STORAGE.md)
-- [Context & Environment](context-and-environment.md)
-- [E2EE Notes](E2EE_NOTES.md)
+<a name="contracts"></a>
 
-## Planning Documents (not current-state reference)
+## Contract index
 
-Working engineering plans — actively maintained, but not the source of truth for how the system behaves today. When these conflict with [ARCHITECTURE_OVERVIEW.md](ARCHITECTURE_OVERVIEW.md) or the current code, the latter win.
+Start with the [approved intent](decisions/README.md), inspect the producer, then check consumers and [acceptance cases](../testing/README.md). Keep wire and storage shapes independent. Trace generated types, fixtures and snapshots back to their owners. Changes to approved permission baselines require human review.
 
-- 🛠 [Engineering Execution Roadmap](ROADMAP.md) — milestone build order, acceptance gates, refactor items R1–R14
-- 🛠 [Data Flow & Refactor Plan](DATA_FLOW_AND_REFACTOR_PLAN.md) — code-current snapshot + protocol/code diff table + change items
-- 🛠 [Gateway Refactor Plan](REFACTOR_PLAN.md)
-- [Decentralized Mesh](DECENTRALIZED_MESH.md) / [中文](DECENTRALIZED_MESH.zh-CN.md)
-- [Mobile Client Strategy](MOBILE_CLIENT_STRATEGY.md) / [中文](MOBILE_CLIENT_STRATEGY.zh-CN.md)
+| Boundary | Definition and implementation | Consumers and verification |
+|---|---|---|
+| Domain and state | [Ownership](BOT_EXECUTION.md), [routing](SESSION_MODEL.md), [execution modules](../../server/src/domain/bot_execution/) | Clients and Agents check actor, binding, Turn and Interaction transitions. |
+| HTTP, types and errors | [Router](../../server/src/router.rs), [API](../../server/src/api/), [projections](../../server/src/infra/db/models.rs), [errors](../../server/src/errors.rs) | Clients check serialization, missing capabilities and older readers. |
+| Storage and enums | [Sequential migrations](../../server/migrations/), [Rust types](../../server/src/domain/bot_execution/types.rs) | Gateway checks fresh and upgraded data, enum mapping and recovery. |
+| Events and synchronization | [Frames](../../server/src/gateway/realtime/frame.rs), [sequence](../../server/src/domain/channel_seq.rs), [messages](../../server/src/api/messages.rs), [pagination](MESSAGE_PAGINATION.md) | Test gaps, duplicates, in-place changes and precise reads with legacy clients. |
+| Dispatch and retries | [Message commit](../../server/src/domain/messages.rs), [delivery](TASK_DELIVERY.md), [resource idempotency](../../server/src/resource/idempotency.rs) | Compare accepted targets, actual execution and side effects under replay. |
+| Identity and access | [Login sessions](../../server/src/domain/auth_sessions.rs), [execution authorization](../../server/src/domain/bot_execution/authorization.rs), [interaction state](../../server/src/domain/bot_execution/interactions.rs) | Test account changes, revocation, expired requests and simultaneous decisions. |
+| Bridge and MCP | [Bridge types](../../packages/cheers-acp-connector-rs/bridge-protocol/), [approved scopes](MCP_HTTP_OAUTH_TOOL_SCOPE.md), [tool registry](../../packages/cheers-mcp-server/src/registry.rs) | Check supported versions and [D-056](decisions/README.md#d-056) for differences between approved and effective access. |
+| Resource identity | [Cheers URI](../../packages/cheers-interactive-core/src/cheers_uri.rs), [service-qualified descriptors](../../packages/cheers-interactive-core/src/global_uri.rs), [resolver](../../server/src/api/resources.rs) | Use [shared test vectors](../../shared/cheers-uri-vectors.json). Check support and access separately. |
+| Resources, SDK and prompts | [Operations](../../server/src/resource/), [Workbench SDK](../../packages/cheers-workbench-sdk/), [prompt path](../design/RESOURCE_CONTEXT.md) | Check permissions at read time and inspect the resulting prompt for each target. |
+| Components and navigation | [Item contract](../../design-system/item-contract.json), [destinations](CLIENT_NAV_IA.md#destinations), [native rules](../../design-system/mobile/INTERACTIONS.md#mobile-rules) | Client owners check galleries, accessibility, Back and restoration. |
+| Execution traces and performance | [TraceEvent](TRACE_EVENT_CONTRACT.md), [normalization](../../server/src/domain/trace.rs), [Connector limits](ACP_CONNECTOR_PERFORMANCE.md) | Compare REST and WS events. Measure interaction latency during concurrent output. |
+| Configuration and versions | [Gateway](../../server/src/config.rs), [Connector](CONNECTOR_TOML_CONFIG.md), [version](../../VERSION), [release checks](../testing/README.md#compatibility) | Record the tested platform builds, capability floors, artifact digests and recovery evidence. |
 
-## Proposals (draft)
+<a name="reference"></a>
 
-- 📝 [Research Scenario ("research-lab")](RESEARCH_SCENARIO.md) — not yet implemented; scenario proposal
-- 📝 [Panel Model](PANEL_MODEL.md) — merging Workbench / ViewBoard / Remote workspace into one plugin-able Panel concept; not decided
-- 📝 [Canvas](CANVAS.md) — a canvas as a file rendered by a lens: bidirectional editing, agent-writable, multiple per channel, round-trippable addressing; not decided
+## Technical references
 
-## Back to Hub
+- **Gateway and clients**　[Code structure](GATEWAY_CODE_ARCH.md) · [Wire protocol](WIRE_PROTOCOL.md) · [Message format](MESSAGE_CONTENT_FORMAT.md) · [Client strategy](MOBILE_CLIENT_STRATEGY.md) · [Generated architecture page](index.html)
+- **Agent integration**　[ACP integration](ACP_INTEGRATION.md) · [Connector architecture](CLIENT_DAEMON_ARCHITECTURE.md) · [Connections](ACP_CONNECTION_MODEL.md) · [Delegation](ACP_CAPABILITY_DELEGATION.md) · [Bridge compatibility](AGENT_BRIDGE_ACP_COMPATIBILITY.md)
+- **Access and operations**　[Session settings](SESSION_MODEL.md) · [Bot event access](BOT_PERMISSION_MODEL.md) · [MCP isolation](MCP_AUTH_ISOLATION.md) · [Storage](FILE_STORAGE.md)
+- **Workbench and resources**　[Plugins](PLUGIN_SYSTEM.md) · [Panels](PANEL_MODEL.md) · [Canvas](CANVAS.md) · [Interactive cards](INTELLIGENT_CARDS.md) · [Interactive resource guide](../help/INTERACTIVE_RESOURCES.md)
 
-- [docs/README](../README.md)
+Some references also describe earlier versions. Check the target code and [user documentation](../help/README.md) for availability. The architecture page is generated by `make docs-pages`.
+
+<a name="plans"></a>
+
+## Plans, proposals and history
+
+- **Earlier plans**　[Milestones](ROADMAP.md) · [Data flow](DATA_FLOW_AND_REFACTOR_PLAN.md) · [Gateway refactor](REFACTOR_PLAN.md) · [Frontend rebuild](FRONTEND_REBUILD_ARCHITECTURE.md) · [Mesh](DECENTRALIZED_MESH.md)
+- **Proposals and analysis**　[Bridge v1 draft](AGENT_BRIDGE_PROTOCOL.md) · [Bot configuration draft](BOT_CONFIG_LAYERING.md) · [Security design](SECURITY.md) · [Security trade-offs](SECURITY_CONVENIENCE.md) · [E2EE](E2EE_NOTES.md) · [Research scenario](RESEARCH_SCENARIO.md)
+- **Historical models**　[Earlier permissions](BOT_PERMISSION.md) · [MCP sidecar](MCP_AGENT_SECURITY.md) · [External Agent transition](BUILTIN_AGENT.md) · [Retired Bridge resource RPC](AGENT_BRIDGE_RESOURCE.md) · [Context history](context-and-environment.md) · [Mobile prototypes](MOBILE_APP_DESIGN.md)
+
+[Back to documentation](../README.md)

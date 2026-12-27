@@ -6,7 +6,7 @@
 > source, and that collapsing them is the precondition for making any of them
 > plugin-able. Related: [PLUGIN_SYSTEM.md](PLUGIN_SYSTEM.md) (the authority boundary this
 > must not move), [WORKBENCH.md](WORKBENCH.md) (the package contract it extends),
-> [CLIENT_NAV_IA.md](CLIENT_NAV_IA.md) (why the mobile clients follow).
+> [CLIENT_NAV_IA.md](CLIENT_NAV_IA.md) (which client owns each destination).
 >
 > File and line references to the old panel code describe the tree before the
 > refactor in `ce5a4cfa` and `64ab12dd`, which removed those files.
@@ -159,12 +159,12 @@ boundary introduced.
 | **B — sandboxed renderer panel** | Tier A plus renderer JS | Personal macOS only, as today | **None.** Same iframe, same CSP, same capability check. |
 | **C — native panel** | Compiled component | First-party, in-tree | n/a |
 
-Tier A is the whole point. A declarative panel over `resource://channel.plan.read`
-rendered by `builtin:table` is expressible in the existing manifest grammar the moment
-`source` accepts a verb, and the verb allowlist already exists as
-[`EXTENSION_CHANNEL_RESOURCES`](../../frontend/src/features/chat/workbench/extensions/package.ts#L16).
-Plan, Cost, and Sessions are close to expressible this way today; what blocks them is not
-safety but that a scene's source is hardcoded to a file path.
+Tier A uses declarative sources. The Gateway checks the verb against
+[`CHANNEL_RESOURCES`](../../server/src/domain/workbench_extensions.rs).
+The client limits third-party sources to the
+[pluggable kinds](../../frontend/src/features/chat/panels/source.ts).
+Workbench scene panels still follow the source restrictions in the
+[manifest](../../frontend/src/features/chat/workbench/manifest.ts).
 
 Tier B needs one addition to the JSON-RPC surface in
 [RENDERER_PLUGIN.md](RENDERER_PLUGIN.md): a `panel.data` method beside `file.render`.
@@ -197,15 +197,12 @@ of them is a regression, not a simplification.
    view, the first plugin that binds `builtin:table` to `channel.sessions.read` gets a
    Save button over data that cannot accept one.
 
-4. **The grammar stays implemented three times, deliberately.** A personal package is
-   never uploaded, so the client cannot ask the server whether it is valid. Adding a
-   `panels` contribution means adding it to
-   [workbench_extensions.rs](../../server/src/domain/workbench_extensions.rs),
-   [package.ts](../../frontend/src/features/chat/workbench/extensions/package.ts), and the
-   SDK's pre-flight — held in agreement by
-   [fixtures/workbench/corpus.json](../../fixtures/workbench/corpus.json) and
-   [limits.json](../../fixtures/workbench/limits.json). Add the corpus cases first, watch
-   both sides fail, then make both pass.
+4. **Verify the same package at each boundary.** Check
+   [Gateway validation](../../server/src/domain/workbench_extensions.rs),
+   [panel source restrictions](../../frontend/src/features/chat/panels/source.ts)
+   and the [SDK](../../packages/cheers-workbench-sdk/). Use the shared
+   [corpus](../../fixtures/workbench/corpus.json) and
+   [limits](../../fixtures/workbench/limits.json) for the applicable checks.
 
 ## Migration order
 
@@ -264,24 +261,26 @@ Risk-ascending. Each step is independently shippable and steps 1–2 are invisib
    This needed no `openPanels: Set<string>` refactor. `openInstrument` and the four
    booleans have ~15 deep-link call sites, and rewriting them buys the picker nothing.
 
-   Contributed panels load from `ChannelView`
-   ([`useExtensionPanels`](../../frontend/src/features/chat/panels/useExtensionPanels.ts)),
-   not from the ViewBoard drawer — a board nobody can find until they first open the drawer
-   it lives behind is not discoverable, which was the point of listing it.
+   [ChannelView](../../frontend/src/features/chat/ChannelView.tsx) obtains the lane
+   list from [`panelsFor`](../../frontend/src/features/chat/panels/registry.ts),
+   which selects contributions by surface and channel profile.
 
 `ChannelFilesDialog` (80 lines) is the fourth lane occupant and fits the model unchanged;
 it is the cheapest first consumer of `PanelHost` in step 2.
 
 ## Mobile follows, and gets the bigger win
 
-iOS carries the same split at greater cost:
-`apps/ios/Sources/Views/WorkbenchSheet.swift` (2,826 lines) and
-`apps/ios/Sources/Views/ViewBoards.swift` (540). Since
-[CLIENT_NAV_IA.md](CLIENT_NAV_IA.md) requires destinations and nesting to match across
-clients, any change to the web lane's destination set has to be mirrored anyway — so the
-merge is cheaper to port than to skip. Renderer contributions remain macOS-only; iOS and
-browser clients continue to ignore them, which the Tier A/B split preserves without a
-platform check.
+The original panel proposal assumed the Web and native clients would share the
+same nesting. The [navigation contract](CLIENT_NAV_IA.md#destinations) now
+defines the purpose of each destination. [D-005](decisions/README.md#d-005),
+[D-019](decisions/README.md#d-019) and [D-040](decisions/README.md#d-040) let
+Web and PWA use panels while native clients follow the
+[mobile flows](../../design-system/mobile/INTERACTIONS.md). A Web panel change
+calls for a review of the affected task, permissions and fallback on phones.
+The mobile team chooses how the task opens and returns.
+
+For the existing iOS surfaces, see [Workbench](../../apps/ios/Sources/Views/WorkbenchSheet.swift)
+and [ViewBoards](../../apps/ios/Sources/Views/ViewBoards.swift).
 
 ## Open questions
 
