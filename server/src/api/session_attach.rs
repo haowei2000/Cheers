@@ -328,7 +328,6 @@ pub async fn attach_session(
         bot_id,
         &provider_account_id,
         &channel_id.to_string(),
-        "other",
         Some(&cwd),
         &additional_dirs,
     )
@@ -336,7 +335,7 @@ pub async fn attach_session(
     let control_session = proto::RuntimeSessionControlSession {
         id: handle.session_id.to_string(),
         provider_session_key: handle.provider_session_key.clone(),
-        primary_scope_type: Some(sessions::SESSION_SCOPE_CHANNEL.to_string()),
+        primary_scope_type: Some(sessions::SessionScopeType::Channel.as_str().to_owned()),
         primary_scope_id: Some(channel_id.to_string()),
         task_scope_id: None,
         cwd: Some(cwd.clone()),
@@ -376,8 +375,13 @@ pub async fn attach_session(
             );
             state.bot_locator.dispatch_task(bot_id, terminate).await;
         }
-        sessions::close_channel_session(&state.db, &channel_id.to_string(), handle.session_id)
-            .await?;
+        sessions::close_channel_session(
+            &state.db,
+            bot_id,
+            &channel_id.to_string(),
+            handle.session_id,
+        )
+        .await?;
         let reason = ack
             .as_ref()
             .and_then(|ack| ack.get("error"))
@@ -388,11 +392,15 @@ pub async fn attach_session(
         )));
     }
 
+    let is_primary = sessions::resolve_primary_session(&state.db, bot_id, &channel_id.to_string())
+        .await?
+        .is_some_and(|(id, _)| id == handle.session_id);
     Ok(Json(json!({
         "session_id": handle.session_id.to_string(),
         "provider_session_key": handle.provider_session_key,
         "provider_session_id": reference.native_id,
-        "role": "other",
+        "role": sessions::SessionRole::from_primary(is_primary),
+        "is_primary": is_primary,
         "cwd": cwd,
         "additional_dirs": additional_dirs,
         "title": found.get("title").cloned().unwrap_or(Value::Null),

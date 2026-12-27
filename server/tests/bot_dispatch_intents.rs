@@ -412,7 +412,6 @@ async fn cancelling_after_parent_commit_leaves_a_recoverable_fixed_child(db: PgP
         target,
         &target.to_string(),
         &turn.channel.to_string(),
-        "other",
         Some("/later"),
         &[],
     )
@@ -571,11 +570,14 @@ async fn self_mentions_depth_limit_and_unready_targets_never_admit_children(db: 
                 )
                 .await
                 .unwrap();
-                sqlx::query("UPDATE agent_sessions SET status='terminated' WHERE session_id=$1")
-                    .bind(session.session_id.to_string())
-                    .execute(&db)
-                    .await
-                    .unwrap();
+                sessions::close_channel_session(
+                    &db,
+                    target,
+                    &turn.channel.to_string(),
+                    session.session_id,
+                )
+                .await
+                .unwrap();
             }
             _ => unreachable!(),
         }

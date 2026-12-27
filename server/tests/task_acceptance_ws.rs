@@ -6,6 +6,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
+use server::domain::sessions::{self, RuntimeSessionStatus};
 use sqlx::PgPool;
 use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
@@ -1059,9 +1060,7 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .as_str()
         .expect("HTTP dispatch binds a primary session");
     // A newer task could now own this session. An old receipt must be ACK-only.
-    sqlx::query("UPDATE agent_sessions SET status='busy' WHERE session_id=$1")
-        .bind(session)
-        .execute(&db)
+    sessions::touch_session(&db, session.parse().unwrap())
         .await
         .unwrap();
     sqlx::query("DELETE FROM channel_memberships WHERE channel_id=$1 AND member_id=$2")
@@ -1071,13 +1070,17 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .await
         .unwrap();
     assert_eq!(terminal_ack(&mut bridge.data, &result).await["ok"], true);
-    let status: String =
+    let status: RuntimeSessionStatus =
         sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(&db)
             .await
             .unwrap();
-    assert_eq!(status, "busy", "receipt replay must not idle a newer turn");
+    assert_eq!(
+        status,
+        RuntimeSessionStatus::Busy,
+        "receipt replay must not idle a newer turn"
+    );
 }
 
 #[sqlx::test]
@@ -1263,7 +1266,6 @@ async fn committed_parent_and_pending_child_recover_together_after_a_real_gatewa
         child.id,
         &child.id.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/later-child"),
         &[],
     )
@@ -1843,7 +1845,6 @@ async fn an_approved_claim_recovers_after_process_loss_with_its_original_private
         fixture.bot.id,
         &fixture.bot.id.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/later-primary"),
         &[],
     )

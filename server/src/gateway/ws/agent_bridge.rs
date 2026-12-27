@@ -655,13 +655,22 @@ async fn handle_runtime_session_control_ack(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string);
-    let status = session
-        .get("status")
-        .or_else(|| frame.get("status"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(sessions::SESSION_STATUS_ACTIVE);
+    let status = match session.get("status").or_else(|| frame.get("status")) {
+        None | Some(Value::Null) => sessions::RuntimeSessionStatus::Active,
+        Some(Value::String(raw)) if raw.trim().is_empty() => sessions::RuntimeSessionStatus::Active,
+        Some(value) => {
+            let raw = value.as_str().ok_or_else(|| {
+                crate::errors::AppError::BadRequest(
+                    "runtime session status must be a string".into(),
+                )
+            })?;
+            sessions::RuntimeSessionStatus::try_from(raw.trim()).map_err(|_| {
+                crate::errors::AppError::BadRequest(format!(
+                    "invalid runtime session status: {raw}"
+                ))
+            })?
+        }
+    };
     let metadata = Some(json!({
         "runtime_session_control_ack": {
             "request_id": frame.get("request_id").cloned().unwrap_or(Value::Null),
@@ -1192,8 +1201,8 @@ async fn log_capability_denial(
             scope_id = ctx.delegation_scope_id.as_deref().unwrap_or("none"),
             request_session_id = ctx.request_session_id.as_deref().unwrap_or("none"),
             resolved_session_id = ctx.resolved_session_id.as_deref().unwrap_or("none"),
-            resolved_session_status = ctx.resolved_session_status.as_deref().unwrap_or("none"),
-            resolved_scope_type = ctx.resolved_session_scope_type.as_deref().unwrap_or("none"),
+            resolved_session_status = ctx.resolved_session_status.map(sessions::RuntimeSessionStatus::as_str).unwrap_or("none"),
+            resolved_scope_type = ctx.resolved_session_scope_type.map(sessions::SessionScopeType::as_str).unwrap_or("none"),
             resolved_scope_id = ctx.resolved_session_scope_id.as_deref().unwrap_or("none"),
             session_locator_source = ctx.session_locator_source.as_deref().unwrap_or("missing"),
             session_locator_value = ctx.session_locator_value.as_deref().unwrap_or("none"),

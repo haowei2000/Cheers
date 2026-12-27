@@ -1,3 +1,4 @@
+import { RuntimeSessionStatus, SessionRole } from "@/features/bot-execution/sessionActivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveTargetSession, botControlsQuery, bustBotControls } from "./sessionControlsCache";
 import { getSessionControls, listChannelBotSessions, type SessionInfo } from "@/api/sessionControl";
@@ -6,8 +7,8 @@ import { queryClient, queryKeys } from "@/lib/queryClient";
 vi.mock("@/api/sessionControl", () => ({ getSessionControls: vi.fn(), listChannelBotSessions: vi.fn() }));
 
 const sessions: SessionInfo[] = [
-  { session_id: "primary", role: "primary", is_primary: true, status: "idle", last_used_at: "" },
-  { session_id: "pinned", role: "other", is_primary: false, status: "idle", last_used_at: "" },
+  { session_id: "primary", role: SessionRole.Primary, is_primary: true, status: RuntimeSessionStatus.Idle, last_used_at: "" },
+  { session_id: "pinned", role: SessionRole.Other, is_primary: false, status: RuntimeSessionStatus.Idle, last_used_at: "" },
 ];
 const controls = {
   can_set_mode: true, can_set_config_option: true, can_create_session: true,

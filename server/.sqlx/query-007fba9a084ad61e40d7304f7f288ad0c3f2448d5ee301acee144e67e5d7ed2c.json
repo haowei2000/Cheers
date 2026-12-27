@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT binding_id FROM agent_session_bindings\n         WHERE binding_id=$1 AND session_id=$2 AND scope_type=$3 AND scope_id=$4 AND detached_at IS NULL FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "session_scope_type",
+            "kind": {
+              "Enum": [
+                "channel",
+                "task",
+                "workspace",
+                "user",
+                "global"
+              ]
+            }
+          }
+        },
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "007fba9a084ad61e40d7304f7f288ad0c3f2448d5ee301acee144e67e5d7ed2c"
+}

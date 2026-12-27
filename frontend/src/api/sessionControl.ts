@@ -1,3 +1,4 @@
+import type { ActivityState, RuntimeSessionStatus, SessionRole } from "@/features/bot-execution/sessionActivity";
 import { apiJson } from "./client";
 import type { ConfigOption } from "./bots";
 
@@ -7,15 +8,30 @@ import type { ConfigOption } from "./bots";
 
 export interface SessionInfo {
   session_id: string;
-  role: string;
+  role: SessionRole;
   is_primary: boolean;
-  status: string;
+  status: RuntimeSessionStatus;
+  state?: ActivityState;
+  priority?: number;
+  created_at?: string;
+  workspace?: {
+    cwd?: string | null;
+    additional_dirs?: string[];
+    branch?: string;
+    git_branch?: string;
+  };
   last_used_at: string;
   /** Per-session mode/config overrides (set via set_mode / set_config_option). */
   session_config?: {
     permission_mode?: string;
     config_options?: Record<string, string>;
   };
+}
+
+/** The channel-wide WS view also identifies the owner of each session. */
+export interface ChannelSessionInfo extends SessionInfo {
+  bot_id: string;
+  bot_name?: string | null;
 }
 
 export async function listChannelBotSessions(
@@ -40,7 +56,7 @@ export async function createChannelBotSession(
 ): Promise<{
   session_id: string;
   provider_session_key: string;
-  role: string;
+  role: SessionRole;
   cwd: string | null;
   additional_dirs: string[];
 }> {
@@ -129,7 +145,19 @@ export async function setPrimaryChannelBotSession(
   });
 }
 
-/** Close (terminate + detach) an "other" session — gated by the session_close grant. */
+export async function setBindingPriority(channelId: string, botId: string, sessionId: string, priority: number) {
+  await apiJson(`/channels/${channelId}/bots/${botId}/sessions/${sessionId}/priority`, {
+    method: "PUT", body: JSON.stringify({ priority }),
+  });
+}
+
+export async function setSessionBound(channelId: string, botId: string, sessionId: string, bound: boolean) {
+  await apiJson(`/channels/${channelId}/bots/${botId}/sessions/${sessionId}/binding`, {
+    method: bound ? "PUT" : "DELETE",
+  });
+}
+
+/** Close the session across all its bindings. */
 export async function closeChannelBotSession(
   channelId: string,
   botId: string,
@@ -140,6 +168,7 @@ export async function closeChannelBotSession(
 
 /** The CALLER's resolved grants + the agent's advertised vocabulary (no rules leak). */
 export interface SessionControls {
+  detached_session_ids?: string[];
   can_set_mode: boolean;
   can_set_config_option: boolean;
   can_create_session: boolean;

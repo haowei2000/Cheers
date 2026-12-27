@@ -15,7 +15,8 @@ use uuid::Uuid;
 
 use server::domain::{
     messages::{self, CreateMessageParams},
-    sessions, task_chains,
+    sessions::{self, RuntimeSessionStatus},
+    task_chains,
 };
 use server::gateway::{
     dispatch_intents,
@@ -433,7 +434,6 @@ async fn recovery_keeps_the_session_selected_at_admission_after_primary_promotio
         bot,
         &bot.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/promoted"),
         &[],
     )
@@ -467,7 +467,6 @@ async fn an_explicit_other_session_keeps_its_exact_identity_during_recovery(db: 
         bot,
         &bot.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/target"),
         &[],
     )
@@ -889,13 +888,13 @@ async fn cancel_prepared_session(db: &PgPool, other_active: bool) {
             cheers_bridge_protocol::TaskAcceptanceStatus::Granted
         ));
     }
-    let before: String =
+    let before: RuntimeSessionStatus =
         sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(db)
             .await
             .unwrap();
-    assert_eq!(before, "busy");
+    assert_eq!(before, RuntimeSessionStatus::Busy);
     task_chains::cancel_chain(db, run["chain_id"].as_str().unwrap(), fixture.user)
         .await
         .unwrap();
@@ -903,12 +902,20 @@ async fn cancel_prepared_session(db: &PgPool, other_active: bool) {
     dispatch_intents::deliver_trigger(db, &fanout(), &StreamRegistry::new(), &locator, trigger)
         .await
         .unwrap();
-    let after: String = sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
-        .bind(session)
-        .fetch_one(db)
-        .await
-        .unwrap();
-    assert_eq!(after, if other_active { "busy" } else { "idle" });
+    let after: RuntimeSessionStatus =
+        sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
+            .bind(session)
+            .fetch_one(db)
+            .await
+            .unwrap();
+    assert_eq!(
+        after,
+        if other_active {
+            RuntimeSessionStatus::Busy
+        } else {
+            RuntimeSessionStatus::Idle
+        }
+    );
     assert!(runs(db, trigger).await[0]["dispatch_input"].is_null());
 }
 
@@ -968,4 +975,175 @@ async fn previously_persisted_v1_human_input_still_recovers_and_accepts(db: PgPo
         grant.status,
         cheers_bridge_protocol::TaskAcceptanceStatus::Granted
     ));
+}
+
+#[sqlx::test]
+async fn priority_dispatch_matches_channel_read_and_rejects_mismatches(db: PgPool) {
+    use sessions::BindingChange::*;
+    let f = Fixture::seed(&db, 2).await;
+    let bot = f.bots[0];
+    let channel = f.channel.to_string();
+    let first =
+        sessions::ensure_primary_session_workspace(&db, bot, &bot.to_string(), &channel, None, &[])
+            .await
+            .unwrap()
+            .session_id;
+    let second = sessions::create_channel_session(&db, bot, &bot.to_string(), &channel, None, &[])
+        .await
+        .unwrap()
+        .session_id;
+    sessions::change_binding(&db, bot, &channel, second, Priority(1))
+        .await
+        .unwrap();
+    let rest = sessions::list_channel_sessions(&db, bot, &channel)
+        .await
+        .unwrap();
+    let resource = server::resource::sessions::handle_read(
+        &db,
+        &server::resource::Principal::bot(bot),
+        &json!({"channel_id":channel}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resource["sessions"], json!(rest));
+    assert_eq!(rest[0]["session_id"], second.to_string());
+    let capture = Locator::ready();
+    let locator: Arc<dyn BotLocator> = capture.clone();
+    let foreign = Fixture::seed(&db, 1).await;
+    let outside = sessions::create_channel_session(
+        &db,
+        bot,
+        &bot.to_string(),
+        &foreign.channel.to_string(),
+        None,
+        &[],
+    )
+    .await
+    .unwrap()
+    .session_id;
+    for (mention, target) in [(f.bots[1], second), (bot, outside)] {
+        let trigger = Uuid::new_v4();
+        let mut p = f.message(trigger);
+        p.mention_ids = vec![mention];
+        p.session_id = Some(target);
+        assert!(
+            messages::create_message(&db, &fanout(), &StreamRegistry::new(), &locator, p)
+                .await
+                .is_err()
+        );
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE msg_id=$1")
+            .bind(trigger.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    capture.online.store(false, Ordering::SeqCst);
+    let mut p = f.message(Uuid::new_v4());
+    p.mention_ids = vec![bot];
+    assert!(
+        messages::create_message(&db, &fanout(), &StreamRegistry::new(), &locator, p)
+            .await
+            .is_err()
+    );
+    assert!(capture.offers().is_empty());
+    assert_eq!(
+        sessions::list_channel_sessions(&db, bot, &channel)
+            .await
+            .unwrap(),
+        rest
+    );
+    capture.online.store(true, Ordering::SeqCst);
+    for (target, expected) in [(None, second), (Some(first), first)] {
+        let mut p = f.message(Uuid::new_v4());
+        p.mention_ids = vec![bot];
+        p.session_id = target;
+        messages::create_message(&db, &fanout(), &StreamRegistry::new(), &locator, p)
+            .await
+            .unwrap();
+        assert_eq!(
+            capture.offers().last().unwrap()["session_id"],
+            expected.to_string()
+        );
+    }
+    for id in [first, second] {
+        sessions::change_binding(&db, bot, &channel, id, Detach)
+            .await
+            .unwrap();
+    }
+    let mut p = f.message(Uuid::new_v4());
+    p.mention_ids = vec![bot];
+    assert!(
+        messages::create_message(&db, &fanout(), &StreamRegistry::new(), &locator, p)
+            .await
+            .is_err()
+    );
+    assert!(sessions::list_channel_sessions(&db, bot, &channel)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[sqlx::test]
+async fn attention_is_scoped_to_the_live_turn_and_unresolved_request(db: PgPool) {
+    let f = Fixture::seed(&db, 1).await;
+    let bot = f.bots[0];
+    let channel = f.channel.to_string();
+    let trigger = Uuid::new_v4();
+    interrupt_after_commit(&db, &f, f.message(trigger)).await;
+    let run = runs(&db, trigger).await.remove(0);
+    let source = run["placeholder_msg_id"].as_str().unwrap();
+    let execution = Uuid::new_v4().to_string();
+    sqlx::query("UPDATE bot_runs SET execution_id=$1 WHERE placeholder_msg_id=$2")
+        .bind(&execution)
+        .bind(source)
+        .execute(&db)
+        .await
+        .unwrap();
+    let session = sessions::resolve_primary_session(&db, bot, &channel)
+        .await
+        .unwrap()
+        .unwrap()
+        .0;
+    sessions::touch_session(&db, session).await.unwrap();
+    let state = || async {
+        sessions::list_channel_sessions(&db, bot, &channel)
+            .await
+            .unwrap()[0]["state"]
+            .clone()
+    };
+    for (kind, data) in [
+        (
+            "permission",
+            json!({"source_msg_id":source, "session_id":session, "resolved":false}),
+        ),
+        (
+            "elicitation",
+            json!({"source_msg_id":source, "resolved":false}),
+        ),
+        (
+            "permission",
+            json!({"kind":"mcp_approval", "task":execution, "resolved":false}),
+        ),
+    ] {
+        let card = Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,content_data)
+                     VALUES ($1,$2,'bot',$3,'request',$4,$5)")
+            .bind(&card).bind(&channel).bind(bot.to_string()).bind(kind).bind(data)
+            .execute(&db).await.unwrap();
+        assert_eq!(state().await, "requires_action");
+        sqlx::query("UPDATE messages SET content_data=content_data || '{\"resolved\":true}'::jsonb WHERE msg_id=$1")
+            .bind(&card).execute(&db).await.unwrap();
+        assert_eq!(state().await, "running");
+        sqlx::query("UPDATE messages SET content_data=content_data || '{\"resolved\":false}'::jsonb, is_deleted=true WHERE msg_id=$1")
+            .bind(&card).execute(&db).await.unwrap();
+        assert_eq!(state().await, "running");
+    }
+    sqlx::query("UPDATE messages SET is_deleted=false, is_partial=false WHERE channel_id=$1")
+        .bind(&channel)
+        .execute(&db)
+        .await
+        .unwrap();
+    sessions::finalize_session(&db, session).await.unwrap();
+    assert_eq!(state().await, "idle");
 }

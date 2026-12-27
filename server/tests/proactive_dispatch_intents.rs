@@ -358,7 +358,6 @@ async fn raw_resource_commit_is_recoverable_and_keeps_session_handoff_and_replay
         fixture.target,
         &fixture.target.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/later"),
         &[],
     )

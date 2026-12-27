@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { sessionActivity } from "@/features/bot-execution/sessionActivity";
+import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Layers, X, Info, Folder, ArrowUp, Save, Plus } from "@/components/icons/actions/action-icons";
+import { Input } from "@/components/ui/input";
 import { Avatar } from "@/components/ui/avatar";
 import { Button as UiButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -9,15 +11,18 @@ import { Textarea as UiTextarea } from "@/components/ui/textarea";
 import { IconButton } from "@/components/ui/icon-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemSection, OperationsItem } from "@/components/ui/item";
-import { pointRect, useContextActions, type ContextAction } from "@/components/ui/context-actions";
+import { useContextSurface, type ContextAction } from "@/components/ui/context-actions";
 import {
   getSessionControls,
+  setBindingPriority,
+  setSessionBound,
   closeChannelBotSession,
   setPrimaryChannelBotSession,
   setSessionMode,
   setSessionConfigOption,
   setSessionAdditionalDirs,
   attachSessionReference,
+  type ChannelSessionInfo as SessionRow,
   type SessionControls,
 } from "@/api/sessionControl";
 import { addChannelMember, listChannelMembers } from "@/api/channels";
@@ -33,27 +38,6 @@ function fmtTime(iso?: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-}
-
-interface SessionRow {
-  session_id: string;
-  bot_id: string;
-  bot_name?: string | null;
-  role: string;
-  is_primary: boolean;
-  status: string;
-  created_at?: string;
-  last_used_at: string;
-  session_config?: {
-    permission_mode?: string;
-    config_options?: Record<string, string>;
-  } & Record<string, unknown>;
-  workspace?: {
-    cwd?: string;
-    additional_dirs?: string[];
-    branch?: string;
-    git_branch?: string;
-  } & Record<string, unknown>;
 }
 
 function shortWorkspaceName(cwd: string | null): string {
@@ -89,7 +73,8 @@ function SessionRowItem({
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [dirsDraft, setDirsDraft] = useState<string | null>(null);
-  const { open: openContextMenu } = useContextActions();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const contextSurface = useContextSurface({ surfaceRef, actions: sessionActions });
 
   const cwd = s.workspace?.cwd || null;
   const branch = s.workspace?.branch || s.workspace?.git_branch || null;
@@ -100,7 +85,12 @@ function SessionRowItem({
   const canMode = !!controls?.can_set_mode && (controls?.allowed_modes.length ?? 0) > 0;
   const canEditRoots = !!controls?.can_set_config_option;
   const canCfg = canEditRoots && (controls?.config_options.length ?? 0) > 0;
-  const canClose = !!controls?.can_close_session && !s.is_primary;
+  const [priorityDraft, setPriorityDraft] = useState<string | null>(null);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const priority = Number(priorityDraft ?? s.priority);
+  const validPriority = priorityDraft !== "" && Number.isInteger(priority) && priority >= 0 && priority <= 2147483647;
+  const canClose = !!controls?.can_close_session;
+  const activity = sessionActivity(s.status, s.state);
   const canPromote = !!controls?.can_set_primary && !s.is_primary;
 
   async function run(fn: () => Promise<unknown>) {
@@ -128,7 +118,7 @@ function SessionRowItem({
     });
   }
 
-  function handleContextMenu(event: React.MouseEvent<HTMLDivElement>) {
+  function sessionActions() {
     const actions: ContextAction[] = [];
     if (onUseInComposer) {
       actions.push({
@@ -169,21 +159,15 @@ function SessionRowItem({
         group: "danger",
         disabled: busy,
         run: () => {
-          void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id));
+          setConfirmClose(true);
         },
       });
     }
-    event.preventDefault();
-    event.stopPropagation();
-    openContextMenu({
-      anchor: pointRect(event.clientX, event.clientY),
-      actions,
-      source: "pointer",
-    });
+    return actions;
   }
 
   return (
-    <div onContextMenu={handleContextMenu}>
+    <div ref={surfaceRef} role="group" aria-label={wdTitle} tabIndex={-1} {...contextSurface}>
       <OperationsItem
         selected={selected === s.session_id}
         leading={
@@ -196,8 +180,8 @@ function SessionRowItem({
         title={<span title={cwd || "Default workspace"}>{wdTitle}</span>}
         subtitle={
           branch
-            ? `${branch} · ${s.status} · ${fmtTime(s.created_at)}`
-            : `${s.status} · ${fmtTime(s.created_at)}`
+            ? `${branch} · ${activity.label} · ${fmtTime(s.created_at)}`
+            : `${activity.label} · ${fmtTime(s.created_at)}`
         }
         actions={
           <div className="flex items-center gap-1">
@@ -231,7 +215,7 @@ function SessionRowItem({
                 controlSize="compact"
                 disabled={busy}
                 onClick={() => {
-                  void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id));
+                  setConfirmClose(true);
                 }}
               >
                 <X className="size-3.5" />
@@ -241,6 +225,19 @@ function SessionRowItem({
         }
       />
 
+      {canClose && confirmClose && (
+        <div className="space-y-2 px-3 py-2 text-compact text-content-secondary">
+          <p>Close this session in all channels? This cannot be undone.</p>
+          <div className="flex gap-2">
+            <UiButton variant="secondary" controlSize="compact" disabled={busy}
+              onClick={() => setConfirmClose(false)}>Cancel</UiButton>
+            <UiButton variant="destructive" controlSize="compact" disabled={busy}
+              onClick={() => void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id))}>
+              Confirm close
+            </UiButton>
+          </div>
+        </div>
+      )}
       {open && (
         <div className="space-y-2 rounded-sm bg-panel/40 px-3 py-2 text-minimal text-content-muted">
           <div className="flex items-center gap-2">
@@ -251,6 +248,33 @@ function SessionRowItem({
             <span>· last used {fmtTime(s.last_used_at)}</span>
           </div>
 
+          {s.priority != null && (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="w-16 shrink-0">Priority</span>
+                {controls?.can_set_primary ? (
+                  <>
+                    <Input type="number" aria-label="Binding priority" min={0} step={1} max={2147483647}
+                      className="w-28" controlSize="compact" disabled={busy} error={!validPriority}
+                      value={priorityDraft ?? s.priority} onChange={(e) => setPriorityDraft(e.target.value)} />
+                    <UiButton variant="secondary" controlSize="compact" disabled={busy || !validPriority || priority === s.priority}
+                      onClick={() => void run(async () => {
+                        await setBindingPriority(channelId, s.bot_id, s.session_id, priority);
+                        setPriorityDraft(null);
+                      })}>Save priority</UiButton>
+                  </>
+                ) : <span>{s.priority}</span>}
+              </div>
+              <p>{validPriority ? "Lower numbers go first. Ties favor older bindings." : "Enter a whole number from 0 to 2147483647."}</p>
+            </div>
+          )}
+          {canClose && s.priority != null && (
+            <div className="flex flex-wrap items-center gap-2">
+              <UiButton variant="secondary" controlSize="compact" disabled={busy}
+                onClick={() => void run(() => setSessionBound(channelId, s.bot_id, s.session_id, false))}>Unbind</UiButton>
+              <span>Remove from this channel and keep the session open.</span>
+            </div>
+          )}
           {(canMode || canCfg) && (
             <div className="flex flex-wrap items-center gap-2">
               {canMode && (
@@ -421,6 +445,21 @@ function SessionsBody({
     return [...ids];
   }, [sessions, memberBots]);
   const botKey = botIds.join(",");
+  const routeKey = sessions.map(s => s.session_id).join(",");
+  const [restoring, setRestoring] = useState<string | null>(null);
+
+  async function restore(botId: string, sessionId: string) {
+    setRestoring(sessionId);
+    try {
+      await setSessionBound(ctx.channelId, botId, sessionId, true);
+      bustBotControls(ctx.channelId, botId);
+      refetch();
+    } catch (error) {
+      notify.error(messageOf(error));
+    } finally {
+      setRestoring(null);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -442,7 +481,7 @@ function SessionsBody({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ctx.channelId, botKey]);
+  }, [ctx.channelId, botKey, routeKey]);
 
   const creatableBots = useMemo(() => {
     const label = new Map<string, string>();
@@ -471,13 +510,7 @@ function SessionsBody({
         botId,
         label: labelOf(botId),
         avatarUrl: avatarOf(botId),
-        sessions: [...ss].sort((a, b) =>
-          a.is_primary === b.is_primary
-            ? (b.last_used_at || "").localeCompare(a.last_used_at || "")
-            : a.is_primary
-              ? -1
-              : 1,
-        ),
+        sessions: ss,
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
   }, [sessions, memberBots]);
@@ -490,6 +523,13 @@ function SessionsBody({
           <Plus aria-hidden="true" />
         </UiButton>
       </div>
+      {creatableBots.map(({ id, label }) => controls[id]?.detached_session_ids?.map(sessionId => (
+        <div key={sessionId} className="flex flex-wrap items-center justify-between gap-2 text-compact text-content-muted">
+          <span title={sessionId}>{label} · Unbound · {sessionId.slice(0, 8)}</span>
+          <UiButton variant="secondary" controlSize="compact" disabled={!!restoring} loading={restoring === sessionId}
+            onClick={() => void restore(id, sessionId)}>Rebind</UiButton>
+        </div>
+      )))}
       {sessions.length === 0 ? (
         <EmptyState
           icon={Layers}

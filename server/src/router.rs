@@ -655,6 +655,14 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             put(api::session_control::set_session_workspace),
         )
         .route(
+            "/api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/binding",
+            put(api::session_control::rebind).delete(api::session_control::unbind),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/priority",
+            put(api::session_control::set_priority),
+        )
+        .route(
             "/api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/primary",
             post(api::session_control::set_primary_session),
         )

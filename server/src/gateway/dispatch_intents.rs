@@ -591,21 +591,15 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     };
     let session = sqlx::query!(
-        "SELECT provider_session_key,status FROM agent_sessions WHERE session_id=$1 AND bot_id=$2 FOR UPDATE",
+        "SELECT provider_session_key FROM agent_sessions WHERE session_id=$1 AND bot_id=$2 AND closed_at IS NULL FOR UPDATE",
         session_id.to_string(), params.bot_id.to_string(),
     ).fetch_optional(&mut **tx).await?;
-    if !session.is_some_and(|session| {
-        session.provider_session_key == params.provider_session_key
-            && !matches!(
-                session.status.as_str(),
-                "terminated" | "revoked" | "expired"
-            )
-    }) {
+    if !session.is_some_and(|session| session.provider_session_key == params.provider_session_key) {
         return Ok(false);
     }
     let bound = sqlx::query!(
         "SELECT binding_id FROM agent_session_bindings
-         WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3 FOR SHARE",
+         WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3 AND detached_at IS NULL FOR SHARE",
         session_id.to_string(),
         params.bot_id.to_string(),
         params.channel_id.to_string(),

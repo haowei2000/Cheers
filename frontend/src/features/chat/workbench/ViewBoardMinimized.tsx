@@ -1,3 +1,4 @@
+import { sessionActivity } from "@/features/bot-execution/sessionActivity";
 import { Button as UiButton } from "@/components/ui/button";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ClipboardList, Coins, Layers, ShieldCheck } from "@/components/icons/actions/action-icons";
@@ -26,16 +27,6 @@ function fmtUsd(n: number): string {
     maximumFractionDigits: 4,
   });
 }
-function fmtAgo(iso?: string | null): string {
-  if (!iso) return "—";
-  const t = new Date(iso).getTime();
-  if (Number.isNaN(t)) return "—";
-  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
-  if (s < 60) return "now";
-  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
-  if (s < 86_400) return `${Math.floor(s / 3600)}h ago`;
-  return `${Math.floor(s / 86_400)}d ago`;
-}
 
 // Lite shapes of the boards' reads — only what the glance needs.
 interface PlanLite {
@@ -48,13 +39,9 @@ interface UsageLite {
   total_tokens?: number | null;
   cost_usd?: number | null;
 }
-interface SessionLite {
-  session_id: string;
-  bot_id: string;
-  bot_name?: string | null;
+type SessionLite = Pick<SessionOpt, "session_id" | "bot_id" | "bot_name" | "status" | "state"> & {
   is_primary?: boolean;
-  status?: string;
-}
+};
 interface LatestActivity {
   activeCount: number;
   title?: string;
@@ -388,11 +375,11 @@ function ViewBoardMinimizedImpl({
   }, [s.usage]);
   const COST_LINES = 4;
 
-  // ── Sessions: count + status breakdown ("1 busy · 2 idle"). ──
+  // ── Sessions: count + status breakdown ("1 running · 2 idle"). ──
   const sessionSummary = useMemo(() => {
     const byStatus = new Map<string, number>();
     for (const x of activeSessions ?? []) {
-      const st = x.status || "unknown";
+      const st = sessionActivity(x.status, x.state).label.toLowerCase();
       byStatus.set(st, (byStatus.get(st) ?? 0) + 1);
     }
     return [...byStatus.entries()]

@@ -444,7 +444,7 @@ async fn accepted_claim_reclamation_atomically_settles_every_projection_without_
         .as_array()
         .unwrap()
         .iter()
-        .all(|binding| !binding["detached_at"].is_null()));
+        .all(|binding| binding["detached_at"].is_null()));
     assert_eq!(after["next_seq"], before["next_seq"]);
     assert!(!fixture.registry.contains(turn.message));
     assert_eq!(fixture.events.count("bot_unavailable"), 1);
@@ -593,9 +593,14 @@ async fn reclaiming_one_turn_does_not_idle_another_turn_using_its_session(db: Pg
 async fn abandonment_does_not_reopen_a_closed_session(db: PgPool) {
     let fixture = Fixture::seed(&db).await;
     let turn = fixture.human(&db, true).await;
-    sessions::close_channel_session(&db, &fixture.channel.to_string(), fixture.session)
-        .await
-        .unwrap();
+    sessions::close_channel_session(
+        &db,
+        fixture.bot,
+        &fixture.channel.to_string(),
+        fixture.session,
+    )
+    .await
+    .unwrap();
     let before = fixture.snapshot(&db, &turn).await;
     fixture.offline();
     fixture.events.clear();

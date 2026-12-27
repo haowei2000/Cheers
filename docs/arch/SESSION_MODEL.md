@@ -1,35 +1,58 @@
-# Session model (per-channel, primary + other)
+# Channel sessions and binding priority
 
-> Status: Phases 1–4 backend complete. See also [BOT_CONFIG_GOVERNANCE.md](BOT_CONFIG_GOVERNANCE.md)
-> and [ACP_EVENT_TAXONOMY.md](ACP_EVENT_TAXONOMY.md).
+A **session** is a resumable ACP context for one bot. It keeps its own provider key,
+workspace and configuration in `agent_sessions`. A **binding** makes that context
+available in a scope. A channel can have several bindings per bot, or none.
 
-## Concepts (decoupled)
+## Session enums
 
-A **session** is a first-class entity (`cheers_sessions`, keyed by `session_id`) — one
-live ACP context with a bot. It is *bound* to where it's used via `cheers_session_bindings`;
-it is **not identified by** that scope. Three separate ideas:
+[Migration 0147](../../server/migrations/0147_session_enums.sql) converts five columns to four
+native PostgreSQL enums. [Rust types](../../server/src/domain/bot_execution/types.rs)
+derive SQLx and Serde mappings. [Web types](../../frontend/src/features/bot-execution/sessionActivity.ts)
+cover the fields exposed by the session list. JSON keeps the existing snake_case labels.
 
-| Idea | What | Where |
+| Columns | PostgreSQL | Rust |
 |---|---|---|
-| Session | one live ACP context; holds its own `provider_session_key` + per-session config override | `cheers_sessions` |
-| Binding | "this session is surfaced here" — `(scope_type, scope_id, role)` | `cheers_session_bindings` |
-| Channel | a place; binds to **one `role='primary'`** session per bot, plus any number of "other" sessions | `channels` |
+| `agent_sessions.state` | `activity_state` | `ActivityState` |
+| `agent_sessions.status` | `runtime_session_status` | `RuntimeSessionStatus` |
+| `agent_sessions.close_reason` | `session_close_reason` | `SessionCloseReason` |
+| `agent_sessions.current_scope_type`, `agent_session_bindings.scope_type` | `session_scope_type` | `SessionScopeType` |
 
-There is **no "topic"/thread label** — extra sessions are addressed by their `session_id`.
+The compatibility field `role` uses `SessionRole` on both sides of the API.
+Binding priority stays a nonnegative integer. A missing close reason means the session is open.
+When adding values, update the migration, Rust and applicable Web enums, SQLx metadata and
+round-trip tests together. The scope of a capability delegation is a separate vocabulary.
 
-## Keying & resume
+## Keying and resume
 
-- **Primary** session: `provider_session_key = cheers:channel:{channel_id}:bot:{bot_id}` —
-  scope-derived so it's stable across turns (bindings are detached on `finalize_session`;
-  resume dedups on this key via `ON CONFLICT`).
-- **Other** sessions: `provider_session_key = cheers:session:{session_id}` — addressed by id.
-- A channel allows multiple sessions via a **primary-only partial unique** on the binding
-  (`uq_cheers_session_binding_primary WHERE role='primary'`): exactly one primary + N others.
+The first automatically provisioned session uses `cheers:channel:{channel_id}:bot:{bot_id}`.
+Explicit creation uses `cheers:session:{session_id}`. Promotion preserves the key and
+the provider history. Completing a turn leaves the binding in place.
 
 ## Routing
 
-`POST /channels/:id/messages` with no `session_id` → the channel's primary session.
-With `session_id` → that "other" session (verified bound to the channel; it determines the bot).
+[Migration 0146](../../server/migrations/0146_session_routes.sql) removes the stored
+binding role. The `agent_session_routes` view ranks open sessions with attached bindings
+per bot and scope by ascending `priority`, binding `created_at`, then `binding_id`.
+The first row has `is_primary=true`. REST and `channel.sessions.read` return this
+order and a derived `role` for older clients. `state` reports activity. `status` retains
+connector diagnostics. Unresolved permission or elicitation cards linked to a live
+foreground placeholder project `requires_action` until resolution or turn completion.
+
+- Automatic delivery uses the default even when it is busy. A previously unseen scope
+  can lazily create a session. Removing its last route leaves the scope empty.
+- A message with `session_id` targets that exact open, bound session. Bot mentions
+  must match its owner. Recovery rechecks the saved destination before offering work.
+- New priorities start at 10 and increase by 10. PUT `…/sessions/:id/priority` accepts
+  `{"priority":0}` through 2147483647. POST `…/sessions/:id/primary` moves a binding
+  ahead of the first. If zero is taken, it renumbers in the new order in steps of ten.
+- DELETE `…/sessions/:id/binding` detaches one channel. PUT on the same path restores
+  its existing priority. Only a previous association with that bot and channel can
+  be restored. Authorized creators can see `detached_session_ids` in session controls.
+- DELETE `…/sessions/:id` closes the context and detaches all bindings atomically.
+  A closed session cannot be rebound or reopened by a late acknowledgement.
+
+See the [rollout and acceptance checklist](BOT_EXECUTION.md) before upgrading.
 
 ## Config layering (mode / config options)
 
@@ -64,6 +87,9 @@ decorative rows for unimplemented actions.
 | **set_mode** | INITIATE `set_mode` — owner-default, grantable; owner/admin bypass | `…/sessions/:id/mode` | ✅ |
 | **set_config_option** | INITIATE `set_config_option` — owner-default, grantable; owner/admin bypass | `…/sessions/:id/config-option` | ✅ |
 | **create** (extra session) | INITIATE `session_create` — owner-default, grantable; owner/admin bypass | `POST …/sessions` | ✅ |
+| **priority / promote** | INITIATE `session_set_primary` | `PUT …/sessions/:id/priority` or `POST …/sessions/:id/primary` | ✅ |
+| **unbind** | INITIATE `session_close` | `DELETE …/sessions/:id/binding` | ✅ |
+| **rebind** | INITIATE `session_create` and configured 2FA policy | `PUT …/sessions/:id/binding` | ✅ |
 | **close / terminate** (≈ soft delete) | INITIATE `session_close` — owner-default, grantable; owner/admin bypass | `DELETE …/sessions/:id` | ✅ |
 | **list** | **channel membership** (not a per-subject grant) | `GET …/sessions` | ⚠️ membership-gated, **not** in matrix |
 | **resume** | — | — | ❌ not exposed (auto-resumes by `provider_session_key` on next message) |
@@ -106,12 +132,9 @@ the pre-2026-06-30 model. Ordered by impact:
    endpoints exist. Any doc/test asserting "excluded from the matrix" is now wrong
    (`ACP_EVENT_TAXONOMY.md` updated).
 
-3. **Binding uniqueness changed (schema, migration `0033`).** Dropped the constraint
-   `uq_cheers_session_binding_scope` (one binding per `(bot, scope)`) and replaced it with a
-   **primary-only** partial unique `uq_cheers_session_binding_primary WHERE role='primary'`.
-   Applied automatically by sqlx migrations on gateway startup; any code doing
-   `ON CONFLICT ON CONSTRAINT uq_cheers_session_binding_scope` would break (the gateway's
-   `upsert_session_binding` was updated to the partial-index conflict target).
+3. **Binding uniqueness changed again in 0146.** The primary-only index from 0033
+   was removed along with the role column. Keep one binding per session and scope.
+   Stop all older gateway processes before upgrading.
 
 4. **Connector bridge protocol additions — requires connector rebuild.** New inbound frame
    `mode_set` (session-targeted `session/set_mode`, value-clamped by `allowed_modes`) and a
@@ -127,7 +150,7 @@ the pre-2026-06-30 model. Ordered by impact:
 
 ## Known v1 limitation
 
-A delegated session override is persisted (`cheers_sessions.metadata.session_config`) and pushed
+A delegated session override is persisted (`agent_sessions.metadata.session_config`) and pushed
 to the **live** session, but the connector re-applies the **bot default** on a fresh `session/new`
 (reconnect / agent restart). So a per-session override is durable only for the life of the live
 session; on recreation it reverts to the owner default. Re-applying the stored override on resume

@@ -109,20 +109,30 @@ async fn primary_and_targeted_resolution_wait_on_session_before_binding(db: PgPo
             .execute(&mut *finalizer)
             .await
             .unwrap();
-        // This is the binding write done by session finalization. It must not
-        // wait on the resolver that is itself waiting on our session lock.
+        // Detach while the resolver is blocked on the session.
         sqlx::query("UPDATE agent_session_bindings SET detached_at=NOW() WHERE session_id=$1")
             .bind(primary.session_id.to_string())
             .execute(&mut *finalizer)
             .await
             .expect("a waiting resolver cannot hold the binding first");
         finalizer.commit().await.unwrap();
-        let selected = tokio::time::timeout(Duration::from_secs(5), pending)
+        let result = tokio::time::timeout(Duration::from_secs(5), pending)
             .await
             .unwrap()
-            .unwrap()
             .unwrap();
-        assert_eq!(selected.session_id, primary.session_id);
+        assert!(matches!(
+            result,
+            Err(AppError::NotFound | AppError::Conflict(_))
+        ));
+        sessions::change_binding(
+            &db,
+            bot,
+            &channel.to_string(),
+            primary.session_id,
+            sessions::BindingChange::Rebind,
+        )
+        .await
+        .unwrap();
     }
 }
 
@@ -134,7 +144,6 @@ async fn primary_promotion_during_a_session_wait_cannot_freeze_the_old_binding(d
         bot,
         &bot.to_string(),
         &channel.to_string(),
-        "other",
         None,
         &[],
     )
@@ -152,12 +161,12 @@ async fn primary_promotion_during_a_session_wait_cannot_freeze_the_old_binding(d
         .execute(&mut *promotion)
         .await
         .unwrap();
-    sqlx::query("UPDATE agent_session_bindings SET role='other' WHERE session_id=$1")
+    sqlx::query("UPDATE agent_session_bindings SET priority=30 WHERE session_id=$1")
         .bind(primary.session_id.to_string())
         .execute(&mut *promotion)
         .await
         .unwrap();
-    sqlx::query("UPDATE agent_session_bindings SET role='primary' WHERE session_id=$1")
+    sqlx::query("UPDATE agent_session_bindings SET priority=10 WHERE session_id=$1")
         .bind(other.session_id.to_string())
         .execute(&mut *promotion)
         .await
@@ -176,4 +185,152 @@ async fn primary_promotion_during_a_session_wait_cannot_freeze_the_old_binding(d
         .unwrap()
         .unwrap();
     assert_eq!(selected.0, other.session_id);
+}
+
+#[sqlx::test]
+async fn stable_routes_and_scoped_detach(db: PgPool) {
+    use sessions::BindingChange::*;
+    let (bot, channel, primary) = seed(&db).await;
+    let (other, elsewhere, _) = seed(&db).await;
+    let cid = channel.to_string();
+    let a = primary.session_id;
+    let b = sessions::create_channel_session(&db, bot, &bot.to_string(), &cid, None, &[])
+        .await
+        .unwrap()
+        .session_id;
+    let c = sessions::create_channel_session(&db, bot, &bot.to_string(), &cid, None, &[])
+        .await
+        .unwrap()
+        .session_id;
+    for (id, n) in [(a, 10), (b, 10), (c, 20)] {
+        sessions::change_binding(&db, bot, &cid, id, Priority(n))
+            .await
+            .unwrap();
+    }
+    for (wrong_bot, scope) in [(other, cid.clone()), (bot, elsewhere.to_string())] {
+        for change in [Priority(0), Detach, Rebind] {
+            assert!(sessions::change_binding(&db, wrong_bot, &scope, b, change)
+                .await
+                .is_err());
+        }
+        assert!(sessions::set_primary_session(&db, wrong_bot, &scope, b)
+            .await
+            .is_err());
+        assert!(sessions::close_channel_session(&db, wrong_bot, &scope, b)
+            .await
+            .is_err());
+    }
+    assert!(sessions::change_binding(&db, bot, &cid, a, Priority(-1))
+        .await
+        .is_err());
+    use sessions::RuntimeSessionStatus::{Active, Busy, Error, Paused};
+    for status in [Busy, Active, Paused, Error] {
+        sessions::apply_runtime_session_ack(
+            &db,
+            bot,
+            &bot.to_string(),
+            Some(a),
+            None,
+            None,
+            status,
+            None,
+        )
+        .await
+        .unwrap();
+        let routes = sessions::list_channel_sessions(&db, bot, &cid)
+            .await
+            .unwrap();
+        assert_eq!(
+            routes
+                .iter()
+                .map(|r| r["session_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [a.to_string(), b.to_string(), c.to_string()]
+        );
+        assert_eq!(routes[0]["is_primary"], true);
+        assert_eq!(routes[1]["priority"], 10);
+        assert_eq!(
+            sessions::resolve_primary_session(&db, bot, &cid)
+                .await
+                .unwrap()
+                .unwrap()
+                .0,
+            a
+        );
+    }
+    sessions::acquire_scope_session(
+        &db,
+        bot,
+        &bot.to_string(),
+        &primary.provider_session_key,
+        sessions::SessionScopeType::Channel,
+        &elsewhere.to_string(),
+        None,
+    )
+    .await
+    .unwrap();
+    sessions::change_binding(&db, bot, &cid, a, Detach)
+        .await
+        .unwrap();
+    assert!(sessions::resolve_channel_session(&db, &cid, a)
+        .await
+        .is_err());
+    assert!(
+        sessions::resolve_channel_session(&db, &elsewhere.to_string(), a)
+            .await
+            .is_ok()
+    );
+    assert_eq!(
+        sessions::resolve_primary_session(&db, bot, &cid)
+            .await
+            .unwrap()
+            .unwrap()
+            .0,
+        b
+    );
+    sessions::change_binding(&db, bot, &cid, a, Rebind)
+        .await
+        .unwrap();
+    assert_eq!(
+        sessions::resolve_primary_session(&db, bot, &cid)
+            .await
+            .unwrap()
+            .unwrap()
+            .0,
+        a
+    );
+    sessions::close_channel_session(&db, bot, &cid, a)
+        .await
+        .unwrap();
+    assert!(sessions::change_binding(&db, bot, &cid, a, Rebind)
+        .await
+        .is_err());
+    assert!(
+        sessions::resolve_channel_session(&db, &elsewhere.to_string(), a)
+            .await
+            .is_err()
+    );
+    let (reordered, closed) = tokio::join!(
+        sessions::change_binding(&db, bot, &cid, c, Priority(0)),
+        sessions::close_channel_session(&db, bot, &cid, b)
+    );
+    reordered.unwrap();
+    closed.unwrap();
+    let routes = sessions::list_channel_sessions(&db, bot, &cid)
+        .await
+        .unwrap();
+    assert_eq!(routes.len(), 1);
+    assert_eq!(routes[0]["session_id"], c.to_string());
+    assert_eq!(routes[0]["is_primary"], true);
+    sessions::change_binding(&db, bot, &cid, c, Detach)
+        .await
+        .unwrap();
+    assert!(sessions::resolve_primary_session(&db, bot, &cid)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(sessions::list_channel_sessions(&db, bot, &cid)
+        .await
+        .unwrap()
+        .is_empty());
 }

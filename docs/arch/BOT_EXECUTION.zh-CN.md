@@ -1,0 +1,134 @@
+# Bot 执行链路与数据模型
+
+[English](BOT_EXECUTION.md) · 目标设计，非当前数据库快照
+
+0145 增加会话活动状态、关闭原因和绑定优先级。0146 移除绑定 role 列，REST、WebSocket 和派发统一按有效绑定的优先级选择默认会话。0147 将会话活动状态、运行时状态、关闭原因和作用域迁移到 PostgreSQL 原生枚举。status 保留给 Connector 诊断和现有能力校验。审批仍保存在消息中，interactions 为计划新增的业务表。
+
+## 代码边界
+
+- Web 的 `frontend/src/features/bot-execution/` 管理跨页面的执行状态和会话标签。聊天页面、面板和通用控件留在各自功能目录。
+- 网关会话规则已迁入 `server/src/domain/bot_execution/sessions.rs`。绑定操作及 REST 和 WS 共享查询位于同目录的 routing.rs。HTTP、WS、派发、资源鉴权仍由现有模块调用这些规则。认证会话、语音会话和通用频道逻辑不迁入。数据库迁移仍在 `server/migrations/` 线性追加。
+- Connector 保留 ACP 和 MCP 版本适配。协议事件映射到领域对象，外部 ID 按来源和执行上下文限定作用域。禁止单凭频道 ID 推断并发执行的身份。
+
+## 目标字段和存储枚举
+
+仅列相关字段，省略部分时间戳和现有业务列。内部 ID 用 VARCHAR(36)，时间用 TIMESTAMPTZ，? 表示可空。固定取值采用 PostgreSQL 原生 ENUM、Rust enum 和 TypeScript enum，JSON 保持 snake_case。当前已落地范围见[会话字段映射](SESSION_MODEL.md#session-enums)，其他实体随各阶段实施。provider、agent_type、stop_reason、event_type、operation_kind、resource 和外部 ID 保持开放。
+
+| Table | Columns |
+|---|---|
+| bots | bot_id PK, created_by, username, display_name, description, avatar_url, scope, is_disabled, permissions JSONB, status_text, status_emoji, status_updated_at |
+| host_pairing_codes | code_id PK, code_hash UNIQUE, created_by, bot_id, agent_type, host_id?, expires_at, redeemed_at?, revoked |
+| hosts | host_id PK, owner_user_id, device_name, credential_hash, credential_prefix, credential_rotated_at, is_disabled, connector_version, capabilities JSONB, allowed_roots JSONB, connected_at?, disconnected_at?, last_seen_at?, revoked_at? |
+| bot_host_bindings | binding_id PK, bot_id, host_id, agent_type, status, root_scope JSONB?, revoked_at?, UNIQUE(bot_id, host_id) |
+| agent_sessions | session_id PK, bot_id, host_id?, provider, provider_account_id, provider_agent_id, provider_session_key UNIQUE, provider_session_id?, status, state, state_updated_at?, metadata JSONB, last_used_at, closed_at?, close_reason? |
+| agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
+| bot_runs | bot_run_id PK, task_id, execution_id?, chain_id?, session_id, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, status, stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
+| messages | msg_id PK, channel_id, channel_seq?, sender_id, sender_type, session_id?, turn_id?, task_id?, msg_type, content, content_data JSONB, is_partial, is_deleted |
+| interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id?, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, delivery_state?, created_at, updated_at |
+| channel_memberships | channel_id, member_id, member_type, role, joined_at, added_by? |
+| bot_event_access | bot_id, channel_id, subject_kind, subject_id, event_class, capability, decision, updated_by, updated_at |
+| approval_delegations | bot_id, channel_id, user_id, operation_kind, granted_by, revoked_at? |
+| approval_audit | id PK, interaction_id?, request_id?, bot_id?, channel_id, event_type, actor_id?, detail JSONB, created_at |
+
+```text
+BotScope              private | friend | everyone
+PermissionEffect      deny | ask | allow
+BotHostBindingStatus  active | standby | disabled
+ActivityState         unknown | idle | running | requires_action
+RuntimeSessionStatus  active | busy | idle | paused | terminated | revoked | expired | error
+SessionCloseReason    closed | revoked | expired
+SessionScopeType      channel | task | workspace | user | global
+TurnOrigin            user | bot | scheduled | autonomous | system
+InteractionSource     acp | mcp | cheers
+InteractionKind       permission | approval | elicitation | confirmation
+InteractionState      pending | resolved | cancelled | expired
+ApprovalDecision      allow | reject
+DeliveryState         pending | delivered | failed
+MemberType            user | bot
+ChannelRole           owner | admin | member | readonly
+EventSubjectKind      role | user
+EventCapability       initiate | see | respond
+EventAccessDecision   allow | deny
+```
+
+## 派生状态和领域映射
+
+```text
+ConnectionState      unknown | offline | online
+HostLifecycle        active | disabled | revoked
+PairingState         pending | redeemed | expired | revoked
+SessionLifecycle     open | closed
+SessionBindingState  bound | detached
+TurnState            queued | accepted | running | completed | failed | cancelled
+ToolCallState        pending | in_progress | completed | failed
+EventSource          cheers | gateway | connector | acp | mcp
+```
+
+## 生命周期与约束
+
+1. 配对码按已兑换、已撤销、已过期、待兑换判定。兑换时原子消费并创建 Host 和绑定。Host 撤销优先于禁用。共享设备可服务多个 Bot，每个 Bot 最多一个未撤销的 active 绑定。root_scope 只能缩小 allowed_roots。设备连接与 Bot Bridge 就绪分别判断。Bot 仅持久化管理开关 is_disabled，个性签名不参与调度。
+2. Session 保存工作目录、配置和原始 Host。关闭时同时写 closed_at 和 close_reason，解除关联。迟到的 ACK 不得重新激活会话。切换 Host 不自动迁移上下文。空闲不解除绑定。
+3. 同一 Bot 和 Scope 内只选未解绑、未关闭的会话，按非负 priority、created_at、binding_id 升序选第一个，初始间隔 10。is_primary 动态计算。显式指定会话必须校验 Bot、Scope 和存活状态。忙碌或失联不改变默认会话。关闭或解绑后才递补。
+4. Turn 复用 bot_runs，turn_id 引用 bot_run_id，execution_id 标识实际执行。保留派发租约、接收确认、重试和终态幂等。触发消息可启动多个 Turn，messages.turn_id 记录产出方。ACP v1 的响应与 v2 的接收确认分别适配，接收不等于完成。前台 idle 允许后台事件继续到达。
+5. ToolCall 由 message_traces 和协议事件投影。复用 acp_event_logs、agent_bridge_events、bot_connection_events、task_chains 和 imported_session_histories。事件关联来源、Session、Turn、ToolCall、Interaction、顺序及时间。避免写入凭证和敏感输入。
+
+## 权限与审批
+
+按资源注册表将操作映射到 bots.permissions，例如 `{"files.read":"allow","files.write":"ask","files.delete":"deny"}`。新敏感操作默认拒绝。验证 Token、Host、绑定、Scope、频道和执行身份后，取 Bot 配置、Bot 成员权限、委托用户权限、资源规则的交集，deny 优先于 ask，ask 优先于 allow。各入口复用同一业务检查。用户任务必须保留原始委托人，自动化任务单独授权。bot_event_access 控制谁可发起、查看和响应事件。
+
+Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝也属于 resolved。ACP 可由 Owner、符合操作范围的受托人或获 RESPOND 授权的用户处理，保留原始 option ID。需要回传时单独记录投递结果。MCP 强制审批仅允许指定用户决定，绑定 Bot、频道、执行、资源及参数摘要，执行前复核权限、有效期并原子消费一次。消息仅展示，审计追加记录。只有实际阻塞前台工作的请求才触发 requires_action。
+
+## 实施顺序与验收
+
+1. Web 统一显示。busy → running，active → unknown。paused 和 error 保留提示，工作状态暂记 unknown。网关升级时同时更新 REST、WS 和 Connector。
+2. 新增 Session 字段并回填。旧 terminated/revoked/expired 写入关闭原因，旧 primary 优先。历史 detached_at 可能源于空闲，不能直接用来判断解绑。验证关闭与 ACK 竞争、默认递补、越权关闭和显式路由。
+3. 关联 Turn、消息及 Trace，验证同频道并发任务的 Token 隔离。调整配对，验证重复兑换、撤销、共享 Host 和旧凭证。
+4. 迁移 Interaction 和权限，验证多人响应、超时、离线投递、参数变更、重复消费、权限收紧和无委托身份。新旧数据核对后再移除旧字段。每阶段验证空库安装和现有库升级。
+
+参考 [Session](SESSION_MODEL.md) · [任务投递](TASK_DELIVERY.md) · [MCP 权限](MCP_AUTH_ISOLATION.md) · [ACP 审批](ACP_APPROVAL_FLOW.md)
+
+### 0144 → 0147 上线与核对
+
+1. 排空旧网关写入，备份数据库，执行[只读预检](../../scripts/session-0145-preflight.sql)并保存结果。按 Bot 和作用域复核旧 detached_at、无主和多主记录。此前唯一索引包含 Provider 维度，同一 Bot 和 Scope 可能有多个旧 primary。若有歧义先核对预期目标。
+2. 部署包含 0147、0146 和 [0145](../../server/migrations/0145_session_lifecycle_and_binding_priority.sql) 的新网关。旧写入端没有 priority，不能与新版本混跑。回滚到 0144 需恢复备份并核对切换后的新增数据，不能仅回退二进制。
+3. 回填保留旧网关可寻址的所有开放绑定。关闭时间取历史 updated_at 估值，旧 state_updated_at 留空。优先级按开放、旧 primary、最近使用时间降序，再按创建时间和 ID 升序，间隔 10。核对关闭原因、路由与预检清单。
+4. [0146](../../server/migrations/0146_session_routes.sql) 删除旧 role 列及相关索引。升级后从 agent_session_routes 核对每个 Bot 和作用域的首选会话。禁止混跑 0145 写入端，回滚到 0145 同样需要恢复备份并核对新增写入。
+5. 从 0146 升级时，先运行[枚举预检](../../scripts/session-0147-preflight.sql)。遇到未识别作用域或同一会话的 dm/channel 冲突，先核对数据。停止旧 Gateway 并备份，预留表重写和排他锁时间。[0147](../../server/migrations/0147_session_enums.sql) 将 dm 归为 channel，重建路由视图。核对迁移前后的会话、绑定和默认路由。回滚需恢复备份并核对新增写入。
+
+### 分阶段验收清单
+
+会话阶段已完成，下一项为 HOST-01。后续阶段按对应行验收。勾选时附提交号、测试命令或手工步骤及实际结果。未验证项保持未勾选。
+
+- [x] **WEB-01 · Web** 选择器和管理面板对同一会话显示一致。覆盖四种状态及旧值映射，切换频道后不展示上个频道的记录。
+  - 基于 c1cbbe29 的工作区，Chromium 真实组件与模拟数据验证通过。覆盖九种输入、切换时新频道尚未加载及旧请求晚到。未连接真实网关。 `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
+- [x] **DB-01 · Gateway** 空库安装及从 0144 测试快照升级均成功，重复启动无校验和错误。按 Bot 和作用域核对会话数、默认会话和终态原因。历史空闲记录仍可寻址，无法判定的记录列出待核对。
+  - 基于 c1cbbe29 工作区，SQLx 空库及 0144 样本均达到 145/145，重复启动成功。两 Bot、三类作用域、八种旧状态，保留 9 个会话，7 个有效绑定和 4 个关闭关联。测试使用专属连接池执行以下用例，标准 SQLx 测试命令适用于隔离 CI。 `cd server && cargo test --features integration --test session_migrations --test session_attach --test session_lock_order`
+  - 0147 回归通过。session_migrations 验证空库、0144 样本升级、重复执行、非法标签拒绝和 dm 归一化。逐一校验四种枚举的 20 个标签在 PostgreSQL、SQLx 和 JSON 间往返一致。
+  - 未识别作用域和 dm/channel 冲突分别触发回滚，旧路由视图可读。工作树 Gateway 达到 147/147，升级前后会话、绑定和路由摘要一致。使用 TOTP 测试账号创建会话，REST 与 WebSocket 的 state、status、role 和数字 priority 一致，Chromium 解绑与恢复通过。
+- [x] **SES-01 · Gateway** 新建会话和绑定同事务提交。注入绑定失败后无孤儿会话。完成最后一轮仅转空闲，解绑仅影响指定关联，关闭同时写关闭原因并解绑，迟到 ACK 不得重开。
+  - 工作树 c1cbbe29 上的 session_attach、session_lock_order 通过。故意触发频道外键失败后残留会话为零，跨作用域解绑保留另一条关联，关闭后 ACK 被拒绝。
+- [x] **SES-02 · Gateway** 同一 Bot 和 Scope 下用优先级 10、10、20 验证稳定排序和递补。忙碌、未知或断线不换目标。显式选择覆盖默认。跨 Bot 或跨频道的关闭、改序和发送均被拒绝，数据不变。
+  - session_lock_order、flows 和 dispatch_intents 的定向用例通过。断线时拒绝发送，排序保持不变。通过真实消息事务捕获派发帧，自动和显式目标 ID 均符合预期。未连接外部 Agent。
+- [x] **SES-03 · Gateway** REST、channel.sessions.read、Web 和实际派发选择相同默认会话。并发改序与关闭后，最多一个有效默认会话，无候选时返回空。
+  - 工作树专属连接池共通过 13 个后端用例，含两种迁移和审批投影。无缓存构建并重建 Gateway 后健康检查正常，迁移 146/146。测试账号启用 TOTP 后新建三个会话，检查同分、零优先级和提升。Chromium 组件接入真实 REST 和 WS 数据验证默认选择、解绑及恢复。并发关闭和改序后仅一个默认，移除最后候选后列表为空。模拟数据 Playwright 回归 2/2 通过。
+- [ ] **HOST-01 · Host** 过期、撤销、未兑换的配对码不产生设备。并发兑换仅一次成功。共享 Host 上禁用一个绑定不影响另一 Bot，撤销设备后旧凭证失效。
+- [ ] **TURN-01 · Turn** 同频道并发两个 Session，交错回传消息、调用和审批，按 execution_id 核对身份与 Token，零串用。接收确认不结束 Turn，重复终态只提交一次。
+- [ ] **AUTH-01 · Authorization** 分别撤销 Bot、用户、Scope 和资源权限，受限操作均无副作用。缺失委托身份不得升级权限。审批后收紧权限仍须拒绝。
+- [ ] **INT-01 · Interaction** 多人响应与超时竞争仅一个终态。拒绝、过期、参数变化和重复消费均不能执行。已批准但投递失败可见，重连后旧决定不能应用于新请求。
+- [ ] **REC-01 · Connector** 在接受后、终态落盘后和 ACK 丢失时分别杀进程重启。核对未重复执行、结果按原 ID 重传且只提交一次，跨账户或 Host 不回放。
+- [ ] **SQL-01 · SQLite** 仅在启用 SQLite 时验收。重复导入无重复记录，模拟磁盘满、崩溃、写竞争及回退，已确认映射和待投递结果无丢失。
+
+## Connector 崩溃恢复与 SQLite
+
+当前保留文件存储。[state.rs](../../packages/cheers-acp-connector-rs/src/state.rs) 原子替换会话映射文件，按账户和 provider_session_key 查找 ACP session ID，空闲映射保留 30 天。[terminal_outbox.rs](../../packages/cheers-acp-connector-rs/src/terminal_outbox.rs) 单独保存不可变终态帧，按端点、账户、Bot 和 Host 隔离。只有对应的已提交 ACK 才能删除记录。PostgreSQL 的 bot_runs 决定执行归属。
+
+| 重启时看到的事实 | 恢复动作 |
+|---|---|
+| 仅有会话 ID | 先标 unknown，确认 Host 和 Gateway 会话仍有效，再尝试恢复原生会话。恢复失败时明确提示上下文丢失。 |
+| 已接受但没有终态 | 与 Gateway 核对 execution_id，禁止根据本地 running 重发 prompt 或工具调用。无法确认结果时进入现有对账和回收流程。 |
+| 终态已落盘，ACK 丢失 | 重发相同 client_msg_id 的结果。网关幂等提交，匹配 ACK 后清理。 |
+| 审批尚未完成 | 以 Gateway 为准。原等待者消失时取消或过期，禁止将旧决定应用于新请求。 |
+
+多进程写入、跨记录原子提交或积压扫描成本成为实际问题时，再引入 Connector 本地 recovery 模块和 SQLite。候选表为 session_mappings(scope, provider_session_key, acp_session_id, updated_at, prompt_context)、terminal_outbox(scope, client_msg_id, execution_id, frame, created_at)，主键为各表前两列。scope 包含上面的隔离维度。需要对账时可加 execution_checkpoints(scope, execution_id, phase, updated_at)。仅记录恢复线索，禁止存放访问令牌或可重用审批授权。
+
+切换前验证旧文件幂等导入、版本回退、断电、磁盘满、两进程竞争、跨 Host 隔离和 ACK 丢失。导入校验通过前保留旧文件，切换后只允许一个存储后端写入。SQLite 无法恢复进程内等待者，也无法证明外部命令是否已产生副作用。

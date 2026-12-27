@@ -6,7 +6,7 @@ import { FloatingPanel } from "@/components/ui/floating-panel";
 import { PageSubTabs } from "@/components/ui/page-layout";
 import { LayoutDashboard, ListFilter } from "@/components/icons/actions/action-icons";
 import { addToContextTitle } from "@/features/chat/context/contextLabels";
-import { sessionTag } from "@/features/chat/sessionLabel";
+import { sessionTag } from "@/features/bot-execution/sessionLabel";
 import type { SendResourceReq } from "./fsClient";
 import type { PanelContext, PanelContribution } from "@/features/chat/panels/registry";
 import { ViewBoardMinimized } from "./ViewBoardMinimized";

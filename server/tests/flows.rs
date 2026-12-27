@@ -2325,17 +2325,10 @@ async fn phasea_sessions_read_lists_channel_sessions(db: PgPool) {
     let cid = ch.to_string();
 
     // Create an "other" session bound to the channel (status = idle).
-    let handle = server::domain::sessions::create_channel_session(
-        &db,
-        bot,
-        "acct1",
-        &cid,
-        "other",
-        None,
-        &[],
-    )
-    .await
-    .expect("create channel session");
+    let handle =
+        server::domain::sessions::create_channel_session(&db, bot, "acct1", &cid, None, &[])
+            .await
+            .expect("create channel session");
 
     let r = dispatch(
         &db,
@@ -2356,8 +2349,10 @@ async fn phasea_sessions_read_lists_channel_sessions(db: PgPool) {
         Some(handle.session_id.to_string().as_str())
     );
     assert_eq!(s["bot_id"].as_str(), Some(bot.to_string().as_str()));
-    assert_eq!(s["role"].as_str(), Some("other"));
-    assert_eq!(s["is_primary"].as_bool(), Some(false));
+    assert_eq!(s["role"].as_str(), Some("primary"));
+    assert_eq!(s["is_primary"].as_bool(), Some(true));
+    assert_eq!(s["priority"], 10);
+    assert_eq!(s["state"], "idle");
     assert_eq!(s["status"].as_str(), Some("idle"));
     // 会话卡片字段：bot_name（display_name→username 回落）+ created_at。
     assert!(
@@ -2385,12 +2380,7 @@ async fn phasea_sessions_read_lists_channel_sessions(db: PgPool) {
     assert_eq!(denied["error"]["code"].as_str(), Some("NOT_MEMBER"));
 }
 
-// Regression: promote an "other" session to primary, then close it. The
-// deterministic session (demoted to role='other' by the promotion) must be
-// re-acquirable as primary again — before the fix, `upsert_session_binding`'s
-// ON CONFLICT target (bot+scope, role='primary') didn't match the demoted row,
-// so the fallback re-insert hit `uq_cheers_session_binding_session_scope` and
-// the channel was left with no primary at all.
+// Closing a promoted session immediately restores the next ranked candidate.
 #[sqlx::test]
 async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: PgPool) {
     let ws = seed_workspace(&db).await;
@@ -2404,25 +2394,17 @@ async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: Pg
         bot,
         "acct1",
         &server::domain::sessions::primary_provider_session_key(&cid, bot),
-        server::domain::sessions::SESSION_SCOPE_CHANNEL,
+        server::domain::sessions::SessionScopeType::Channel,
         &cid,
         None,
-        "primary",
     )
     .await
     .expect("acquire deterministic primary");
 
-    let other = server::domain::sessions::create_channel_session(
-        &db,
-        bot,
-        "acct1",
-        &cid,
-        "other",
-        None,
-        &[],
-    )
-    .await
-    .expect("create other session");
+    let other =
+        server::domain::sessions::create_channel_session(&db, bot, "acct1", &cid, None, &[])
+            .await
+            .expect("create other session");
 
     server::domain::sessions::set_primary_session(&db, bot, &cid, other.session_id)
         .await
@@ -2436,51 +2418,36 @@ async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: Pg
         "promoted session should be primary"
     );
 
-    // The promoted primary handles a turn before it's closed — finalize_session
-    // detaches its binding (COALESCE'd, idempotent) while it stays live/addressable.
-    // close_channel_session's demotion must not be gated on detached_at IS NULL,
-    // or this (the common case: a primary that has done any work) never demotes.
+    // Finishing a turn preserves the binding until an explicit close.
     server::domain::sessions::finalize_session(&db, other.session_id)
         .await
         .expect("finalize promoted session after a turn");
 
-    server::domain::sessions::close_channel_session(&db, &cid, other.session_id)
+    server::domain::sessions::close_channel_session(&db, bot, &cid, other.session_id)
         .await
         .expect("close promoted session");
-    // The closed session's own binding must be demoted off 'primary' even though
-    // it was already detached by finalize_session — `uq_cheers_session_binding_primary`
-    // only cares about role, so a stale 'primary' row here would block any future
-    // promotion for this bot+scope forever.
-    let closed_role: String =
-        sqlx::query_scalar("SELECT role FROM agent_session_bindings WHERE session_id = $1")
-            .bind(other.session_id.to_string())
-            .fetch_one(&db)
-            .await
-            .expect("closed session still has a binding row");
-    assert_eq!(
-        closed_role, "other",
-        "closed session's binding must be demoted off 'primary' even when already detached"
-    );
-    assert!(
-        server::domain::sessions::resolve_primary_session(&db, bot, &cid)
-            .await
-            .expect("resolve primary after close")
-            .is_none(),
-        "no live primary once the promoted session is closed"
-    );
+    let detached: bool = sqlx::query_scalar(
+        "SELECT detached_at IS NOT NULL FROM agent_session_bindings WHERE session_id=$1",
+    )
+    .bind(other.session_id.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(detached);
+    let fallback = server::domain::sessions::resolve_primary_session(&db, bot, &cid)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fallback.0, deterministic.session_id);
 
-    // The Auto-dispatch fallback path: re-acquire the deterministic session as
-    // primary. Must succeed (not hit a unique-constraint DB error) and must
-    // actually re-bind the deterministic session as primary.
     let reacquired = server::domain::sessions::acquire_scope_session(
         &db,
         bot,
         "acct1",
         &server::domain::sessions::primary_provider_session_key(&cid, bot),
-        server::domain::sessions::SESSION_SCOPE_CHANNEL,
+        server::domain::sessions::SessionScopeType::Channel,
         &cid,
         None,
-        "primary",
     )
     .await
     .expect("re-acquiring the deterministic session as primary must not error");

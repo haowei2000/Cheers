@@ -1,3 +1,5 @@
+import { ActivityState, RuntimeSessionStatus } from "@/features/bot-execution/sessionActivity";
+import { ViewBoardMinimized } from "./ViewBoardMinimized";
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -85,6 +87,16 @@ describe("ViewBoard decomposed components", () => {
     channelId: "c-1",
     sendResourceReq: vi.fn(),
   };
+
+  it("uses the current activity in the minimized session summary", () => {
+    const markup = renderToStaticMarkup(
+      <ViewBoardMinimized ctx={mockContext} onExpand={() => {}} sessions={[
+        { session_id: "s1", bot_id: "b", is_primary: true, status: RuntimeSessionStatus.Busy, state: ActivityState.RequiresAction },
+        { session_id: "s2", bot_id: "b", is_primary: false, status: RuntimeSessionStatus.Busy },
+      ]} />
+    );
+    expect(markup).toContain("1 needs attention · 1 running");
+  });
 
   const sampleBoards: PanelContribution[] = [
     {

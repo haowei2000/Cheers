@@ -177,12 +177,12 @@ pub async fn session_counts(
 ) -> Result<std::collections::HashMap<(Uuid, Uuid), (i64, i64)>, sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT b.bot_id, b.scope_id AS channel_id,
-                COUNT(*) FILTER (WHERE s.status = 'busy') AS busy,
-                COUNT(*) FILTER (WHERE s.status NOT IN
-                    ('busy','terminated','revoked','expired','error')) AS idle
+                COUNT(*) FILTER (WHERE s.state IN ('running','requires_action')) AS busy,
+                COUNT(*) FILTER (WHERE s.state = 'idle') AS idle
          FROM agent_session_bindings b
          JOIN agent_sessions s ON s.session_id = b.session_id
          WHERE b.scope_type = 'channel' AND b.scope_id = ANY($1)
+           AND b.detached_at IS NULL AND s.closed_at IS NULL AND b.bot_id=s.bot_id
          GROUP BY b.bot_id, b.scope_id",
         channel_ids,
     )

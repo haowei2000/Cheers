@@ -1,0 +1,134 @@
+# Bot execution and data model
+
+[中文](BOT_EXECUTION.zh-CN.md) · Target architecture
+
+Migration 0145 adds session activity, closure and priority. Migration 0146 removes the stored binding role. REST, WebSocket and dispatch use the same ranked live bindings. Migration 0147 uses native PostgreSQL enums for session activity, runtime status, close reason and scope. Runtime status remains available for diagnostics and capability checks. Messages still hold approvals. The interactions table is planned.
+
+## Ownership
+
+- Web owns shared activity and labels in `frontend/src/features/bot-execution/`. Chat pages and generic controls stay with their features.
+- Gateway session logic lives in `server/src/domain/bot_execution/sessions.rs`. The adjacent routing.rs owns binding changes and the shared REST and WS projection. HTTP, WS, dispatch and resource checks stay at their respective boundaries. Keep login sessions, voice sessions and general channel logic separate. Append migrations under `server/migrations/`.
+- Connector adapters translate ACP and MCP versions. Scope external IDs by source and execution. Channel ID alone cannot identify concurrent work.
+
+## Target columns and stored enums
+
+Selected columns only. Preserve existing business fields and timestamps. Internal IDs use VARCHAR(36), timestamps use TIMESTAMPTZ and ? marks nullable fields. Use native PostgreSQL, Rust and TypeScript enums for closed sets. JSON uses snake_case labels. See the [implemented session fields](SESSION_MODEL.md#session-enums). Other entities follow in their respective phases. Keep provider, agent_type, stop_reason, event_type, operation_kind, resource and external IDs open to extensions.
+
+| Table | Columns |
+|---|---|
+| bots | bot_id PK, created_by, username, display_name, description, avatar_url, scope, is_disabled, permissions JSONB, status_text, status_emoji, status_updated_at |
+| host_pairing_codes | code_id PK, code_hash UNIQUE, created_by, bot_id, agent_type, host_id?, expires_at, redeemed_at?, revoked |
+| hosts | host_id PK, owner_user_id, device_name, credential_hash, credential_prefix, credential_rotated_at, is_disabled, connector_version, capabilities JSONB, allowed_roots JSONB, connected_at?, disconnected_at?, last_seen_at?, revoked_at? |
+| bot_host_bindings | binding_id PK, bot_id, host_id, agent_type, status, root_scope JSONB?, revoked_at?, UNIQUE(bot_id, host_id) |
+| agent_sessions | session_id PK, bot_id, host_id?, provider, provider_account_id, provider_agent_id, provider_session_key UNIQUE, provider_session_id?, status, state, state_updated_at?, metadata JSONB, last_used_at, closed_at?, close_reason? |
+| agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
+| bot_runs | bot_run_id PK, task_id, execution_id?, chain_id?, session_id, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, status, stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
+| messages | msg_id PK, channel_id, channel_seq?, sender_id, sender_type, session_id?, turn_id?, task_id?, msg_type, content, content_data JSONB, is_partial, is_deleted |
+| interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id?, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, delivery_state?, created_at, updated_at |
+| channel_memberships | channel_id, member_id, member_type, role, joined_at, added_by? |
+| bot_event_access | bot_id, channel_id, subject_kind, subject_id, event_class, capability, decision, updated_by, updated_at |
+| approval_delegations | bot_id, channel_id, user_id, operation_kind, granted_by, revoked_at? |
+| approval_audit | id PK, interaction_id?, request_id?, bot_id?, channel_id, event_type, actor_id?, detail JSONB, created_at |
+
+```text
+BotScope              private | friend | everyone
+PermissionEffect      deny | ask | allow
+BotHostBindingStatus  active | standby | disabled
+ActivityState         unknown | idle | running | requires_action
+RuntimeSessionStatus  active | busy | idle | paused | terminated | revoked | expired | error
+SessionCloseReason    closed | revoked | expired
+SessionScopeType      channel | task | workspace | user | global
+TurnOrigin            user | bot | scheduled | autonomous | system
+InteractionSource     acp | mcp | cheers
+InteractionKind       permission | approval | elicitation | confirmation
+InteractionState      pending | resolved | cancelled | expired
+ApprovalDecision      allow | reject
+DeliveryState         pending | delivered | failed
+MemberType            user | bot
+ChannelRole           owner | admin | member | readonly
+EventSubjectKind      role | user
+EventCapability       initiate | see | respond
+EventAccessDecision   allow | deny
+```
+
+## Derived states and projections
+
+```text
+ConnectionState      unknown | offline | online
+HostLifecycle        active | disabled | revoked
+PairingState         pending | redeemed | expired | revoked
+SessionLifecycle     open | closed
+SessionBindingState  bound | detached
+TurnState            queued | accepted | running | completed | failed | cancelled
+ToolCallState        pending | in_progress | completed | failed
+EventSource          cheers | gateway | connector | acp | mcp
+```
+
+## Lifecycle and constraints
+
+1. Evaluate pairing in order of redemption, revocation, expiry and pending. Consume a code and create the host and binding atomically. Revocation overrides disablement. A shared host can serve many bots. Each bot has at most one active, unrevoked binding. root_scope can only narrow allowed_roots. Distinguish device connectivity from bridge readiness. Only is_disabled controls bot enablement. Profile text never affects routing.
+2. Sessions retain workspace, configuration and host affinity. Close sets closed_at and close_reason and detaches bindings in one transaction. Late ACKs cannot reopen closed sessions. Host switches require explicit context migration. Idle sessions stay bound.
+3. For each bot and scope, select the first attached open session by nonnegative priority, created_at and binding_id ascending. Start with gaps of 10. Derive is_primary. Check bot, scope and liveness for explicit targets. Busy or disconnected sessions retain their rank. Close or detach permits fallback.
+4. A turn uses bot_runs. turn_id references bot_run_id and execution_id identifies the actual execution. Preserve leases, acceptance, retries and terminal idempotency. One trigger can start many turns. messages.turn_id identifies the producing turn. Distinguish ACP v1 completion from v2 acceptance. Background events may follow foreground idle.
+5. Project tool calls from message_traces and protocol events. Retain acp_event_logs, agent_bridge_events, bot_connection_events, task_chains and imported_session_histories. Correlate source, session, turn, tool call, interaction, sequence and time. Exclude credentials and sensitive inputs from logs.
+
+## Authorization and interaction
+
+Map registry operations to bots.permissions, for example `{"files.read":"allow","files.write":"ask","files.delete":"deny"}`. Deny unclassified sensitive actions. Validate token, host, binding, scope, channel and execution. Intersect bot settings, bot membership, delegating user rights and resource rules across entry points. Deny outranks ask, which outranks allow. Keep the original human identity through delegation. Authorize automation separately. bot_event_access controls initiation, visibility and response.
+
+Atomically transition pending to resolved, cancelled or expired. Rejection also resolves a request. ACP permissions allow owners, eligible delegates or authorized responders. Preserve the original option ID and track delivery separately. Bind mandatory MCP approvals to the designated user, bot, channel, execution, resource and argument digest. Recheck permissions and expiry before atomic single use. Messages display the result. Append audit records. Only blocking requests imply requires_action.
+
+## Rollout and acceptance
+
+1. Web maps busy to running and active to unknown. Preserve paused and error diagnostics with unknown activity. Coordinate REST, WS and Connector changes when upgrading the gateway.
+2. Backfill session fields, translating terminated, revoked and expired into closure reasons. Rank old primaries first. Historical detached_at can mean idle. Test close versus ACK, fallback, cross-bot denial and explicit routing.
+3. Correlate turns, messages and traces. Verify concurrent token isolation in one channel. Change pairing and test duplicate redemption, revocation, shared hosts and old credentials.
+4. Migrate interactions and permissions. Test competing decisions, timeouts, offline delivery, argument changes, replay, tightened rights and missing delegation. Reconcile before dropping old columns. Test fresh installs and upgrades at each step.
+
+See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorization](MCP_AUTH_ISOLATION.md) and [ACP approval](ACP_APPROVAL_FLOW.md).
+
+### Deploying and verifying 0144 → 0147
+
+1. Drain old gateway writers, back up the database and save the [read-only preflight](../../scripts/session-0145-preflight.sql) results. Review detached timestamps and scopes with zero or multiple primaries per bot. The old unique index includes provider fields. Confirm ambiguous routes before proceeding.
+2. Deploy the gateway embedding 0147, 0146 and [0145](../../server/migrations/0145_session_lifecycle_and_binding_priority.sql). Old writers omit priority and cannot run alongside this version. Rolling back to 0144 requires restoring a backup and reconciling new writes before restarting the old binary.
+3. Preserve all formerly addressable open bindings. Estimate closure from updated_at and leave historical state_updated_at null. Assign priorities in steps of ten by open first, former primary first, most recently used, then ascending creation time and ID. Reconcile closure reasons and routing against the preflight.
+4. [0146](../../server/migrations/0146_session_routes.sql) drops role and its index. Check each bot and scope in agent_session_routes. Drain 0145 writers as well. A rollback to 0145 also needs a backup restore and write reconciliation.
+5. For a 0146 installation, run the [enum preflight](../../scripts/session-0147-preflight.sql) before rollout. Resolve unexpected scopes or conflicting DM and channel bindings. Drain older gateways, back up the database and allow time for exclusive locks and table rewrites. [0147](../../server/migrations/0147_session_enums.sql) maps dm to channel and recreates the route view. Compare sessions, bindings and defaults after migration. Rollback requires restoring the backup and reconciling new writes.
+
+### Acceptance checklist by phase
+
+The session phase is complete. HOST-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
+
+- [x] **WEB-01 · Web** Picker and panel agree for all four states and legacy mappings. Switching channels clears prior rows.
+  - Working tree based on c1cbbe29. Chromium passed with real components and simulated data covering nine inputs, pending channel load and a late prior response. No live gateway. `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
+- [x] **DB-01 · Gateway** Fresh install and upgrade from a 0144 fixture both boot twice without checksum errors. Reconcile counts, defaults and closure reasons per bot and scope. Preserve idle mappings and flag ambiguous rows.
+  - Worktree based on c1cbbe29. SQLx reached 145/145 on fresh install and upgrade from 0144. Repeat startup passed. Two bots, three scope types and eight legacy statuses retained 9 sessions, 7 live and 4 closed bindings. Local tests used dedicated pools. The standard SQLx command below is for isolated CI. `cd server && cargo test --features integration --test session_migrations --test session_attach --test session_lock_order`
+  - 0147 passed session_migrations on an empty database and a 0144 fixture. Repeat execution, invalid labels and DM normalization were covered. All 20 labels across four enums round-tripped through PostgreSQL, SQLx and JSON.
+  - Invalid scopes and DM/channel collisions each rolled back with the old view intact. The worktree gateway reached 147/147 with matching before/after session, binding and route snapshots. A TOTP test account created sessions, verified state, status, role and numeric priority over REST and WS, then detached and restored a binding in Chromium.
+- [x] **SES-01 · Gateway** Create session and binding atomically. Inject binding failure and verify no orphan. Finishing the last turn only idles the session. Detach affects one binding. Close records reason and detaches atomically. Late ACK cannot reopen it.
+  - On the c1cbbe29 worktree, session_attach and session_lock_order passed. The channel FK failure left zero sessions. Detaching one scope preserved the other. A late ACK was rejected after close.
+- [x] **SES-02 · Gateway** Use priorities 10, 10, 20 in one bot and scope to verify stable ties and fallback. Busy, unknown and disconnect preserve routing. Explicit targets override default. Reject cross-bot or cross-channel close, reorder and send without mutation.
+  - Selected session_lock_order, flows and dispatch_intents tests passed. Disconnect blocked admission and preserved rank. Captured gateway offers after real message transactions matched both automatic and explicit target IDs. No external agent was connected.
+- [x] **SES-03 · Gateway** REST, channel.sessions.read, Web and actual dispatch agree on the default. Concurrent reorder and close leave at most one eligible default and none when no candidate remains.
+  - 13 focused backend tests passed on worktree-specific pools including both migration paths and approval projection. The uncached gateway image was recreated and healthy with 146/146 migrations. After TOTP enrollment, create three sessions and check ties, zero priority and promotion. Chromium components using live HTTP and WS data verified the default, detach and restore. Concurrent close and reorder yielded one default and removing the final candidate returned an empty list. Both simulated Playwright tests passed.
+- [ ] **HOST-01 · Host** Expired, revoked and unused codes create no device. Concurrent redemption succeeds once. Disabling one binding leaves other bots on the shared host unaffected. Revoking the host invalidates old credentials.
+- [ ] **TURN-01 · Turn** Interleave messages, calls and approvals for two sessions in one channel. Verify identity and token isolation per execution_id. Acceptance never ends a turn. Duplicate terminal frames commit once.
+- [ ] **AUTH-01 · Authorization** Remove bot, user, scope and resource rights independently. Each denial leaves no side effects. Missing delegation cannot elevate rights. Tightening access after approval blocks execution.
+- [ ] **INT-01 · Interaction** Concurrent responses and expiry yield one terminal decision. Rejection, expiry, changed arguments and replay cannot authorize execution. Show failed delivery separately. Never apply old decisions to new requests.
+- [ ] **REC-01 · Connector** Kill and restart after acceptance, durable terminal write and lost ACK. Verify no duplicate execution, same-ID result replay, one commit and no replay across accounts or hosts.
+- [ ] **SQL-01 · SQLite** Only for SQLite adoption. Repeat import without duplicates. Verify committed mappings and pending results survive disk exhaustion, crash, writer contention and rollback.
+
+## Connector recovery and SQLite
+
+Keep file storage for now. [state.rs](../../packages/cheers-acp-connector-rs/src/state.rs) atomically replaces the account and provider key mapping file. Idle mappings expire after 30 days. [terminal_outbox.rs](../../packages/cheers-acp-connector-rs/src/terminal_outbox.rs) persists immutable terminal frames scoped by endpoints, account, bot and host. PostgreSQL bot_runs owns execution.
+
+| Evidence after restart | Recovery action |
+|---|---|
+| Session ID only | Start unknown, verify host and open gateway session, then try native resume. Surface context loss on failure. |
+| Accepted without a terminal result | Reconcile execution_id with the gateway. Never repeat prompts or tools from a local running flag. Use existing reclamation when uncertain. |
+| Durable result, missing ACK | Replay the same client_msg_id, commit idempotently and remove only on a matching committed ACK. |
+| Pending permission | Trust gateway state. Cancel or expire abandoned waits. Never apply an old decision to a new request. |
+
+Adopt a local SQLite recovery module if concurrent writers, atomic cross-record updates or measured backlog scans warrant it. Candidate tables are session_mappings(scope, provider_session_key, acp_session_id, updated_at, prompt_context) and terminal_outbox(scope, client_msg_id, execution_id, frame, created_at). Use the first two columns as each primary key and preserve the isolation dimensions above. Add execution_checkpoints(scope, execution_id, phase, updated_at) only for reconciliation. Exclude access tokens and reusable grants.
+
+Test idempotent file import, rollback, power loss, disk exhaustion, writer contention, host isolation and missing ACKs. Retain old files until import verification and allow only one writable backend after cutover. SQLite cannot restore in-memory waiters or prove external command effects.

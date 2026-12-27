@@ -1,3 +1,4 @@
+import { RuntimeSessionStatus, SessionRole } from "@/features/bot-execution/sessionActivity";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ControlTrigger } from "@/components/ui/control-trigger";
@@ -28,8 +29,8 @@ const options: ConfigOption[] = scenario === "empty" ? [] : [model, {
   options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }],
 }];
 const sessions = scenario === "empty" ? [] : [
-  { session_id: "primary", bot_id: botId, bot_name: botName, is_primary: true, role: "primary", status: "idle", last_used_at: "", workspace: { cwd: "/workspace/default" } },
-  { session_id: "pinned", bot_id: botId, bot_name: botName, is_primary: false, role: "other", status: "idle", last_used_at: "", workspace: { cwd: "/workspace/a-long-project-directory" }, session_config: { config_options: { model: "gpt-session" } } },
+  { session_id: "primary", bot_id: botId, bot_name: botName, is_primary: true, role: SessionRole.Primary, status: RuntimeSessionStatus.Idle, last_used_at: "", workspace: { cwd: "/workspace/default" } },
+  { session_id: "pinned", bot_id: botId, bot_name: botName, is_primary: false, role: SessionRole.Other, status: RuntimeSessionStatus.Idle, last_used_at: "", workspace: { cwd: "/workspace/a-long-project-directory" }, session_config: { config_options: { model: "gpt-session" } } },
 ];
 const requestCounts = new Map<string, number>();
 let discoveryReadyAt = 0;

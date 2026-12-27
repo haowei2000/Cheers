@@ -15,7 +15,7 @@ import { MenuOption } from "@/components/ui/menu-option";
 // created_at for good labels), refreshed on every open; falls back to per-bot
 // REST when the socket isn't up yet. There is no server push for session-set
 // changes, so fetch-on-open is the freshness model.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Check, Layers, LayoutDashboard, Plus } from "@/components/icons/actions/action-icons";
 import { DropdownIndicator } from "@/components/icons";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/cn";
 import {
   getSessionControls,
   listChannelBotSessions,
+  type ChannelSessionInfo,
   type SessionControls,
 } from "@/api/sessionControl";
 import { usePopoverDismiss, PopoverPanel } from "@/components/ui/popover";
@@ -31,7 +32,8 @@ import { IconButton } from "@/components/ui/icon-button";
 import { controlIconClasses } from "@/components/ui/control-size";
 import { PresenceDot } from "@/components/ui/presence-dot";
 import type { SendResourceReq } from "./workbench/fsClient";
-import { cwdBasename, sessionTag, statusDotColor } from "./sessionLabel";
+import { cwdBasename, sessionTag } from "@/features/bot-execution/sessionLabel";
+import { sessionActivity } from "@/features/bot-execution/sessionActivity";
 import { formatWorkspaceDisplayPath } from "@/lib/recentWorkspaces";
 import { NewSessionDialog } from "./NewSessionDialog";
 import { whenPointerMeans } from "@/lib/hoverIntent";
@@ -42,12 +44,8 @@ export interface SwitcherBot {
   name: string;
 }
 
-interface SessionEntry {
-  session_id: string;
-  bot_id: string;
+interface SessionEntry extends Pick<ChannelSessionInfo, "session_id" | "bot_id" | "is_primary" | "status" | "state"> {
   bot_name: string;
-  is_primary: boolean;
-  status: string;
   cwd: string | null;
   /** created_at (socket) or last_used_at (REST fallback) — the tag's time fallback. */
   when: string | null;
@@ -60,14 +58,7 @@ type Item =
   | { kind: "new" }
   | { kind: "manage" };
 
-export function SessionChip({
-  channelId,
-  bots,
-  value,
-  onChange,
-  sendResourceReq,
-  onManageSessions,
-}: {
+interface SessionChipProps {
   channelId: string;
   bots: SwitcherBot[];
   /** "" = Auto (no session_id sent; mention routing → primary sessions). */
@@ -78,7 +69,21 @@ export function SessionChip({
   sendResourceReq: SendResourceReq;
   /** Open the ViewBoard focused on the Sessions board. */
   onManageSessions: () => void;
-}) {
+}
+
+// Remount before paint so late reads and grants belong only to the old channel.
+export function SessionChip(props: SessionChipProps) {
+  return <ChannelSessionChip key={props.channelId} {...props} />;
+}
+
+function ChannelSessionChip({
+  channelId,
+  bots,
+  value,
+  onChange,
+  sendResourceReq,
+  onManageSessions,
+}: SessionChipProps) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<SessionEntry[]>([]);
   // True once a load actually completed (socket read, or every REST call
@@ -104,14 +109,12 @@ export function SessionChip({
     [bots]
   );
 
-  // A different channel = a different session set; drop the old one before the
-  // (re)load effect below fires so stale rows never flash in the popover.
-  useEffect(() => {
-    setEntries([]);
-    setLoaded(false);
-    setControls({});
-    setNewOpen(false);
-  }, [channelId]);
+  // A create callback can outlive the chip and call the parent's onChange.
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
 
   const load = useCallback(async (): Promise<SessionEntry[] | null> => {
     if (bots.length === 0) {
@@ -123,15 +126,7 @@ export function SessionChip({
       const res = (await sendResourceReq("channel.sessions.read", {
         channel_id: channelId,
       })) as {
-        sessions?: Array<{
-          session_id: string;
-          bot_id: string;
-          bot_name?: string | null;
-          is_primary: boolean;
-          status: string;
-          created_at?: string | null;
-          workspace?: { cwd?: string | null };
-        }>;
+        sessions?: ChannelSessionInfo[];
       };
       const next = (res.sessions ?? []).map((s) => ({
         session_id: s.session_id,
@@ -139,6 +134,7 @@ export function SessionChip({
         bot_name: botName(s.bot_id, s.bot_name),
         is_primary: s.is_primary,
         status: s.status,
+        state: s.state,
         cwd: s.workspace?.cwd ?? null,
         when: s.created_at ?? null,
       }));
@@ -159,8 +155,9 @@ export function SessionChip({
             bot_name: bot.name,
             is_primary: s.is_primary,
             status: s.status,
-            cwd: null,
-            when: s.last_used_at ?? null,
+            state: s.state,
+            cwd: s.workspace?.cwd ?? null,
+            when: s.created_at ?? s.last_used_at ?? null,
           }));
         } catch {
           complete = false;
@@ -253,7 +250,7 @@ export function SessionChip({
       .map(([botId, list]) => ({
         botId,
         botName: list[0].bot_name,
-        sessions: [...list].sort((a, b) => Number(b.is_primary) - Number(a.is_primary)),
+        sessions: list,
       }));
   }, [entries, bots]);
 
@@ -403,6 +400,7 @@ export function SessionChip({
               {g.sessions.map((s) => {
                 const idx = rowIndex++;
                 const isSel = s.session_id === value;
+                const activity = sessionActivity(s.status, s.state);
                 return (
                   <NavigationItem
                     key={s.session_id}
@@ -412,8 +410,8 @@ export function SessionChip({
                         {s.cwd && <span className="truncate text-minimal text-content-muted">{formatWorkspaceDisplayPath(s.cwd)}</span>}
                       </span>
                     )}
-                    leading={<PresenceDot contentSize="regular" className={statusDotColor(s.status)} />}
-                    status={<span className="text-compact text-content-muted">{s.status}</span>}
+                    leading={<PresenceDot contentSize="regular" className={activity.dot} />}
+                    status={<span className="text-compact text-content-muted">{activity.label}</span>}
                     trailing={isSel ? <Check className="w-3.5 h-3.5 shrink-0" /> : undefined}
                     selected={isSel}
                     role="option"
@@ -488,7 +486,7 @@ export function SessionChip({
             // stale-target reset from bouncing the fresh id back to Auto.
             void load().then((next) => {
               const entry = next?.find((s) => s.session_id === created.session_id);
-              if (entry) onChange(created.session_id, entry.bot_id);
+              if (mounted.current && entry) onChange(created.session_id, entry.bot_id);
             });
           }}
         />

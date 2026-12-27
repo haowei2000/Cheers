@@ -162,6 +162,14 @@ pub async fn create_message(
                         }
                         error => error,
                     })?;
+            if mentions
+                .iter()
+                .any(|m| m.member_type == mentions::MemberType::Bot && m.member_id != bot)
+            {
+                return Err(AppError::BadRequest(
+                    "session does not belong to the mentioned bot".into(),
+                ));
+            }
             Some((bot, sid))
         }
         None => None,
@@ -397,21 +405,10 @@ pub async fn create_message(
                     None => {
                         let account_id =
                             resolve_provider_account_id_for_bot_tx(&mut tx, *bot_id).await?;
-                        sessions::ensure_primary_session_workspace_tx(
+                        sessions::ensure_live_dispatch_primary_tx(
                             &mut tx,
                             *bot_id,
                             &account_id,
-                            &params.channel_id.to_string(),
-                            None,
-                            &[],
-                        )
-                        .await?;
-                        // The authoritative binding may belong to a promoted
-                        // session; never assume the deterministic ensure result
-                        // is the destination, and never revive a closed session.
-                        sessions::resolve_primary_session_tx(
-                            &mut tx,
-                            *bot_id,
                             &params.channel_id.to_string(),
                         )
                         .await?

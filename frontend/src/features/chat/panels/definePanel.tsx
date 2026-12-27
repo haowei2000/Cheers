@@ -200,7 +200,8 @@ export function defineDataPanel<T>(def: DataPanelDef<T>): PanelContribution {
     surface: "lane",
     profiles: def.profiles,
     scope: def.scope,
-    render: (ctx) => <Panel ctx={ctx} />,
+    // Discard the previous channel’s rows and pending manual refreshes together.
+    render: (ctx) => <Panel key={ctx.channelId} ctx={ctx} />,
   };
 }
 

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT binding_id FROM agent_session_bindings\n         WHERE bot_id=$1 AND scope_type='channel' AND scope_id=$2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0264e106938d101cebc0b79b1b2c190ff0b3f75a2193663ad7f77527f4e8932d"
+}

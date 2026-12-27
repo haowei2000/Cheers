@@ -1,0 +1,324 @@
+//! DB-01 checks the 0144 upgrade and the gateway's actual startup migrator.
+#![cfg(feature = "integration")]
+
+use server::{
+    domain::sessions::{ActivityState, RuntimeSessionStatus, SessionCloseReason, SessionScopeType},
+    infra::db::migrate,
+};
+use sqlx::PgPool;
+
+#[sqlx::test(migrations = false)]
+async fn fresh_session_schema_survives_two_startups(db: PgPool) {
+    migrate(&db).await.unwrap();
+    migrate(&db).await.unwrap();
+    let applied: bool =
+        sqlx::query_scalar("SELECT success FROM _sqlx_migrations WHERE version=147")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(applied);
+    sqlx::raw_sql(
+        "INSERT INTO bots(bot_id,username) VALUES ('fresh','fresh');
+         INSERT INTO agent_sessions(session_id,bot_id,provider_account_id,provider_session_key)
+         VALUES ('fresh','fresh','fresh','fresh');
+         INSERT INTO agent_session_bindings(binding_id,session_id,bot_id,provider_account_id,
+             scope_type,scope_id,priority)
+         VALUES ('fresh','fresh','fresh','fresh','global','global',0)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    // PostgreSQL reports 22P02 for invalid enum labels, before CHECK constraints.
+    for invalid in [
+        "UPDATE agent_sessions SET state='busy'",
+        "UPDATE agent_sessions SET status='running'",
+        "UPDATE agent_sessions SET close_reason='bad'",
+        "UPDATE agent_sessions SET current_scope_type='invalid'",
+        "UPDATE agent_session_bindings SET scope_type='invalid'",
+    ] {
+        let err = sqlx::query(invalid).execute(&db).await.unwrap_err();
+        assert_eq!(
+            err.as_database_error().unwrap().code().as_deref(),
+            Some("22P02"),
+            "{invalid}"
+        );
+    }
+    for invalid in [
+        "UPDATE agent_sessions SET closed_at=now()",
+        "UPDATE agent_sessions SET close_reason='closed'",
+        "UPDATE agent_sessions SET closed_at=now(), close_reason='closed', state='running'",
+        "UPDATE agent_session_bindings SET priority=-1",
+    ] {
+        let err = sqlx::query(invalid).execute(&db).await.unwrap_err();
+        assert!(
+            err.as_database_error().unwrap().is_check_violation(),
+            "{invalid}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = false)]
+async fn upgrade_preserves_live_routes_and_terminal_history(db: PgPool) {
+    let all = sqlx::migrate!("./migrations");
+    let prefix = sqlx::migrate::Migrator {
+        migrations: all
+            .iter()
+            .take_while(|m| m.version <= 144)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    prefix.run(&db).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO bots(bot_id,username) VALUES ('a','a'), ('b','b');
+         INSERT INTO agent_sessions(session_id,bot_id,provider_account_id,provider_session_key,
+            status, last_used_at, updated_at, metadata)
+         SELECT id,bot_id,bot_id,id,status,last_used,'2025-01-03',jsonb_build_object('id',id)
+         FROM (VALUES
+            ('idle','a','idle',TIMESTAMPTZ '2025-01-01'),
+            ('busy','a','busy','2025-01-02'),
+            ('active','a','active','2025-01-02'),
+            ('paused','a','paused','2025-01-02'),
+            ('error','a','error','2025-01-02'),
+            ('terminated','a','terminated','2025-01-02'),
+            ('revoked','a','revoked','2025-01-02'),
+            ('expired','a','expired','2025-01-02'),
+            ('second','b','idle','2025-01-01')
+         ) AS fixtures(id,bot_id,status,last_used);
+         INSERT INTO agent_session_bindings(binding_id,session_id,bot_id,provider_account_id,
+            scope_type,scope_id,role,created_at,detached_at)
+         SELECT session_id,session_id,bot_id,bot_id,'channel','shared',
+             CASE WHEN status='idle' THEN 'primary' ELSE 'other' END,
+             '2025-01-01', CASE WHEN status IN ('idle','busy') THEN TIMESTAMPTZ '2025-01-02' END
+         FROM agent_sessions;
+         INSERT INTO agent_session_bindings(binding_id,session_id,bot_id,provider_account_id,
+            scope_type,scope_id,role)
+         VALUES ('task','busy','a','a','task','shared','primary'),
+                ('closed','expired','a','a','workspace','shared','primary')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let expanded = sqlx::migrate::Migrator {
+        migrations: all
+            .iter()
+            .take_while(|m| m.version <= 145)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    expanded.run(&db).await.unwrap();
+    let counts: (i64,i64,i64,i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE closed_at IS NULL),
+                count(*) FILTER (WHERE metadata->>'id'=session_id AND provider_session_key=session_id),
+                count(*) FILTER (WHERE closed_at=updated_at AND state='unknown'
+                    AND close_reason=CASE status WHEN 'terminated' THEN 'closed' ELSE status END)
+         FROM agent_sessions",
+    ).fetch_one(&db).await.unwrap();
+    assert_eq!(counts, (9, 6, 9, 3));
+    let routes: Vec<(String, String, String, i32, String)> = sqlx::query_as(
+        "SELECT b.bot_id,b.scope_type,b.session_id,b.priority,s.state
+         FROM agent_session_bindings b JOIN agent_sessions s USING(session_id)
+         WHERE b.detached_at IS NULL AND s.closed_at IS NULL
+         ORDER BY b.bot_id,b.scope_type,b.priority,b.created_at,b.binding_id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let expected = [
+        ("a", "channel", "idle", 10, "idle"),
+        ("a", "channel", "active", 20, "unknown"),
+        ("a", "channel", "busy", 30, "running"),
+        ("a", "channel", "error", 40, "unknown"),
+        ("a", "channel", "paused", 50, "unknown"),
+        ("a", "task", "busy", 10, "running"),
+        ("b", "channel", "second", 10, "idle"),
+    ];
+    assert_eq!(routes.len(), expected.len());
+    for ((bot, scope, session, priority, state), want) in routes.iter().zip(expected) {
+        assert_eq!(
+            (
+                bot.as_str(),
+                scope.as_str(),
+                session.as_str(),
+                *priority,
+                state.as_str()
+            ),
+            want
+        );
+    }
+    let detached: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM agent_session_bindings WHERE detached_at IS NOT NULL AND role='other'"
+    ).fetch_one(&db).await.unwrap();
+    assert_eq!(detached, 4);
+
+    // Directly replay the SQL to check DDL/data idempotence beyond SQLx's checksum gate.
+    sqlx::query(
+        "UPDATE agent_session_bindings SET detached_at=NOW(), priority=1 WHERE binding_id='busy'",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../migrations/0145_session_lifecycle_and_binding_priority.sql"
+    ))
+    .execute(&db)
+    .await
+    .unwrap();
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT detached_at IS NOT NULL AND priority=1 FROM agent_session_bindings WHERE binding_id='busy'"
+    ).fetch_one(&db).await.unwrap();
+    assert!(preserved);
+    let ranked = sqlx::migrate::Migrator {
+        migrations: all
+            .iter()
+            .take_while(|m| m.version <= 146)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    ranked.run(&db).await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0146_session_routes.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "UPDATE agent_sessions SET current_scope_type='dm' WHERE session_id='second';
+         UPDATE agent_session_bindings SET scope_type='dm' WHERE session_id='second';",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    migrate(&db).await.unwrap();
+    migrate(&db).await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0147_session_enums.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    let row: (RuntimeSessionStatus, ActivityState, Option<SessionCloseReason>, SessionScopeType, SessionScopeType) =
+        sqlx::query_as("SELECT s.status,s.state,s.close_reason,s.current_scope_type,b.scope_type
+            FROM agent_sessions s JOIN agent_session_routes b USING(session_id) WHERE s.session_id='second'")
+            .fetch_one(&db).await.unwrap();
+    assert_eq!(
+        row,
+        (
+            RuntimeSessionStatus::Idle,
+            ActivityState::Idle,
+            None,
+            SessionScopeType::Channel,
+            SessionScopeType::Channel
+        )
+    );
+    let reason: SessionCloseReason =
+        sqlx::query_scalar("SELECT close_reason FROM agent_sessions WHERE session_id='terminated'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(reason, SessionCloseReason::Closed);
+    let defaults: Vec<String> = sqlx::query_scalar(
+        "SELECT session_id FROM agent_session_routes WHERE is_primary ORDER BY bot_id,scope_type",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(defaults, ["idle", "busy", "second"]);
+}
+
+#[sqlx::test]
+async fn session_enum_labels_round_trip_through_postgres_and_json(db: PgPool) {
+    // Enumerate the database labels to catch missing or differently named Rust variants.
+    macro_rules! round_trip {
+        ($ty:ty, $pg:literal, $count:literal) => {{
+            let rows: Vec<($ty, String)> = sqlx::query_as(concat!(
+                "SELECT v,v::text FROM unnest(enum_range(NULL::",
+                $pg,
+                ")) AS v"
+            ))
+            .fetch_all(&db)
+            .await
+            .unwrap();
+            assert_eq!(rows.len(), $count);
+            for (value, label) in rows {
+                let wire = serde_json::to_value(value).unwrap();
+                assert_eq!(wire, label);
+                assert_eq!(serde_json::from_value::<$ty>(wire).unwrap(), value);
+                let from_db: $ty = sqlx::query_scalar(concat!("SELECT $1::", $pg))
+                    .bind(value)
+                    .fetch_one(&db)
+                    .await
+                    .unwrap();
+                assert_eq!(from_db, value);
+            }
+        }};
+    }
+    round_trip!(ActivityState, "activity_state", 4);
+    round_trip!(RuntimeSessionStatus, "runtime_session_status", 8);
+    round_trip!(SessionCloseReason, "session_close_reason", 3);
+    round_trip!(SessionScopeType, "session_scope_type", 5);
+    assert!(RuntimeSessionStatus::try_from("running").is_err());
+    assert_eq!(
+        RuntimeSessionStatus::try_from("busy").unwrap().lifecycle(),
+        (ActivityState::Running, None)
+    );
+    assert_eq!(
+        RuntimeSessionStatus::Revoked.lifecycle(),
+        (ActivityState::Unknown, Some(SessionCloseReason::Revoked))
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn enum_migration_rejects_bad_scopes_without_losing_the_route_view(db: PgPool) {
+    let all = sqlx::migrate!("./migrations");
+    let prefix = sqlx::migrate::Migrator {
+        migrations: all
+            .iter()
+            .take_while(|m| m.version <= 146)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    prefix.run(&db).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO bots(bot_id,username) VALUES ('qa','qa');
+         INSERT INTO agent_sessions(session_id,bot_id,provider_account_id,provider_session_key)
+         VALUES ('s','qa','qa','s');
+         INSERT INTO agent_session_bindings(binding_id,session_id,bot_id,provider_account_id,
+             scope_type,scope_id,priority)
+         VALUES ('a','s','qa','qa','channel','shared',10)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    for (scope, code) in [("invalid", "22P02"), ("dm", "23505")] {
+        let mut tx = db.begin().await.unwrap();
+        sqlx::query(
+            "INSERT INTO agent_session_bindings(binding_id,session_id,bot_id,provider_account_id,
+             scope_type,scope_id,priority) VALUES ('b','s','qa','qa',$1,'shared',20)",
+        )
+        .bind(scope)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let err = sqlx::raw_sql(include_str!("../migrations/0147_session_enums.sql"))
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.as_database_error().unwrap().code().as_deref(),
+            Some(code)
+        );
+        tx.rollback().await.unwrap();
+        let unchanged: bool = sqlx::query_scalar(
+            "SELECT is_primary AND pg_typeof(scope_type)='varchar'::regtype
+                 AND to_regtype('activity_state') IS NULL
+             FROM agent_session_routes WHERE binding_id='a'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert!(unchanged);
+    }
+    migrate(&db).await.unwrap();
+}
