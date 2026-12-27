@@ -23,9 +23,9 @@ use reqwest::StatusCode;
 use serde_json::{json, Map, Value};
 use tokio::sync::RwLock;
 
-use crate::mcp_token::McpTokenProvider;
+use crate::mcp_token::{McpTokenProvider, SessionRoute};
 
-/// `serverId` prefix; the rest is the channel id.
+/// `serverId` prefix; the rest identifies the session route.
 const SERVER_ID_PREFIX: &str = "cheers:";
 /// MCP revision sent before the Agent's `initialize` names one.
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-11-25";
@@ -53,19 +53,17 @@ pub(crate) struct AcpMcpServer {
     upstream: String,
     tokens: Arc<McpTokenProvider>,
     http: reqwest::Client,
-    /// The task execution each channel's current turn runs, for task-bound
-    /// tokens. One ACP session per channel runs one prompt at a time.
-    execution_by_channel: RwLock<HashMap<String, String>>,
+    routes: RwLock<HashMap<String, SessionRoute>>,
     /// The MCP revision each server negotiated in `initialize`.
     protocol_by_server: RwLock<HashMap<String, String>>,
 }
 
-/// The `mcpServers` entry for one channel's Cheers server.
-pub(crate) fn server_entry(name: &str, channel_id: &str) -> Value {
+/// The `mcpServers` entry for one session's Cheers server.
+pub(crate) fn server_entry(name: &str, route_id: &str) -> Value {
     json!({
         "type": "acp",
         "name": name,
-        "serverId": format!("{SERVER_ID_PREFIX}{channel_id}"),
+        "serverId": format!("{SERVER_ID_PREFIX}{route_id}"),
     })
 }
 
@@ -88,23 +86,13 @@ impl AcpMcpServer {
             upstream,
             tokens,
             http,
-            execution_by_channel: RwLock::new(HashMap::new()),
+            routes: RwLock::new(HashMap::new()),
             protocol_by_server: RwLock::new(HashMap::new()),
         })
     }
 
-    /// Binds `channel_id`'s tokens to the task execution its next turn runs,
-    /// or unbinds them with `None`.
-    pub(crate) async fn bind_execution(&self, channel_id: &str, execution_id: Option<&str>) {
-        let mut executions = self.execution_by_channel.write().await;
-        match execution_id {
-            Some(execution) => {
-                executions.insert(channel_id.to_string(), execution.to_string());
-            }
-            None => {
-                executions.remove(channel_id);
-            }
-        }
+    pub(crate) async fn bind_session(&self, id: &str, channel_id: &str, execution: Option<&str>) {
+        SessionRoute::bind(&mut *self.routes.write().await, id, channel_id, execution);
     }
 
     /// Serves one `mcp/message` request: returns its ACP result, which carries
@@ -114,7 +102,7 @@ impl AcpMcpServer {
             .get("serverId")
             .and_then(Value::as_str)
             .ok_or_else(|| EnvelopeError::invalid("mcp/message needs a serverId"))?;
-        let channel_id = server_id
+        let route_id = server_id
             .strip_prefix(SERVER_ID_PREFIX)
             .filter(|channel| !channel.is_empty())
             .ok_or_else(|| EnvelopeError::invalid(format!("unknown MCP server {server_id}")))?;
@@ -136,14 +124,16 @@ impl AcpMcpServer {
         if let Some(inner) = inner_params {
             body["params"] = inner.clone();
         }
-        let protocol = self.protocol_for(server_id, method, inner_params).await;
-        let execution = self
-            .execution_by_channel
+        let target = self
+            .routes
             .read()
             .await
-            .get(channel_id)
-            .cloned();
-
+            .get(route_id)
+            .cloned()
+            .ok_or_else(|| EnvelopeError::invalid("unknown MCP session"))?;
+        let channel_id = target.channel_id.as_str();
+        let execution = target.execution_id;
+        let protocol = self.protocol_for(server_id, method, inner_params).await;
         let outcome = match self
             .forward(channel_id, execution.as_deref(), &protocol, &body)
             .await
@@ -284,12 +274,14 @@ mod tests {
     use super::*;
     use crate::credential_gateway::tests::spawn_gateway;
 
-    fn server_for(base: &str) -> AcpMcpServer {
+    async fn server_for(base: &str) -> AcpMcpServer {
         let upstream = format!("{base}/mcp");
         let tokens = Arc::new(
             McpTokenProvider::new(upstream.clone(), "host-1".into(), "secret".into()).unwrap(),
         );
-        AcpMcpServer::new(upstream, tokens).unwrap()
+        let server = AcpMcpServer::new(upstream, tokens).unwrap();
+        server.bind_session("channel-a", "channel-a", None).await;
+        server
     }
 
     fn message(method: &str, params: Value) -> Value {
@@ -312,9 +304,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_sessions_on_one_channel_forward_their_own_execution() {
+        let fake = spawn_gateway(false).await;
+        let server = server_for(&fake.base).await;
+        tokio::join!(
+            server.bind_session("a", "channel", Some("exec-a")),
+            server.bind_session("b", "channel", Some("exec-b")),
+        );
+        let send = |session: &str| json!({"serverId":format!("cheers:{session}"),"method":"tools/list","requestId":"r"});
+        for session in ["b", "a"] {
+            server.handle(&send(session)).await.unwrap();
+        }
+        server.bind_session("a", "channel", Some("exec-c")).await;
+        server.bind_session("b", "channel", None).await;
+        for session in ["a", "b"] {
+            server.handle(&send(session)).await.unwrap();
+        }
+        let seen = fake.seen.lock().await;
+        assert_eq!(
+            seen.iter()
+                .map(|r| r.authorization.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "Bearer exec-b",
+                "Bearer exec-a",
+                "Bearer exec-c",
+                "Bearer exec-b"
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn forwards_with_the_channel_token_and_negotiated_revision() {
         let fake = spawn_gateway(false).await;
-        let server = server_for(&fake.base);
+        let server = server_for(&fake.base).await;
 
         let init = server
             .handle(&message(
@@ -354,7 +377,7 @@ mod tests {
     #[tokio::test]
     async fn re_mints_once_when_the_gateway_rejects_a_cached_token() {
         let fake = spawn_gateway(true).await;
-        let server = server_for(&fake.base);
+        let server = server_for(&fake.base).await;
         let reply = server
             .handle(&message("tools/list", Value::Null))
             .await
@@ -367,10 +390,11 @@ mod tests {
 
     #[tokio::test]
     async fn malformed_envelopes_are_outer_errors() {
-        let server = server_for("http://127.0.0.1:9");
+        let server = server_for("http://127.0.0.1:9").await;
         for params in [
             json!({"requestId": "r", "method": "tools/list"}),
             json!({"serverId": "other:channel-a", "requestId": "r", "method": "tools/list"}),
+            json!({"serverId": "cheers:unregistered","requestId":"r","method":"tools/list"}),
             json!({"serverId": "cheers:", "requestId": "r", "method": "tools/list"}),
             json!({"serverId": "cheers:channel-a", "method": "tools/list"}),
         ] {
@@ -381,7 +405,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unreachable_gateway_is_an_inner_mcp_error() {
-        let server = server_for("http://127.0.0.1:9");
+        let server = server_for("http://127.0.0.1:9").await;
         let reply = server
             .handle(&message("tools/list", Value::Null))
             .await

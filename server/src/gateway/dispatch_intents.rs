@@ -2,6 +2,7 @@
 //! Only explicitly marked, unaccepted runs are recoverable. Acceptance remains
 //! the durable execution fence; a queued offer never proves delivery/execution.
 
+use crate::domain::bot_execution::turns::{RunStatus, TurnOrigin};
 use std::{sync::Arc, time::Duration};
 
 use futures_util::{stream, StreamExt};
@@ -329,16 +330,29 @@ async fn enqueue(
     intent.validate()?;
     let params = &intent.params;
     let task_id = Uuid::new_v4();
+    let turn_id = Uuid::new_v4();
     let placeholder_id = dispatcher::derive_placeholder_id(params.trigger_msg_id, params.bot_id);
     let input =
         serde_json::to_value(&intent).map_err(|error| AppError::Internal(error.to_string()))?;
+    let (origin, initiator) = match intent.actor {
+        IntentActor::Human { author_id } => (TurnOrigin::User, Some(author_id)),
+        IntentActor::TaskClaim { requester_id, .. } => (TurnOrigin::User, Some(requester_id)),
+        IntentActor::Bot { .. } | IntentActor::BotMessage { .. } => (TurnOrigin::Bot, None),
+    };
+    let session_id = params
+        .session_id
+        .ok_or_else(|| AppError::BadRequest("missing dispatch session".into()))?
+        .to_string();
     let inserted = sqlx::query!(
         "INSERT INTO bot_runs
-         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at)
-         VALUES($1,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW())
+         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at,session_id,origin,initiator_user_id)
+         VALUES($11,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW(),$8,$9,
+            COALESCE($10::varchar,(SELECT m.sender_id FROM task_chains c
+                JOIN messages m ON m.msg_id=c.root_msg_id AND m.sender_type='user' WHERE c.chain_id=$6::varchar)))
          ON CONFLICT(placeholder_msg_id) DO NOTHING",
         task_id.to_string(), params.channel_id.to_string(), params.trigger_msg_id.to_string(),
         params.bot_id.to_string(), placeholder_id.to_string(), params.chain_id, input,
+        session_id, origin as TurnOrigin, initiator.map(|id| id.to_string()),turn_id.to_string(),
     ).execute(&mut **tx).await?;
     if inserted.rows_affected() == 0 {
         let original = sqlx::query_scalar!(
@@ -351,21 +365,18 @@ async fn enqueue(
             .parse()
             .map_err(|_| AppError::Internal("invalid durable task identity".into()));
     }
-    let content_data = match intent.actor {
-        IntentActor::TaskClaim { claim_id, .. } => Some(json!({
-            "session_id": params.session_id,
-            "task_claim_id": claim_id,
-        })),
-        _ => params.session_id.map(|sid| json!({"session_id":sid})),
-    };
+    let mut content_data = json!({"session_id":session_id, "turn_id":turn_id});
+    if let IntentActor::TaskClaim { claim_id, .. } = intent.actor {
+        content_data["task_claim_id"] = json!(claim_id);
+    }
     sqlx::query!(
         "INSERT INTO messages
-         (msg_id,task_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,depth,chain_id,context_bundle,in_reply_to_msg_id,content_data)
-         VALUES($1,$2,$3,'bot',$4,'','text',TRUE,$9,$5,$6,$7,$8)",
+         (msg_id,task_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,depth,chain_id,context_bundle,in_reply_to_msg_id,content_data,turn_id,session_id)
+         VALUES($1,$2,$3,'bot',$4,'','text',TRUE,$9,$5,$6,$7,$8,$11,$10)",
         placeholder_id.to_string(), task_id.to_string(), params.channel_id.to_string(),
         params.bot_id.to_string(), params.chain_id, params.context_bundle,
         params.trigger_msg_id.to_string(), content_data,
-        params.depth,
+        params.depth, session_id,turn_id.to_string(),
     ).execute(&mut **tx).await?;
     Ok(task_id)
 }
@@ -537,7 +548,7 @@ pub(crate) async fn authorize_locked(
                 return Ok(false);
             }
             let parent = sqlx::query!(
-                "SELECT task_id,bot_id,channel_id,execution_id,status,last_event_type,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
+                "SELECT task_id,bot_id,channel_id,execution_id,status AS \"status!: RunStatus\",last_event_type,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
                  FROM bot_runs WHERE placeholder_msg_id=$1 FOR SHARE",
                 params.trigger_msg_id.to_string(),
             ).fetch_optional(&mut **tx).await?;
@@ -554,7 +565,7 @@ pub(crate) async fn authorize_locked(
                             && parent.channel_id == params.channel_id.to_string()
                             && parent.execution_id.as_deref()
                                 == Some(parent_execution_id.to_string().as_str())
-                            && parent.status == "completed"
+                            && parent.status == RunStatus::Completed
                             && parent.last_event_type.as_deref() == Some("done")
                             && parent.terminal_client_msg_id.is_some()
                             && parent.terminal_fingerprint.is_some()
@@ -916,13 +927,13 @@ async fn attempt(
         run.placeholder_msg_id,
     ).fetch_optional(&mut *tx).await?;
     let current = sqlx::query!(
-        "SELECT status,execution_id,accepted_at,dispatch_input,dispatch_lease_id,dispatch_lease_until,task_frame
+        "SELECT status AS \"status!: RunStatus\",execution_id,accepted_at,dispatch_input,dispatch_lease_id,dispatch_lease_until,task_frame
          FROM bot_runs WHERE bot_run_id=$1 FOR UPDATE", run.bot_run_id,
     ).fetch_optional(&mut *tx).await?;
     let Some(current) = current else {
         return Ok(false);
     };
-    if !matches!(current.status.as_str(), "pending" | "prepared")
+    if !current.status.awaiting_offer()
         || current.execution_id.is_some()
         || current.accepted_at.is_some()
         || current.dispatch_input.as_ref() != Some(&run.dispatch_input)
@@ -1001,7 +1012,7 @@ async fn attempt(
         fanout
             .broadcast_channel(
                 intent.params.channel_id,
-                dispatcher::placeholder_frame(&intent.params, placeholder),
+                dispatcher::placeholder_frame(&intent.params, placeholder, &run.bot_run_id),
             )
             .await;
     }

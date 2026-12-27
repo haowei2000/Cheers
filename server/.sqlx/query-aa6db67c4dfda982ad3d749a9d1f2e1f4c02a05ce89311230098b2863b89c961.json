@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bot_runs\n                         SET execution_id = $2, execution_connection_id = $3,\n                             accepted_at = NOW(), status = 'accepted',\n                             host_id=$4::varchar,\n                             last_event_type = 'task_accept', updated_at = NOW(),\n                             dispatch_input=NULL,task_frame=NULL,next_offer_at=NULL,\n                             dispatch_lease_id=NULL,dispatch_lease_until=NULL\n                         WHERE placeholder_msg_id = $1 AND execution_id IS NULL\n                           AND execution_connection_id IS NULL\n                           AND ($4::varchar IS NULL OR EXISTS (\n                                SELECT 1 FROM bot_host_bindings b JOIN hosts h ON h.host_id=b.host_id\n                                WHERE b.bot_id=bot_runs.bot_id AND b.host_id=$4 AND b.status='active'\n                                  AND b.revoked_at IS NULL AND h.revoked_at IS NULL AND NOT h.is_disabled\n                                FOR SHARE OF b,h))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Varchar",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "aa6db67c4dfda982ad3d749a9d1f2e1f4c02a05ce89311230098b2863b89c961"
+}

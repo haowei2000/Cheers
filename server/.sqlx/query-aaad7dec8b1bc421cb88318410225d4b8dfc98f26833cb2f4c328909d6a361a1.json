@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT task_id, bot_id, channel_id, status, binding_type,\n                execution_id, execution_connection_id, dispatch_input,task_frame\n         FROM bot_runs WHERE placeholder_msg_id = $1 FOR UPDATE",
+  "query": "SELECT task_id, bot_id, channel_id, status AS \"status!: RunStatus\", binding_type, session_id,\n                execution_id, execution_connection_id, dispatch_input,task_frame\n         FROM bot_runs WHERE placeholder_msg_id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -20,8 +20,23 @@
       },
       {
         "ordinal": 3,
-        "name": "status",
-        "type_info": "Varchar"
+        "name": "status!: RunStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_run_status",
+            "kind": {
+              "Enum": [
+                "placeholder_created",
+                "pending",
+                "prepared",
+                "accepted",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        }
       },
       {
         "ordinal": 4,
@@ -30,21 +45,26 @@
       },
       {
         "ordinal": 5,
-        "name": "execution_id",
+        "name": "session_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 6,
-        "name": "execution_connection_id",
+        "name": "execution_id",
         "type_info": "Varchar"
       },
       {
         "ordinal": 7,
+        "name": "execution_connection_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
         "name": "dispatch_input",
         "type_info": "Jsonb"
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "task_frame",
         "type_info": "Jsonb"
       }
@@ -63,8 +83,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "02860108cfc136d45df2410bd264a57a9f395505318fcdeb716f8aa52f63bef2"
+  "hash": "aaad7dec8b1bc421cb88318410225d4b8dfc98f26833cb2f4c328909d6a361a1"
 }

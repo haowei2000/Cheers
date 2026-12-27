@@ -443,6 +443,18 @@ fn normalize_binding_config(
     Ok(Some(Value::Object(merged)))
 }
 
+pub async fn get_turn(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((bot_id, turn_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<crate::domain::bot_execution::turns::Turn>, AppError> {
+    ensure_bot_owner_or_admin(&state, &claims, &bot_id.to_string()).await?;
+    crate::domain::bot_execution::turns::get(&state.db, bot_id, turn_id)
+        .await?
+        .map(Json)
+        .ok_or(AppError::NotFound)
+}
+
 pub async fn get_bot_status(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

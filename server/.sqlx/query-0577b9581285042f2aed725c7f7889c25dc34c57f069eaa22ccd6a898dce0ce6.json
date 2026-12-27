@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO bot_runs\n         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at,session_id,origin,initiator_user_id)\n         VALUES($11,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW(),$8,$9,\n            COALESCE($10::varchar,(SELECT m.sender_id FROM task_chains c\n                JOIN messages m ON m.msg_id=c.root_msg_id AND m.sender_type='user' WHERE c.chain_id=$6::varchar)))\n         ON CONFLICT(placeholder_msg_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Jsonb",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "turn_origin",
+            "kind": {
+              "Enum": [
+                "user",
+                "bot",
+                "scheduled",
+                "autonomous",
+                "system"
+              ]
+            }
+          }
+        },
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0577b9581285042f2aed725c7f7889c25dc34c57f069eaa22ccd6a898dce0ce6"
+}

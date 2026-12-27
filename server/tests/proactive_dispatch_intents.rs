@@ -310,7 +310,10 @@ async fn cancellation_after_send_commit_leaves_a_real_proactive_source_and_recov
     let grant = server::gateway::task_acceptance::claim(
         &db,
         fixture.target,
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         task["task_id"].as_str().unwrap().parse().unwrap(),
         task["placeholder_msg_id"]
             .as_str()
@@ -403,7 +406,10 @@ async fn raw_resource_commit_is_recoverable_and_keeps_session_handoff_and_replay
     let grant = server::gateway::task_acceptance::claim(
         &db,
         fixture.target,
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         first["task_id"].as_str().unwrap().parse().unwrap(),
         first["placeholder_msg_id"]
             .as_str()

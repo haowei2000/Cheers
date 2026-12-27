@@ -11,6 +11,7 @@ struct ElicitationRow {
 /// 两个端点：
 ///   /ws/agent-bridge/control  —— 生命周期、task 派发
 ///   /ws/agent-bridge/data     —— delta/done/workspace_res 等数据帧
+use crate::domain::bot_execution::turns::{self, Activity};
 use axum::{
     extract::{
         ws::{Message, WebSocket},
@@ -407,7 +408,10 @@ async fn handle_control_frame(
                 match task_acceptance::claim(
                     &state.db,
                     bot_id,
-                    connection_id,
+                    task_acceptance::ControlConnection {
+                        id: connection_id,
+                        host_id: Some(bot.host_id),
+                    },
                     task,
                     placeholder,
                     channel,
@@ -1757,6 +1761,12 @@ async fn handle_trace_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
         return;
     }
 
+    let Ok(Some(turn)) =
+        turns::activity(&state.db, bot.bot_id, channel_id, frame, Activity::Trace).await
+    else {
+        return;
+    };
+
     // Build the public event once. The same canonical id is persisted and sent
     // live, so REST replay and WebSocket delivery deduplicate even for phases
     // (plan/prompt) that have no tool_call_id or request_id.
@@ -1764,7 +1774,10 @@ async fn handle_trace_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
         "msg_id": msg_id,
         "channel_id": channel_id,
         "bot_id": bot.bot_id,
-        "task_id": frame.get("task_id").and_then(Value::as_str),
+        "task_id": turn.task_id,
+        "turn_id": turn.turn_id,
+        "session_id": turn.session_id,
+        "execution_id": turn.execution_id,
         "run_id": frame.get("run_id").and_then(Value::as_str),
         "stream": frame.get("stream").and_then(Value::as_str),
         "producer_seq": frame.get("seq").and_then(Value::as_u64),
@@ -1802,10 +1815,7 @@ async fn handle_trace_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
                 msg_id: mid.to_string(),
                 channel_id: channel_id.to_string(),
                 bot_id: Some(bot.bot_id.to_string()),
-                task_id: frame
-                    .get("task_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                task_id: Some(turn.task_id),
                 run_id: frame
                     .get("run_id")
                     .and_then(Value::as_str)
@@ -2146,7 +2156,15 @@ async fn handle_permission_request_frame(
     } else {
         format!("{title}\n\n{body}")
     };
-    let content_data = json!({
+    let turn = turns::activity(
+        &state.db,
+        bot.bot_id,
+        channel_id,
+        frame,
+        Activity::Interaction,
+    )
+    .await?;
+    let mut content_data = json!({
         "kind": "agent_bridge_permission_request",
         "request_id": frame.get("request_id").cloned().unwrap_or(Value::Null),
         "task_id": frame.get("task_id").cloned().unwrap_or(Value::Null),
@@ -2161,6 +2179,9 @@ async fn handle_permission_request_frame(
         "resolved": false,
         "bot_owner_id": bot.owner_id.clone(),
     });
+    if let Some(turn) = &turn {
+        turn.stamp(&mut content_data);
+    }
     let content_data_for_db = content_data.to_string();
 
     let mut tx = state
@@ -2174,17 +2195,24 @@ async fn handle_permission_request_frame(
             .map_err(crate::gateway::log_db_err(
                 "permission_request: allocate channel_seq",
             ))?;
+    if let Some(turn) = &turn {
+        turns::lock_execution(&mut tx, bot.bot_id, channel_id, &turn.execution_id)
+            .await
+            .map_err(|_| "turn is no longer active")?;
+    }
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-             is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         channel_id.to_string(),
         bot.bot_id.to_string(),
         &content,
         &content_data_for_db,
         channel_seq,
+        turn.as_ref().map(|t|t.turn_id.as_str()),
+        turn.as_ref().and_then(|t|t.session_id.as_deref()),
     )
     .execute(&mut *tx)
     .await
@@ -2518,7 +2546,15 @@ async fn handle_elicitation_request_frame(
 
     let msg_id = Uuid::new_v4();
     let request_id = frame.get("request_id").cloned().unwrap_or(Value::Null);
-    let content_data = json!({
+    let turn = turns::activity(
+        &state.db,
+        bot.bot_id,
+        channel_id,
+        frame,
+        Activity::Interaction,
+    )
+    .await?;
+    let mut content_data = json!({
         "kind": "agent_bridge_elicitation",
         "interaction_kind": interaction_kind,
         "host_id": bot.host_id,
@@ -2538,6 +2574,9 @@ async fn handle_elicitation_request_frame(
         "params": params,
         "resolved": false,
     });
+    if let Some(turn) = &turn {
+        turn.stamp(&mut content_data);
+    }
     let mut tx = state
         .db
         .begin()
@@ -2549,17 +2588,24 @@ async fn handle_elicitation_request_frame(
             .map_err(crate::gateway::log_db_err(
                 "elicitation: allocate channel_seq",
             ))?;
+    if let Some(turn) = &turn {
+        turns::lock_execution(&mut tx, bot.bot_id, channel_id, &turn.execution_id)
+            .await
+            .map_err(|_| "turn is no longer active")?;
+    }
     sqlx::query!(
         "INSERT INTO messages
          (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-          is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'elicitation', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+          is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'elicitation', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         channel_id.to_string(),
         bot.bot_id.to_string(),
         message,
         content_data.to_string(),
         channel_seq,
+        turn.as_ref().map(|t|t.turn_id.as_str()),
+        turn.as_ref().and_then(|t|t.session_id.as_deref()),
     )
     .execute(&mut *tx)
     .await
@@ -2724,7 +2770,15 @@ async fn handle_auth_required_frame(
         format!("{name}\n\n{description}")
     };
     let msg_id = Uuid::new_v4();
-    let content_data = json!({
+    let turn = turns::activity(
+        &state.db,
+        bot.bot_id,
+        channel_id,
+        frame,
+        Activity::Interaction,
+    )
+    .await?;
+    let mut content_data = json!({
         "kind": "agent_bridge_auth_required",
         "request_id": frame.get("request_id").cloned().unwrap_or(Value::Null),
         "task_id": frame.get("task_id").cloned().unwrap_or(Value::Null),
@@ -2742,6 +2796,9 @@ async fn handle_auth_required_frame(
         "resolved": false,
         "bot_owner_id": bot.owner_id.clone(),
     });
+    if let Some(turn) = &turn {
+        turn.stamp(&mut content_data);
+    }
     let content_data_for_db = content_data.to_string();
 
     let mut tx = state
@@ -2755,17 +2812,24 @@ async fn handle_auth_required_frame(
             .map_err(crate::gateway::log_db_err(
                 "auth_required: allocate channel_seq",
             ))?;
+    if let Some(turn) = &turn {
+        turns::lock_execution(&mut tx, bot.bot_id, channel_id, &turn.execution_id)
+            .await
+            .map_err(|_| "turn is no longer active")?;
+    }
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-             is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'auth_required', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'auth_required', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         channel_id.to_string(),
         bot.bot_id.to_string(),
         &content,
         &content_data_for_db,
         channel_seq,
+        turn.as_ref().map(|t|t.turn_id.as_str()),
+        turn.as_ref().and_then(|t|t.session_id.as_deref()),
     )
     .execute(&mut *tx)
     .await

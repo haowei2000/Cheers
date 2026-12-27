@@ -547,6 +547,13 @@ fn git_stderr(out: &std::process::Output) -> String {
     }
 }
 
+/// Use a UUID-sized opaque identifier so the server name stays within
+/// agent tool-name limits and never discloses a provider session key.
+fn mcp_route_id(task: &TaskCommand) -> String {
+    let key = format!("{}\0{}", task.channel_id, task.provider_session_key);
+    etag_of(key.as_bytes())[..32].to_owned()
+}
+
 /// Content etag for the safe-remote-writes protocol: the lowercase-hex SHA-256 of
 /// the raw file bytes (always 64 chars). Read/write replies carry it; a write's
 /// `if_etag` precondition is checked against it.
@@ -3487,7 +3494,7 @@ impl RuntimeContext {
                 // The whole `cheers-*` namespace is reserved, not just the bare
                 // name: a local server called `cheers-<channel>` would shadow
                 // that channel's canonical endpoint, which is the one thing a
-                // per-channel name exists to keep unambiguous.
+                // per-session name exists to keep unambiguous.
                 tracing::warn!(
                     account = %self.account_id,
                     server = configured_name,
@@ -3527,20 +3534,23 @@ impl RuntimeContext {
             .as_ref()
             .filter(|_| self.mcp_delivery.bind_tasks)
             .map(|execution| execution.execution_id.as_str());
-        provider.retain_execution(&task.channel_id, execution).await;
+        let route_id = mcp_route_id(task);
         if let Some(server) = self.mcp_over_acp.as_ref() {
-            server.bind_execution(&task.channel_id, execution).await;
+            server
+                .bind_session(&route_id, &task.channel_id, execution)
+                .await;
             servers.push(mcp_over_acp::server_entry(
-                &cheers_mcp_server_name(&task.channel_id),
-                &task.channel_id,
+                &cheers_mcp_server_name(&route_id),
+                &route_id,
             ));
             return Value::Array(servers);
         }
         if let Some(gateway) = self.credential_gateway.as_ref() {
-            gateway.bind_execution(&task.channel_id, execution).await;
-            let secret = gateway.secret_for(&task.channel_id).await;
+            let secret = gateway
+                .bind_session(&route_id, &task.channel_id, execution)
+                .await;
             servers.push(native_cheers_mcp_server(
-                &task.channel_id,
+                &route_id,
                 gateway.local_url(),
                 &secret,
             ));
@@ -3564,11 +3574,7 @@ impl RuntimeContext {
                 return Value::Array(servers);
             }
         };
-        servers.push(native_cheers_mcp_server(
-            &task.channel_id,
-            &self.mcp_url,
-            &bearer,
-        ));
+        servers.push(native_cheers_mcp_server(&route_id, &self.mcp_url, &bearer));
         Value::Array(servers)
     }
 
@@ -5625,9 +5631,9 @@ max_concurrent = {max_concurrent}
     }
 
     /// `acp` delivery declares each channel's server as an ACP server: no URL,
-    /// no token, and a `serverId` that names the channel its messages act in.
+    /// no token, and a `serverId` that identifies the session route.
     #[tokio::test]
-    async fn acp_delivery_declares_an_acp_server_per_channel() {
+    async fn acp_delivery_declares_an_acp_server_per_session() {
         let dir = tempfile::tempdir().unwrap();
         let upstream = "http://127.0.0.1:9/mcp".to_string();
         let tokens = Arc::new(
@@ -5655,12 +5661,24 @@ max_concurrent = {max_concurrent}
                     .is_some_and(is_cheers_mcp_server_name)
             })
             .collect();
+        let route = mcp_route_id(&fixture_task("channel-a"));
         assert_eq!(
             cheers,
             [
-                &json!({"type": "acp", "name": cheers_mcp_server_name("channel-a"), "serverId": "cheers:channel-a"})
+                &json!({"type":"acp","name":cheers_mcp_server_name(&route),"serverId":format!("cheers:{route}")})
             ]
         );
+        let mut sibling = fixture_task("channel-a");
+        sibling.provider_session_key.push_str(":other");
+        let other = runtime.mcp_servers_for_task(&sibling).await;
+        let other = other
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["type"] == "acp")
+            .unwrap();
+        assert_ne!(cheers[0]["serverId"], other["serverId"]);
+        assert_ne!(cheers[0]["name"], other["name"]);
     }
 
     /// Without a host-bound token provider, the Connector must not expose an

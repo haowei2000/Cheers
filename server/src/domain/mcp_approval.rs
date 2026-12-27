@@ -66,7 +66,7 @@ pub async fn request(
     let msg_id = Uuid::new_v4();
     let title = format!("Approve {tool}?");
     let content = format!("{title}\n\n{summary}");
-    let content_data = json!({
+    let mut content_data = json!({
         "kind": KIND,
         "request_id": approval_id,
         "task": binding.task,
@@ -84,17 +84,25 @@ pub async fn request(
     });
     let mut tx = state.db.begin().await?;
     let channel_seq = crate::domain::channel_seq::allocate(&mut tx, binding.channel_id).await?;
+    let turn = crate::domain::bot_execution::turns::lock_execution(
+        &mut tx,
+        binding.bot_id,
+        binding.channel_id,
+        binding.task,
+    )
+    .await?;
+    turn.stamp(&mut content_data);
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-             is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         binding.channel_id.to_string(),
         binding.bot_id.to_string(),
         &content,
         &content_data.to_string(),
-        channel_seq,
+        channel_seq,turn.turn_id,turn.session_id,
     )
     .execute(&mut *tx)
     .await?;

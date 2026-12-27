@@ -784,7 +784,15 @@ pub async fn issue_mcp_access_token(
                     "cheers_execution must be a uuid and needs cheers_channel",
                 );
             };
-            match running_execution(&state, &bot_id, channel_id, &execution_id.to_string()).await {
+            match crate::domain::bot_execution::turns::running_execution(
+                &state.db,
+                &bot_id,
+                channel_id,
+                &execution_id.to_string(),
+                &host_id,
+            )
+            .await
+            {
                 Ok(Some(run)) => (Some(execution_id.to_string()), run.on_behalf_of),
                 Ok(None) => {
                     return oauth_token_error(
@@ -816,66 +824,6 @@ pub async fn issue_mcp_access_token(
         },
         None,
     )
-}
-
-/// A running execution's delegation: the human whose task it is.
-struct RunningExecution {
-    on_behalf_of: Option<String>,
-}
-
-/// The running execution `execution_id` of this bot in this channel, and the
-/// human it narrows to: the sender of its triggering message, or for a bot's
-/// message in a task chain, the human whose message started the chain. None
-/// when the bot's owner turned narrowing off, or no human started the work.
-/// Taken from the run record, never from the request.
-async fn running_execution(
-    state: &AppState,
-    bot_id: &str,
-    channel_id: &str,
-    execution_id: &str,
-) -> Result<Option<RunningExecution>, sqlx::Error> {
-    let row = sqlx::query!(
-        r#"SELECT b.mcp_narrow_to_sender AS "narrow!",
-                  CASE WHEN m.sender_type = 'user' THEN m.sender_id
-                       WHEN root.sender_type = 'user' THEN root.sender_id END AS "human?"
-         FROM bot_runs r
-         JOIN bots b ON b.bot_id = r.bot_id
-         LEFT JOIN messages m ON m.msg_id = r.trigger_msg_id
-         LEFT JOIN task_chains c ON c.chain_id = r.chain_id
-         LEFT JOIN messages root ON root.msg_id = c.root_msg_id
-         WHERE r.execution_id = $1 AND r.bot_id = $2 AND r.channel_id = $3
-           AND r.status = 'accepted' AND r.terminal_committed_at IS NULL"#,
-        execution_id,
-        bot_id,
-        channel_id,
-    )
-    .fetch_optional(&state.db)
-    .await?;
-    Ok(row.map(|row| RunningExecution {
-        on_behalf_of: row.human.filter(|_| row.narrow),
-    }))
-}
-
-/// Whether `execution_id` is a task of this bot in this channel that has been
-/// accepted and has not committed a terminal result.
-pub(crate) async fn execution_is_running(
-    state: &AppState,
-    bot_id: &str,
-    channel_id: &str,
-    execution_id: &str,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS(
-            SELECT 1 AS present FROM bot_runs
-            WHERE execution_id = $1 AND bot_id = $2 AND channel_id = $3
-              AND status = 'accepted' AND terminal_committed_at IS NULL
-         ) AS "value!" "#,
-        execution_id,
-        bot_id,
-        channel_id,
-    )
-    .fetch_one(&state.db)
-    .await
 }
 
 /// Whether this bot is a member of the channel, in any role.
@@ -1760,11 +1708,12 @@ async fn refuse_ended_task(state: &AppState, identity: &McpIdentity) -> Option<R
             "task-bound token without a channel",
         ));
     };
-    match execution_is_running(
-        state,
+    match crate::domain::bot_execution::turns::execution_is_running(
+        &state.db,
         &identity.bot_id.to_string(),
         &channel.to_string(),
         task,
+        Some(&identity.host_id.to_string()),
     )
     .await
     {
@@ -3432,6 +3381,22 @@ async fn call_tool(
     }
     if call.resource == "bot.status.write" {
         enforce_status_channel(state, identity).await?;
+    }
+    if let (Some(task), Some(channel)) = (identity.task.as_deref(), identity.channel_scope) {
+        crate::domain::bot_execution::turns::record_tool_call(
+            &state.db,
+            identity.bot_id,
+            channel,
+            task,
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(%error,"failed to record MCP turn activity");
+            ToolCallFailure::Domain {
+                code: "INTERNAL_ERROR".into(),
+                message: "could not record tool invocation".into(),
+            }
+        })?;
     }
     if call.resource == "approval.request" {
         return request_approval(state, identity, &call.params).await;

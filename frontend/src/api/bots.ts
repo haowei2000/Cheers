@@ -2,6 +2,47 @@ import type { BindingState, PairingState } from "./hosts";
 import { apiJson } from "./client";
 import type { BotItem } from "@/types";
 
+export enum TurnState {
+  Queued = "queued",
+  Accepted = "accepted",
+  Running = "running",
+  Completed = "completed",
+  Failed = "failed",
+  Cancelled = "cancelled",
+}
+
+export enum TurnOrigin {
+  User = "user",
+  Bot = "bot",
+  Scheduled = "scheduled",
+  Autonomous = "autonomous",
+  System = "system",
+}
+
+export interface BotTurn {
+  turn_id: string;
+  task_id: string;
+  bot_id: string;
+  channel_id: string;
+  session_id: string | null;
+  execution_id: string | null;
+  host_id: string | null;
+  chain_id: string | null;
+  trigger_msg_id: string;
+  placeholder_msg_id: string;
+  initiator_user_id: string | null;
+  origin: TurnOrigin;
+  state: TurnState;
+  accepted_at: string | null;
+  started_at: string | null;
+  terminal_committed_at: string | null;
+  stop_reason: string | null;
+}
+
+export function getBotTurn(botId: string, turnId: string): Promise<BotTurn> {
+  return apiJson<BotTurn>(`/bots/${encodeURIComponent(botId)}/turns/${encodeURIComponent(turnId)}`);
+}
+
 export async function listBots(): Promise<BotItem[]> {
   return apiJson<BotItem[]>("/bots");
 }

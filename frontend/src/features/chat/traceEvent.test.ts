@@ -22,6 +22,36 @@ describe("TraceEvent v1", () => {
     });
   });
 
+  it("isolates reused tool IDs across concurrent executions", () => {
+    const tool = (id: string, status: string) =>
+      normalizeTraceEvent({
+        msg_id: id,
+        turn_id: "turn-" + id,
+        session_id: "session-" + id,
+        execution_id: "execution-" + id,
+        run_id: "provider",
+        tool_call_id: "local-call",
+        phase: "tool_call",
+        status,
+      })!;
+    const events = coalesceTraceEvents([
+      tool("a", "running"),
+      tool("b", "running"),
+      tool("a", "completed"),
+    ]);
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      turn_id: "turn-a",
+      session_id: "session-a",
+      execution_id: "execution-a",
+      status: "completed",
+    });
+    expect(events[1]).toMatchObject({
+      execution_id: "execution-b",
+      status: "in_progress",
+    });
+  });
+
   it("normalizes cross-agent status vocabulary", () => {
     const event = normalizeTraceEvent({
       msg_id: "message-1",

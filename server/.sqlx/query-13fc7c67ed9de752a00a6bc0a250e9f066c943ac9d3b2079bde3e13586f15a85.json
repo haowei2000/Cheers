@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS(\n            SELECT 1 FROM bot_runs\n            WHERE execution_id=$1 AND bot_id=$2 AND channel_id=$3\n              AND ($4::varchar IS NULL OR host_id IS NULL OR host_id=$4)\n              AND status='accepted' AND terminal_committed_at IS NULL\n         ) AS \"value!\" ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "value!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "13fc7c67ed9de752a00a6bc0a250e9f066c943ac9d3b2079bde3e13586f15a85"
+}

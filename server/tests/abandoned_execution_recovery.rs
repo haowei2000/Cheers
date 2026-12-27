@@ -317,7 +317,10 @@ impl Fixture {
         task_acceptance::claim(
             db,
             self.bot,
-            self.connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: self.connection,
+                host_id: None,
+            },
             turn.task,
             turn.message,
             self.channel,

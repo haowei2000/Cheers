@@ -71,7 +71,11 @@ pub(crate) fn derive_placeholder_id(trigger_msg_id: Uuid, bot_id: Uuid) -> Uuid 
     Uuid::new_v5(&namespace, name.as_bytes())
 }
 
-pub(crate) fn placeholder_frame(params: &DispatchParams, placeholder_id: Uuid) -> WireFrame {
+pub(crate) fn placeholder_frame(
+    params: &DispatchParams,
+    placeholder_id: Uuid,
+    turn_id: &str,
+) -> WireFrame {
     WireFrame::channel(
         params.channel_id,
         "message",
@@ -82,7 +86,7 @@ pub(crate) fn placeholder_frame(params: &DispatchParams, placeholder_id: Uuid) -
             "msg_type": "text", "is_partial": true,
             "reply_to_msg_id": params.trigger_msg_id,
             "file_ids": [], "mentions": [], "files": [],
-            "content_data": params.session_id.map(|sid| json!({"session_id":sid})),
+            "content_data": params.session_id.map(|sid| json!({"session_id":sid, "turn_id":turn_id})),
             "context_bundle": params.context_bundle,
         }),
     )

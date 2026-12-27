@@ -473,7 +473,10 @@ async fn r5_concurrent_dispatch_dispatches_task_exactly_once(db: PgPool) {
     let grant = server::gateway::task_acceptance::claim(
         &db,
         bot,
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         task,
         placeholder,
         ch,
@@ -728,7 +731,10 @@ async fn flow4_done_finalizes_and_second_done_is_idempotent(db: PgPool) {
     let grant = server::gateway::task_acceptance::claim(
         &db,
         bot,
-        transport.control_generation(bot).await.unwrap(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: transport.control_generation(bot).await.unwrap(),
+            host_id: None,
+        },
         task_id.parse().unwrap(),
         placeholder,
         ch,
@@ -3538,7 +3544,10 @@ async fn cancel_chain_blocks_downstream_and_is_idempotent(db: PgPool) {
     let grant = server::gateway::task_acceptance::claim(
         &db,
         bot_a,
-        transport.control_generation(bot_a).await.unwrap(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: transport.control_generation(bot_a).await.unwrap(),
+            host_id: None,
+        },
         task_id,
         a_placeholder,
         ch,
@@ -3580,7 +3589,7 @@ async fn cancel_chain_blocks_downstream_and_is_idempotent(db: PgPool) {
             .unwrap();
     assert_eq!(state, (true, None));
     let receipt: (String, Option<chrono::DateTime<chrono::Utc>>) =
-        sqlx::query_as("SELECT status,terminal_committed_at FROM bot_runs WHERE task_id=$1")
+        sqlx::query_as("SELECT status::text,terminal_committed_at FROM bot_runs WHERE task_id=$1")
             .bind(task_id.to_string())
             .fetch_one(&db)
             .await

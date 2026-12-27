@@ -13,6 +13,7 @@
 //! `threshold` 的时间重连并补发 `done`。已知断线另走连接代数门禁：宽限期后
 //! 仅在原连接代数未变且 bot 仍不可用时回收，重连后的任务不受旧定时器影响。
 
+use crate::domain::bot_execution::turns::RunStatus;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -81,7 +82,7 @@ async fn reclaim_placeholder(
     let channel_id = persisted_id(&message.channel_id)?;
     let bot_id = persisted_id(&message.sender_id)?;
     let run = sqlx::query!(
-        "SELECT bot_run_id,task_id,channel_id,bot_id,binding_type,status,dispatch_input,
+        "SELECT bot_run_id,task_id,channel_id,bot_id,binding_type,status AS \"status!: RunStatus\",dispatch_input,
                 execution_id,accepted_at,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
          FROM bot_runs WHERE placeholder_msg_id=$1 FOR UPDATE",
         msg_id.to_string(),
@@ -106,7 +107,7 @@ async fn reclaim_placeholder(
     }
     if let Some(run) = &run {
         let recoverable = run.dispatch_input.is_some()
-            && matches!(run.status.as_str(), "pending" | "prepared")
+            && run.status.awaiting_offer()
             && run.execution_id.is_none()
             && run.accepted_at.is_none();
         if recoverable
@@ -121,8 +122,11 @@ async fn reclaim_placeholder(
                 .is_some_and(|task| task != &run.task_id)
             || run.binding_type != "acp"
             || !matches!(
-                run.status.as_str(),
-                "pending" | "prepared" | "accepted" | "placeholder_created"
+                run.status,
+                RunStatus::Pending
+                    | RunStatus::Prepared
+                    | RunStatus::Accepted
+                    | RunStatus::PlaceholderCreated
             )
         {
             return Ok(ReclaimOutcome::Protected);

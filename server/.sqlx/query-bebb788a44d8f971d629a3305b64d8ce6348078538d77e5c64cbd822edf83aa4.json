@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN b.mcp_narrow_to_sender THEN r.initiator_user_id END AS \"on_behalf_of?\"\n           FROM bot_runs r JOIN bots b ON b.bot_id=r.bot_id\n           WHERE r.execution_id=$1 AND r.bot_id=$2 AND r.channel_id=$3\n             AND (r.host_id IS NULL OR r.host_id=$4)\n             AND r.status='accepted' AND r.terminal_committed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "on_behalf_of?",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bebb788a44d8f971d629a3305b64d8ce6348078538d77e5c64cbd822edf83aa4"
+}

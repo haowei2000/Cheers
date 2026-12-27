@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bot_runs SET started_at=CASE WHEN status='accepted' THEN COALESCE(started_at,clock_timestamp()) ELSE started_at END,\n                    stop_reason=COALESCE(stop_reason,$2),updated_at=clock_timestamp()\n             WHERE bot_run_id=$1 AND ((status='accepted' AND terminal_committed_at IS NULL) OR ($2::text IS NOT NULL AND stop_reason IS NULL))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c2d43a673bc112a88237e8b9c6b1e4169162bacf1f9a7f0b40b372198eac18ba"
+}

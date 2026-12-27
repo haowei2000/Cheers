@@ -740,6 +740,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::bots::list_bots).post(api::bots::create_bot),
         )
         .route(
+            "/api/v1/bots/:bot_id/turns/:turn_id",
+            get(api::bots::get_turn),
+        )
+        .route(
             "/api/v1/bots/:bot_id/status",
             get(api::bots::get_bot_status),
         )

@@ -200,8 +200,8 @@ A loopback HTTP endpoint inside the connector:
 
 ```text
 Agent ──HTTP, any MCP revision──► 127.0.0.1:<port>/mcp   (connector)
-        Authorization: Bearer <local per-channel secret>
-                                   │ secret digest → channel
+        Authorization: Bearer <local per-session secret>
+                                   │ secret digest → session → channel and execution
                                    │ swap in the real Cheers token (rotated freely)
                                    ▼
                               POST https://<gateway>/mcp
@@ -217,14 +217,13 @@ Agent ──HTTP, any MCP revision──► 127.0.0.1:<port>/mcp   (connector)
   lives as long as the connector's account runtime, which stops the Agent when
   it exits, so an Agent never outlives its gateway's port or secrets. Token rotation happens inside
   the connector, which also allows a TTL of minutes.
-- **The local secret is worthless off-host**: 32 random bytes, one per
-  channel (ACP sessions are keyed by channel and bot, so this is one per
-  session too), header-only (never in the URL), and resolved by its SHA-256
+- **The local secret is worthless off-host**: 32 random bytes per channel and
+  provider session within the account, header-only (never in the URL), and resolved by its SHA-256
   digest so the lookup never compares the secret itself. The listener binds
   loopback only, rejects a non-loopback `Host` (DNS rebinding) or `Origin`,
   caps the body at the gateway's limit, and answers `GET`/`DELETE` with 405
   itself.
-- **Upstream 401** invalidates the cached token for that channel (only if it
+- **Upstream 401** invalidates the cached token for that channel and execution (only if it
   is still the rejected one, so concurrent 401s cannot evict a fresh re-mint),
   re-mints once and retries; a second 401 is returned to the Agent.
 - **Observation point**: every MCP request passes through, so the gateway can
@@ -250,9 +249,10 @@ The ACP [MCP-over-ACP RFD](https://agentclientprotocol.com/rfds/mcp-over-acp)
 **As built (M6).** The connector's adapter speaks raw JSON-RPC, so it needs
 neither the SDK's builder nor #805:
 
-- `mcp_over_acp::server_entry` declares `{type: "acp", name: "cheers-<channel>",
-  serverId: "cheers:<channel>"}` on both `session/new` and `session/load`. One
-  `serverId` per channel, so a message names the channel whose token it uses.
+- `mcp_over_acp::server_entry` declares `{type: "acp", name: "cheers-<route>",
+  serverId: "cheers:<route>"}` on both `session/new` and `session/load`.
+  Since 0.1.65 the route identifies a channel and provider session. Only
+  registered routes are accepted. Each has its own execution and MCP revision.
 - `mcp/message` goes adapter → runtime (`RuntimeEvent::McpMessage`) →
   `AcpMcpServer::handle`, which POSTs the inner message to `/mcp` with that
   channel's token. The token is task-bound and re-minted once on a 401. The
@@ -393,18 +393,17 @@ Goal: a token that means "bot acting for user U in channel C during task T".
 separate signed `task_grant` is issued. The connector already holds the
 task's `execution_id` from task acceptance, and sends it as
 `cheers_execution` with its host credential and `cheers_channel`. The Gateway
-mints only for an execution of this bot, in that channel, accepted and without
-a terminal result (`bot_runs`), and adds a `task` claim. Every request with a
+checks the accepting host when recorded and mints only for an accepted
+execution of this bot in this channel without a terminal result (`bot_runs`), and adds a `task` claim. Every request with a
 `task` claim re-checks that the execution still runs and is refused with 403
 once it ends. The connector binds only where each new token reaches the Agent
-(`gateway` delivery, or `direct` for an Agent judged to re-read headers);
+(`gateway` or `acp` delivery, or `direct` for an Agent judged to re-read headers);
 otherwise an Agent keeping an ended task's token would be refused at once.
 
 **Delegated narrowing (M5b, PR #816, as built).**
 
-1. On the task-bound mint above, the Gateway takes the human U from the run
-   record, never from the request: the trigger message's sender, or for a bot
-   message in a task chain, the sender of the chain's root message.
+1. The gateway snapshots initiator_user_id at admission from the sender,
+   claim requester or chain root user. Token issuance reads the stored value.
 2. The JWT keeps `sub = bot` and adds `obo = U` (with `chan = C`, `task = T`).
    A malformed `obo` rejects the token: dropping it would widen it.
 3. `Principal` gains `on_behalf_of`. The shared channel checks
@@ -495,7 +494,7 @@ stateless. Channel-only tokens and tasks without a person are not gated.
 | 2026-07-28 stateless protocol, legacy eras served statelessly, mirrored headers | ✅ (spec fixes in PR #799) |
 | Host-bound tokens, host re-validated per request | ✅ |
 | Channel-narrowed tokens, `enforce` default | ✅ |
-| ACP session per channel | ✅ |
+| Concurrent ACP sessions in one channel | ✅ Separate session routes since 0.1.65 |
 | Fresh token before every prompt via `session/load` (`direct`) | ⚠️ ignored by Codex (§3.4.4); `auto` moves such Agents to `gateway` (M2) |
 | Credential gateway pass-through, `policy.mcp.delivery` | ✅ M1, #806 |
 | Host profile, `auto` negotiation, generation test | ✅ M2, #811, #812 |

@@ -55,11 +55,12 @@ pub async fn receive_upload(
         return Err(AppError::Forbidden("upload ticket has expired".into()));
     }
     if let Some(execution_id) = &upload.execution_id {
-        let running = crate::api::mcp::execution_is_running(
-            &state,
+        let running = crate::domain::bot_execution::turns::execution_is_running(
+            &state.db,
             &upload.bot_id,
             &upload.channel_id,
             execution_id,
+            None,
         )
         .await?;
         if !running {

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO messages\n            (msg_id, channel_id, sender_type, sender_id, content, msg_type,\n             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)\n         VALUES ($1, $2, 'bot', $3, $4, 'auth_required', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Text",
+        "Int8",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a60f6d931cc20d988d2d595adad2720b20a72d0ebbe87803b21d9ca7ba9b52c6"
+}

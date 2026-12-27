@@ -260,6 +260,11 @@ export interface TraceEvent {
   event_id?: string | null;
   msg_id: string;
   channel_id?: string | null;
+  turn_id?: string | null;
+  session_id?: string | null;
+  execution_id?: string | null;
+  task_id?: string | null;
+  run_id?: string | null;
   trace_seq: number | null;
   producer_seq?: number | null;
   kind: string;

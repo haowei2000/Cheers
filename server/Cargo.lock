@@ -779,7 +779,7 @@ dependencies = [
 
 [[package]]
 name = "cheers-bridge-protocol"
-version = "0.1.64"
+version = "0.1.65"
 dependencies = [
  "serde",
  "serde_json",

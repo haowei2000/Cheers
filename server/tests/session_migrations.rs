@@ -2,6 +2,7 @@
 #![cfg(feature = "integration")]
 
 use server::{
+    domain::bot_execution::turns::{RunStatus, TurnOrigin, TurnState},
     domain::sessions::{ActivityState, RuntimeSessionStatus, SessionCloseReason, SessionScopeType},
     infra::db::migrate,
 };
@@ -252,6 +253,9 @@ async fn session_enum_labels_round_trip_through_postgres_and_json(db: PgPool) {
             }
         }};
     }
+    round_trip!(TurnOrigin, "turn_origin", 5);
+    round_trip!(TurnState, "turn_state", 6);
+    round_trip!(RunStatus, "bot_run_status", 7);
     round_trip!(ActivityState, "activity_state", 4);
     round_trip!(RuntimeSessionStatus, "runtime_session_status", 8);
     round_trip!(SessionCloseReason, "session_close_reason", 3);
@@ -321,4 +325,90 @@ async fn enum_migration_rejects_bad_scopes_without_losing_the_route_view(db: PgP
         assert!(unchanged);
     }
     migrate(&db).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn turn_upgrade_preserves_placeholder_links_and_rejects_ambiguous_grants(db: PgPool) {
+    let migrations = sqlx::migrate!("./migrations");
+    let prefix = sqlx::migrate::Migrator {
+        migrations: migrations
+            .iter()
+            .take_while(|m| m.version <= 148)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    prefix.run(&db).await.unwrap();
+    sqlx::raw_sql(r#"
+        INSERT INTO workspaces(workspace_id,name) VALUES ('w','w');
+        INSERT INTO channels(channel_id,workspace_id,name) VALUES ('c','w','test');
+        INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content_data)
+            VALUES ('source','c','u','user',NULL),
+                   ('p','c','bot','bot','{"session_id":"original"}');
+        INSERT INTO bot_runs(bot_run_id,task_id,channel_id,bot_id,trigger_msg_id,placeholder_msg_id,status,execution_id)
+            VALUES ('t','job','c','bot','source','p','accepted','exec'),
+                   ('old','older','c','bot','missing','gone','failed','exec');
+        "#).execute(&db).await.unwrap();
+    // An expected failure through Migrator::run leaves the advisory lock on
+    // the pooled connection. Exercise the same transactional DDL directly.
+    let mut tx = db.begin().await.unwrap();
+    let error = sqlx::raw_sql(include_str!("../migrations/0149_turn_lifecycle.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    tx.rollback().await.unwrap();
+    assert!(
+        error.to_string().contains("uq_bot_runs_execution_id"),
+        "{error}"
+    );
+    sqlx::query("UPDATE bot_runs SET execution_id='old-exec' WHERE bot_run_id='old'")
+        .execute(&db)
+        .await
+        .unwrap();
+    migrate(&db).await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0149_turn_lifecycle.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    migrate(&db).await.unwrap();
+    let row:(String,String,TurnOrigin,TurnState,String,String) = sqlx::query_as(
+        "SELECT r.task_id,r.initiator_user_id,r.origin,r.turn_state,m.turn_id,m.session_id FROM bot_runs r
+         JOIN messages m ON m.session_id=r.session_id AND m.turn_id=r.bot_run_id WHERE r.bot_run_id='t'").fetch_one(&db).await.unwrap();
+    assert_eq!(
+        row,
+        (
+            "job".into(),
+            "u".into(),
+            TurnOrigin::User,
+            TurnState::Accepted,
+            "t".into(),
+            "original".into()
+        )
+    );
+    let orphan: (Option<String>, Option<String>, TurnState) =
+        sqlx::query_as("SELECT session_id,host_id,turn_state FROM bot_runs WHERE bot_run_id='old'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(orphan, (None, None, TurnState::Failed));
+    let linked: bool =
+        sqlx::query_scalar("SELECT turn_id IS NOT NULL FROM messages WHERE msg_id='source'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(!linked);
+    for (status, state) in [
+        (RunStatus::Pending, TurnState::Queued),
+        (RunStatus::Prepared, TurnState::Queued),
+        (RunStatus::Cancelled, TurnState::Cancelled),
+    ] {
+        let projected: TurnState = sqlx::query_scalar(
+            "UPDATE bot_runs SET status=$1 WHERE bot_run_id='old' RETURNING turn_state",
+        )
+        .bind(status)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(projected, state);
+    }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, msg_id, channel_id, bot_id, task_id, run_id, trace_seq, stream, kind, phase, status, title, message, data, request_id, approval_kind, decision, option_id, actor_id, created_at FROM message_traces WHERE channel_id = $1 ORDER BY created_at DESC LIMIT $2",
+  "query": "SELECT t.id, t.msg_id, t.channel_id, t.bot_id, t.task_id, t.run_id, t.trace_seq, t.stream, t.kind, t.phase, t.status, t.title, t.message, t.data, t.request_id, t.approval_kind, t.decision, t.option_id, t.actor_id, t.created_at,\n         r.bot_run_id AS \"turn_id?\", r.session_id AS \"session_id?\", r.execution_id AS \"execution_id?\"\n         FROM message_traces t LEFT JOIN messages m ON m.msg_id=t.msg_id AND m.channel_id=t.channel_id\n         LEFT JOIN bot_runs r ON r.bot_run_id=m.turn_id AND r.bot_id=t.bot_id AND r.channel_id=t.channel_id\n         WHERE t.msg_id = $1 AND t.channel_id = $2 ORDER BY trace_seq ASC LIMIT $3",
   "describe": {
     "columns": [
       {
@@ -102,10 +102,26 @@
         "ordinal": 19,
         "name": "created_at",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 20,
+        "name": "turn_id?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 21,
+        "name": "session_id?",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 22,
+        "name": "execution_id?",
+        "type_info": "Varchar"
       }
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Text",
         "Int8"
       ]
@@ -130,8 +146,11 @@
       true,
       true,
       true,
-      false
+      false,
+      false,
+      true,
+      true
     ]
   },
-  "hash": "c6af137b5db3471d8e97f2cbeea8c6ed03a9ef6006a1ad87dcbcd9bb69e70dd1"
+  "hash": "8a9bdbeaf3878db372ca00c1ae407cf5beca65d577b6c73a27f7c98094304f87"
 }

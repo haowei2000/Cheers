@@ -2,6 +2,7 @@
 //! A receipt only confirms the same committed result; it never grants execution
 //! or recreates a reclaimed message. Receipts have the run's tombstone lifetime.
 
+use crate::domain::bot_execution::turns::RunStatus;
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -77,6 +78,10 @@ pub(crate) struct Execution {
 pub(crate) struct TerminalRequest {
     pub msg_id: Uuid,
     pub execution: Execution,
+    session_id: Option<Uuid>,
+    turn_id: Option<Uuid>,
+    stop_reason: Option<String>,
+    error_message: Option<String>,
 }
 
 fn uuid(value: Option<&Value>) -> Result<Uuid, TerminalError> {
@@ -121,7 +126,45 @@ impl TerminalRequest {
             fingerprint: crate::infra::crypto::json_fingerprint(frame, &["acp_capability"]),
             kind,
         };
-        Ok(Self { msg_id, execution })
+        let optional_id = |key: &str| {
+            let read = |v: &Value| {
+                v.get(key)
+                    .filter(|v| !v.is_null())
+                    .map(|v| uuid(Some(v)))
+                    .transpose()
+            };
+            let outer = read(frame)?;
+            let inner = read(&frame["execution"])?;
+            if outer.zip(inner).is_some_and(|(a, b)| a != b) {
+                return Err(TerminalError::rejected(
+                    "TERMINAL_FORBIDDEN",
+                    "conflicting turn identity",
+                ));
+            }
+            Ok(outer.or(inner))
+        };
+        if optional_id("task_id")?.is_some_and(|id| id != execution.task_id)
+            || optional_id("channel_id")?.is_some_and(|id| id != execution.channel_id)
+            || optional_id("execution_id")?.is_some_and(|id| id != execution.execution_id)
+        {
+            return Err(TerminalError::rejected(
+                "TERMINAL_FORBIDDEN",
+                "conflicting execution identity",
+            ));
+        }
+        Ok(Self {
+            msg_id,
+            execution,
+            session_id: optional_id("session_id")?,
+            turn_id: optional_id("turn_id")?,
+            stop_reason: frame["stop_reason"].as_str().map(str::to_owned),
+            error_message: (kind == "error").then(|| {
+                frame["message"]
+                    .as_str()
+                    .unwrap_or("connector reported an error")
+                    .to_owned()
+            }),
+        })
     }
 }
 
@@ -131,7 +174,9 @@ pub(crate) struct Run {
     bot_id: String,
     channel_id: String,
     binding_type: String,
-    status: String,
+    status: RunStatus,
+    pub(crate) session_id: Option<String>,
+    pub(crate) bot_run_id: String,
     execution_id: Option<String>,
     terminal_client_msg_id: Option<String>,
     terminal_fingerprint: Option<String>,
@@ -149,6 +194,13 @@ impl Run {
             || self.task_id != execution.task_id.to_string()
             || self.channel_id != execution.channel_id.to_string()
             || self.execution_id.as_deref() != Some(execution.execution_id.to_string().as_str())
+            || request
+                .turn_id
+                .is_some_and(|id| id.to_string() != self.bot_run_id)
+            || request
+                .session_id
+                .zip(self.session_id.as_ref())
+                .is_some_and(|(id, stored)| id.to_string() != *stored)
             || self.binding_type != "acp"
         {
             return Err(TerminalError::rejected(
@@ -167,7 +219,7 @@ impl Run {
             {
                 Ok(Some(TerminalOutcome::Replayed))
             }
-            (None, None, None) if self.status == "accepted" => Ok(None),
+            (None, None, None) if self.status == RunStatus::Accepted => Ok(None),
             _ => Err(TerminalError::rejected(
                 "TERMINAL_CONFLICT",
                 "a different or incomplete terminal result already owns this task",
@@ -187,7 +239,7 @@ pub async fn replay(
     let request = TerminalRequest::parse(frame)?;
     let run = sqlx::query_as!(
         Run,
-        "SELECT task_id,bot_id,channel_id,binding_type,status,execution_id,
+        "SELECT task_id,bot_id,channel_id,binding_type,status AS \"status!: RunStatus\",execution_id,session_id,bot_run_id,
                 terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
          FROM bot_runs WHERE placeholder_msg_id=$1",
         request.msg_id.to_string(),
@@ -205,7 +257,7 @@ pub(crate) async fn lock_run(
 ) -> Result<Run, TerminalError> {
     sqlx::query_as!(
         Run,
-        "SELECT task_id,bot_id,channel_id,binding_type,status,execution_id,
+        "SELECT task_id,bot_id,channel_id,binding_type,status AS \"status!: RunStatus\",execution_id,session_id,bot_run_id,
                 terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
          FROM bot_runs WHERE placeholder_msg_id=$1 FOR UPDATE",
         request.msg_id.to_string(),
@@ -257,20 +309,21 @@ pub(crate) async fn complete(
             }
         }
     })?;
-    let status = if execution.kind == "error" {
-        "failed"
+    let (status, claim_status) = if execution.kind == "error" {
+        (RunStatus::Failed, "failed")
     } else {
-        "completed"
+        (RunStatus::Completed, "completed")
     };
     let result = sqlx::query!(
         "UPDATE bot_runs SET terminal_client_msg_id=$2,terminal_fingerprint=$3,
-         terminal_committed_at=NOW(),status=$4,last_event_type=$5,updated_at=NOW()
+         terminal_committed_at=clock_timestamp(),status=$4,last_event_type=$5,updated_at=clock_timestamp(),
+         stop_reason=COALESCE($6,stop_reason),error_message=$7
          WHERE placeholder_msg_id=$1",
         request.msg_id.to_string(),
         execution.client_msg_id,
         execution.fingerprint,
-        status,
-        execution.kind,
+        status as RunStatus,
+        execution.kind,request.stop_reason,request.error_message,
     )
     .execute(&mut **tx)
     .await
@@ -293,7 +346,7 @@ pub(crate) async fn complete(
         request.msg_id.to_string(),
         bot_id.to_string(),
         execution.channel_id.to_string(),
-        status,
+        claim_status,
     )
     .execute(&mut **tx)
     .await

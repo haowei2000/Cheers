@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT bot_run_id,task_id,channel_id,bot_id,binding_type,status,dispatch_input,\n                execution_id,accepted_at,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at\n         FROM bot_runs WHERE placeholder_msg_id=$1 FOR UPDATE",
+  "query": "SELECT bot_run_id,task_id,channel_id,bot_id,binding_type,status AS \"status!: RunStatus\",dispatch_input,\n                execution_id,accepted_at,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at\n         FROM bot_runs WHERE placeholder_msg_id=$1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -30,8 +30,23 @@
       },
       {
         "ordinal": 5,
-        "name": "status",
-        "type_info": "Varchar"
+        "name": "status!: RunStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_run_status",
+            "kind": {
+              "Enum": [
+                "placeholder_created",
+                "pending",
+                "prepared",
+                "accepted",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        }
       },
       {
         "ordinal": 6,
@@ -84,5 +99,5 @@
       true
     ]
   },
-  "hash": "9973c162475822bc91e852a4bb7e0ebffe87482756d9ad00b50f1175eb3a379d"
+  "hash": "f98cdbf8993d9d3a39c65a7d2aa6ee6226dfe0c3f049d55f66af09c915879d15"
 }

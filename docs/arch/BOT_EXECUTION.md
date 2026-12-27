@@ -18,6 +18,7 @@ Migration 0145 adds session activity, closure and priority. Migration 0146 remov
 | [mcp_check.rs](../../server/src/domain/bot_execution/mcp_check.rs) | MCP diagnostics from device, gateway and agent observations |
 | [sessions.rs](../../server/src/domain/bot_execution/sessions.rs) | Session lifecycle and activity |
 | [routing.rs](../../server/src/domain/bot_execution/routing.rs) | Session binding priority, default routing and shared REST and WebSocket queries |
+| [turns.rs](../../server/src/domain/bot_execution/turns.rs) | Turn identity, first activity, approval ownership, MCP grants and read model |
 | [types.rs](../../server/src/domain/bot_execution/types.rs) | Persisted session enums |
 
 Redemption, rebinding and activation share the same per-bot transaction lock. Switching devices demotes only the other active binding for that bot. Device mutations check ownership under a row lock. Handlers disconnect affected bots after commit.
@@ -34,7 +35,7 @@ Selected columns only. Preserve existing business fields and timestamps. Interna
 | bot_host_bindings | binding_id PK, bot_id, host_id, agent_type, status, root_scope JSONB?, revoked_at?, UNIQUE(bot_id, host_id) |
 | agent_sessions | session_id PK, bot_id, host_id?, provider, provider_account_id, provider_agent_id, provider_session_key UNIQUE, provider_session_id?, status, state, state_updated_at?, metadata JSONB, last_used_at, closed_at?, close_reason? |
 | agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
-| bot_runs | bot_run_id PK, task_id, execution_id?, chain_id?, session_id, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, status, stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
+| bot_runs | bot_run_id PK, task_id, execution_id? UNIQUE, chain_id?, session_id?, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, status, turn_state (generated), stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
 | messages | msg_id PK, channel_id, channel_seq?, sender_id, sender_type, session_id?, turn_id?, task_id?, msg_type, content, content_data JSONB, is_partial, is_deleted |
 | interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id?, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, delivery_state?, created_at, updated_at |
 | channel_memberships | channel_id, member_id, member_type, role, joined_at, added_by? |
@@ -50,6 +51,7 @@ ActivityState         unknown | idle | running | requires_action
 RuntimeSessionStatus  active | busy | idle | paused | terminated | revoked | expired | error
 SessionCloseReason    closed | revoked | expired
 SessionScopeType      channel | task | workspace | user | global
+RunStatus             placeholder_created | pending | prepared | accepted | completed | failed | cancelled
 TurnOrigin            user | bot | scheduled | autonomous | system
 InteractionSource     acp | mcp | cheers
 InteractionKind       permission | approval | elicitation | confirmation
@@ -99,7 +101,7 @@ Atomically transition pending to resolved, cancelled or expired. Rejection also 
 
 See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorization](MCP_AUTH_ISOLATION.md) and [ACP approval](ACP_APPROVAL_FLOW.md).
 
-### Deploying and verifying 0144 → 0147
+### Deploying and verifying 0144 → 0149
 
 1. Drain old gateway writers, back up the database and save the [read-only preflight](../../scripts/session-0145-preflight.sql) results. Review detached timestamps and scopes with zero or multiple primaries per bot. The old unique index includes provider fields. Confirm ambiguous routes before proceeding.
 2. Deploy the gateway embedding 0147, 0146 and [0145](../../server/migrations/0145_session_lifecycle_and_binding_priority.sql). Old writers omit priority and cannot run alongside this version. Rolling back to 0144 requires restoring a backup and reconciling new writes before restarting the old binary.
@@ -107,6 +109,7 @@ See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorizati
 4. [0146](../../server/migrations/0146_session_routes.sql) drops role and its index. Check each bot and scope in agent_session_routes. Drain 0145 writers as well. A rollback to 0145 also needs a backup restore and write reconciliation.
 5. For a 0146 installation, run the [enum preflight](../../scripts/session-0147-preflight.sql) before rollout. Resolve unexpected scopes or conflicting DM and channel bindings. Drain older gateways, back up the database and allow time for exclusive locks and table rewrites. [0147](../../server/migrations/0147_session_enums.sql) maps dm to channel and recreates the route view. Compare sessions, bindings and defaults after migration. Rollback requires restoring the backup and reconciling new writes.
 6. [0148](../../server/migrations/0148_host_lifecycle.sql) removes hosts.status, adds is_disabled and disconnected_at and converts bot_host_bindings.status to a PostgreSQL enum. Drain previous gateway versions and back up first. Rollback requires restoring the backup and reconciling later writes. The migration moves legacy pending device IDs, binding IDs and names onto codes, removes uncredentialed pending devices and revokes codes without valid reservations.
+7. Drain writers and back up before [0149](../../server/migrations/0149_turn_lifecycle.sql). Run the [read-only preflight](../../scripts/turn-0149-preflight.sql) on 0148. Unknown dispatch states and duplicate execution IDs block migration. Reconcile grants and receipts before continuing. Never silently reassign IDs. Allow for table rewrites and index creation. Restore a backup and reconcile later writes for rollback.
 
 ### Host and pairing API
 
@@ -117,9 +120,24 @@ The [domain rules](../../server/src/domain/bot_execution/hosts.rs) separate devi
 - `POST /bots/{bot_id}/hosts/{host_id}/disable` disables only that bot binding. Use activate to restore it. `PATCH /me/hosts/{host_id}` toggles is_disabled across bindings and preserves the credential. Revocation clears the credential hash and revokes all bindings. Pair again to restore access.
 - In bot views, status identifies the binding role and lifecycle covers device management. Any authenticated socket makes connection_state online. Without a socket, last_seen_at distinguishes offline from unknown. The online flag requires both streams for this bot on the same eligible device and an active binding.
 
+### Turn identity and lifecycle
+
+Bot owners and administrators can read one turn with `GET /api/v1/bots/{bot_id}/turns/{turn_id}`. See [BotTurn](../../frontend/src/api/bots.ts). New admissions generate separate IDs for the turn (bot_runs.bot_run_id) and its retryable dispatch task. The connector supplies a globally unique execution_id at acceptance. The authenticated connection supplies host_id. Historical records without reliable evidence keep null links.
+
+| Internal dispatch status | Public TurnState |
+|---|---|
+| placeholder_created, pending, prepared | queued |
+| accepted before execution activity | accepted |
+| accepted after a valid delta, execution trace, interaction or MCP tool invocation | running |
+| completed, failed, cancelled | corresponding terminal state |
+
+Cancellation before execution yields cancelled. Orphan reclamation yields failed. A done or error frame commits the message and receipt together. A terminal result can follow acceptance directly if no intermediate activity was observed. A late prompt_finished can fill stop_reason without replacing a receipt. Queue notices, minting a token and listing tools leave started_at unset.
+
+Output messages and approval cards carry turn_id and session_id. Legacy Bridge frames use the placeholder as their anchor. The gateway checks supplied identifiers against the grant. Traces preserve the agent run_id and group tool events within one execution. Connector 0.1.65 separates local credentials and MCP server IDs by channel and provider_session_key. The token cache uses channel and execution_id. Direct clients receive task-bound tokens only when header renewal is confirmed. Other direct clients retain channel-scoped access.
+
 ### Acceptance checklist by phase
 
-Session and host work is complete. TURN-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
+Session, host and turn work is complete. AUTH-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
 
 - [x] **WEB-01 · Web** Picker and panel agree for all four states and legacy mappings. Switching channels clears prior rows.
   - Working tree based on c1cbbe29. Chromium passed with real components and simulated data covering nine inputs, pending channel load and a late prior response. No live gateway. `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
@@ -136,7 +154,10 @@ Session and host work is complete. TURN-01 is next. Assess later phases separate
 - [x] **HOST-01 · Host** Expired, revoked and unused codes create no device. Concurrent redemption succeeds once. Disabling one binding leaves other bots on the shared host unaffected. Revoking the host invalidates old credentials.
   - Worktree based on cc44f994. Six focused host_migrations, flows and task_acceptance_ws tests passed on isolated pools. A real gateway and simulated Bridge verified concurrent redemption, both streams on a shared device and OAuth isolation. An injected binding ID collision left the code usable and the original bridge online, with no new host. The uncached gateway rebuild passed health checks with 148/148 migrations. Chromium passed six pairing and Fleet tests with simulated APIs.
   - After the domain refactor, four [task_acceptance_ws](../../server/tests/task_acceptance_ws.rs) cases passed on worktree-specific pools. They covered redemption races and rollback, shared devices, MCP connection details and binding changes. Rebinding preserved the ID. After rotation the old credential was rejected and the new one opened both streams.
-- [ ] **TURN-01 · Turn** Interleave messages, calls and approvals for two sessions in one channel. Verify identity and token isolation per execution_id. Acceptance never ends a turn. Duplicate terminal frames commit once.
+- [x] **TURN-01 · Turn** Interleave messages, calls and approvals for two sessions in one channel. Verify identity and token isolation per execution_id. Acceptance never ends a turn. Duplicate terminal frames commit once.
+  - Worktree based on 944e4f7f. Dedicated pools passed 13 [gateway and simulated Bridge tests](../../server/tests/task_acceptance_ws.rs), 10 dispatch and recovery cases, and two upgrade and enum cases. Coverage includes reused tool IDs, conflicting claims, cross-execution approval, host switching, receipt replay and independent token expiry. All 21 traceEvent and agentRunSummary tests passed.
+  - Connector 0.1.65 passed 292 tests with `cargo test --locked --offline`, including same-channel isolation in both the credential gateway and MCP over ACP. The separate real codex-acp initialization test passed against a simulated MCP upstream without sending a model prompt.
+  - The worktree gateway passed the 0149 preflight, backup, uncached build and forced recreation. All 149 migrations succeeded and /health returned ok. The isolated 0.1.65 release binary passed desktop_onboarding_smoke twice.
 - [ ] **AUTH-01 · Authorization** Remove bot, user, scope and resource rights independently. Each denial leaves no side effects. Missing delegation cannot elevate rights. Tightening access after approval blocks execution.
 - [ ] **INT-01 · Interaction** Concurrent responses and expiry yield one terminal decision. Rejection, expiry, changed arguments and replay cannot authorize execution. Show failed delivery separately. Never apply old decisions to new requests.
 - [ ] **REC-01 · Connector** Kill and restart after acceptance, durable terminal write and lost ACK. Verify no duplicate execution, same-ID result replay, one commit and no replay across accounts or hosts.

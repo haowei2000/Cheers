@@ -81,6 +81,11 @@ export function normalizeTraceEvent(raw: unknown): TraceEvent | null {
     event_id: nonEmptyString(event.event_id) ?? id,
     msg_id: msgId,
     channel_id: nonEmptyString(event.channel_id),
+    turn_id: nonEmptyString(event.turn_id),
+    session_id: nonEmptyString(event.session_id),
+    execution_id: nonEmptyString(event.execution_id),
+    task_id: nonEmptyString(event.task_id),
+    run_id: nonEmptyString(event.run_id),
     trace_seq: typeof event.trace_seq === "number" ? event.trace_seq : null,
     producer_seq:
       typeof event.producer_seq === "number"
@@ -158,9 +163,11 @@ export function coalesceTraceEvents(
   const result: TraceEvent[] = [];
   const indexes = new Map<string, number>();
   for (const { event } of events) {
-    const key = event.operation_id
+    // Providers can reuse both call and request IDs across turns.
+    const localId = event.operation_id
       ? `${event.operation_kind ?? "operation"}:${event.operation_id}`
       : `event:${event.id}`;
+    const key = JSON.stringify([event.execution_id ?? event.turn_id ?? event.msg_id, localId]);
     const index = indexes.get(key);
     if (index === undefined) {
       indexes.set(key, result.length);

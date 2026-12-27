@@ -808,7 +808,10 @@ async fn both_reclaimers_preserve_pending_and_prepared_intents_until_acceptance(
     let decision = task_acceptance::claim(
         &db,
         fixture.bots[0],
-        generation,
+        server::gateway::task_acceptance::ControlConnection {
+            id: generation,
+            host_id: None,
+        },
         prepared_run["task_id"].as_str().unwrap().parse().unwrap(),
         prepared_run["placeholder_msg_id"]
             .as_str()
@@ -871,7 +874,10 @@ async fn cancel_prepared_session(db: &PgPool, other_active: bool) {
         let grant = server::gateway::task_acceptance::claim(
             db,
             fixture.bots[0],
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             other_run["task_id"].as_str().unwrap().parse().unwrap(),
             other_run["placeholder_msg_id"]
                 .as_str()
@@ -959,7 +965,10 @@ async fn previously_persisted_v1_human_input_still_recovers_and_accepts(db: PgPo
     let grant = server::gateway::task_acceptance::claim(
         &db,
         fixture.bots[0],
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         task["task_id"].as_str().unwrap().parse().unwrap(),
         task["placeholder_msg_id"]
             .as_str()

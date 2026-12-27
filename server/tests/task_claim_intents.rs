@@ -174,7 +174,10 @@ impl Fixture {
         let grant = task_acceptance::claim(
             db,
             self.bot,
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             task["task_id"].as_str().unwrap().parse().unwrap(),
             task["placeholder_msg_id"]
                 .as_str()
@@ -412,7 +415,10 @@ async fn cancellation_or_requester_revocation_after_preparation_prevents_grant(d
         let decision = task_acceptance::claim(
             &db,
             fixture.bot,
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             task["task_id"].as_str().unwrap().parse().unwrap(),
             task["placeholder_msg_id"]
                 .as_str()
@@ -554,7 +560,10 @@ async fn an_accepted_claim_cannot_reconfirm_its_grant_after_cancel_or_expiry(db:
         let first = task_acceptance::claim(
             &db,
             fixture.bot,
-            connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: connection,
+                host_id: None,
+            },
             task_id,
             placeholder,
             fixture.channel,
@@ -586,7 +595,10 @@ async fn an_accepted_claim_cannot_reconfirm_its_grant_after_cancel_or_expiry(db:
         let repeated = task_acceptance::claim(
             &db,
             fixture.bot,
-            connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: connection,
+                host_id: None,
+            },
             task_id,
             placeholder,
             fixture.channel,
@@ -640,7 +652,10 @@ async fn a_grant_blocked_on_the_claim_row_rechecks_time_after_the_lock_wait(db: 
             task_acceptance::claim(
                 &db,
                 bot,
-                Uuid::new_v4(),
+                server::gateway::task_acceptance::ControlConnection {
+                    id: Uuid::new_v4(),
+                    host_id: None,
+                },
                 task_id,
                 placeholder,
                 channel,
