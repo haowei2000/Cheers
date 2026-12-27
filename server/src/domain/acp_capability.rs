@@ -809,7 +809,7 @@ async fn consume_nonce_and_bump(
         CapabilityError::Unavailable("db error".into())
     })?;
 
-    let nonce_inserted: bool = row.nonce_inserted.clone().unwrap_or(false);
+    let nonce_inserted: bool = row.nonce_inserted.unwrap_or(false);
     if !nonce_inserted {
         return Err(CapabilityError::Denied("nonce replay detected".into()));
     }

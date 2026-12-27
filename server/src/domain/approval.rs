@@ -52,7 +52,7 @@ pub async fn is_approver(
     )
     .fetch_one(db)
     .await?;
-    Ok(row.ok.clone().unwrap_or(false))
+    Ok(row.ok.unwrap_or(false))
 }
 
 /// Grant (or re-activate) approver rights for one `operation_kind` (`"*"` = any).

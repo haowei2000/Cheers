@@ -670,7 +670,7 @@ pub(crate) async fn validate_file_ids(
         .fetch_optional(db)
         .await
         .map_err(AppError::Db)?
-        .and_then(|row| Some(row.status.clone()));
+        .map(|row| row.status);
 
         match status {
             Some(status) if status == "uploaded" => {}
@@ -873,7 +873,6 @@ async fn ensure_member(db: &PgPool, channel_id: Uuid, user_id: Uuid) -> Result<(
     .await
     .map_err(AppError::Db)?
     .ok
-    .clone()
     .unwrap_or(false);
 
     if is_member {

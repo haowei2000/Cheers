@@ -27,7 +27,7 @@ fn require_str<'a>(params: &'a Value, key: &str) -> Result<&'a str, (String, Str
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| resource_error("BAD_REQUEST", &format!("{key} is required")))
+        .ok_or_else(|| resource_error("BAD_REQUEST", format!("{key} is required")))
 }
 
 fn require_cheers_uri<'a>(params: &'a Value, key: &str) -> Result<&'a str, (String, String)> {
@@ -35,7 +35,7 @@ fn require_cheers_uri<'a>(params: &'a Value, key: &str) -> Result<&'a str, (Stri
     if !uri.starts_with("cheers:") {
         return Err(resource_error(
             "BAD_REQUEST",
-            &format!("{key} must start with 'cheers:'"),
+            format!("{key} must start with 'cheers:'"),
         ));
     }
     Ok(uri)

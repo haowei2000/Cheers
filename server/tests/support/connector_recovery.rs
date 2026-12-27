@@ -292,7 +292,7 @@ pub(super) async fn terminal_recovery(db: &PgPool) {
     // Crash after publication, before the gateway receives the terminal frame.
     first.crash().await;
     assert!(ledger(db, &task).await["terminal_committed_at"].is_null());
-    assert_eq!(h.pending(), [frame.clone()]);
+    assert_eq!(h.pending().as_slice(), std::slice::from_ref(&frame));
 
     let f = &h.fixture;
     let account = h.start("other", f.bot.host, &f.bot.credential, false).await;
@@ -323,7 +323,7 @@ pub(super) async fn terminal_recovery(db: &PgPool) {
         json!({"bot_id":f.bot.id}),
     )
     .await;
-    assert_eq!(h.pending(), [frame.clone()]);
+    assert_eq!(h.pending().as_slice(), std::slice::from_ref(&frame));
 
     let mut replay = h.original(false).await;
     let resent = next_type(&mut replay.connector.data, "done").await;
@@ -335,7 +335,7 @@ pub(super) async fn terminal_recovery(db: &PgPool) {
     let receipt = ledger(db, &task).await;
     assert_eq!(receipt["terminal_client_msg_id"], frame["client_msg_id"]);
     assert!(receipt["terminal_committed_at"].is_string());
-    assert_eq!(h.pending(), [frame.clone()]);
+    assert_eq!(h.pending().as_slice(), std::slice::from_ref(&frame));
 
     let mut final_run = h.original(false).await;
     let duplicate = next_type(&mut final_run.connector.data, "done").await;

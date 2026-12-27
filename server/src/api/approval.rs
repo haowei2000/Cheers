@@ -146,7 +146,6 @@ async fn ensure_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if ok {
         Ok(())
@@ -600,7 +599,7 @@ pub async fn list_approvers(
                     "display_name": r.display_name.clone(),
                     "operation_kind": r.operation_kind.clone(),
                     "granted_by": r.granted_by.clone(),
-                    "granted_at": Some(r.granted_at.clone())
+                    "granted_at": Some(r.granted_at)
                         .map(|t| t.to_rfc3339()).unwrap_or_default(),
                 })
             })

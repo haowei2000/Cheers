@@ -809,7 +809,7 @@ async fn caller_channel_role(state: &AppState, channel_id: Uuid, user_id: &str) 
     .await
     .ok()
     .flatten()
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string())
 }
 

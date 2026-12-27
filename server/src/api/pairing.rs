@@ -389,104 +389,6 @@ fn is_known_connector_asset(name: &str) -> bool {
     )
 }
 
-#[cfg(test)]
-mod connector_asset_tests {
-    use super::is_known_connector_asset;
-
-    /// Release proxy exposes only the four Connector targets and signed
-    /// manifests; the retired stdio MCP companion must stay unreachable.
-    #[test]
-    fn allowlist_excludes_retired_mcp_sidecar() {
-        assert!(is_known_connector_asset("cce-acp-connector-darwin-arm64"));
-        assert!(is_known_connector_asset(
-            "cce-acp-connector-windows-amd64.exe"
-        ));
-        assert!(is_known_connector_asset("connector-manifest.json"));
-        assert!(!is_known_connector_asset("cheers-mcp-server-darwin-arm64"));
-    }
-
-    #[cfg(test)]
-    mod version_floor_tests {
-        use crate::api::pairing::{
-            connector_version_below_floor, version_below_floor, MIN_CONNECTOR_VERSION,
-            MIN_WINDOWS_CONNECTOR_VERSION,
-        };
-
-        /// The prod incident (#538): 0.1.36 cannot parse the config schema
-        /// 0.1.37 introduced. Each later rename is the same failure one step on:
-        /// 0.1.40 rejects the `host_credential_*` keys first released in 0.1.41,
-        /// and 0.1.41–0.1.48 reject `permission.auto_allow_cheers_mcp` first
-        /// released in 0.1.49. All must be refused, along with anything
-        /// unparsable.
-        #[test]
-        fn floor_rejects_older_and_malformed_versions() {
-            assert!(connector_version_below_floor("0.1.39"));
-            assert!(connector_version_below_floor("0.1.40"));
-            assert!(connector_version_below_floor("0.1.36"));
-            assert!(connector_version_below_floor("0.1.0"));
-            assert!(connector_version_below_floor("0.1.41"));
-            assert!(connector_version_below_floor("0.1.48"));
-            assert!(connector_version_below_floor("0.1.51"));
-            assert!(connector_version_below_floor("0.1.52"));
-            assert!(connector_version_below_floor("0.1.53"));
-            assert!(connector_version_below_floor("0.1.54"));
-            assert!(connector_version_below_floor("latest"));
-            assert!(connector_version_below_floor(""));
-        }
-
-        #[test]
-        fn floor_accepts_current_and_newer_versions() {
-            assert!(!connector_version_below_floor(MIN_CONNECTOR_VERSION));
-            assert!(!connector_version_below_floor("0.1.64"));
-            assert!(!connector_version_below_floor("0.1.65"));
-            assert!(!connector_version_below_floor("v0.1.64"));
-        }
-
-        #[test]
-        fn windows_install_requires_the_first_windows_release() {
-            assert!(version_below_floor("0.1.63", MIN_WINDOWS_CONNECTOR_VERSION));
-            assert!(!version_below_floor(
-                "0.1.64",
-                MIN_WINDOWS_CONNECTOR_VERSION
-            ));
-        }
-
-        /// Every placeholder the serve-time substitution rewrites must exist in
-        /// the script, and every one in the script must be rewritten. A
-        /// `.replace()` for a token install.sh never mentions is a silent
-        /// no-op; a token the script reads but the handler forgets ships an
-        /// installer that configures itself with a literal sentinel.
-        #[test]
-        fn install_script_placeholders_round_trip() {
-            use crate::api::pairing::{INSTALL_SCRIPT, MIN_CONNECTOR_VERSION};
-
-            // Assignments the handler substitutes. Built without writing the
-            // contiguous token, so this test cannot match its own source.
-            let api_base = concat!("__CHEERS", "_API_BASE__");
-            let floor = concat!("__CHEERS", "_MIN_CONNECTOR_VERSION__");
-
-            for token in [api_base, floor] {
-                assert!(
-                    INSTALL_SCRIPT.contains(token),
-                    "install.sh never uses {token}: the handler's replace() is a no-op"
-                );
-            }
-
-            let served = INSTALL_SCRIPT
-                .replace(api_base, "https://example.test/api/v1")
-                .replace(floor, MIN_CONNECTOR_VERSION);
-
-            // The un-substituted sentinels are split literals, so a served
-            // script must carry no contiguous placeholder at all.
-            assert!(
-                !served.contains(concat!("__CHEERS", "_")),
-                "served install.sh still contains an un-substituted placeholder"
-            );
-            assert!(served.contains(MIN_CONNECTOR_VERSION));
-        }
-    }
-}
-
 static DOWNLOAD_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 
 /// Minimum connector release compatible with this gateway's config and task
@@ -798,4 +700,102 @@ fn build_agent_catalog() -> Vec<Value> {
         "installable": false,
     }));
     out
+}
+
+#[cfg(test)]
+mod connector_asset_tests {
+    use super::is_known_connector_asset;
+
+    /// Release proxy exposes only the four Connector targets and signed
+    /// manifests; the retired stdio MCP companion must stay unreachable.
+    #[test]
+    fn allowlist_excludes_retired_mcp_sidecar() {
+        assert!(is_known_connector_asset("cce-acp-connector-darwin-arm64"));
+        assert!(is_known_connector_asset(
+            "cce-acp-connector-windows-amd64.exe"
+        ));
+        assert!(is_known_connector_asset("connector-manifest.json"));
+        assert!(!is_known_connector_asset("cheers-mcp-server-darwin-arm64"));
+    }
+
+    #[cfg(test)]
+    mod version_floor_tests {
+        use crate::api::pairing::{
+            connector_version_below_floor, version_below_floor, MIN_CONNECTOR_VERSION,
+            MIN_WINDOWS_CONNECTOR_VERSION,
+        };
+
+        /// The prod incident (#538): 0.1.36 cannot parse the config schema
+        /// 0.1.37 introduced. Each later rename is the same failure one step on:
+        /// 0.1.40 rejects the `host_credential_*` keys first released in 0.1.41,
+        /// and 0.1.41–0.1.48 reject `permission.auto_allow_cheers_mcp` first
+        /// released in 0.1.49. All must be refused, along with anything
+        /// unparsable.
+        #[test]
+        fn floor_rejects_older_and_malformed_versions() {
+            assert!(connector_version_below_floor("0.1.39"));
+            assert!(connector_version_below_floor("0.1.40"));
+            assert!(connector_version_below_floor("0.1.36"));
+            assert!(connector_version_below_floor("0.1.0"));
+            assert!(connector_version_below_floor("0.1.41"));
+            assert!(connector_version_below_floor("0.1.48"));
+            assert!(connector_version_below_floor("0.1.51"));
+            assert!(connector_version_below_floor("0.1.52"));
+            assert!(connector_version_below_floor("0.1.53"));
+            assert!(connector_version_below_floor("0.1.54"));
+            assert!(connector_version_below_floor("latest"));
+            assert!(connector_version_below_floor(""));
+        }
+
+        #[test]
+        fn floor_accepts_current_and_newer_versions() {
+            assert!(!connector_version_below_floor(MIN_CONNECTOR_VERSION));
+            assert!(!connector_version_below_floor("0.1.64"));
+            assert!(!connector_version_below_floor("0.1.65"));
+            assert!(!connector_version_below_floor("v0.1.64"));
+        }
+
+        #[test]
+        fn windows_install_requires_the_first_windows_release() {
+            assert!(version_below_floor("0.1.63", MIN_WINDOWS_CONNECTOR_VERSION));
+            assert!(!version_below_floor(
+                "0.1.64",
+                MIN_WINDOWS_CONNECTOR_VERSION
+            ));
+        }
+
+        /// Every placeholder the serve-time substitution rewrites must exist in
+        /// the script, and every one in the script must be rewritten. A
+        /// `.replace()` for a token install.sh never mentions is a silent
+        /// no-op; a token the script reads but the handler forgets ships an
+        /// installer that configures itself with a literal sentinel.
+        #[test]
+        fn install_script_placeholders_round_trip() {
+            use crate::api::pairing::{INSTALL_SCRIPT, MIN_CONNECTOR_VERSION};
+
+            // Assignments the handler substitutes. Built without writing the
+            // contiguous token, so this test cannot match its own source.
+            let api_base = concat!("__CHEERS", "_API_BASE__");
+            let floor = concat!("__CHEERS", "_MIN_CONNECTOR_VERSION__");
+
+            for token in [api_base, floor] {
+                assert!(
+                    INSTALL_SCRIPT.contains(token),
+                    "install.sh never uses {token}: the handler's replace() is a no-op"
+                );
+            }
+
+            let served = INSTALL_SCRIPT
+                .replace(api_base, "https://example.test/api/v1")
+                .replace(floor, MIN_CONNECTOR_VERSION);
+
+            // The un-substituted sentinels are split literals, so a served
+            // script must carry no contiguous placeholder at all.
+            assert!(
+                !served.contains(concat!("__CHEERS", "_")),
+                "served install.sh still contains an un-substituted placeholder"
+            );
+            assert!(served.contains(MIN_CONNECTOR_VERSION));
+        }
+    }
 }

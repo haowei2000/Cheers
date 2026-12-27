@@ -105,12 +105,12 @@ pub async fn request_suggestions(
     let bot_id: Uuid = Some(source.sender_id.clone())
         .and_then(|s| s.parse().ok())
         .ok_or(AppError::NotFound)?;
-    if !source.bot_is_member.clone().unwrap_or(false) {
+    if !source.bot_is_member.unwrap_or(false) {
         return Err(AppError::Forbidden(
             "That bot is no longer in this channel".into(),
         ));
     }
-    if !source.suggestions_supported.clone().unwrap_or(false) {
+    if !source.suggestions_supported.unwrap_or(false) {
         return Err(AppError::BadRequest(
             "This bot needs a newer connector to suggest questions".into(),
         ));
@@ -604,7 +604,7 @@ pub async fn cancel_message(
     .await
     .ok()
     .flatten()
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string());
     let may_cancel = crate::domain::acp_policy::allows(
         &state.db,

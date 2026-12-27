@@ -507,8 +507,8 @@ async fn load_flow(
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| AppError::Unauthorized("invalid authentication transaction".into()))?;
-    let expires_at: DateTime<Utc> = row.expires_at.clone();
-    let failed_attempts: i16 = row.failed_attempts.clone();
+    let expires_at: DateTime<Utc> = row.expires_at;
+    let failed_attempts: i16 = row.failed_attempts;
     if expires_at <= Utc::now() || failed_attempts >= MAX_ATTEMPTS {
         let status = if failed_attempts >= MAX_ATTEMPTS {
             "failed"
@@ -589,10 +589,10 @@ async fn available_methods(
     if state.webauthn.is_some() && webauthn::user_has_passkeys(&state.db, user_id).await? {
         methods.push("passkey".into());
     }
-    if row.has_password.clone().unwrap_or(false) && !(login && sole_second_factor("password")) {
+    if row.has_password.unwrap_or(false) && !(login && sole_second_factor("password")) {
         methods.push("password".into());
     }
-    if row.has_email.clone().unwrap_or(false) && !(login && sole_second_factor("email")) {
+    if row.has_email.unwrap_or(false) && !(login && sole_second_factor("email")) {
         methods.push("email".into());
     }
     if !login {

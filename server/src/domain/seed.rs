@@ -29,7 +29,6 @@ pub async fn ensure_admin_user(db: &PgPool) -> anyhow::Result<()> {
         .fetch_one(db)
         .await?
         .n
-        .clone()
         .ok_or_else(|| sqlx::Error::Decode(Box::new(sqlx::error::UnexpectedNullError)))?;
     if existing > 0 {
         return Ok(());

@@ -317,7 +317,7 @@ fn row_to_json(r: crate::infra::db::query_rows::TraceRow) -> Value {
         "decision": r.decision.clone(),
         "option_id": r.option_id.clone(),
         "actor_id": r.actor_id.clone(),
-        "created_at": Some(r.created_at.clone())
+        "created_at": Some(r.created_at)
             .map(|t| t.to_rfc3339())
             .unwrap_or_default(),
     }))

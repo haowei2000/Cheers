@@ -142,7 +142,7 @@ async fn ensure_discuss_member(
     let Some(row) = row else {
         return Err(AppError::NotFound);
     };
-    if !row.is_member.clone().unwrap_or(false) {
+    if !row.is_member.unwrap_or(false) {
         return Err(AppError::Forbidden("not a channel member".into()));
     }
     if row.conversation_mode.clone() != "discuss" {
@@ -315,7 +315,7 @@ pub async fn list_discussions(
                     sender_type: Some(row.sender_type.clone())?,
                     sender_name: row.sender_name.clone()?,
                     content: row.content.clone(),
-                    created_at: Some(row.created_at.clone())?,
+                    created_at: Some(row.created_at)?,
                 },
             ))
         })
@@ -360,7 +360,7 @@ pub async fn list_discussions(
             .ok_or_else(|| sqlx::Error::Decode(Box::new(sqlx::error::UnexpectedNullError)))?;
         let entry = participants
             .entry(root_id)
-            .or_insert_with(|| (Vec::new(), row.participant_count.clone().unwrap_or(0)));
+            .or_insert_with(|| (Vec::new(), row.participant_count.unwrap_or(0)));
         if entry.0.len() < 3 {
             entry.0.push(DiscussionParticipant {
                 member_id: row.sender_id.clone(),
@@ -384,10 +384,9 @@ pub async fn list_discussions(
             .unwrap_or_else(|| (Vec::new(), 0));
         discussions.push(DiscussionSummary {
             root,
-            reply_count: row.reply_count.clone().unwrap_or(0),
+            reply_count: row.reply_count.unwrap_or(0),
             last_activity_at: row
                 .last_activity_at
-                .clone()
                 .ok_or_else(|| sqlx::Error::Decode(Box::new(sqlx::error::UnexpectedNullError)))?,
             last_reply: previews.get(&root_id).cloned(),
             participants: participant_list,
@@ -398,7 +397,7 @@ pub async fn list_discussions(
     let next_cursor = if has_more {
         page_rows.last().and_then(|row| {
             encode_cursor(&DiscussionCursor {
-                at: row.last_activity_at.clone()?,
+                at: row.last_activity_at?,
                 id: row.root_id.clone(),
             })
         })

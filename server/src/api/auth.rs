@@ -1301,11 +1301,11 @@ pub async fn two_factor_status(
     .await?;
     let email_available = availability
         .as_ref()
-        .and_then(|row| row.email_available.clone())
+        .and_then(|row| row.email_available)
         .unwrap_or(false);
     let password_available = availability
         .as_ref()
-        .and_then(|row| row.password_available.clone())
+        .and_then(|row| row.password_available)
         .unwrap_or(false);
     Ok(Json(TwoFactorStatusResponse {
         enabled: status.enabled,

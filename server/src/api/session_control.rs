@@ -44,7 +44,6 @@ pub(crate) async fn ensure_channel_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if ok {
         Ok(user_id)
@@ -311,7 +310,7 @@ async fn caller_role(
     )
     .fetch_optional(&state.db)
     .await? // DB error → propagates (no silent 'member' fallback)
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string());
     Ok(role)
 }

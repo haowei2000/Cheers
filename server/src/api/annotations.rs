@@ -347,18 +347,19 @@ pub async fn remove(
     }
     Ok(Json(json!({"deleted":true})))
 }
-/// Parse the old agent-readable document, retaining its anchors and timestamps.
-/// Invalid entries are skipped exactly as in the old frontend parser; the original
-/// document remains untouched so malformed entries can be repaired and re-imported.
-fn legacy_entries(
-    raw: &Value,
-) -> Vec<(
+
+type LegacyEntry = (
     String,
     Target,
     String,
     String,
     Option<chrono::DateTime<chrono::Utc>>,
-)> {
+);
+
+/// Parse the old agent-readable document, retaining its anchors and timestamps.
+/// Invalid entries are skipped exactly as in the old frontend parser; the original
+/// document remains untouched so malformed entries can be repaired and re-imported.
+fn legacy_entries(raw: &Value) -> Vec<LegacyEntry> {
     let mut seen = std::collections::HashSet::new();
     raw.get("notes")
         .and_then(Value::as_array)

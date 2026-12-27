@@ -175,13 +175,13 @@ pub async fn delete_credential(
     )
     .fetch_one(&mut *tx)
     .await?;
-    if !row.exists.clone().unwrap_or(false) {
+    if !row.exists.unwrap_or(false) {
         return Err(AppError::NotFound);
     }
-    let last_passkey = row.total.clone().unwrap_or(0) <= 1;
+    let last_passkey = row.total.unwrap_or(0) <= 1;
     if last_passkey
-        && row.password_factor_armed.clone().unwrap_or(false)
-        && !row.has_external_primary.clone().unwrap_or(false)
+        && row.password_factor_armed.unwrap_or(false)
+        && !row.has_external_primary.unwrap_or(false)
     {
         return Err(AppError::Conflict(
             "turn off password two-step verification or add another sign-in method before deleting this passkey"
@@ -189,12 +189,11 @@ pub async fn delete_credential(
         ));
     }
     let removing_last_strong_factor = last_passkey
-        && !row.has_local_strong_factor.clone().unwrap_or(false)
-        && !row.has_external_primary.clone().unwrap_or(false);
+        && !row.has_local_strong_factor.unwrap_or(false)
+        && !row.has_external_primary.unwrap_or(false);
     // Passkeys arm two-step verification on their own, so dropping the last one
     // can silently turn 2FA off. That is authority growth: make it step up.
-    let removing_last_second_factor =
-        last_passkey && !row.has_other_second_factor.clone().unwrap_or(false);
+    let removing_last_second_factor = last_passkey && !row.has_other_second_factor.unwrap_or(false);
     if removing_last_strong_factor || removing_last_second_factor {
         auth_sessions::require_recent_auth(&state.db, &claims.sub, &claims.sid).await?;
     }

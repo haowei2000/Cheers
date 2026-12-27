@@ -363,7 +363,7 @@ pub async fn list_audit_all(
                 "host_id": row.host_id.clone(),
                 "actor_id": row.actor_id.clone(),
                 "detail": row.detail.clone().unwrap_or(Value::Null),
-                "created_at": row.created_at.clone().map(|v| v.to_rfc3339()).unwrap_or_default(),
+                "created_at": row.created_at.map(|v| v.to_rfc3339()).unwrap_or_default(),
             })
         })
         .collect();

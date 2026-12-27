@@ -165,7 +165,6 @@ async fn ensure_bot_visible(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if visible {
         Ok(())
@@ -245,7 +244,7 @@ pub async fn list_bots(
             "is_online": is_online,
             "status_text": r.status_text.clone(),
             "status_emoji": r.status_emoji.clone(),
-            "status_updated_at": r.status_updated_at.clone()
+            "status_updated_at": r.status_updated_at
                 .map(|t| t.to_rfc3339()),
             "status_auto_update": r.status_auto_update.clone(),
             "status_update_interval_minutes": r.status_update_interval_minutes.clone(),
@@ -472,7 +471,7 @@ pub async fn get_bot_status(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let is_disabled: bool = row.is_disabled.clone();
+    let is_disabled: bool = row.is_disabled;
 
     // bridge_connected is the LIVE truth from the connection registry (a control
     // + data WS are bound right now), distinct from the persisted `status` flag.
@@ -535,7 +534,7 @@ pub async fn get_bot_status(
         "update_available": update_available,
         "status_text": row.status_text.clone(),
         "status_emoji": row.status_emoji.clone(),
-        "status_updated_at": row.status_updated_at.clone()
+        "status_updated_at": row.status_updated_at
             .map(|t| t.to_rfc3339()),
     })))
 }
@@ -1147,7 +1146,7 @@ pub async fn broadcast_bot_member_update(state: &AppState, bot_id: &str) {
         "status_text": row.status_text.clone(),
         "status_emoji": row.status_emoji.clone(),
         // RFC3339 so the hovercard can render "updated x ago" (audit item 5).
-        "status_updated_at": row.status_updated_at.clone()
+        "status_updated_at": row.status_updated_at
             .map(|t| t.to_rfc3339()),
     });
 
@@ -1245,7 +1244,7 @@ pub async fn refresh_bot_status(
     .await
     .ok()
     .flatten()
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string());
     let may_prompt = crate::domain::acp_policy::allows(
         &state.db,

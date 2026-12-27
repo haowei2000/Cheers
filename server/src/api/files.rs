@@ -208,7 +208,6 @@ async fn ensure_channel_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
 
     if ok {
@@ -239,7 +238,6 @@ async fn ensure_workspace_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
 
     if ok {
@@ -526,7 +524,7 @@ pub async fn confirm_upload(
         "content_type": row.content_type.clone(),
         "size_bytes": row.size_bytes.clone(),
         "status": row.status.clone(),
-        "expires_at": row.expires_at.clone()
+        "expires_at": row.expires_at
             .map(|dt| dt.to_rfc3339()),
         "preview_url": format!("/api/v1/files/{}/preview", file_id),
         "download_url": format!("/api/v1/files/{}/download", file_id),

@@ -818,7 +818,7 @@ pub async fn resolve_session_id_by_key(
     .fetch_optional(db)
     .await
     .map_err(AppError::Db)?
-    .and_then(|row| Some(row.session_id.clone()))
+    .map(|row| row.session_id)
     .and_then(|value| Uuid::parse_str(&value).ok())
     .ok_or_else(|| AppError::NotFound)
 }
@@ -845,7 +845,7 @@ pub async fn resolve_session_id_by_provider_id(
     .fetch_optional(db)
     .await
     .map_err(AppError::Db)?
-    .and_then(|row| Some(row.session_id.clone()))
+    .map(|row| row.session_id)
     .and_then(|value| Uuid::parse_str(&value).ok())
     .ok_or_else(|| AppError::NotFound)
 }

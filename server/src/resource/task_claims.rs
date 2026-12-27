@@ -122,14 +122,14 @@ pub async fn handle_list(db: &PgPool, principal: &Principal, params: &Value) -> 
                 "bot_name": row.bot_name.clone().unwrap_or_default(),
                 "summary": row.summary.clone(),
                 "proposed_action": row.proposed_action.clone(),
-                "confidence": row.confidence.clone().unwrap_or_default(),
+                "confidence": row.confidence.unwrap_or_default(),
                 "impact": row.impact.clone(),
                 "status": row.status.clone(),
                 "resolved_by": row.resolved_by.clone(),
                 "resolution_note": row.resolution_note.clone(),
                 "execution_msg_id": row.execution_msg_id.clone(),
-                "created_at": Some(row.created_at.clone()).map(|d| d.to_rfc3339()),
-                "resolved_at": row.resolved_at.clone().map(|d| d.to_rfc3339()),
+                "created_at": Some(row.created_at).map(|d| d.to_rfc3339()),
+                "resolved_at": row.resolved_at.map(|d| d.to_rfc3339()),
             })
         })
         .collect();

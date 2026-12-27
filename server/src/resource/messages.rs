@@ -664,7 +664,7 @@ async fn load_message_file_refs(
             content_type: row.content_type.clone(),
             size_bytes,
             status: Some(row.status.clone()),
-            expires_at: row.expires_at.clone().map(|at| at.to_rfc3339()),
+            expires_at: row.expires_at.map(|at| at.to_rfc3339()),
             preview_url: Some(format!("/api/v1/files/{}/preview", file_id)),
             download_url: Some(format!("/api/v1/files/{}/download", file_id)),
             summary: row.summary_3lines.clone(),

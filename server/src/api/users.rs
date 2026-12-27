@@ -74,9 +74,9 @@ pub async fn get_me(
         "bio": r.bio.clone(),
         "status_text": r.status_text.clone(),
         "status_emoji": r.status_emoji.clone(),
-        "status_updated_at": r.status_updated_at.clone()
+        "status_updated_at": r.status_updated_at
             .map(|t| t.to_rfc3339()),
-        "has_password": r.has_password.clone().unwrap_or(false),
+        "has_password": r.has_password.unwrap_or(false),
     })))
 }
 
@@ -204,7 +204,7 @@ pub async fn broadcast_member_update(state: &AppState, user_id: &str) {
         "status_emoji": row.status_emoji.clone(),
         // RFC3339 so a user's member card / hovercard can render "updated x ago"
         // live — the same field the bot broadcast emits (audit item 5).
-        "status_updated_at": row.status_updated_at.clone()
+        "status_updated_at": row.status_updated_at
             .map(|t| t.to_rfc3339()),
     });
 
@@ -274,7 +274,7 @@ pub async fn list_users(
                     "role": r.role.clone(),
                     "avatar_url": r.avatar_url.clone(),
                     "is_suspended": r.is_suspended.clone(),
-                    "created_at": Some(r.created_at.clone())
+                    "created_at": Some(r.created_at)
                         .map(|t| t.to_rfc3339())
                         ,
                 })

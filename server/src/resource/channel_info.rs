@@ -32,7 +32,6 @@ pub async fn handle(db: &PgPool, principal: &Principal, params: &Value) -> Resou
     .map_err(super::db_err("channel_info.read: count memberships"))
     .and_then(|r| {
         r.cnt
-            .clone()
             .ok_or_else(|| sqlx::Error::Decode(Box::new(sqlx::error::UnexpectedNullError)))
             .map_err(super::internal_err(
                 "INTERNAL_ERROR",
@@ -47,8 +46,8 @@ pub async fn handle(db: &PgPool, principal: &Principal, params: &Value) -> Resou
         "type": row.channel_type.clone(),
         "workspace_id": Some(row.workspace_id.clone()),
         "topic": row.topic.clone(),
-        "created_at": Some(row.created_at.clone()),
+        "created_at": Some(row.created_at),
         "member_count": member_count,
-        "auto_assist": Some(row.auto_assist.clone()),
+        "auto_assist": Some(row.auto_assist),
     }))
 }

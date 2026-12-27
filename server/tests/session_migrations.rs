@@ -587,7 +587,16 @@ async fn interactions_upgrade_closes_pending_cards_and_preserves_history(db: PgP
         .execute(&db)
         .await
         .unwrap();
-    let rows: Vec<(InteractionSource,InteractionKind,InteractionState,Option<ApprovalDecision>,Option<DeliveryState>,Option<String>,serde_json::Value)>=sqlx::query_as(
+    type InteractionRow = (
+        InteractionSource,
+        InteractionKind,
+        InteractionState,
+        Option<ApprovalDecision>,
+        Option<DeliveryState>,
+        Option<String>,
+        serde_json::Value,
+    );
+    let rows: Vec<InteractionRow> = sqlx::query_as(
         "SELECT i.source,i.kind,i.state,i.decision,i.delivery_state,i.execution_id,m.content_data FROM interactions i JOIN messages m USING(msg_id) ORDER BY msg_id"
     ).fetch_all(&db).await.unwrap();
     assert_eq!(rows.len(), 2);

@@ -688,7 +688,7 @@ pub async fn rotate_refresh_token(
 
     let user_id: String = session.user_id.clone();
     let client: String = session.client_type.clone();
-    let consumed_at: Option<DateTime<Utc>> = row.consumed_at.clone();
+    let consumed_at: Option<DateTime<Utc>> = row.consumed_at;
     let now = Utc::now();
     if consumed_at.is_some_and(|consumed_at| is_concurrent_web_refresh(&client, consumed_at, now)) {
         return Err(AppError::Conflict(
