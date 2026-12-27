@@ -1,3 +1,4 @@
+import { BotHostBindingStatus, PairingState } from "@/api/hosts";
 import type { HostPairing } from "@/api/bots";
 import { initialPairingState, pairingReducer } from "./useHostPairing";
 
@@ -27,12 +28,14 @@ describe("pairing code clock", () => {
 });
 
 describe("pairing one specific device", () => {
-  const a = { host_id: "A", status: "active", online: true } as const;
-  const b = { host_id: "B", status: "pending", online: false } as const;
+  const a = { host_id: "A", status: BotHostBindingStatus.Active, online: true } as const;
+  const b = { host_id: "B", status: BotHostBindingStatus.Active, online: false } as const;
   const current = initialPairingState({ host_id: "B" } as HostPairing);
   const event = { type: "observe", hostId: "B" } as const;
   it("does not claim that a new host is paired just because A is online", () => {
-    expect(pairingReducer(current, { ...event, hosts: [a, b] }).phase).toBe("pending");
+    expect(pairingReducer(current, { ...event, hosts: [a], pairingState: PairingState.Pending }).phase).toBe("pending");
+    expect(pairingReducer(current, { ...event, hosts: [a], pairingState: PairingState.Expired }).phase).toBe("expired");
+    expect(pairingReducer(current, { ...event, hosts: [a], pairingState: PairingState.Revoked }).phase).toBe("revoked");
     expect(pairingReducer(current, { ...event, hosts: [a] }).phase).toBe("missing");
   });
   it("distinguishes connecting, active, standby and revoked on B", () => {
@@ -41,12 +44,12 @@ describe("pairing one specific device", () => {
     expect(connecting.phase).toBe("connecting");
     const online = pairingReducer(connecting, { ...event, hosts: [active] });
     expect(online.phase).toBe("online");
-    const standby = pairingReducer(online, { ...event, hosts: [{ ...active, status: "standby" }] });
+    const standby = pairingReducer(online, { ...event, hosts: [{ ...active, status: BotHostBindingStatus.Standby }] });
     expect(standby.phase).toBe("standby");
     expect(pairingReducer(standby, { ...event, hosts: [{ ...active, revoked_at: "now" }] }).phase).toBe("revoked");
   });
   it("only reports offline after verifying the data channel was online", () => {
-    const host = { ...b, status: "active", connected_at: "control-only" } as const;
+    const host = { ...b, status: BotHostBindingStatus.Active, connected_at: "control-only" } as const;
     const check = { ...event, hosts: [host] };
     expect(pairingReducer(current, check).phase).toBe("connecting");
     const online = pairingReducer(current, { ...event, hosts: [{ ...host, online: true }] });

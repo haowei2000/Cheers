@@ -6,13 +6,20 @@ enum PairingPhase: Equatable {
 
     static func resolve(_ list: PairingHosts, botId: String, hostId: String, expired: Bool,
                         previous: Self = .waiting) -> Self {
-        guard list.botId == botId, let host = list.hosts.first(where: { $0.hostId == hostId }),
-              host.revokedAt == nil else { return .unavailable }
+        guard list.botId == botId else { return .unavailable }
+        guard let host = list.hosts.first(where: { $0.hostId == hostId }) else {
+            switch list.pairingState {
+            case .pending: return expired ? .expired : .waiting
+            case .expired: return .expired
+            default: return .unavailable
+            }
+        }
+        guard host.revokedAt == nil, host.lifecycle == nil || host.lifecycle == .active else { return .unavailable }
         switch host.status {
-        case "pending": return expired ? .expired : .waiting
-        case "standby": return .standby
-        case "active": return previous.activePhase(online: host.online)
-        default: return .unavailable
+        case .pending: return expired ? .expired : .waiting
+        case .standby: return .standby
+        case .active: return previous.activePhase(online: host.online)
+        case .disabled, .unknown: return .unavailable
         }
     }
 
@@ -37,11 +44,11 @@ enum PairingPhase: Equatable {
     /// A closed sheet keeps no secret. Fleet can resume tracking by ID, but
     /// only the original sheet knows the one-time code's expiry.
     @MainActor
-    static func monitor(_ api: APIClient, botId: String, hostId: String, expires: Date?,
+    static func monitor(_ api: APIClient, botId: String, hostId: String, expires: Date?, pairingId: String? = nil,
                         initial: Progress = Progress(), receive: (Progress) -> Void) async {
         var progress = initial
         while !Task.isCancelled {
-            let list = try? await api.pairingHosts(botId: botId)
+            let list = try? await api.pairingHosts(botId: botId, pairingId: pairingId)
             guard !Task.isCancelled else { return }
             progress.update(list, botId: botId, hostId: hostId, expired: expires.map { $0 <= Date() } ?? false)
             receive(progress)
@@ -105,7 +112,7 @@ final class BotConnectionModel {
     func watch(_ api: APIClient, code: HostPairingDto) async {
         guard let initial = pairing else { return }
         await PairingPhase.monitor(api, botId: code.botId, hostId: code.hostId,
-                                   expires: initial.expires, initial: initial.progress) { progress in
+                                   expires: initial.expires, pairingId: code.pairingId, initial: initial.progress) { progress in
             guard var current = pairing, current.code.hostId == code.hostId else { return }
             current.progress = progress
             pairing = current

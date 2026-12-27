@@ -2195,19 +2195,33 @@ struct HostPairingDto: Decodable {
 struct PairingHosts: Decodable {
     let botId: String
     let hosts: [Host]
+    enum PairingState: String, Decodable { case pending, redeemed, revoked, expired }
+    var pairingState: PairingState? = nil
 
     struct Host: Decodable {
         let hostId: String
-        let status: String
+        enum Status: String, Decodable {
+            case active, standby, disabled
+            case pending // Older gateways still return placeholder devices.
+            case unknown
+
+            init(from decoder: Decoder) throws {
+                let value = try decoder.singleValueContainer().decode(String.self)
+                self = Self(rawValue: value) ?? .unknown
+            }
+        }
+        enum Lifecycle: String, Decodable { case active, disabled, revoked }
+        let status: Status
+        var lifecycle: Lifecycle? = nil
         let online: Bool
         let revokedAt: String?
 
         enum CodingKeys: String, CodingKey {
-            case hostId = "host_id", status, online, revokedAt = "revoked_at"
+            case hostId = "host_id", status, lifecycle, online, revokedAt = "revoked_at"
         }
     }
 
-    enum CodingKeys: String, CodingKey { case botId = "bot_id", hosts }
+    enum CodingKeys: String, CodingKey { case botId = "bot_id", hosts, pairingState = "pairing_state" }
 }
 
 /// Prompt template for "let your agent connect itself". The server never sees

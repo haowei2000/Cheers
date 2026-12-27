@@ -17,6 +17,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::domain::bot_execution::hosts::{BotHostBindingStatus, ConnectionState, HostLifecycle};
 use uuid::Uuid;
 
 use std::collections::HashMap;
@@ -174,17 +175,12 @@ pub async fn list_hosts_all(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Value>, AppError> {
     let admin = is_admin(&claims);
-    // A revoked pending host never held a credential and is not a runtime
-    // location — it is an abandoned pairing attempt, kept only until the reaper
-    // clears it with its code (up to a day). Listing it as a device is noise, and
-    // replacing a code in the setup wizard leaves one behind every time. The
-    // management audit log keeps the trail.
     let rows = sqlx::query!(
         "SELECT uh.host_id, bhb.bot_id,
                 COALESCE(b.display_name, b.username) AS bot_name,
                 b.username AS bot_username, uh.device_name, bhb.agent_type,
                 uh.credential_prefix,
-                CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
+                bhb.status AS \"status!: BotHostBindingStatus\", uh.is_disabled, uh.revoked_at AS host_revoked_at, uh.disconnected_at,
                 uh.connector_version,
                 uh.last_seen_at, uh.connected_at, uh.created_at,
                 COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
@@ -194,7 +190,6 @@ pub async fn list_hosts_all(
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
          JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)
-           AND NOT (uh.status = 'pending' AND COALESCE(bhb.revoked_at, uh.revoked_at) IS NOT NULL)
          ORDER BY uh.created_at DESC",
         admin,
         &claims.sub
@@ -202,6 +197,7 @@ pub async fn list_hosts_all(
     .fetch_all(&state.db)
     .await?;
 
+    let connected = state.bot_locator.connected_hosts();
     let mut hosts = Vec::with_capacity(rows.len());
     for row in rows {
         let host_id: String = row.host_id;
@@ -211,7 +207,7 @@ pub async fn list_hosts_all(
         let device_name: String = row.device_name;
         let agent_type: String = row.agent_type;
         let credential_prefix: Option<String> = row.credential_prefix;
-        let status: String = row.status;
+        let status = row.status;
         let connector_version: Option<String> = row.connector_version;
         let last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.last_seen_at;
         let connected_at: Option<chrono::DateTime<chrono::Utc>> = row.connected_at;
@@ -225,8 +221,21 @@ pub async fn list_hosts_all(
             Ok(id) => state.bot_locator.online_host(id).await,
             Err(_) => None,
         };
-        let online = super::hosts::host_is_online(live, &host_id, &status, revoked_at.is_some());
+        let online = crate::domain::bot_execution::host_bindings::is_online(
+            live,
+            &host_id,
+            status,
+            revoked_at.is_some() || row.is_disabled,
+        );
+        let lifecycle = HostLifecycle::derive(row.is_disabled, row.host_revoked_at.is_some());
+        let connection_state = ConnectionState::derive(
+            Uuid::parse_str(&host_id).is_ok_and(|id| connected.contains(&id)),
+            last_seen_at.is_some(),
+        );
         hosts.push(json!({
+            "lifecycle": lifecycle,
+            "connection_state": connection_state,
+            "disconnected_at": row.disconnected_at,
             "host_id": host_id,
             "bot_id": bot_id,
             "bot_name": bot_name.unwrap_or_default(),

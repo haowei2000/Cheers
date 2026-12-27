@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_pairing_codes SET redeemed_at = NOW()\n         WHERE code_hash = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > clock_timestamp() AND host_id IS NULL\n         RETURNING code_id, bot_id, agent_type, reserved_host_id, reserved_binding_id, device_name, created_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "agent_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "reserved_host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "reserved_binding_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "device_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "created_by",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "196503cbdef657aa9150f4fdc2340469063394da3c8f0b11f8eeaa9d7a89d250"
+}

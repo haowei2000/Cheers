@@ -36,6 +36,12 @@ pub trait BotLocator: Send + Sync {
         None
     }
 
+    /// Any authenticated socket counts for device presence, including a single
+    /// stream from another bot sharing the device. Bridge readiness needs both.
+    fn connected_hosts(&self) -> std::collections::HashSet<Uuid> {
+        std::collections::HashSet::new()
+    }
+
     /// Most recently bound control connection, retained after disconnect.
     /// Reclaimers use it to fence old timers after any newer connection binds.
     /// `None` explicitly means this transport cannot safely fence reclamation;
@@ -273,6 +279,13 @@ impl BotLocator for InProcessBotLocator {
 
     async fn is_online(&self, bot_id: Uuid) -> bool {
         InProcessBotLocator::is_online(self, bot_id)
+    }
+
+    fn connected_hosts(&self) -> std::collections::HashSet<Uuid> {
+        let mut hosts: std::collections::HashSet<_> =
+            self.sessions.iter().map(|s| s.host_id).collect();
+        hosts.extend(self.pending_data.iter().map(|d| d.value().0));
+        hosts
     }
 
     async fn online_host(&self, bot_id: Uuid) -> Option<Uuid> {

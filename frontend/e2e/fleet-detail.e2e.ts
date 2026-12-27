@@ -12,7 +12,7 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   }] } }));
   await page.route(/\/api\/v1\/bots\/bot-3\/hosts$/, (route) => route.fulfill({ json: { hosts: [{
     host_id: "device-3", bot_id: "bot-3", device_name: "Unnamed terminal", agent_type: "codex",
-    credential_prefix: "", status: "pending", online: false, connector_version: null,
+    credential_prefix: "", status: "disabled", online: false, connector_version: null,
     credential_rotated_at: "2026-12-23T06:04:30Z", created_at: "2026-12-23T06:04:30Z",
     mcp_connection_state: "unconfigured",
   }] } }));
@@ -31,12 +31,16 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await page.goto("/dev/fleet-preview.html");
   await page.getByRole("button", { name: "Hosts", exact: true }).click();
   await expect(page.getByText("Local Mac", { exact: true })).toHaveCount(1);
-  await expect(page.getByText("Pending host device-3", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Host device-3", { exact: true })).toHaveCount(1);
   const rowHeight = async (name: string) => page.getByRole("button", { name: `Open ${name}` })
     .evaluate((row) => row.getBoundingClientRect().height);
   expect(await rowHeight("Local Mac")).toBe(await rowHeight("Spare Mac"));
   await page.getByRole("button", { name: "Open Local Mac" }).getByText("Local Mac", { exact: true }).click();
   await expect(page.getByRole("tablist", { name: "Host details" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Disable", exact: true }).click();
+  await expect(page.getByText("Disable this device?")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
 
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -85,6 +89,18 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await expect(page.getByText("MCP check")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("active-host-connection.png"), fullPage: true, animations: "disabled" });
 
+  let disabled = false;
+  await page.route("**/api/v1/bots/bot-1/hosts/device-1/disable", async route => {
+    disabled = route.request().method() === "POST";
+    await route.fulfill({ json: { status: "disabled" } });
+  });
+  await page.getByRole("button", { name: "More actions for Local Mac" }).click();
+  await page.getByText("Disable this bot binding", { exact: true }).click();
+  await expect(page.getByText("Disable this bot binding?")).toBeVisible();
+  expect(disabled).toBe(false);
+  await page.getByRole("button", { name: "Disable", exact: true }).click();
+  await expect.poll(() => disabled).toBe(true);
+
   await page.getByRole("button", { name: "Back to hosts" }).click();
   await expect(page.getByRole("button", { name: "Open Local Mac" })).toBeVisible();
   await page.getByRole("button", { name: "Open Spare Mac" }).click();
@@ -103,20 +119,20 @@ test("Fleet host detail uses the page layout across widths", async ({ page }, te
   await expect(page.getByText("No active agent connection.", { exact: false })).toBeVisible();
 
   await page.getByRole("button", { name: "Back to hosts" }).click();
-  await page.getByRole("button", { name: "Open Pending host device-3" }).click();
+  await page.getByRole("button", { name: "Open Host device-3" }).click();
   await page.getByRole("tab", { name: "Agent" }).click();
   await expect(page.getByRole("tab", { name: "Agent" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Agent type")).toBeVisible();
   await expect(page.getByText("Unknown", { exact: true })).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath("pending-host-agent.png"), fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: testInfo.outputPath("disabled-binding-agent.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("tab", { name: "Connection" }).click();
-  await expect(page.getByText("Pair this device to see sign-in and connection details.")).toBeVisible();
+  await expect(page.getByText("Activate this binding to reconnect the bot.")).toBeVisible();
   await expect(page.getByText("Credential updated")).toHaveCount(0);
   await expect(page.getByText("Key prefix")).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath("pending-host-connection.png"), fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: testInfo.outputPath("disabled-binding-connection.png"), fullPage: true, animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: testInfo.outputPath("pending-host-connection-mobile.png"), fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: testInfo.outputPath("disabled-binding-connection-mobile.png"), fullPage: true, animations: "disabled" });
 });
 
 test("Blocked host sessions explain folder access without granting it in a browser", async ({ page }, testInfo) => {

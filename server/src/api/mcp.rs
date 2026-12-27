@@ -204,7 +204,7 @@ pub async fn authorize_inspect(
            JOIN bots b ON b.bot_id = bhb.bot_id
            LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
            LEFT JOIN channels c ON c.channel_id=bm.channel_id
-           WHERE h.status = 'active' AND h.revoked_at IS NULL
+           WHERE NOT h.is_disabled AND h.revoked_at IS NULL
              AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled
              AND ($3::text IS NULL OR bhb.binding_id = $3)
              AND ($2 OR h.owner_user_id = $1 OR COALESCE(b.owner_user_id, b.created_by) = $1)
@@ -295,7 +295,7 @@ pub async fn authorize_approve(
             JOIN bots b ON b.bot_id = bhb.bot_id
             JOIN channel_memberships bm ON bm.member_id = b.bot_id AND bm.member_type = 'bot'
             WHERE h.host_id = $1 AND bhb.binding_id = $2 AND bm.channel_id = $3
-              AND h.status = 'active' AND h.revoked_at IS NULL
+              AND NOT h.is_disabled AND h.revoked_at IS NULL
               AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled
               AND ($5 OR ((h.owner_user_id = $4 OR COALESCE(b.owner_user_id,b.created_by) = $4)
                   AND EXISTS (SELECT FROM channel_memberships um WHERE um.channel_id = bm.channel_id
@@ -711,7 +711,7 @@ pub async fn issue_mcp_access_token(
         );
     };
     let credential_hash = hash_host_credential(host_credential);
-    let row = match crate::domain::host_bindings::authenticate(
+    let row = match crate::domain::bot_execution::host_bindings::authenticate(
         &state.db,
         &credential_hash,
         Some(client_id),
@@ -1307,7 +1307,7 @@ async fn active_host(
            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
            JOIN bots b ON b.bot_id = bhb.bot_id
            WHERE h.host_id = $1 AND bhb.binding_id = $2
-             AND h.status = 'active' AND h.revoked_at IS NULL
+             AND NOT h.is_disabled AND h.revoked_at IS NULL
              AND bhb.status = 'active' AND bhb.revoked_at IS NULL
              AND h.credential_hash IS NOT NULL AND NOT b.is_disabled
            FOR SHARE OF h, bhb, b"#,
@@ -1899,7 +1899,7 @@ async fn mark_mcp_connected(
              mcp_client_name = COALESCE($4, mcp_client_name),
              mcp_client_version = COALESCE($5, mcp_client_version),
              updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
+         WHERE host_id = $1 AND NOT is_disabled AND revoked_at IS NULL
            AND (mcp_last_seen_at IS NULL
                 OR mcp_last_seen_at < NOW() - INTERVAL '30 seconds'
                 OR mcp_rejected_at >= mcp_last_seen_at
@@ -1930,7 +1930,7 @@ async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sql
              mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
                                          THEN mcp_state_updated_at ELSE NOW() END,
              updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+         WHERE host_id = $1 AND NOT is_disabled AND revoked_at IS NULL",
         host_id,
         state_value
     )
@@ -1996,7 +1996,7 @@ async fn mark_mcp_refresh_failed(state: &AppState, host_id: &str) -> Result<(), 
     sqlx::query!(
         "UPDATE hosts
          SET mcp_connection_state = $2, mcp_state_updated_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+         WHERE host_id = $1 AND NOT is_disabled AND revoked_at IS NULL",
         host_id,
         state_value
     )
@@ -2887,7 +2887,7 @@ async fn authenticate_mcp(
          JOIN bots b ON b.bot_id = bhb.bot_id
          WHERE h.host_id = $1 AND bhb.bot_id = $2
            AND h.credential_hash = $3 AND bhb.binding_id = $4
-           AND h.status = 'active' AND h.revoked_at IS NULL
+           AND NOT h.is_disabled AND h.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
         host_id.to_string(),
         bot_id.to_string(),

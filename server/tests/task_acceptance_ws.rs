@@ -145,7 +145,7 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(self.channel.to_string()).bind(id.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Receipt fixture','active',$3 FROM bots WHERE bot_id = $2")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,credential_hash) SELECT $1,created_by,'Receipt fixture',$3 FROM bots WHERE bot_id = $2")
             .bind(host.to_string()).bind(id.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential))
             .execute(db).await.unwrap();
@@ -2609,34 +2609,126 @@ async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: Pg
             .unwrap();
         response["hosts"].as_array().unwrap().clone()
     };
+    let observe = |code: &Value| {
+        f.client
+            .get(&url)
+            .query(&[("pairing_id", code["pairing_id"].as_str().unwrap())])
+            .bearer_auth(&f.token)
+            .send()
+    };
+    let redeem = |code: &Value| {
+        f.client
+            .post(format!("{}/api/v1/hosts/redeem", f.base))
+            .json(&json!({"pairing_code":code["pairing_code"]}))
+            .send()
+    };
     let abandoned = create().await;
     let id = abandoned["host_id"].as_str().unwrap().parse().unwrap();
     assert!(cancel(id).send().await.unwrap().status().is_success());
-    let rejected = f
-        .client
-        .post(format!("{}/api/v1/hosts/redeem", f.base))
-        .json(&json!({"pairing_code":abandoned["pairing_code"]}))
-        .send()
+    assert_eq!(redeem(&abandoned).await.unwrap().status(), 400);
+    assert_eq!(
+        observe(&abandoned)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "revoked"
+    );
+    let expired = create().await;
+    sqlx::query("UPDATE host_pairing_codes SET expires_at = NOW() WHERE code_id = $1")
+        .bind(expired["pairing_id"].as_str().unwrap())
+        .execute(&db)
         .await
         .unwrap();
-    assert_eq!(rejected.status(), 400);
+    assert_eq!(redeem(&expired).await.unwrap().status(), 400);
+    assert_eq!(
+        observe(&expired)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "expired"
+    );
 
     let pending = create().await;
     let before = list().await;
-    assert_eq!(before.len(), 2);
-    assert!(before
-        .iter()
-        .any(|h| h["host_id"] == f.bot.host.to_string() && h["online"] == true));
-    assert!(before.iter().any(|h| h["host_id"] == pending["host_id"]
-        && h["status"] == "pending"
-        && h["online"] == false));
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0]["host_id"], f.bot.host.to_string());
+    assert_eq!(before[0]["online"], true);
+    assert_eq!(
+        observe(&pending)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "pending"
+    );
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM hosts WHERE owner_user_id = $1),
+                (SELECT count(*) FROM bot_host_bindings WHERE bot_id = $2),
+                (SELECT count(*) FROM host_pairing_codes WHERE bot_id = $2 AND host_id IS NULL)",
+    )
+    .bind(f.user.to_string())
+    .bind(f.bot.id.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 1, 3));
 
-    let redeemed = f
-        .post(
-            "/hosts/redeem",
-            json!({"pairing_code":pending["pairing_code"]}),
-        )
-        .await;
+    // Fail after creating the host and demoting its predecessor. The entire
+    // transaction must roll back, including the claim on the code.
+    let set_binding = |binding: String| {
+        let db = db.clone();
+        let code = pending["pairing_id"].as_str().unwrap().to_owned();
+        async move {
+            sqlx::query(
+                "UPDATE host_pairing_codes SET reserved_binding_id = $1 WHERE code_id = $2",
+            )
+            .bind(binding)
+            .bind(code)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    };
+    set_binding(before[0]["binding_id"].as_str().unwrap().to_owned()).await;
+    assert!(!redeem(&pending).await.unwrap().status().is_success());
+    let rolled_back: Value = observe(&pending).await.unwrap().json().await.unwrap();
+    assert_eq!(rolled_back["pairing_state"], "pending");
+    assert_eq!(rolled_back["hosts"][0]["online"], true);
+    assert!(
+        !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM hosts WHERE host_id = $1)")
+            .bind(pending["host_id"].as_str().unwrap())
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    );
+    set_binding(pending["binding_id"].as_str().unwrap().to_owned()).await;
+
+    let (a, b) = tokio::join!(redeem(&pending), redeem(&pending));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let (ok, rejected) = if a.status().is_success() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(rejected.status(), 400);
+    let redeemed: Value = ok.error_for_status().unwrap().json().await.unwrap();
+    assert_eq!(redeemed["host_id"], pending["host_id"]);
+    assert_eq!(redeemed["binding_id"], pending["binding_id"]);
+    assert_eq!(
+        observe(&pending)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "redeemed"
+    );
+    assert_eq!(list().await.len(), 2);
     let new = Bot {
         id: f.bot.id,
         host: pending["host_id"].as_str().unwrap().parse().unwrap(),
@@ -2644,7 +2736,11 @@ async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: Pg
     };
     assert_eq!(cancel(new.host).send().await.unwrap().status(), 409);
     let _control = f.socket(&new, "control").await;
-    assert!(list().await.iter().all(|h| h["online"] == false));
+    let partial = list().await;
+    assert!(partial.iter().all(|h| h["online"] == false));
+    assert!(partial.iter().any(|h| h["host_id"] == pending["host_id"]
+        && h["connection_state"] == "online"
+        && h["lifecycle"] == "active"));
     let _data = f.socket(&new, "data").await;
     let after = list().await;
     assert!(after
@@ -2653,6 +2749,90 @@ async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: Pg
     assert!(after.iter().any(|h| h["host_id"] == f.bot.host.to_string()
         && h["status"] == "standby"
         && h["online"] == false));
+}
+
+#[sqlx::test]
+async fn host_binding_switch_and_rotation_preserve_the_device_identity(db: PgPool) {
+    let f = Fixture::start(&db).await;
+    let bot = f.bot.id;
+    let preview: Value = f
+        .client
+        .get(format!(
+            "{}/api/v1/bots/{bot}/connector-config?agent_type=codex",
+            f.base
+        ))
+        .bearer_auth(&f.token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let code = f
+        .post(&format!("/bots/{bot}/hosts"), json!({"agent_type":"codex"}))
+        .await;
+    let paired = f
+        .post(
+            "/hosts/redeem",
+            json!({"pairing_code":code["pairing_code"]}),
+        )
+        .await;
+    assert_eq!(paired["account_id"], preview["account_id"]);
+    assert_eq!(paired["credential_file"], preview["credential_file"]);
+    assert!(paired["config_toml"]
+        .as_str()
+        .unwrap()
+        .contains(paired["binding_id"].as_str().unwrap()));
+
+    // Rebinding must reuse the original binding and demote the paired device.
+    let original = f.bot.host;
+    let rebind = format!("/me/hosts/{original}/bindings");
+    let binding = f.post(&rebind, json!({"bot_id":bot})).await;
+    let again = f.post(&rebind, json!({"bot_id":bot})).await;
+    assert_eq!(binding["binding_id"], again["binding_id"]);
+    assert_eq!(binding["status"], "active");
+    let standby: bool = sqlx::query_scalar(
+        "SELECT status = 'standby' FROM bot_host_bindings WHERE binding_id = $1",
+    )
+    .bind(paired["binding_id"].as_str().unwrap())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(standby);
+    let _before = f.bridge(true).await;
+
+    let rotated = f
+        .post(
+            &format!("/bots/{bot}/hosts/{original}/credential"),
+            json!({}),
+        )
+        .await;
+    let url = format!(
+        "{}/ws/agent-bridge/control",
+        f.base.replacen("http:", "ws:", 1)
+    );
+    let (mut rejected, _) = connect_async(url).await.unwrap();
+    send(
+        &mut rejected,
+        json!({"type":"auth","token":f.bot.credential}),
+    )
+    .await;
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(5), rejected.next())
+            .await
+            .unwrap(),
+        Some(Ok(Message::Close(_)))
+    ));
+    let updated = Bot {
+        id: bot,
+        host: original,
+        credential: rotated["credential"].as_str().unwrap().to_owned(),
+    };
+    let mut control = f.socket(&updated, "control").await;
+    let _data = f.socket(&updated, "data").await;
+    assert_no_task_before_pong(&mut control).await;
 }
 
 #[sqlx::test]
@@ -2833,11 +3013,49 @@ async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: Pg
         .await
         .unwrap();
     assert_identity(&rotated);
-    sqlx::query("UPDATE bot_host_bindings SET status = 'standby' WHERE binding_id=$1")
-        .bind(&binding)
-        .execute(&db)
+    let main_binding: String =
+        sqlx::query_scalar("SELECT binding_id FROM bot_host_bindings WHERE bot_id = $1")
+            .bind(f.bot.id.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let mut main = Vec::new();
+    for stream in ["control", "data"] {
+        let (mut socket, _) = connect_async(format!(
+            "{ws}/ws/agent-bridge/{stream}?binding_id={main_binding}"
+        ))
         .await
         .unwrap();
+        send(&mut socket, json!({"type":"auth","token":f.bot.credential})).await;
+        assert_eq!(
+            next_type(&mut socket, "hello").await["bot_id"],
+            f.bot.id.to_string()
+        );
+        main.push(socket);
+    }
+    let disabled = f
+        .post(
+            &format!("/bots/{}/hosts/{}/disable", sibling.id, f.bot.host),
+            json!({}),
+        )
+        .await;
+    assert_eq!(disabled["status"], "disabled");
+    assert_no_task_before_pong(&mut main[0]).await;
+    assert_no_task_before_pong(&mut main[1]).await;
+    let listed: Value = f
+        .client
+        .get(format!("{}/api/v1/bots/{}/hosts", f.base, sibling.id))
+        .bearer_auth(&f.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["hosts"][0]["status"], "disabled");
+    assert_eq!(listed["hosts"][0]["online"], false);
+    assert_eq!(listed["hosts"][0]["connection_state"], "online");
+    assert_eq!(listed["hosts"][0]["lifecycle"], "active");
     refresh["refresh_token"] = rotated["refresh_token"].clone();
     let rejected: Value = f
         .client
@@ -2860,4 +3078,83 @@ async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: Pg
             .status(),
         StatusCode::UNAUTHORIZED
     );
+
+    let reactivated = f
+        .post(
+            &format!("/bots/{}/hosts/{}/activate", sibling.id, f.bot.host),
+            json!({}),
+        )
+        .await;
+    assert_eq!(reactivated["status"], "active");
+    assert_no_task_before_pong(&mut main[0]).await;
+    // A standby route must also reject the grant even with a valid host credential.
+    sqlx::query("UPDATE bot_host_bindings SET status = 'standby' WHERE binding_id=$1")
+        .bind(&binding)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.client
+            .post(&token_url)
+            .json(&client_grant)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let set_disabled = |disabled: bool| {
+        f.client
+            .patch(format!("{}/api/v1/me/hosts/{}", f.base, f.bot.host))
+            .bearer_auth(&f.token)
+            .json(&json!({"is_disabled":disabled}))
+            .send()
+    };
+    let rejected_socket = || async {
+        let (mut socket, _) = connect_async(format!(
+            "{ws}/ws/agent-bridge/control?binding_id={main_binding}"
+        ))
+        .await
+        .unwrap();
+        send(&mut socket, json!({"type":"auth","token":f.bot.credential})).await;
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .unwrap(),
+            Some(Ok(Message::Close(_)))
+        ));
+    };
+    set_disabled(true)
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    rejected_socket().await;
+    set_disabled(false)
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let _restored = f.bridge(true).await;
+    f.client
+        .delete(format!(
+            "{}/api/v1/bots/{}/hosts/{}",
+            f.base, f.bot.id, f.bot.host
+        ))
+        .bearer_auth(&f.token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    rejected_socket().await;
+    assert_eq!(set_disabled(false).await.unwrap().status(), 404);
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT credential_hash IS NULL AND revoked_at IS NOT NULL FROM hosts WHERE host_id=$1"
+    )
+    .bind(f.bot.host.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap());
 }

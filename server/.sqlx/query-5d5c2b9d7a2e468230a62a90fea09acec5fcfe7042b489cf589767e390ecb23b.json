@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT code_id, redeemed_at FROM host_pairing_codes\n         WHERE reserved_host_id = $1 AND bot_id = $2 AND (created_by = $3 OR $4) FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "redeemed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "5d5c2b9d7a2e468230a62a90fea09acec5fcfe7042b489cf589767e390ecb23b"
+}

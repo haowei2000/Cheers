@@ -1,3 +1,4 @@
+import type { BindingState, PairingState } from "./hosts";
 import { apiJson } from "./client";
 import type { BotItem } from "@/types";
 
@@ -142,13 +143,12 @@ export interface McpDeliveryReport {
   reason: string;
 }
 
-export interface ConnectorHost {
+export interface ConnectorHost extends BindingState {
   host_id: string;
   binding_id?: string;
   device_name: string;
   agent_type: string;
   credential_prefix: string;
-  status: "pending" | "active" | "standby";
   online: boolean;
   connector_version?: string | null;
   capabilities?: Record<string, unknown> | null;
@@ -175,6 +175,13 @@ export interface ConnectorHost {
     login_hint: string;
     verified_version_range?: string | null;
   };
+}
+
+export async function observeHostPairing(pairing: HostPairing) {
+  const params = new URLSearchParams({ pairing_id: pairing.pairing_id });
+  return apiJson<{ hosts: ConnectorHost[]; pairing_state: PairingState | null }>(
+    `/bots/${pairing.bot_id}/hosts?${params}`
+  );
 }
 
 export async function listConnectorHosts(botId: string): Promise<ConnectorHost[]> {
@@ -271,7 +278,7 @@ export interface HostPairing {
   binding_id?: string;
   device_name: string;
   agent_type: string;
-  status: "pending";
+  status: PairingState.Pending;
   expires_at: string;
   ttl_secs: number;
   redeem_path: string;

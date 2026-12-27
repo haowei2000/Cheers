@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT uh.host_id, bhb.bot_id,\n                COALESCE(b.display_name, b.username) AS bot_name,\n                b.username AS bot_username, uh.device_name, bhb.agent_type,\n                uh.credential_prefix,\n                bhb.status AS \"status!: BotHostBindingStatus\", uh.is_disabled, uh.revoked_at AS host_revoked_at, uh.disconnected_at,\n                uh.connector_version,\n                uh.last_seen_at, uh.connected_at, uh.created_at,\n                COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,\n                uh.mcp_connection_state, uh.mcp_state_updated_at,\n                uh.mcp_connected_at, uh.mcp_last_seen_at\n         FROM hosts uh\n         JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id\n         JOIN bots b ON b.bot_id = bhb.bot_id\n         WHERE ($1 OR uh.owner_user_id = $2 OR b.created_by = $2)\n         ORDER BY uh.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "bot_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "bot_username",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "device_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "agent_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "credential_prefix",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "status!: BotHostBindingStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_host_binding_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "standby",
+                "disabled"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "is_disabled",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "host_revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "disconnected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "connector_version",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 12,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "connected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 14,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 15,
+        "name": "revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 16,
+        "name": "mcp_connection_state",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 17,
+        "name": "mcp_state_updated_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 18,
+        "name": "mcp_connected_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 19,
+        "name": "mcp_last_seen_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      null,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b8e1655b7927c30d3286048a7b19f1d40605d3ba51e6f9a23d07a3d60532651b"
+}

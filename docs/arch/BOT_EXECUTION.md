@@ -7,8 +7,20 @@ Migration 0145 adds session activity, closure and priority. Migration 0146 remov
 ## Ownership
 
 - Web owns shared activity and labels in `frontend/src/features/bot-execution/`. Chat pages and generic controls stay with their features.
-- Gateway session logic lives in `server/src/domain/bot_execution/sessions.rs`. The adjacent routing.rs owns binding changes and the shared REST and WS projection. HTTP, WS, dispatch and resource checks stay at their respective boundaries. Keep login sessions, voice sessions and general channel logic separate. Append migrations under `server/migrations/`.
+- The gateway groups execution rules and transactions under [domain/bot_execution](../../server/src/domain/bot_execution/). HTTP and WebSocket handlers handle identity, endpoint permissions, rate limits, responses and socket management. Login, voice and general channel logic stay in their respective modules. Append migrations under `server/migrations/`.
 - Connector adapters translate ACP and MCP versions. Scope external IDs by source and execution. Channel ID alone cannot identify concurrent work.
+
+| Module | Responsibility |
+|---|---|
+| [hosts.rs](../../server/src/domain/bot_execution/hosts.rs) | Device ownership, lifecycle, credential rotation, revocation, deletion and connection timestamps |
+| [host_bindings.rs](../../server/src/domain/bot_execution/host_bindings.rs) | Host authentication, bot selection, binding changes and bridge readiness |
+| [pairing.rs](../../server/src/domain/bot_execution/pairing.rs) | Pairing limits, issuance, observation, cancellation, cleanup, atomic redemption and connector setup |
+| [mcp_check.rs](../../server/src/domain/bot_execution/mcp_check.rs) | MCP diagnostics from device, gateway and agent observations |
+| [sessions.rs](../../server/src/domain/bot_execution/sessions.rs) | Session lifecycle and activity |
+| [routing.rs](../../server/src/domain/bot_execution/routing.rs) | Session binding priority, default routing and shared REST and WebSocket queries |
+| [types.rs](../../server/src/domain/bot_execution/types.rs) | Persisted session enums |
+
+Redemption, rebinding and activation share the same per-bot transaction lock. Switching devices demotes only the other active binding for that bot. Device mutations check ownership under a row lock. Handlers disconnect affected bots after commit.
 
 ## Target columns and stored enums
 
@@ -17,8 +29,8 @@ Selected columns only. Preserve existing business fields and timestamps. Interna
 | Table | Columns |
 |---|---|
 | bots | bot_id PK, created_by, username, display_name, description, avatar_url, scope, is_disabled, permissions JSONB, status_text, status_emoji, status_updated_at |
-| host_pairing_codes | code_id PK, code_hash UNIQUE, created_by, bot_id, agent_type, host_id?, expires_at, redeemed_at?, revoked |
-| hosts | host_id PK, owner_user_id, device_name, credential_hash, credential_prefix, credential_rotated_at, is_disabled, connector_version, capabilities JSONB, allowed_roots JSONB, connected_at?, disconnected_at?, last_seen_at?, revoked_at? |
+| host_pairing_codes | code_id PK, code_hash UNIQUE, created_by, bot_id, agent_type, device_name?, reserved_host_id?, reserved_binding_id?, host_id?, expires_at, redeemed_at?, revoked |
+| hosts | host_id PK, owner_user_id, device_name, credential_hash?, credential_prefix?, credential_rotated_at, is_disabled, connector_version, capabilities JSONB, allowed_roots JSONB, connected_at?, disconnected_at?, last_seen_at?, revoked_at? |
 | bot_host_bindings | binding_id PK, bot_id, host_id, agent_type, status, root_scope JSONB?, revoked_at?, UNIQUE(bot_id, host_id) |
 | agent_sessions | session_id PK, bot_id, host_id?, provider, provider_account_id, provider_agent_id, provider_session_key UNIQUE, provider_session_id?, status, state, state_updated_at?, metadata JSONB, last_used_at, closed_at?, close_reason? |
 | agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
@@ -94,10 +106,20 @@ See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorizati
 3. Preserve all formerly addressable open bindings. Estimate closure from updated_at and leave historical state_updated_at null. Assign priorities in steps of ten by open first, former primary first, most recently used, then ascending creation time and ID. Reconcile closure reasons and routing against the preflight.
 4. [0146](../../server/migrations/0146_session_routes.sql) drops role and its index. Check each bot and scope in agent_session_routes. Drain 0145 writers as well. A rollback to 0145 also needs a backup restore and write reconciliation.
 5. For a 0146 installation, run the [enum preflight](../../scripts/session-0147-preflight.sql) before rollout. Resolve unexpected scopes or conflicting DM and channel bindings. Drain older gateways, back up the database and allow time for exclusive locks and table rewrites. [0147](../../server/migrations/0147_session_enums.sql) maps dm to channel and recreates the route view. Compare sessions, bindings and defaults after migration. Rollback requires restoring the backup and reconciling new writes.
+6. [0148](../../server/migrations/0148_host_lifecycle.sql) removes hosts.status, adds is_disabled and disconnected_at and converts bot_host_bindings.status to a PostgreSQL enum. Drain previous gateway versions and back up first. Rollback requires restoring the backup and reconciling later writes. The migration moves legacy pending device IDs, binding IDs and names onto codes, removes uncredentialed pending devices and revokes codes without valid reservations.
+
+### Host and pairing API
+
+The [domain rules](../../server/src/domain/bot_execution/hosts.rs) separate device management, connectivity, binding and pairing. Web types live in [hosts.ts](../../frontend/src/api/hosts.ts).
+
+- `POST /bots/{bot_id}/hosts` issues a single-use code and reserves host_id and binding_id for installation commands. Successful `POST /hosts/redeem` creates both records and demotes the previous active binding to standby in one transaction.
+- `GET /bots/{bot_id}/hosts?pairing_id=…` returns pairing_state separately from paired devices. Cancel via `DELETE /bots/{bot_id}/hosts/{host_id}/pairing` using the reserved ID. Redemption takes precedence when it commits first and cancellation returns 409.
+- `POST /bots/{bot_id}/hosts/{host_id}/disable` disables only that bot binding. Use activate to restore it. `PATCH /me/hosts/{host_id}` toggles is_disabled across bindings and preserves the credential. Revocation clears the credential hash and revokes all bindings. Pair again to restore access.
+- In bot views, status identifies the binding role and lifecycle covers device management. Any authenticated socket makes connection_state online. Without a socket, last_seen_at distinguishes offline from unknown. The online flag requires both streams for this bot on the same eligible device and an active binding.
 
 ### Acceptance checklist by phase
 
-The session phase is complete. HOST-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
+Session and host work is complete. TURN-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
 
 - [x] **WEB-01 · Web** Picker and panel agree for all four states and legacy mappings. Switching channels clears prior rows.
   - Working tree based on c1cbbe29. Chromium passed with real components and simulated data covering nine inputs, pending channel load and a late prior response. No live gateway. `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
@@ -111,7 +133,9 @@ The session phase is complete. HOST-01 is next. Assess later phases separately. 
   - Selected session_lock_order, flows and dispatch_intents tests passed. Disconnect blocked admission and preserved rank. Captured gateway offers after real message transactions matched both automatic and explicit target IDs. No external agent was connected.
 - [x] **SES-03 · Gateway** REST, channel.sessions.read, Web and actual dispatch agree on the default. Concurrent reorder and close leave at most one eligible default and none when no candidate remains.
   - 13 focused backend tests passed on worktree-specific pools including both migration paths and approval projection. The uncached gateway image was recreated and healthy with 146/146 migrations. After TOTP enrollment, create three sessions and check ties, zero priority and promotion. Chromium components using live HTTP and WS data verified the default, detach and restore. Concurrent close and reorder yielded one default and removing the final candidate returned an empty list. Both simulated Playwright tests passed.
-- [ ] **HOST-01 · Host** Expired, revoked and unused codes create no device. Concurrent redemption succeeds once. Disabling one binding leaves other bots on the shared host unaffected. Revoking the host invalidates old credentials.
+- [x] **HOST-01 · Host** Expired, revoked and unused codes create no device. Concurrent redemption succeeds once. Disabling one binding leaves other bots on the shared host unaffected. Revoking the host invalidates old credentials.
+  - Worktree based on cc44f994. Six focused host_migrations, flows and task_acceptance_ws tests passed on isolated pools. A real gateway and simulated Bridge verified concurrent redemption, both streams on a shared device and OAuth isolation. An injected binding ID collision left the code usable and the original bridge online, with no new host. The uncached gateway rebuild passed health checks with 148/148 migrations. Chromium passed six pairing and Fleet tests with simulated APIs.
+  - After the domain refactor, four [task_acceptance_ws](../../server/tests/task_acceptance_ws.rs) cases passed on worktree-specific pools. They covered redemption races and rollback, shared devices, MCP connection details and binding changes. Rebinding preserved the ID. After rotation the old credential was rejected and the new one opened both streams.
 - [ ] **TURN-01 · Turn** Interleave messages, calls and approvals for two sessions in one channel. Verify identity and token isolation per execution_id. Acceptance never ends a turn. Duplicate terminal frames commit once.
 - [ ] **AUTH-01 · Authorization** Remove bot, user, scope and resource rights independently. Each denial leaves no side effects. Missing delegation cannot elevate rights. Tightening access after approval blocks execution.
 - [ ] **INT-01 · Interaction** Concurrent responses and expiry yield one terminal decision. Rejection, expiry, changed arguments and replay cannot authorize execution. Show failed delivery separately. Never apply old decisions to new requests.

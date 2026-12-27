@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_pairing_codes SET revoked = TRUE WHERE code_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a2e9cbf4c1e60d6acb5664514a1fb609d05b0a5ed3d1641a9be0c5853a9cc4ef"
+}

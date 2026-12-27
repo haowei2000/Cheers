@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_pairing_codes SET host_id = $1 WHERE code_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7c013020ee179590a971d8440f9a52a73daa21e1fb7a041d8af64546c92ce208"
+}

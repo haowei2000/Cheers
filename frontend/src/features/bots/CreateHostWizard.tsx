@@ -117,6 +117,8 @@ function AgentField({ catalog, selected, onChange }: {
 }
 
 const messages = {
+  disabled: "This device or its bot binding is disabled. Manage it in Hosts.",
+  expired: "Code expired. Request a new code to continue.",
   pending: "Waiting for this device to pair…",
   connecting: "Paired. Waiting for the connector to start on this device. If it stays offline, check the installation on that computer.",
   standby: "Paired as standby. Activate this device in Hosts to use it.",
@@ -171,7 +173,7 @@ export function ConnectionStep(props: ConnectionProps) {
 }
 
 function ConnectionActions({ flow, pending, bot, mint, finish }: ConnectionProps & { pending: boolean }) {
-  if ([null, "pending", "missing", "revoked"].includes(flow.phase)) {
+  if ([null, "pending", "missing", "revoked", "expired"].includes(flow.phase)) {
     return <>
       {pending && <Button action="revoke" variant="secondary" onClick={() => void flow.change()} disabled={flow.busy} />}
       <Button action={flow.pairing ? "replace" : "create"} onClick={mint} loading={flow.busy} disabled={!bot}

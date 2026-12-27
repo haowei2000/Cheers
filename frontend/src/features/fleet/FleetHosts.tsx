@@ -9,7 +9,7 @@ import { ChevronRight, Laptop, Plus } from "@/components/icons/actions/action-ic
 import { isTauri } from "@/lib/serverConfig";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ItemGroup, ItemList, NavigationItem } from "@/components/ui/item";
-import { rebindHostBot, type Host, type HostStatus } from "@/api/hosts";
+import { rebindHostBot, type Host, HostLifecycle, BotHostBindingStatus } from "@/api/hosts";
 import type { FleetHost } from "@/api/fleet";
 import { HostItem } from "@/features/bots/HostItem";
 import { ConnectorManager } from "@/features/desktop/ConnectorManager";
@@ -19,9 +19,8 @@ import { useEntityTags } from "@/features/tags/useEntityTags";
 import { hostDisplayName } from "@/lib/hostName";
 import { Tag as TagIcon } from "@/components/icons/actions/action-icons";
 
-function hostTone(status: HostStatus): BadgeTone {
-  if (status === "active") return "success";
-  if (status === "pending") return "warning";
+function hostTone(status: HostLifecycle): BadgeTone {
+  if (status === HostLifecycle.Active) return "success";
   return "neutral";
 }
 
@@ -67,8 +66,8 @@ export function FleetHosts({
           </SectionHead>
           <ItemList presentationLevel="medium" controlSize="regular">
             {myHosts.map((host) => {
-              const deviceName = hostDisplayName(host.device_name, host.host_id, host.status === "pending");
-              const activeBindings = host.bindings.filter((b) => b.status === "active").length;
+              const deviceName = hostDisplayName(host.device_name, host.host_id);
+              const activeBindings = host.bindings.filter((b) => b.status === BotHostBindingStatus.Active).length;
               return (
                 <ItemGroup key={host.host_id}>
                   <div className="flex min-w-0 items-center">
@@ -81,7 +80,7 @@ export function FleetHosts({
                       subtitle={`${host.uri} · ${host.bindings.length} bound (${activeBindings} active)`}
                       status={<div className="flex items-center gap-1">
                         <Badge tone={host.revoked_at ? "neutral" : hostTone(host.status)} indicator>
-                          {host.revoked_at ? "Revoked" : host.status === "pending" ? "Waiting for pairing" : host.status === "active" ? "Active" : "Disabled"}
+                          {host.revoked_at ? "Revoked" : host.status === HostLifecycle.Active ? "Active" : "Disabled"}
                         </Badge>
                         <TagList tags={hostTags[host.uri] ?? []} maxVisible={1} className="flex items-center gap-1" />
                       </div>}
@@ -92,9 +91,9 @@ export function FleetHosts({
                       <TagIcon className="size-4 text-content-muted" aria-hidden="true" />
                     </IconButton>
                   </div>
-                  {host.status === "active" && host.bindings.some((binding) => binding.status === "standby") &&
+                  {host.status === HostLifecycle.Active && host.bindings.some((binding) => binding.status === BotHostBindingStatus.Standby) &&
                     <div className="flex flex-wrap gap-2 pl-7">
-                      {host.bindings.filter((binding) => binding.status === "standby").map((binding) => {
+                      {host.bindings.filter((binding) => binding.status === BotHostBindingStatus.Standby).map((binding) => {
                         const label = binding.display_name || binding.username;
                         const isBusy = rebindingKey === `${host.host_id}:${binding.bot_id}`;
                         return <Button key={binding.binding_id} action="activate" variant="secondary" controlSize="compact"

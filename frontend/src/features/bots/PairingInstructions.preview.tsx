@@ -1,3 +1,4 @@
+import { PairingState } from "@/api/hosts";
 import { createRoot } from "react-dom/client";
 import { Dialog } from "@/components/ui/dialog";
 import { Stepper } from "@/components/ui/stepper";
@@ -14,7 +15,7 @@ const pairing: HostPairing = {
   host_id: "host-preview",
   device_name: "Local Mac",
   agent_type: "codex",
-  status: "pending",
+  status: PairingState.Pending,
   expires_at: "2099-01-01T00:00:00Z",
   ttl_secs: 900,
   redeem_path: "/hosts/redeem",

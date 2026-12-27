@@ -671,7 +671,7 @@ async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
                      JOIN hosts uh ON uh.host_id = bhb.host_id
                      WHERE bhb.bot_id = b.bot_id
                        AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                       AND uh.status = 'active' AND uh.revoked_at IS NULL
+                       AND NOT uh.is_disabled AND uh.revoked_at IS NULL
                      ORDER BY bhb.updated_at DESC
                      LIMIT 1),
                     NULLIF(TRIM(b.bridge_provider), ''),

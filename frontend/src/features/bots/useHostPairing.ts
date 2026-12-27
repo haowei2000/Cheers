@@ -1,8 +1,9 @@
+import { BotHostBindingStatus, HostLifecycle, PairingState } from "@/api/hosts";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { useEffect, useReducer, useRef } from "react";
 import {
-  cancelHostPairing, createHost, listAcpAgents, listConnectorHosts,
+  cancelHostPairing, createHost, listAcpAgents, observeHostPairing,
   type ConnectorHost, type HostPairing,
 } from "@/api/bots";
 import { messageOf } from "@/lib/notify";
@@ -11,8 +12,8 @@ export function useAgentCatalog() {
   return useQuery({ queryKey: ["acp", "agents"], queryFn: listAcpAgents }, queryClient);
 }
 
-type Observation = Pick<ConnectorHost, "host_id" | "revoked_at" | "online" | "status">;
-type Phase = "pending" | "connecting" | "standby" | "online" | "offline" | "unknown" | "revoked" | "missing";
+type Observation = Pick<ConnectorHost, "host_id" | "revoked_at" | "online" | "status" | "lifecycle">;
+type Phase = "disabled" | "expired" | "pending" | "connecting" | "standby" | "online" | "offline" | "unknown" | "revoked" | "missing";
 type State = {
   pairing: HostPairing | null;
   phase: Phase | null;
@@ -24,20 +25,27 @@ type Event =
   | { type: "begin" }
   | { type: "reset"; pairing: HostPairing | null }
   | { type: "error"; message: string }
-  | { type: "observe"; hostId: string; hosts: Observation[] | null };
+  | { type: "observe"; hostId: string; hosts: Observation[] | null; pairingState?: PairingState | null };
 
 export function initialPairingState(pairing: HostPairing | null): State {
   return { pairing, phase: pairing ? "pending" : null, busy: false, error: null, checkFailed: false };
 }
 
-function observe(host: Observation | undefined, previous: Phase | null): Phase {
-  if (!host) return "missing";
-  if (host.revoked_at) return "revoked";
+function observe(host: Observation | undefined, previous: Phase | null, pairing?: PairingState | null): Phase {
+  if (!host) {
+    switch (pairing) {
+      case PairingState.Pending: return "pending";
+      case PairingState.Revoked: return "revoked";
+      case PairingState.Expired: return "expired";
+      default: return "missing";
+    }
+  }
+  if (host.revoked_at || host.lifecycle === HostLifecycle.Revoked) return "revoked";
+  if (host.lifecycle === HostLifecycle.Disabled) return "disabled";
   switch (host.status) {
-    case "pending":
-    case "standby":
-      return host.status;
-    case "active":
+    case BotHostBindingStatus.Disabled: return "disabled";
+    case BotHostBindingStatus.Standby: return "standby";
+    case BotHostBindingStatus.Active:
       if (host.online === true) return "online";
       if (host.online !== false) return "unknown";
       // connected_at can be set while only the control channel is up.
@@ -58,7 +66,7 @@ export function pairingReducer(state: State, event: Event): State {
     case "observe": {
       if (state.busy || state.pairing?.host_id !== event.hostId) return state;
       if (!event.hosts) return { ...state, checkFailed: true };
-      const phase = observe(event.hosts.find(host => host.host_id === event.hostId), state.phase);
+      const phase = observe(event.hosts.find(host => host.host_id === event.hostId), state.phase, event.pairingState);
       return { ...state, phase, checkFailed: false, error: phase === "pending" ? state.error : null };
     }
   }
@@ -68,15 +76,15 @@ export function useHostPairing() {
   const [state, dispatch] = useReducer(pairingReducer, null, initialPairingState);
   const locked = useRef(false);
   const { pairing, busy, phase } = state;
-  const watch = !busy && phase !== "revoked";
+  const watch = !busy && phase !== "revoked" && phase !== "expired";
   useEffect(() => {
     if (!pairing || !watch) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     async function check(target: HostPairing) {
-      const hosts = await listConnectorHosts(target.bot_id).catch(() => null);
+      const result = await observeHostPairing(target).catch(() => null);
       if (cancelled) return;
-      dispatch({ type: "observe", hostId: target.host_id, hosts });
+      dispatch({ type: "observe", hostId: target.host_id, hosts: result?.hosts ?? null, pairingState: result?.pairing_state });
       timer = setTimeout(() => void check(target), 3000);
     }
     void check(pairing);

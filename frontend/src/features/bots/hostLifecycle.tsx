@@ -1,7 +1,8 @@
+import { BotHostBindingStatus, HostLifecycle, disableHostBinding, type BindingState } from "@/api/hosts";
 import { HelpLabel } from "@/components/ui/help-text";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { useRef, useState, type ReactNode } from "react";
-import { Ban, KeyRound, Power, RefreshCw, Trash2 } from "@/components/icons/actions/action-icons";
+import { Ban, PauseCircle, KeyRound, Power, RefreshCw, Trash2 } from "@/components/icons/actions/action-icons";
 
 import {
   activateConnectorHost,
@@ -22,13 +23,11 @@ import { PopoverPanel, usePopoverDismiss } from "@/components/ui/popover";
 /** The fields every host surface has in common. `FleetHost`
  *  satisfies this as-is; the per-bot list needs its bot id spread in, since it
  *  is addressed by a route the row itself doesn't carry. */
-export interface HostLifecycleItem {
+export interface HostLifecycleItem extends BindingState {
   bot_id: string;
   host_id: string;
   device_name: string;
-  status: "pending" | "active" | "standby";
   online: boolean;
-  revoked_at?: string | null;
 }
 
 /** Status as a sentence, not a column value. `status` alone is ambiguous — an
@@ -36,11 +35,12 @@ export interface HostLifecycleItem {
  *  so liveness and role are stated together (DESIGN.md bans raw enum names in
  *  UI copy). */
 export function hostStatusLabel(item: HostLifecycleItem): string {
-  if (item.revoked_at) return "Revoked";
-  if (item.status === "pending") return "Waiting for pairing";
+  if (item.revoked_at || item.lifecycle === HostLifecycle.Revoked) return "Revoked";
+  if (item.lifecycle === HostLifecycle.Disabled) return "Device disabled";
+  if (item.status === BotHostBindingStatus.Disabled) return "Binding disabled";
+  if (item.status === BotHostBindingStatus.Standby) return "Standby";
   if (item.online) return "Online";
-  if (item.status === "active") return "Active, not connected";
-  return "Standby";
+  return "Active, not connected";
 }
 
 /** Native MCP sign-in state in the words an operator would use. */
@@ -67,7 +67,7 @@ export function mcpStateTone(state: string): "success" | "warning" | "muted" {
   return "muted";
 }
 
-type Pending = "revoke" | "delete" | null;
+type Pending = "disable" | "revoke" | "delete" | null;
 
 /**
  * Every lifecycle operation a host has, in one place.
@@ -127,8 +127,9 @@ export function HostActions({
     }
   }
 
-  const revoked = Boolean(item.revoked_at);
-  const primary = !revoked && item.status === "standby" ? (
+  const revoked = Boolean(item.revoked_at) || item.lifecycle === HostLifecycle.Revoked;
+  const available = !revoked && item.lifecycle !== HostLifecycle.Disabled;
+  const primary = available && item.status !== BotHostBindingStatus.Active ? (
     <Action
       presentation={presentation}
       action="activate"
@@ -140,7 +141,7 @@ export function HostActions({
         `${item.device_name} is now the active host`
       )}
     />
-  ) : !revoked && item.status === "active" ? (
+  ) : available && item.status === BotHostBindingStatus.Active ? (
     <Action
       presentation={presentation}
       action="restart"
@@ -170,7 +171,11 @@ export function HostActions({
           {moreOpen && (
             <PopoverPanel placement="down" align="end" className="w-52 p-1">
               <div role="menu" aria-label={`Host actions for ${item.device_name}`}>
-                {!revoked && item.status !== "pending" && (
+                {!revoked && item.status !== BotHostBindingStatus.Disabled && (
+                  <MenuOption label="Disable this bot binding" leading={<PauseCircle className="h-4 w-4" />}
+                    disabled={busy} onClick={() => { setMoreOpen(false); setPending("disable"); }} />
+                )}
+                {available && item.status !== BotHostBindingStatus.Disabled && (
                   <MenuOption
                     label="Rotate credential"
                     leading={<KeyRound className="h-4 w-4" />}
@@ -179,7 +184,7 @@ export function HostActions({
                   />
                 )}
                 <MenuOption
-                  label={revoked ? "Delete host record" : item.status === "pending" ? "Cancel pairing" : "Revoke host"}
+                  label={revoked ? "Delete host record" : "Revoke host"}
                   leading={revoked ? <Trash2 className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
                   disabled={busy}
                   className="text-danger-400 hover:text-danger-300"
@@ -191,36 +196,28 @@ export function HostActions({
         </div>
       </ButtonGroup>
 
+      {pending === "disable" && (
+        <ConfirmDialog title="Disable this bot binding?" confirmAction="disable" confirmLabel="Disable"
+          busy={busy} onClose={() => setPending(null)}
+          onConfirm={() => void run(() => disableHostBinding(item.bot_id, item.host_id), "Bot binding disabled")}>
+          This bot will disconnect from {item.device_name}. Other bots can keep using the device.
+        </ConfirmDialog>
+      )}
+
       {pending === "revoke" && (
         <ConfirmDialog
-          title={item.status === "pending" ? "Cancel this pairing?" : "Revoke this host?"}
+          title="Revoke this host for all bots?"
           confirmAction="revoke"
-          confirmLabel={item.status === "pending" ? "Cancel pairing" : "Revoke"}
+          confirmLabel="Revoke"
           busy={busy}
           onClose={() => setPending(null)}
           onConfirm={() => void run(
             () => revokeConnectorHost(item.bot_id, item.host_id),
-            item.status === "pending" ? "Pairing cancelled" : `${item.device_name} revoked`
+            `${item.device_name} revoked`
           )}
         >
-          {item.status === "pending" ? (
-            <p>
-              The pairing code for <strong className="text-content-primary">{item.device_name}</strong>{" "}
-              stops working. Nobody who already has it can use it.
-            </p>
-          ) : (
-            <>
-              <p>
-                <strong className="text-content-primary">{item.device_name}</strong> loses its
-                credential and can't connect again.
-                {item.online && " It is connected right now and will be disconnected."}
-              </p>
-              <p className="text-content-muted">
-                The row stays in the list so the device remains visible in history — you can delete
-                it afterwards. Setting this device up again means pairing it from scratch.
-              </p>
-            </>
-          )}
+          <p>All bots using <strong className="text-content-primary">{item.device_name}</strong> will disconnect.
+            The device credential will stop working. Pair the device again to reconnect it.</p>
         </ConfirmDialog>
       )}
 

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE hosts SET disconnected_at = NOW(), updated_at = NOW()\n             WHERE host_id = $1 AND connected_at <= NOW()\n               AND (disconnected_at IS NULL OR disconnected_at < connected_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b00c2c43154eb5a7145c4004a83bd445d570e610503d28394df96bfac7c77afb"
+}

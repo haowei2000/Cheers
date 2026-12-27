@@ -474,15 +474,7 @@ pub async fn get_bot_status(
     let owner = row.created_by.clone();
     let is_owner_or_admin = is_admin(&claims) || owner.as_deref() == Some(claims.sub.as_str());
     let live_codes: Option<i64> = if is_owner_or_admin {
-        Some(
-            sqlx::query_scalar!(
-                r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
-                 WHERE bot_id = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
-                &bot_id,
-            )
-            .fetch_one(&state.db)
-            .await?,
-        )
+        Some(crate::domain::bot_execution::pairing::live_count(&state.db, &bot_id).await?)
     } else {
         None
     };
@@ -969,7 +961,7 @@ pub async fn bot_self_status(
          FROM hosts uh
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
          WHERE uh.credential_hash = $1 AND bhb.bot_id = $2
-           AND uh.status = 'active' AND uh.revoked_at IS NULL
+           AND NOT uh.is_disabled AND uh.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
         &token_hash,
         &bot_id

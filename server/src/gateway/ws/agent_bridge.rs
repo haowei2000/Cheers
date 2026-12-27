@@ -26,7 +26,11 @@ use uuid::Uuid;
 
 use crate::{
     app_state::AppState,
-    domain::{acp_capability, channel_seq, sessions},
+    domain::{
+        acp_capability,
+        bot_execution::{host_bindings, hosts},
+        channel_seq, sessions,
+    },
     errors::AppError,
     gateway::{
         realtime::frame::WireFrame,
@@ -73,6 +77,7 @@ struct BotInfo {
     bot_id: Uuid,
     host_id: Uuid,
     binding_id: Uuid,
+    credential_hash: String,
     provider_account_id: String,
     username: String,
     display_name: Option<String>,
@@ -158,6 +163,11 @@ async fn handle_control(
         state
             .bot_registry
             .bind_control(bot.bot_id, bot.host_id, connection_id, task_tx);
+    if !still_authorized(&state, &bot).await {
+        cleanup_control_connection(&state, bot.bot_id, connection_id);
+        close(&mut socket, CLOSE_AUTH_FAIL, "host authorization changed").await;
+        return;
+    }
 
     // ── 3. 发 hello 帧（membership snapshot）─────────────────────────────
     let memberships = load_memberships(&state.db, bot.bot_id).await;
@@ -299,6 +309,7 @@ async fn handle_control(
 
     let superseded = reason == "superseded";
     cleanup_control_connection(&state, bot.bot_id, connection_id);
+    record_disconnect(&state, bot.host_id).await;
     tracing::info!(bot_id = %bot.bot_id, host_id = %bot.host_id, reason, "control disconnected");
     crate::domain::bot_events::record_bg(
         &state.db,
@@ -315,6 +326,20 @@ async fn handle_control(
     }
 }
 
+// A revoke can commit between authentication and registration. Recheck
+// before hello so the new connection cannot miss the registry kick.
+async fn still_authorized(state: &AppState, bot: &BotInfo) -> bool {
+    matches!(host_bindings::authenticate(
+        &state.db, &bot.credential_hash, Some(&bot.host_id.to_string()), Some(&bot.binding_id.to_string())
+    ).await, Ok(Some(row)) if row.bot_id == bot.bot_id.to_string())
+}
+
+async fn record_disconnect(state: &AppState, host_id: Uuid) {
+    if !state.bot_locator.connected_hosts().contains(&host_id) {
+        let _ = hosts::record_disconnect(&state.db, host_id).await;
+    }
+}
+
 /// How stale `last_seen_at` may get while a connector is healthy.
 ///
 /// It used to be written on every inbound control frame. That is bounded by the
@@ -326,13 +351,7 @@ async fn handle_control(
 const LAST_SEEN_WRITE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 async fn touch_host(state: &AppState, bot: &BotInfo) {
-    let _ = sqlx::query!(
-        "UPDATE hosts SET last_seen_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND revoked_at IS NULL",
-        bot.host_id.to_string()
-    )
-    .execute(&state.db)
-    .await;
+    let _ = hosts::touch(&state.db, bot.host_id).await;
 }
 
 async fn handle_control_frame(
@@ -747,6 +766,11 @@ async fn handle_data(
     state
         .bot_registry
         .bind_data(bot.bot_id, bot.host_id, connection_id, res_tx);
+    if !still_authorized(&state, &bot).await {
+        state.bot_registry.unbind_data(bot.bot_id, connection_id);
+        close(&mut socket, CLOSE_AUTH_FAIL, "host authorization changed").await;
+        return;
+    }
 
     // ── 3. 发 hello 帧 ──────────────────────────────────────────────────
     // last_event_seq: 最后一次事件的 seq（重连重放用，暂返回 0）
@@ -895,6 +919,7 @@ async fn handle_data(
     // conn 守护：重连后旧 data socket 的迟到 cleanup 不会打掉新绑定（也就不会
     // 把实际在线的 bot 广播成离线）。
     state.bot_registry.unbind_data(bot.bot_id, connection_id);
+    record_disconnect(&state, bot.host_id).await;
     crate::gateway::presence::broadcast_bot_presence(&state, bot.bot_id).await;
 }
 
@@ -3178,19 +3203,14 @@ async fn resolve_host(
 ) -> Result<BotInfo, AuthFailure> {
     let credential_hash = hash_host_credential(credential);
 
-    let Some(row) =
-        crate::domain::host_bindings::authenticate(db, &credential_hash, None, binding_id)
-            .await
-            .map_err(|_| AuthFailure::InvalidToken)?
+    let Some(row) = host_bindings::authenticate(db, &credential_hash, None, binding_id)
+        .await
+        .map_err(|_| AuthFailure::InvalidToken)?
     else {
         // Preserve the distinct unavailable close for a known disabled device.
-        let known = sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT FROM hosts WHERE credential_hash = $1) AS "known!""#,
-            &credential_hash
-        )
-        .fetch_one(db)
-        .await
-        .unwrap_or(false);
+        let known = host_bindings::known_credential(db, &credential_hash)
+            .await
+            .unwrap_or(false);
         return Err(if known {
             AuthFailure::BotUnavailable
         } else {
@@ -3203,24 +3223,16 @@ async fn resolve_host(
     let connector_version = connector
         .and_then(|value| value.get("version"))
         .and_then(Value::as_str);
-    let touched = sqlx::query!(
-        "UPDATE hosts
-         SET connector_version = COALESCE($2, connector_version),
-             last_seen_at = NOW(), connected_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
-           AND credential_hash = $3 AND EXISTS (
-               SELECT FROM bot_host_bindings bhb WHERE bhb.host_id = hosts.host_id
-               AND bhb.binding_id = $4 AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-           )",
-        host_id.to_string(),
-        connector_version,
+    let connected = host_bindings::record_connection(
+        db,
+        host_id,
+        &row.binding_id,
         &credential_hash,
-        &row.binding_id
+        connector_version,
     )
-    .execute(db)
     .await
     .map_err(|_| AuthFailure::InvalidToken)?;
-    if touched.rows_affected() == 0 {
+    if !connected {
         return Err(AuthFailure::BotUnavailable);
     }
     let provider_account_id = resolve_bot_provider_account_id(binding_config.as_ref())
@@ -3235,6 +3247,7 @@ async fn resolve_host(
     Ok(BotInfo {
         bot_id,
         host_id,
+        credential_hash,
         binding_id: row
             .binding_id
             .parse()

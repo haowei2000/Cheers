@@ -1,3 +1,4 @@
+import { isActiveBinding } from "@/api/hosts";
 import { useEffect, useRef, useState } from "react";
 import { getFleetHosts, type FleetHost } from "@/api/fleet";
 import { listHostSessions, type HostSession } from "@/api/sessionControl";
@@ -37,7 +38,7 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, initialBot
     let active = true;
     getFleetHosts().then((items) => {
       if (!active) return;
-      const available = items.filter((item) => item.status === "active" && !item.revoked_at);
+      const available = items.filter(isActiveBinding);
       setHosts(available);
       setBindingKey((current) => available.some((host) => `${host.host_id}:${host.bot_id}` === current && host.online)
         ? current : (() => {
@@ -119,7 +120,7 @@ export function HostSessionPicker({ onClose, onSelect, initialHostId, initialBot
           <Select aria-label="Host" controlSize="regular" value={bindingKey} onChange={(event) => setBindingKey(event.target.value)}>
             <option value="">Select a host</option>
             {hosts.map((item) => <option key={`${item.host_id}:${item.bot_id}`} value={`${item.host_id}:${item.bot_id}`} disabled={!item.online}>
-              {item.bot_name} · {hostDisplayName(item.device_name, item.host_id, item.status === "pending")}{item.online ? "" : " · Offline"}
+              {item.bot_name} · {hostDisplayName(item.device_name, item.host_id)}{item.online ? "" : " · Offline"}
             </option>)}
           </Select>
         </Field>

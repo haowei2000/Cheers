@@ -1,4 +1,8 @@
 //! Business rules for agent execution, independent of transport and login sessions.
+pub(crate) mod host_bindings;
+pub mod hosts;
+pub mod mcp_check;
+pub(crate) mod pairing;
 pub mod routing;
 pub mod sessions;
 mod types;

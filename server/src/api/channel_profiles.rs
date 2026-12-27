@@ -89,22 +89,24 @@ async fn enrich_execution_target_state(
     let Some(host_id) = target.get("host_id").and_then(Value::as_str) else {
         return Ok(());
     };
-    let row = sqlx::query!("SELECT uh.device_name,
-                    CASE WHEN uh.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
+    let row = sqlx::query!(
+        "SELECT uh.device_name,
+                    (NOT uh.is_disabled AND bhb.status = 'active') AS \"active!\",
                     COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,
                     COALESCE(b.display_name, b.username) AS bot_name
                FROM hosts uh
                JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
                JOIN bots b ON b.bot_id = bhb.bot_id
-              WHERE uh.host_id = $1 AND bhb.bot_id = $2", host_id, bot_id)
+              WHERE uh.host_id = $1 AND bhb.bot_id = $2",
+        host_id,
+        bot_id
+    )
     .fetch_optional(&state.db)
     .await?;
     let parsed_bot = Uuid::parse_str(bot_id).ok();
     let online = match (&row, parsed_bot) {
         (Some(row), Some(bot_id)) => {
-            row.status == "active"
-                && row.revoked_at.is_none()
-                && state.bot_locator.is_online(bot_id).await
+            row.active && row.revoked_at.is_none() && state.bot_locator.is_online(bot_id).await
         }
         _ => false,
     };
@@ -190,7 +192,7 @@ pub async fn put_code_profile(
                   JOIN hosts uh ON uh.host_id = bhb.host_id
                  WHERE bhb.host_id = $1 AND bhb.bot_id = $2
                    AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                   AND uh.status = 'active' AND uh.revoked_at IS NULL
+                   AND NOT uh.is_disabled AND uh.revoked_at IS NULL
              ) AS \"exists!\"",
             &target.host_id,
             &target.bot_id

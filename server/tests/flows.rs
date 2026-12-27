@@ -4209,8 +4209,8 @@ async fn hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
     let second = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO hosts
-         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
-         SELECT $1, created_by, 'host-a', $3, 'agbi_first', 'active'
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix)
+         SELECT $1, created_by, 'host-a', $3, 'agbi_first'
          FROM bots WHERE bot_id = $2",
     )
     .bind(first.to_string())
@@ -4232,8 +4232,8 @@ async fn hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
 
     sqlx::query(
         "INSERT INTO hosts
-         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
-         SELECT $1, created_by, 'host-b', $3, 'agbi_second', 'active'
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix)
+         SELECT $1, created_by, 'host-b', $3, 'agbi_second'
          FROM bots WHERE bot_id = $2",
     )
     .bind(second.to_string())

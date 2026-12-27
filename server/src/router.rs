@@ -779,7 +779,7 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route("/api/v1/me/hosts", get(api::hosts::list_my_hosts))
         .route(
             "/api/v1/me/hosts/:host_id",
-            delete(api::hosts::delete_my_host),
+            delete(api::hosts::delete_my_host).patch(api::hosts::set_host_availability),
         )
         .route(
             "/api/v1/me/hosts/:host_id/bindings",
@@ -788,6 +788,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/bots/:bot_id/hosts",
             get(api::hosts::list_hosts).post(api::pairing::create_host),
+        )
+        .route(
+            "/api/v1/bots/:bot_id/hosts/:host_id/disable",
+            post(api::hosts::disable_binding),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/activate",

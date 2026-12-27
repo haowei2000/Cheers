@@ -7,8 +7,20 @@
 ## 代码边界
 
 - Web 的 `frontend/src/features/bot-execution/` 管理跨页面的执行状态和会话标签。聊天页面、面板和通用控件留在各自功能目录。
-- 网关会话规则已迁入 `server/src/domain/bot_execution/sessions.rs`。绑定操作及 REST 和 WS 共享查询位于同目录的 routing.rs。HTTP、WS、派发、资源鉴权仍由现有模块调用这些规则。认证会话、语音会话和通用频道逻辑不迁入。数据库迁移仍在 `server/migrations/` 线性追加。
+- 网关将执行规则和相应事务集中在 [domain/bot_execution](../../server/src/domain/bot_execution/)。HTTP 和 WebSocket 入口负责身份提取、接口权限、限流、响应和连接管理。登录会话、语音会话和通用频道逻辑保留在各自模块。迁移继续按序追加到 `server/migrations/`。
 - Connector 保留 ACP 和 MCP 版本适配。协议事件映射到领域对象，外部 ID 按来源和执行上下文限定作用域。禁止单凭频道 ID 推断并发执行的身份。
+
+| 模块 | 职责 |
+|---|---|
+| [hosts.rs](../../server/src/domain/bot_execution/hosts.rs) | 设备归属、管理状态、凭证轮换、撤销、删除和连接时间 |
+| [host_bindings.rs](../../server/src/domain/bot_execution/host_bindings.rs) | Host 凭证认证、Bot 选择、绑定切换、禁用和 Bridge 就绪判断 |
+| [pairing.rs](../../server/src/domain/bot_execution/pairing.rs) | 配对码限额、签发、查询、取消、清理、兑换事务和配置生成 |
+| [mcp_check.rs](../../server/src/domain/bot_execution/mcp_check.rs) | 根据设备、网关和 Agent 的观测数据判断 MCP 连接情况 |
+| [sessions.rs](../../server/src/domain/bot_execution/sessions.rs) | 会话生命周期和活动状态 |
+| [routing.rs](../../server/src/domain/bot_execution/routing.rs) | 会话绑定优先级、默认路由和 REST 与 WebSocket 共享查询 |
+| [types.rs](../../server/src/domain/bot_execution/types.rs) | 会话相关的持久化枚举 |
+
+配对兑换、重新绑定和手动激活共用同一把 Bot 事务锁。切换只将该 Bot 的其他活动绑定降为 standby。设备管理操作在持有设备行锁时核对归属，事务提交后再由入口断开受影响的连接。
 
 ## 目标字段和存储枚举
 
@@ -17,8 +29,8 @@
 | Table | Columns |
 |---|---|
 | bots | bot_id PK, created_by, username, display_name, description, avatar_url, scope, is_disabled, permissions JSONB, status_text, status_emoji, status_updated_at |
-| host_pairing_codes | code_id PK, code_hash UNIQUE, created_by, bot_id, agent_type, host_id?, expires_at, redeemed_at?, revoked |
-| hosts | host_id PK, owner_user_id, device_name, credential_hash, credential_prefix, credential_rotated_at, is_disabled, connector_version, capabilities JSONB, allowed_roots JSONB, connected_at?, disconnected_at?, last_seen_at?, revoked_at? |
+| host_pairing_codes | code_id PK, code_hash UNIQUE, created_by, bot_id, agent_type, device_name?, reserved_host_id?, reserved_binding_id?, host_id?, expires_at, redeemed_at?, revoked |
+| hosts | host_id PK, owner_user_id, device_name, credential_hash?, credential_prefix?, credential_rotated_at, is_disabled, connector_version, capabilities JSONB, allowed_roots JSONB, connected_at?, disconnected_at?, last_seen_at?, revoked_at? |
 | bot_host_bindings | binding_id PK, bot_id, host_id, agent_type, status, root_scope JSONB?, revoked_at?, UNIQUE(bot_id, host_id) |
 | agent_sessions | session_id PK, bot_id, host_id?, provider, provider_account_id, provider_agent_id, provider_session_key UNIQUE, provider_session_id?, status, state, state_updated_at?, metadata JSONB, last_used_at, closed_at?, close_reason? |
 | agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
@@ -94,10 +106,20 @@ Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝�
 3. 回填保留旧网关可寻址的所有开放绑定。关闭时间取历史 updated_at 估值，旧 state_updated_at 留空。优先级按开放、旧 primary、最近使用时间降序，再按创建时间和 ID 升序，间隔 10。核对关闭原因、路由与预检清单。
 4. [0146](../../server/migrations/0146_session_routes.sql) 删除旧 role 列及相关索引。升级后从 agent_session_routes 核对每个 Bot 和作用域的首选会话。禁止混跑 0145 写入端，回滚到 0145 同样需要恢复备份并核对新增写入。
 5. 从 0146 升级时，先运行[枚举预检](../../scripts/session-0147-preflight.sql)。遇到未识别作用域或同一会话的 dm/channel 冲突，先核对数据。停止旧 Gateway 并备份，预留表重写和排他锁时间。[0147](../../server/migrations/0147_session_enums.sql) 将 dm 归为 channel，重建路由视图。核对迁移前后的会话、绑定和默认路由。回滚需恢复备份并核对新增写入。
+6. [0148](../../server/migrations/0148_host_lifecycle.sql) 删除 hosts.status，增加 is_disabled 和 disconnected_at，将 bot_host_bindings.status 改成 PostgreSQL 原生枚举。升级前停止旧网关并备份，回退需要恢复备份并核对新增写入。迁移会把旧待配对设备的 ID、绑定 ID 和名称移到配对码，清理没有凭证的待配对记录。无法确定归属的旧码作废。
+
+### Host 与配对接口
+
+[领域规则](../../server/src/domain/bot_execution/hosts.rs) 区分设备管理、连接、绑定和配对。Web 类型见 [hosts.ts](../../frontend/src/api/hosts.ts)。
+
+- `POST /bots/{bot_id}/hosts` 仅签发一次性配对码。返回的 host_id 和 binding_id 是安装命令预留的 ID。只有 `POST /hosts/redeem` 成功才写入设备和绑定，并将原活动绑定转为 standby。
+- `GET /bots/{bot_id}/hosts?pairing_id=…` 单独返回 pairing_state，hosts 里只有已配对设备。用预留 ID 调用 `DELETE /bots/{bot_id}/hosts/{host_id}/pairing` 取消配对。已兑换返回 409。
+- `POST /bots/{bot_id}/hosts/{host_id}/disable` 只禁用该 Bot 的绑定，使用同路径下的 activate 恢复。`PATCH /me/hosts/{host_id}` 修改 is_disabled，作用于所有绑定，保留凭证。撤销设备会清除凭证哈希并撤销所有绑定，恢复使用需要重新配对。
+- Bot 视角的 status 表示绑定角色，lifecycle 表示设备管理状态。任意已认证连接使 connection_state 为 online，未连接时按是否有 last_seen_at 区分 offline 和 unknown。只有该 Bot 在同一台设备上的控制和数据连接都可用，且设备和绑定有效时，online 才为真。
 
 ### 分阶段验收清单
 
-会话阶段已完成，下一项为 HOST-01。后续阶段按对应行验收。勾选时附提交号、测试命令或手工步骤及实际结果。未验证项保持未勾选。
+会话与 Host 阶段已完成，下一项为 TURN-01。后续阶段按对应行验收。勾选时附提交号、测试命令或手工步骤及实际结果。未验证项保持未勾选。
 
 - [x] **WEB-01 · Web** 选择器和管理面板对同一会话显示一致。覆盖四种状态及旧值映射，切换频道后不展示上个频道的记录。
   - 基于 c1cbbe29 的工作区，Chromium 真实组件与模拟数据验证通过。覆盖九种输入、切换时新频道尚未加载及旧请求晚到。未连接真实网关。 `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
@@ -111,7 +133,9 @@ Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝�
   - session_lock_order、flows 和 dispatch_intents 的定向用例通过。断线时拒绝发送，排序保持不变。通过真实消息事务捕获派发帧，自动和显式目标 ID 均符合预期。未连接外部 Agent。
 - [x] **SES-03 · Gateway** REST、channel.sessions.read、Web 和实际派发选择相同默认会话。并发改序与关闭后，最多一个有效默认会话，无候选时返回空。
   - 工作树专属连接池共通过 13 个后端用例，含两种迁移和审批投影。无缓存构建并重建 Gateway 后健康检查正常，迁移 146/146。测试账号启用 TOTP 后新建三个会话，检查同分、零优先级和提升。Chromium 组件接入真实 REST 和 WS 数据验证默认选择、解绑及恢复。并发关闭和改序后仅一个默认，移除最后候选后列表为空。模拟数据 Playwright 回归 2/2 通过。
-- [ ] **HOST-01 · Host** 过期、撤销、未兑换的配对码不产生设备。并发兑换仅一次成功。共享 Host 上禁用一个绑定不影响另一 Bot，撤销设备后旧凭证失效。
+- [x] **HOST-01 · Host** 过期、撤销、未兑换的配对码不产生设备。并发兑换仅一次成功。共享 Host 上禁用一个绑定不影响另一 Bot，撤销设备后旧凭证失效。
+  - 基于 cc44f994 的工作树使用隔离连接池，host_migrations、flows 和 task_acceptance_ws 共 6 项定向测试通过。真实网关与模拟 Bridge 验证并发兑换、共享设备双通道和 OAuth 授权隔离。注入绑定主键冲突后，配对码仍可用，原连接保持在线，未留下新设备。无缓存重建网关后健康检查正常，迁移 148/148。Chromium 使用模拟接口通过 6 个配对与 Fleet 用例。
+  - 领域规则集中后，使用工作树专属连接池复跑 [task_acceptance_ws](../../server/tests/task_acceptance_ws.rs) 的 4 个 Host 用例。验证配对竞争与回滚、共享设备隔离、MCP 连接信息，以及重新绑定和轮换凭证。重复绑定保持原 ID，轮换后旧凭证被拒，新凭证可建立双通道。
 - [ ] **TURN-01 · Turn** 同频道并发两个 Session，交错回传消息、调用和审批，按 execution_id 核对身份与 Token，零串用。接收确认不结束 Turn，重复终态只提交一次。
 - [ ] **AUTH-01 · Authorization** 分别撤销 Bot、用户、Scope 和资源权限，受限操作均无副作用。缺失委托身份不得升级权限。审批后收紧权限仍须拒绝。
 - [ ] **INT-01 · Interaction** 多人响应与超时竞争仅一个终态。拒绝、过期、参数变化和重复消费均不能执行。已批准但投递失败可见，重连后旧决定不能应用于新请求。

@@ -1,10 +1,50 @@
 import { apiJson } from "./client";
 
-/** Machine lifecycle on `hosts` table (never mixed with binding status). */
-export type HostStatus = "pending" | "active" | "disabled";
+export enum HostLifecycle {
+  Active = "active",
+  Disabled = "disabled",
+  Revoked = "revoked",
+}
 
-/** Bot-to-Host binding lifecycle on `bot_host_bindings` table. */
-export type BotHostBindingStatus = "active" | "standby" | "disabled";
+export enum BotHostBindingStatus {
+  Active = "active",
+  Standby = "standby",
+  Disabled = "disabled",
+}
+
+export enum PairingState {
+  Pending = "pending",
+  Redeemed = "redeemed",
+  Expired = "expired",
+  Revoked = "revoked",
+}
+
+export enum ConnectionState {
+  Unknown = "unknown",
+  Offline = "offline",
+  Online = "online",
+}
+
+export interface BindingState {
+  status: BotHostBindingStatus;
+  lifecycle?: HostLifecycle;
+  connection_state?: ConnectionState;
+  disconnected_at?: string | null;
+  revoked_at?: string | null;
+}
+
+export function isActiveBinding(item: BindingState) {
+  return item.status === BotHostBindingStatus.Active && !item.revoked_at &&
+    (item.lifecycle == null || item.lifecycle === HostLifecycle.Active);
+}
+
+export async function setHostDisabled(hostId: string, isDisabled: boolean) {
+  await apiJson(`/me/hosts/${hostId}`, { method: "PATCH", body: JSON.stringify({ is_disabled: isDisabled }) });
+}
+
+export async function disableHostBinding(botId: string, hostId: string) {
+  await apiJson(`/bots/${botId}/hosts/${hostId}/disable`, { method: "POST" });
+}
 
 /** Mirrors `server/src/api/hosts.rs::list_my_hosts` binding item. */
 export interface BotHostBinding {
@@ -25,7 +65,9 @@ export interface Host {
   uri: string;
   device_name: string;
   credential_prefix: string | null;
-  status: HostStatus;
+  status: HostLifecycle;
+  connection_state?: ConnectionState;
+  disconnected_at?: string | null;
   connector_version: string | null;
   capabilities: Record<string, unknown> | null;
   allowed_roots: unknown[];

@@ -1630,8 +1630,9 @@ extension APIClient {
         )
     }
 
-    func pairingHosts(botId: String) async throws -> PairingHosts {
-        try await getJSON("/bots/\(botId)/hosts", as: PairingHosts.self)
+    func pairingHosts(botId: String, pairingId: String?) async throws -> PairingHosts {
+        let query = pairingId.map { [URLQueryItem(name: "pairing_id", value: $0)] } ?? []
+        return try await getJSON("/bots/\(botId)/hosts", query: query, as: PairingHosts.self)
     }
 
     func cancelPairing(botId: String, hostId: String) async throws {
