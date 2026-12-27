@@ -10,7 +10,7 @@
 //! An approval is an ordinary `permission` card (`content_data.kind =
 //! "mcp_approval"`), so every client renders it and it resolves through the
 //! existing endpoint, which lets only the bound human answer. Its
-//! `content_data` holds the binding: task execution, approver, resource and a
+//! interaction record holds the binding: task execution, approver, resource and a
 //! hash of the exact arguments. Approval is one-time: the gated call consumes
 //! it with a compare-and-set, so it can never authorize a second call.
 
@@ -113,24 +113,16 @@ pub async fn request(
     )
     .execute(&mut *tx)
     .await?;
+    content_data = crate::domain::bot_execution::interactions::open(
+        &mut tx,
+        msg_id,
+        crate::domain::bot_execution::interactions::InteractionKind::Approval,
+        None,
+        WAIT.as_secs(),
+    )
+    .await?;
     tx.commit().await?;
 
-    if let Err(error) = approval::record_audit(
-        &state.db,
-        approval::AuditEvent {
-            event_type: "requested",
-            bot_id: Some(binding.bot_id),
-            channel_id: binding.channel_id,
-            request_id: Some(approval_id.clone()),
-            msg_id: Some(msg_id),
-            detail: Some(json!({ "kind": KIND, "tool": tool, "resource": binding.resource })),
-            ..Default::default()
-        },
-    )
-    .await
-    {
-        tracing::warn!(%error, "mcp approval: audit write failed");
-    }
     broadcast(
         state,
         binding.bot_id,
@@ -154,24 +146,21 @@ pub async fn wait(state: &AppState, approval_id: &str, timeout: Duration) -> Dec
                 return decision;
             }
             if tokio::time::Instant::now() >= deadline {
-                let expired = json!({ "resolved": true, "chosen_kind": "expired" });
-                return match approval::patch_content_data_if_unresolved(
-                    &state.db,
-                    card.msg_id,
-                    expired,
-                )
-                .await
+                if crate::gateway::approval_sweeper::finalize_expired(state, &card, "mcp_timeout")
+                    .await
                 {
-                    Ok(true) | Err(_) => Decision::Expired,
-                    // Resolved between the read and the expiry: honour it.
-                    Ok(false) => approval::find_pending_by_request_id(&state.db, approval_id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .and_then(|card| decided(&card.content_data))
-                        .unwrap_or(Decision::Expired),
-                };
+                    return Decision::Expired;
+                }
+                return approval::find_pending_by_request_id(&state.db, approval_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|card| decided(&card.content_data))
+                    .unwrap_or(Decision::Expired);
             }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Decision::Expired;
         }
         tokio::time::sleep(POLL).await;
     }
@@ -180,6 +169,9 @@ pub async fn wait(state: &AppState, approval_id: &str, timeout: Duration) -> Dec
 fn decided(content_data: &Value) -> Option<Decision> {
     if content_data.get("resolved").and_then(Value::as_bool) != Some(true) {
         return None;
+    }
+    if content_data["interaction_state"] == "expired" {
+        return Some(Decision::Expired);
     }
     Some(
         match content_data.get("chosen_kind").and_then(Value::as_str) {
@@ -213,13 +205,16 @@ pub async fn consume(
         .ok_or(Refusal::Mismatch)?;
     check(&card, binding)?;
     let consumed = sqlx::query!(
-        "UPDATE messages
-         SET content_data = content_data || jsonb_build_object('consumed_at', NOW())
-         WHERE msg_id = $1 AND content_data=$2 AND content_data->>'consumed_at' IS NULL
-           AND created_at > clock_timestamp() - make_interval(secs => $3)",
-        card.msg_id.to_string(),
-        &card.content_data,
-        WAIT.as_secs_f64(),
+        "UPDATE interactions i SET consumed_at=clock_timestamp(),updated_at=clock_timestamp()
+         WHERE msg_id=$1 AND source='mcp' AND kind='approval' AND state='resolved'
+           AND decision='allow' AND resolved_by=approver_user_id AND consumed_at IS NULL
+           AND expires_at>clock_timestamp() AND bot_id=$2 AND channel_id=$3 AND execution_id=$4
+           AND approver_user_id=$5 AND resource=$6 AND args_hash=$7
+           AND EXISTS(SELECT FROM bot_runs r WHERE r.bot_run_id=i.turn_id AND r.execution_id=i.execution_id
+             AND r.initiator_user_id=i.approver_user_id AND r.bot_id=i.bot_id AND r.channel_id=i.channel_id
+             AND r.status='accepted' AND r.terminal_committed_at IS NULL FOR SHARE)",
+        card.msg_id.to_string(),binding.bot_id.to_string(),binding.channel_id.to_string(),binding.task,
+        binding.approver.to_string(),binding.resource,binding.args_hash,
     )
     .execute(db)
     .await
@@ -329,6 +324,8 @@ mod tests {
             data.extend(extra);
         }
         PendingPermission {
+            msg_type: "permission".into(),
+            data_connection_id: None,
             msg_id: Uuid::nil(),
             channel_id: Uuid::nil(),
             bot_id: Uuid::nil(),

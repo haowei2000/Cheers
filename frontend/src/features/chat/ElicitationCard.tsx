@@ -1,3 +1,4 @@
+import { DeliveryState, terminalLabel } from "@/features/bot-execution/interactions";
 import { useMemo, useState } from "react";
 import { ExternalLink, KeyRound, Loader2, MessageCircleQuestion } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
@@ -25,8 +26,10 @@ export function ElicitationCard({ message, channelId, currentUserId }: Props) {
   const isInitiatingUser = !data.initiating_user_id || data.initiating_user_id === currentUserId;
 
   const [localResolved, setLocalResolved] = useState<"accept" | "decline" | "cancel" | null>(null);
+  const [failed, setFailed] = useState(false);
+  const undelivered = failed || data.delivery_state === DeliveryState.Failed;
   const resolved = Boolean(data.resolved) || localResolved !== null;
-  const status = data.status ?? localResolved;
+  const status = data.resolved ? data.status : localResolved;
 
   /** Submits one terminal answer after client-side required-field checks. */
   async function resolve(action: "accept" | "decline" | "cancel") {
@@ -43,20 +46,17 @@ export function ElicitationCard({ message, channelId, currentUserId }: Props) {
     }
     setBusy(action);
     try {
-      await resolveElicitation(
+      const result = await resolveElicitation(
         channelId,
         data.request_id,
         action,
         action === "accept" && data.mode === "form" ? values : undefined,
       );
       setLocalResolved(action);
-      return true;
+      setFailed(!result.delivered);
+      return result.delivered;
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Could not answer request";
-      if (msg.includes("already resolved")) {
-        setLocalResolved(action);
-        return true;
-      }
       toast.error(msg);
       return false;
     } finally { setBusy(null); }
@@ -77,7 +77,7 @@ export function ElicitationCard({ message, channelId, currentUserId }: Props) {
   if (resolved) {
     return <div className="rounded-sm bg-zinc-900/40 px-3 py-2 text-compact text-content-muted">
       <span className="inline-flex items-center gap-2">{isMcpOAuth ? <KeyRound className="h-3.5 w-3.5" /> : <MessageCircleQuestion className="h-3.5 w-3.5" />}
-        {status === "completed" ? (isMcpOAuth ? "Cheers MCP connected" : "Interaction completed") : status === "accept" ? (isMcpOAuth ? "Authorization opened — waiting for the Agent to confirm" : "Response submitted") : "Interaction declined"}
+        {terminalLabel(data) ?? (undelivered ? "Response not delivered" : status === "completed" ? (isMcpOAuth ? "Cheers MCP connected" : "Interaction completed") : status === "accept" ? (isMcpOAuth ? "Authorization opened — waiting for the Agent to confirm" : "Response submitted") : "Interaction declined")}
       </span>
     </div>;
   }

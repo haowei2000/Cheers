@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions i SET consumed_at=clock_timestamp(),updated_at=clock_timestamp()\n         WHERE msg_id=$1 AND source='mcp' AND kind='approval' AND state='resolved'\n           AND decision='allow' AND resolved_by=approver_user_id AND consumed_at IS NULL\n           AND expires_at>clock_timestamp() AND bot_id=$2 AND channel_id=$3 AND execution_id=$4\n           AND approver_user_id=$5 AND resource=$6 AND args_hash=$7\n           AND EXISTS(SELECT FROM bot_runs r WHERE r.bot_run_id=i.turn_id AND r.execution_id=i.execution_id\n             AND r.initiator_user_id=i.approver_user_id AND r.bot_id=i.bot_id AND r.channel_id=i.channel_id\n             AND r.status='accepted' AND r.terminal_committed_at IS NULL FOR SHARE)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe5531820d2b89ed925d007cf760502ca426629e0a94fc08341e0b12961a4337"
+}

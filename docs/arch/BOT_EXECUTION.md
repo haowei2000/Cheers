@@ -2,7 +2,7 @@
 
 [中文](BOT_EXECUTION.zh-CN.md) · Target architecture
 
-Migration 0145 adds session activity, closure and priority. Migration 0146 removes the stored binding role. REST, WebSocket and dispatch use the same ranked live bindings. Migration 0147 uses native PostgreSQL enums for session activity, runtime status, close reason and scope. Runtime status remains available for diagnostics and capability checks. Messages still hold approvals. The interactions table is planned.
+Migration 0145 adds session activity, closure and priority. Migration 0146 removes the stored binding role. REST, WebSocket and dispatch use the same ranked live bindings. Migration 0147 uses native PostgreSQL enums for session activity, runtime status, close reason and scope. Runtime status remains available for diagnostics and capability checks. Migration 0152 stores approvals, elicitations and authentication confirmations in interactions. Chat messages display the outcome.
 
 ## Ownership
 
@@ -37,11 +37,11 @@ Selected columns only. Preserve existing business fields and timestamps. Interna
 | agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
 | bot_runs | bot_run_id PK, task_id, execution_id? UNIQUE, chain_id?, session_id?, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, profile turn_profile, permissions JSONB, status, turn_state (generated), stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
 | messages | msg_id PK, channel_id, channel_seq?, sender_id, sender_type, session_id?, turn_id?, task_id?, msg_type, content, content_data JSONB, is_partial, is_deleted |
-| interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id?, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, delivery_state?, created_at, updated_at |
+| interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, data_connection_id?, delivery_state?, created_at, updated_at |
 | channel_memberships | channel_id, member_id, member_type, role, joined_at, added_by? |
 | bot_event_access | bot_id, channel_id, subject_kind, subject_id, event_class, capability, decision, updated_by, updated_at |
 | approval_delegations | bot_id, channel_id, user_id, operation_kind, granted_by, revoked_at? |
-| approval_audit | id PK, interaction_id?, request_id?, bot_id?, channel_id, event_type, actor_id?, detail JSONB, created_at |
+| audit_approvals | id PK, interaction_id?, request_id?, bot_id?, channel_id, event_type, actor_id?, detail JSONB, created_at |
 
 ```text
 BotScope              private | friend | everyone
@@ -121,9 +121,14 @@ Choose **Tools** in the composer for the next message. Successful delivery reset
 3. `tools/list` filters the catalog. A scope shared by several resources still requires a check of the exact target, including nested approval requests. Live revocations apply immediately. Promotions cannot exceed the snapshot. An approval authorizes one matching invocation.
 4. Direct, Gateway and ACP delivery use per-execution credentials. Previous routes never follow a later execution. Agents that ignore changed server configuration lose MCP access. These controls cover Cheers resources. Local shell access, the host filesystem and other MCP servers have their own permissions.
 
-### INT-01 target behavior
+### INT-01 interactions
 
 Atomically transition pending to resolved, cancelled or expired. Rejection also resolves a request. ACP permissions allow owners, eligible delegates or authorized responders. Preserve the original option ID and track delivery separately. Bind mandatory MCP approvals to the designated user, bot, channel, execution, resource and argument digest. Recheck permissions and expiry before atomic single use. Messages display the result. Append audit records. Only blocking requests imply requires_action.
+
+The [interaction module](../../server/src/domain/bot_execution/interactions.rs) opens the request in the same transaction as the card. Decisions use the database clock and the live execution. A trigger projects changes to messages and audit_approvals. Editing chat JSON cannot change the options, decision or consumption. Completion and reclamation cancel outstanding requests.
+
+- For ACP, delivered means the original data connection's control queue accepted the response. Agent execution remains unconfirmed. A replaced connection or enqueue failure produces failed. The sweeper marks unconfirmed deliveries older than one minute as failed without replay. Submitted form values are forwarded only and omitted from responses stored in interactions, messages and approval audit entries.
+- MCP has no ACP delivery step. Its delivery_state is null. A grant expires ten minutes after creation. Consumption rechecks the current authorization and binds the exact execution, user and argument digest.
 
 ## Rollout and acceptance
 
@@ -134,7 +139,7 @@ Atomically transition pending to resolved, cancelled or expired. Rejection also 
 
 See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorization](MCP_AUTH_ISOLATION.md) and [ACP approval](ACP_APPROVAL_FLOW.md).
 
-### Deploying and verifying 0144 → 0151
+### Deploying and verifying 0144 → 0152
 
 1. Drain old gateway writers, back up the database and save the [read-only preflight](../../scripts/session-0145-preflight.sql) results. Review detached timestamps and scopes with zero or multiple primaries per bot. The old unique index includes provider fields. Confirm ambiguous routes before proceeding.
 2. Deploy the gateway embedding 0147, 0146 and [0145](../../server/migrations/0145_session_lifecycle_and_binding_priority.sql). Old writers omit priority and cannot run alongside this version. Rolling back to 0144 requires restoring a backup and reconciling new writes before restarting the old binary.
@@ -143,8 +148,9 @@ See [sessions](SESSION_MODEL.md), [delivery](TASK_DELIVERY.md), [MCP authorizati
 5. For a 0146 installation, run the [enum preflight](../../scripts/session-0147-preflight.sql) before rollout. Resolve unexpected scopes or conflicting DM and channel bindings. Drain older gateways, back up the database and allow time for exclusive locks and table rewrites. [0147](../../server/migrations/0147_session_enums.sql) maps dm to channel and recreates the route view. Compare sessions, bindings and defaults after migration. Rollback requires restoring the backup and reconciling new writes.
 6. [0148](../../server/migrations/0148_host_lifecycle.sql) removes hosts.status, adds is_disabled and disconnected_at and converts bot_host_bindings.status to a PostgreSQL enum. Drain previous gateway versions and back up first. Rollback requires restoring the backup and reconciling later writes. The migration moves legacy pending device IDs, binding IDs and names onto codes, removes uncredentialed pending devices and revokes codes without valid reservations.
 7. Drain writers and back up before [0149](../../server/migrations/0149_turn_lifecycle.sql). Run the [read-only preflight](../../scripts/turn-0149-preflight.sql) on 0148. Unknown dispatch states and duplicate execution IDs block migration. Reconcile grants and receipts before continuing. Never silently reassign IDs. Allow for table rewrites and index creation. Restore a backup and reconcile later writes for rollback.
-9. Drain old writers and back up before [0151](../../server/migrations/0151_turn_profiles.sql). Historical turns use bot policy at upgrade time. Historical membership roles cannot be reconstructed. Upgrade connectors to 0.1.66 alongside the gateway. Earlier local proxies may reuse credentials across turns.
 8. Before [0150](../../server/migrations/0150_bot_resource_permissions.sql), drain old gateways, back up and inventory bots with delegation disabled. Migration drops the opt-out and starts all bots on registry defaults. Upgrade the gateway and Web together. Check automation that relied on the exception. Restore the backup and reconcile later writes for rollback.
+9. Drain old writers and back up before [0151](../../server/migrations/0151_turn_profiles.sql). Historical turns use bot policy at upgrade time. Historical membership roles cannot be reconstructed. Upgrade connectors to 0.1.66 alongside the gateway. Earlier local proxies may reuse credentials across turns.
+10. Drain old gateway writers, back up and settle outstanding requests before [0152](../../server/migrations/0152_interactions.sql). Historical decisions stay visible. Pending cards lack a verifiable original connection and are cancelled. Existing grants cannot be consumed. Request a new approval to continue.
 
 ### Host and pairing API
 
@@ -172,7 +178,7 @@ Output messages and approval cards carry turn_id and session_id. Legacy Bridge f
 
 ### Acceptance checklist by phase
 
-Session, host, turn and resource authorization work is complete. INT-01 is next. Assess later phases separately. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
+Session, host, turn, resource authorization, interaction and Connector recovery checks are complete. Keep file storage. SQL-01 only applies if SQLite is adopted. Check a row only with a revision, commands or manual steps and observed results. Leave unverified rows open.
 
 - [x] **WEB-01 · Web** Picker and panel agree for all four states and legacy mappings. Switching channels clears prior rows.
   - Working tree based on c1cbbe29. Chromium passed with real components and simulated data covering nine inputs, pending channel load and a late prior response. No live gateway. `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
@@ -195,20 +201,37 @@ Session, host, turn and resource authorization work is complete. INT-01 is next.
   - The worktree gateway passed the 0149 preflight, backup, uncached build and forced recreation. All 149 migrations succeeded and /health returned ok. The isolated 0.1.65 release binary passed desktop_onboarding_smoke twice.
 - [x] **AUTH-01 · Authorization** Remove bot, user, scope and resource rights independently. Each denial leaves no side effects. Missing delegation cannot elevate rights. Tightening access after approval blocks execution.
   - On the worktree based on 92f5f467, isolated pools passed 9 task_acceptance_ws, 3 agent_uploads, 11 flows and 2 session_migrations tests. Cases covered fresh startup, the 0149 opt-out upgrade, invalid enum values, revocation after approval, missing delegation, insufficient scopes, replay, Bridge images and ticket expiry. Denials preserved the file and approval and created no extra messages.
-  - All 37 MCP registry and catalog tests, 29 bot and Fleet component tests and 3 mocked Chromium Fleet route tests passed. Checked 390, 768 and 1280 px. Type checks and build passed. The changed files passed the component audit. The repository scanner still flags pre-existing SessionsPanel.tsx issues.
+  - All 37 MCP registry and catalog tests, 29 bot and Fleet component tests and 3 mocked Chromium Fleet route tests passed. Checked 390, 768 and 1280 px. Type checks and build passed. The changed files passed the component audit. At this stage the scanner flagged SessionsPanel.tsx.
   - SQLx offline metadata checks passed alongside 571 gateway unit tests and one isolated history import test. The uncached, force-recreated test gateway applied all 150 migrations to an empty database and returned `ok` from `/health`. The original development database was left untouched. Its legacy opt-out count remains unverified.
 - [x] **AUTH-02 · Execution context and authorization** Minting, dispatch, approvals, Bridge images and upload tickets share execution and resource checks. Ended grants, mismatched identities and revoked rights fail closed.
   - The worktree based on 92f5f467 passed SQLx verification, 572 gateway unit tests and one isolated history import test. Dedicated databases passed 12 task_acceptance_ws, 11 flows, 3 agent_uploads and 3 session_migrations cases. These covered concurrent sessions, delegation, demotions, approval replay, ticket expiry, fresh startup and upgrades.
 - [x] **AUTH-03 · Turn profiles and isolation** Consecutive read-only, edit and custom prompts in one session verified scope narrowing, tool discovery, HTTP 403 for ended tokens, inherited child limits and frozen ceilings. An uncached build and forced recreation upgraded the isolated test gateway to 151/151 with a healthy response.
   - Connector 0.1.66 passed 293 regular tests and an isolated release binary startup check. Local codex-acp completed initialization and tool discovery with a simulated upstream. Cross-turn tests used simulated agents without sending model prompts.
-  - Web passed 8 focused unit tests, 4 composer and 1 bot permission Chromium fixture tests, both type checks and production build. The repository design scanner still reports existing SessionsPanel.tsx issues.
-- [ ] **INT-01 · Interaction** Concurrent responses and expiry yield one terminal decision. Rejection, expiry, changed arguments and replay cannot authorize execution. Show failed delivery separately. Never apply old decisions to new requests.
-- [ ] **REC-01 · Connector** Kill and restart after acceptance, durable terminal write and lost ACK. Verify no duplicate execution, same-ID result replay, one commit and no replay across accounts or hosts.
+  - Web passed 8 focused unit tests, 4 composer and 1 bot permission Chromium fixture tests, both type checks and production build. At this stage the scanner flagged SessionsPanel.tsx.
+- [x] **INT-01 · Interaction** Concurrent responses and expiry yield one terminal decision. Rejection, expiry, changed arguments and replay cannot authorize execution. Show failed delivery separately. Never apply old decisions to new requests.
+  - On the worktree based on 253e7c19, focused task_acceptance_ws, bot_visibility_policy, dispatch_intents and session_migrations tests used dedicated databases. Coverage includes competing responses, reconnects, form privacy, denied and expired grants, message edits, cross-turn replay, fresh startup and the 0151 upgrade. SQLx verification passed. An uncached build and forced recreation upgraded the isolated test gateway to 152/152 with a healthy response.
+  - Web passed 18 focused unit tests, 3 Chromium card tests with mocked HTTP responses, both type checks and production build. At this stage the scanner flagged SessionsPanel.tsx.
+  - Panel follow-up fixed all seven findings. InlineEditActions supports saving or cancelling priority changes. Unbound sessions use OperationsItem in their own ItemSection. The Web design scan, 20 focused unit tests, five Chromium tests, both type checks and production build passed.
+- [x] **REC-01 · Connector** Kill and restart after acceptance, durable terminal write and lost ACK. Verify no duplicate execution, same-ID result replay, one commit and no replay across accounts or hosts.
+  - On the worktree based on 253e7c19, both [process tests](../../server/tests/support/connector_recovery.rs) passed with dedicated PostgreSQL databases, the real gateway, Connector 0.1.66 and a synthetic ACP agent. The loopback harness held selected frames and killed only the test connector. The Connector suite passed 293 tests and skipped one requiring an external agent.
+  - Killed during the first prompt, then offered the same task after restart. The gateway replied owned and the journal contained one prompt. After aging the placeholder and restarting the gateway, reclamation preserved the execution ID without recording a successful result.
+  - Killed after persistence. Switching accounts and switching hosts each produced no replay over six seconds. Restored the original binding, committed the result, dropped the ACK and killed the connector again. Identical replay preserved the database receipt and produced one result message. The matching ACK cleared the outbox.
 - [ ] **SQL-01 · SQLite** Only for SQLite adoption. Repeat import without duplicates. Verify committed mappings and pending results survive disk exhaustion, crash, writer contention and rollback.
 
 ## Connector recovery and SQLite
 
 Keep file storage for now. [state.rs](../../packages/cheers-acp-connector-rs/src/state.rs) atomically replaces the account and provider key mapping file. Idle mappings expire after 30 days. [terminal_outbox.rs](../../packages/cheers-acp-connector-rs/src/terminal_outbox.rs) persists immutable terminal frames scoped by endpoints, account, bot and host. PostgreSQL bot_runs owns execution.
+
+Durability starts when the terminal write completes. An agent operation may have taken effect before a crash interrupted that write. Its result can be lost. The gateway preserves ownership for reclamation and never automatically repeats that operation.
+
+Run from the repository root on Unix CI with Python 3 and an isolated SQLx test database. These two tests require a separately built binary and are skipped by default.
+
+```sh
+cargo build --locked --manifest-path packages/cheers-acp-connector-rs/Cargo.toml
+export CHEERS_CONNECTOR_SMOKE_BINARY="$PWD/packages/cheers-acp-connector-rs/target/debug/cce-acp-connector"
+cd server
+cargo test --locked --features integration --test task_acceptance_ws connector_crash_ -- --ignored --test-threads=1
+```
 
 | Evidence after restart | Recovery action |
 |---|---|

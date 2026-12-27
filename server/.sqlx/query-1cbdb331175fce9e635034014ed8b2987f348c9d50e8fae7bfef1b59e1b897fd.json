@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT msg_id AS \"msg_id!\",channel_id AS \"channel_id!\",bot_id AS \"sender_id!\",channel_seq,\n         content AS \"content!\",card AS \"content_data?\",data_connection_id,msg_type AS \"msg_type!\"\n         FROM interaction_cards\n         WHERE state='pending' AND (expires_at<=clock_timestamp()\n             OR (source='acp' AND created_at<clock_timestamp()-make_interval(secs=>$1)))\n         ORDER BY created_at ASC\n         LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "msg_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "sender_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "channel_seq",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "content!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "content_data?",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "data_connection_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "msg_type!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1cbdb331175fce9e635034014ed8b2987f348c9d50e8fae7bfef1b59e1b897fd"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions SET state='expired',resolved_at=clock_timestamp(),updated_at=clock_timestamp(),\n        response=jsonb_build_object('resolved_kind','expired','status','expired','resolved_reason','deadline','chosen_action','cancel')\n        WHERE msg_id=$1 AND state='pending' AND expires_at<=clock_timestamp()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fdc4e5f56706590d9645dad0abc37669590860d322e27c0687ca2168dc956854"
+}

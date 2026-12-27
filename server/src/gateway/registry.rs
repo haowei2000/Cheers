@@ -23,6 +23,16 @@ const QUEUE_SEND_TIMEOUT: Duration = Duration::from_millis(500);
 /// 单实例：InProcessBotLocator。多实例：RedisBotLocator。
 #[async_trait]
 pub trait BotLocator: Send + Sync {
+    /// A locator incapable of proving the original data binding must fail closed.
+    async fn dispatch_interaction(
+        &self,
+        _bot_id: Uuid,
+        _data_connection_id: Uuid,
+        _frame: Value,
+    ) -> bool {
+        false
+    }
+
     async fn dispatch_task(&self, bot_id: Uuid, task: Value) -> bool;
     async fn send_data(&self, bot_id: Uuid, frame: Value) -> bool;
     /// True when the bot has both a control and a data WS bound (can receive pushes).
@@ -247,6 +257,25 @@ impl BotRegistry for InProcessBotLocator {
 
 #[async_trait]
 impl BotLocator for InProcessBotLocator {
+    async fn dispatch_interaction(
+        &self,
+        bot_id: Uuid,
+        data_connection_id: Uuid,
+        frame: Value,
+    ) -> bool {
+        let Some(tx) = self.sessions.get(&bot_id).and_then(|s| {
+            s.data_tx
+                .as_ref()
+                .filter(|(id, _)| *id == data_connection_id)
+                .map(|_| s.control_tx.clone())
+        }) else {
+            return false;
+        };
+        tokio::time::timeout(QUEUE_SEND_TIMEOUT, tx.send(frame))
+            .await
+            .is_ok_and(|r| r.is_ok())
+    }
+
     async fn dispatch_task(&self, bot_id: Uuid, task: Value) -> bool {
         // Clone the sender and drop the DashMap guard before awaiting: holding a
         // shard guard across `.await` would block unrelated bind/unbind calls for
@@ -311,6 +340,24 @@ mod tests {
     fn dummy_tx() -> mpsc::Sender<Value> {
         let (tx, _rx) = mpsc::channel(1);
         tx
+    }
+
+    #[tokio::test]
+    async fn old_interaction_cannot_follow_a_replacement_connection() {
+        let reg = InProcessBotLocator::new();
+        let (bot, host, old, new) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let (tx, mut rx) = mpsc::channel(2);
+        let _supersede = reg.bind_control(bot, host, Uuid::new_v4(), tx);
+        reg.bind_data(bot, host, old, dummy_tx());
+        reg.bind_data(bot, host, new, dummy_tx());
+        assert!(!reg.dispatch_interaction(bot, old, Value::Null).await);
+        assert!(reg.dispatch_interaction(bot, new, Value::Bool(true)).await);
+        assert_eq!(rx.recv().await, Some(Value::Bool(true)));
     }
 
     #[tokio::test]

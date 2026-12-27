@@ -1,3 +1,4 @@
+import type { InteractionCardData } from "@/features/bot-execution/interactions";
 import type { TurnPolicy } from "@/api/bots";
 
 export interface User {
@@ -148,8 +149,9 @@ export interface PermissionOption {
 }
 
 /** content_data payload of a `msg_type: "permission"` message. */
-export interface PermissionContentData {
-  kind?: "agent_bridge_permission_request";
+export interface PermissionContentData extends InteractionCardData {
+  kind?: "agent_bridge_permission_request" | "mcp_approval";
+  approver_user_id?: string;
   request_id?: string;
   /** Bot-turn placeholder id this approval belongs to (ActiveRun.msg_id). When
    *  set, the channel hides the standalone permission row and renders the card
@@ -189,7 +191,7 @@ export interface PermissionContentData {
 }
 
 /** content_data payload of a `msg_type: "auth_required"` message. */
-export interface AuthRequiredContentData {
+export interface AuthRequiredContentData extends InteractionCardData {
   kind?: "agent_bridge_auth_required";
   request_id?: string;
   method_id?: string;
@@ -224,7 +226,7 @@ export interface AuthMethodPresentation {
 }
 
 /** ACP v1 form or URL elicitation rendered as an interactive channel card. */
-export interface ElicitationContentData {
+export interface ElicitationContentData extends InteractionCardData {
   kind?: "agent_bridge_elicitation";
   /** Product presentation hint derived by Gateway; ACP params remain authoritative. */
   interaction_kind?: "general" | "mcp_oauth" | string;

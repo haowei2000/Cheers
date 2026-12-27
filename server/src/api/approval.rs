@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 
 use uuid::Uuid;
 
+use crate::domain::bot_execution::interactions::{
+    self, ApprovalDecision, DeliveryState, InteractionState,
+};
 use crate::{
     api::middleware::Claims,
     app_state::AppState,
@@ -287,43 +290,27 @@ pub async fn resolve_permission(
     let now = chrono::Utc::now().to_rfc3339();
     let option_id = body.option_id.clone();
 
-    // Atomic finalize FIRST: the `resolved` flag is the single arbiter between
-    // this human resolve (HTTP) and a racing connector timeout/cancel (WS) — they
-    // run on independent tasks. Decide the winner before any audit/trace/dispatch
-    // side effects, so a loser writes no contradictory rows. (The read-side check
-    // above is just a fast path; this compare-and-set is authoritative.)
-    let patch = json!({
+    // Win the interaction before any trace or connector delivery.
+    let decision = if kind.starts_with("allow") {
+        ApprovalDecision::Allow
+    } else {
+        ApprovalDecision::Reject
+    };
+    let mut patch = json!({
+        "interaction_state":InteractionState::Resolved,
         "resolved": true,
         "resolved_by": uid.to_string(),
         "resolved_at": now,
         "chosen_option_id": option_id,
         "chosen_kind": kind,
     });
-    if !approval::patch_content_data_if_unresolved(&state.db, pending.msg_id, patch.clone()).await?
-    {
+    if !interactions::resolve(&state.db, &pending, uid, Some(decision), &patch).await? {
         if let Ok(Some(latest)) = approval::find_pending_by_request_id(&state.db, &request_id).await
         {
             rebroadcast_permission_card(&state, channel_id, &latest).await;
         }
         return Err(AppError::Conflict("approval already resolved".into()));
     }
-
-    // Legal audit log — we won the finalize, so this is authoritative.
-    approval::record_audit(
-        &state.db,
-        AuditEvent {
-            event_type: "resolved",
-            bot_id: Some(pending.bot_id),
-            channel_id,
-            request_id: Some(request_id.clone()),
-            msg_id: Some(pending.msg_id),
-            actor_id: Some(uid),
-            decision: Some(kind.clone()),
-            option_id: Some(option_id.clone()),
-            ..Default::default()
-        },
-    )
-    .await?;
 
     // Sibling trace-timeline row for the resolution, anchored to the bot turn
     // (source_msg_id) so it interleaves with that turn's traces. Best-effort.
@@ -402,7 +389,15 @@ pub async fn resolve_permission(
     );
     // An MCP approval has no ACP request waiting on the connector: the gated
     // call reads the card itself.
-    let delivered = !mcp_approval && state.bot_locator.dispatch_task(pending.bot_id, frame).await;
+    let delivery_state = if mcp_approval {
+        None
+    } else {
+        Some(interactions::deliver(&state, &pending, frame).await?)
+    };
+    let delivered = delivery_state == Some(DeliveryState::Delivered);
+    if let Some(result) = delivery_state {
+        patch["delivery_state"] = json!(result);
+    }
 
     // Broadcast the resolved card so every client clears the pending state.
     let mut content_data = pending.content_data.clone();
@@ -418,7 +413,7 @@ pub async fn resolve_permission(
         .await;
 
     Ok(Json(
-        json!({ "ok": true, "delivered": delivered, "decision": kind }),
+        json!({ "ok": true, "delivered":delivered,"delivery_state":delivery_state, "decision": kind }),
     ))
 }
 
@@ -765,15 +760,15 @@ pub async fn ack_auth_required(
         }
     }
     let now = chrono::Utc::now().to_rfc3339();
-    let patch = json!({
+    let mut patch = json!({
+        "interaction_state":InteractionState::Resolved,
         "resolved": true,
         "resolved_by": uid.to_string(),
         "resolved_at": now,
         "chosen_action": action,
         "chosen_method_id": method_id,
     });
-    if !approval::patch_content_data_if_unresolved(&state.db, pending.msg_id, patch.clone()).await?
-    {
+    if !interactions::resolve(&state.db, &pending, uid, None, &patch).await? {
         return Err(AppError::Conflict("auth request already resolved".into()));
     }
 
@@ -785,7 +780,9 @@ pub async fn ack_auth_required(
         &uid.to_string(),
         &now,
     );
-    let delivered = state.bot_locator.dispatch_task(pending.bot_id, frame).await;
+    let delivery_state = interactions::deliver(&state, &pending, frame).await?;
+    let delivered = delivery_state == DeliveryState::Delivered;
+    patch["delivery_state"] = json!(delivery_state);
 
     let mut content_data = pending.content_data.clone();
     if let (Value::Object(target), Value::Object(src)) = (&mut content_data, &patch) {
@@ -798,7 +795,7 @@ pub async fn ack_auth_required(
 
     Ok(Json(json!({
         "ok": true,
-        "delivered": delivered,
+        "delivered":delivered,"delivery_state":delivery_state,
         "action": action,
     })))
 }
@@ -959,15 +956,14 @@ pub async fn resolve_elicitation(
         ));
     }
     let now = chrono::Utc::now().to_rfc3339();
-    let patch = json!({
+    let mut patch = json!({
+        "interaction_state":InteractionState::Resolved,
         "resolved": true,
         "status": action,
         "resolved_by": uid.to_string(),
         "resolved_at": now,
-        "content": body.content.clone(),
     });
-    if !approval::patch_content_data_if_unresolved(&state.db, pending.msg_id, patch.clone()).await?
-    {
+    if !interactions::resolve(&state.db, &pending, uid, None, &patch).await? {
         return Err(AppError::Conflict("elicitation already resolved".into()));
     }
     if pending
@@ -998,11 +994,17 @@ pub async fn resolve_elicitation(
         &request_id,
         &pending.msg_id.to_string(),
         &action,
-        body.content,
+        if action == "accept" {
+            body.content
+        } else {
+            None
+        },
         &uid.to_string(),
         &now,
     );
-    let delivered = state.bot_locator.dispatch_task(pending.bot_id, frame).await;
+    let delivery_state = interactions::deliver(&state, &pending, frame).await?;
+    let delivered = delivery_state == DeliveryState::Delivered;
+    patch["delivery_state"] = json!(delivery_state);
     let mut content_data = pending.content_data.clone();
     if let (Value::Object(target), Value::Object(source)) = (&mut content_data, patch) {
         target.extend(source);
@@ -1010,7 +1012,7 @@ pub async fn resolve_elicitation(
     let wire = card_frame(channel_id, &pending, "elicitation", &content_data);
     state.fanout.broadcast_channel(channel_id, wire).await;
     Ok(Json(
-        json!({"ok":true, "delivered":delivered, "action":action}),
+        json!({"ok":true, "delivered":delivered,"delivery_state":delivery_state, "action":action}),
     ))
 }
 

@@ -2,6 +2,7 @@ import { sessionActivity } from "@/features/bot-execution/sessionActivity";
 import { useEffect, useMemo, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Layers, X, Info, Folder, ArrowUp, Save, Plus } from "@/components/icons/actions/action-icons";
+import { InlineEditActions } from "@/components/ui/inline-edit-actions";
 import { Input } from "@/components/ui/input";
 import { Avatar } from "@/components/ui/avatar";
 import { Button as UiButton } from "@/components/ui/button";
@@ -229,9 +230,9 @@ function SessionRowItem({
         <div className="space-y-2 px-3 py-2 text-compact text-content-secondary">
           <p>Close this session in all channels? This cannot be undone.</p>
           <div className="flex gap-2">
-            <UiButton variant="secondary" controlSize="compact" disabled={busy}
+            <UiButton action="cancel" variant="secondary" controlSize="compact" disabled={busy}
               onClick={() => setConfirmClose(false)}>Cancel</UiButton>
-            <UiButton variant="destructive" controlSize="compact" disabled={busy}
+            <UiButton action="close" variant="destructive" controlSize="compact" disabled={busy}
               onClick={() => void run(() => closeChannelBotSession(channelId, s.bot_id, s.session_id))}>
               Confirm close
             </UiButton>
@@ -252,25 +253,37 @@ function SessionRowItem({
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="w-16 shrink-0">Priority</span>
-                {controls?.can_set_primary ? (
-                  <>
-                    <Input type="number" aria-label="Binding priority" min={0} step={1} max={2147483647}
-                      className="w-28" controlSize="compact" disabled={busy} error={!validPriority}
-                      value={priorityDraft ?? s.priority} onChange={(e) => setPriorityDraft(e.target.value)} />
-                    <UiButton variant="secondary" controlSize="compact" disabled={busy || !validPriority || priority === s.priority}
-                      onClick={() => void run(async () => {
-                        await setBindingPriority(channelId, s.bot_id, s.session_id, priority);
-                        setPriorityDraft(null);
-                      })}>Save priority</UiButton>
-                  </>
+                {controls?.can_set_primary && priorityDraft !== null ? (
+                  <div className="min-w-0 flex-1 basis-28">
+                    <Input type="number" aria-label="Binding priority" autoFocus min={0} step={1} max={2147483647}
+                      controlSize="compact" disabled={busy} error={!validPriority}
+                      value={priorityDraft} onChange={(e) => setPriorityDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setPriorityDraft(null);
+                      }} />
+                  </div>
                 ) : <span>{s.priority}</span>}
+                {controls?.can_set_primary && (
+                  <InlineEditActions
+                    label="priority"
+                    editing={priorityDraft !== null}
+                    saving={busy && priorityDraft !== null}
+                    disabled={busy || (priorityDraft !== null && (!validPriority || priority === s.priority))}
+                    onEdit={() => setPriorityDraft(String(s.priority))}
+                    onCancel={() => setPriorityDraft(null)}
+                    onSave={() => void run(async () => {
+                      await setBindingPriority(channelId, s.bot_id, s.session_id, priority);
+                      setPriorityDraft(null);
+                    })}
+                  />
+                )}
               </div>
               <p>{validPriority ? "Lower numbers go first. Ties favor older bindings." : "Enter a whole number from 0 to 2147483647."}</p>
             </div>
           )}
           {canClose && s.priority != null && (
             <div className="flex flex-wrap items-center gap-2">
-              <UiButton variant="secondary" controlSize="compact" disabled={busy}
+              <UiButton action="unlink" variant="secondary" controlSize="compact" disabled={busy}
                 onClick={() => void run(() => setSessionBound(channelId, s.bot_id, s.session_id, false))}>Unbind</UiButton>
               <span>Remove from this channel and keep the session open.</span>
             </div>
@@ -492,6 +505,10 @@ function SessionsBody({
       .map((id) => ({ id, label: label.get(id) || id.slice(0, 8) }));
   }, [botIds, controls, memberBots, sessions]);
 
+  const detached = creatableBots.flatMap(({ id, label }) =>
+    (controls[id]?.detached_session_ids ?? []).map(sessionId => ({ id, label, sessionId }))
+  );
+
   const groups = useMemo(() => {
     const byBot = new Map<string, SessionRow[]>();
     for (const s of sessions) {
@@ -523,13 +540,21 @@ function SessionsBody({
           <Plus aria-hidden="true" />
         </UiButton>
       </div>
-      {creatableBots.map(({ id, label }) => controls[id]?.detached_session_ids?.map(sessionId => (
-        <div key={sessionId} className="flex flex-wrap items-center justify-between gap-2 text-compact text-content-muted">
-          <span title={sessionId}>{label} · Unbound · {sessionId.slice(0, 8)}</span>
-          <UiButton variant="secondary" controlSize="compact" disabled={!!restoring} loading={restoring === sessionId}
-            onClick={() => void restore(id, sessionId)}>Rebind</UiButton>
-        </div>
-      )))}
+      {detached.length > 0 && (
+        <ItemSection label="Unbound sessions" presentationLevel="medium" controlSize="compact">
+          {detached.map(({ id, label, sessionId }) => (
+            <OperationsItem
+              key={sessionId}
+              title={<span title={sessionId}>{label} · {sessionId.slice(0, 8)}</span>}
+              actions={
+                <UiButton action="link" variant="secondary" controlSize="compact"
+                  disabled={!!restoring} loading={restoring === sessionId}
+                  onClick={() => void restore(id, sessionId)}>Rebind</UiButton>
+              }
+            />
+          ))}
+        </ItemSection>
+      )}
       {sessions.length === 0 ? (
         <EmptyState
           icon={Layers}

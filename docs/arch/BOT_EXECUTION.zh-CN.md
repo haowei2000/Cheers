@@ -2,7 +2,7 @@
 
 [English](BOT_EXECUTION.md) · 目标设计，非当前数据库快照
 
-0145 增加会话活动状态、关闭原因和绑定优先级。0146 移除绑定 role 列，REST、WebSocket 和派发统一按有效绑定的优先级选择默认会话。0147 将会话活动状态、运行时状态、关闭原因和作用域迁移到 PostgreSQL 原生枚举。status 保留给 Connector 诊断和现有能力校验。审批仍保存在消息中，interactions 为计划新增的业务表。
+0145 增加会话活动状态、关闭原因和绑定优先级。0146 移除绑定 role 列，REST、WebSocket 和派发统一按有效绑定的优先级选择默认会话。0147 将会话活动状态、运行时状态、关闭原因和作用域迁移到 PostgreSQL 原生枚举。status 保留给 Connector 诊断和现有能力校验。0152 将审批、表单及登录确认写入 interactions，消息用于展示。
 
 ## 代码边界
 
@@ -37,11 +37,11 @@
 | agent_session_bindings | binding_id PK, bot_id, session_id, scope_type, scope_id, priority INTEGER, created_at, updated_at, detached_at?, UNIQUE(session_id, scope_type, scope_id) |
 | bot_runs | bot_run_id PK, task_id, execution_id? UNIQUE, chain_id?, session_id?, bot_id, host_id?, channel_id, trigger_msg_id, placeholder_msg_id UNIQUE, initiator_user_id?, origin, profile turn_profile, permissions JSONB, status, turn_state (generated), stop_reason?, error_message?, accepted_at?, started_at?, terminal_committed_at? |
 | messages | msg_id PK, channel_id, channel_seq?, sender_id, sender_type, session_id?, turn_id?, task_id?, msg_type, content, content_data JSONB, is_partial, is_deleted |
-| interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id?, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, delivery_state?, created_at, updated_at |
+| interactions | interaction_id PK, source, kind, state, external_request_id?, bot_id, channel_id, session_id?, turn_id?, execution_id?, tool_call_id?, msg_id, approver_user_id?, operation_kind?, resource?, args_hash?, request JSONB, response JSONB?, decision?, resolved_by?, resolved_at?, expires_at?, consumed_at?, data_connection_id?, delivery_state?, created_at, updated_at |
 | channel_memberships | channel_id, member_id, member_type, role, joined_at, added_by? |
 | bot_event_access | bot_id, channel_id, subject_kind, subject_id, event_class, capability, decision, updated_by, updated_at |
 | approval_delegations | bot_id, channel_id, user_id, operation_kind, granted_by, revoked_at? |
-| approval_audit | id PK, interaction_id?, request_id?, bot_id?, channel_id, event_type, actor_id?, detail JSONB, created_at |
+| audit_approvals | id PK, interaction_id?, request_id?, bot_id?, channel_id, event_type, actor_id?, detail JSONB, created_at |
 
 ```text
 BotScope              private | friend | everyone
@@ -121,9 +121,14 @@ Bot 所有者或管理员在 **Agent Access → Tool permissions** 配置。[注
 3. `tools/list` 按本轮权限过滤。包含多个资源的 Scope 仍需逐个校验目标，审批申请同样检查目标权限。Bot 或角色收紧立即生效，放宽不能突破快照。审批只授权一次精确调用。
 4. Connector 的 Direct、Gateway、ACP 都使用本轮凭证。旧路由不会切换到新执行。忽略新服务器配置的 Agent 会失去 MCP 访问。该限制只覆盖 Cheers 资源，本地 Shell、文件系统和其他 MCP 服务使用各自的权限机制。
 
-### INT-01 的目标行为
+### INT-01 交互记录
 
 Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝也属于 resolved。ACP 可由 Owner、符合操作范围的受托人或获 RESPOND 授权的用户处理，保留原始 option ID。需要回传时单独记录投递结果。MCP 强制审批仅允许指定用户决定，绑定 Bot、频道、执行、资源及参数摘要，执行前复核权限、有效期并原子消费一次。消息仅展示，审计追加记录。只有实际阻塞前台工作的请求才触发 requires_action。
+
+[交互模块](../../server/src/domain/bot_execution/interactions.rs) 与消息在同一事务内创建记录。更新以数据库时钟和有效执行为准，触发器同步更新消息和 audit_approvals。修改消息 JSON 无法更改选项、授权或已消费状态。Turn 正常结束或被回收时取消未决请求。
+
+- ACP 的 delivery_state 单独记录回传。delivered 表示网关已将决定放入原数据连接对应的控制队列，无法证明 Agent 已执行。连接被替换或入队失败时显示 failed。扫描器将超过一分钟仍未确认投递的决定标记为失败，不自动重放。表单提交值仅转发，不写入交互响应、消息或审批审计。
+- MCP 无需通过 ACP 回传，delivery_state 为空。授权从创建时起最多有效十分钟。使用前重新检查本轮权限，按原始用户、执行和参数摘要原子消费一次。
 
 ## 实施顺序与验收
 
@@ -134,7 +139,7 @@ Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝�
 
 参考 [Session](SESSION_MODEL.md) · [任务投递](TASK_DELIVERY.md) · [MCP 权限](MCP_AUTH_ISOLATION.md) · [ACP 审批](ACP_APPROVAL_FLOW.md)
 
-### 0144 → 0151 上线与核对
+### 0144 → 0152 上线与核对
 
 1. 排空旧网关写入，备份数据库，执行[只读预检](../../scripts/session-0145-preflight.sql)并保存结果。按 Bot 和作用域复核旧 detached_at、无主和多主记录。此前唯一索引包含 Provider 维度，同一 Bot 和 Scope 可能有多个旧 primary。若有歧义先核对预期目标。
 2. 部署包含 0147、0146 和 [0145](../../server/migrations/0145_session_lifecycle_and_binding_priority.sql) 的新网关。旧写入端没有 priority，不能与新版本混跑。回滚到 0144 需恢复备份并核对切换后的新增数据，不能仅回退二进制。
@@ -145,6 +150,7 @@ Interaction 从 pending 原子转为 resolved、cancelled 或 expired。拒绝�
 7. 升级 [0149](../../server/migrations/0149_turn_lifecycle.sql) 前停止旧网关写入并备份，在 0148 上执行[只读预检](../../scripts/turn-0149-preflight.sql)。未知派发状态或重复 execution_id 会阻止迁移。核对原始授权和终态回执，禁止自动重编号。预留表重写和索引构建时间。回滚需要恢复备份并核对新增写入。
 8. 部署 [0150](../../server/migrations/0150_bot_resource_permissions.sql) 前停止旧网关写入，备份数据库并记录关闭过用户权限限制的 Bot。迁移会删除旧开关，所有 Bot 继承资源默认值。网关和 Web 同步升级。检查依赖旧开关的自动化，回滚须恢复备份并核对新增写入。
 9. 升级 [0151](../../server/migrations/0151_turn_profiles.sql) 前停止旧网关写入并备份。历史 Turn 使用升级时 Bot 权限回填，无法复原历史角色。同步升级 Connector 至 0.1.66，旧本地代理可能复用跨轮凭证。
+10. 升级 [0152](../../server/migrations/0152_interactions.sql) 前停止旧网关写入，备份数据库并尽量处理完待审批项。迁移保留历史结果，取消无法验证原连接的旧待处理卡，旧授权不可消费。需要继续时重新发起请求。
 
 ### Host 与配对接口
 
@@ -172,7 +178,7 @@ Bot 所有者或管理员通过 `GET /api/v1/bots/{bot_id}/turns/{turn_id}` 读�
 
 ### 分阶段验收清单
 
-会话、Host、Turn 和资源授权阶段已完成，下一项为 INT-01。后续阶段按对应行验收。勾选时附提交号、测试命令或手工步骤及实际结果。未验证项保持未勾选。
+会话、Host、Turn、资源授权、交互和 Connector 恢复阶段均已验收。保留文件存储，只有决定采用 SQLite 后才启动 SQL-01。勾选时附提交号、测试命令或手工步骤及实际结果。未验证项保持未勾选。
 
 - [x] **WEB-01 · Web** 选择器和管理面板对同一会话显示一致。覆盖四种状态及旧值映射，切换频道后不展示上个频道的记录。
   - 基于 c1cbbe29 的工作区，Chromium 真实组件与模拟数据验证通过。覆盖九种输入、切换时新频道尚未加载及旧请求晚到。未连接真实网关。 `cd frontend && INTEGRATION_BASE_URL=http://127.0.0.1:5187 E2E_GATEWAY_URL=http://127.0.0.1:18187 pnpm exec playwright test session-activity.e2e.ts`
@@ -195,20 +201,37 @@ Bot 所有者或管理员通过 `GET /api/v1/bots/{bot_id}/turns/{turn_id}` 读�
   - 工作树 Gateway 通过 0149 预检，备份后无缓存构建并强制重建。迁移 149/149 成功，/health 返回 ok。隔离安装的 Connector 0.1.65 发布版两次通过 desktop_onboarding_smoke。
 - [x] **AUTH-01 · Authorization** 分别撤销 Bot、用户、Scope 和资源权限，受限操作均无副作用。缺失委托身份不得升级权限。审批后收紧权限仍须拒绝。
   - 基于 92f5f467 的工作树使用专属测试库，通过 9 项 task_acceptance_ws、3 项 agent_uploads、11 项 flows 和 2 项 session_migrations。验证空库、0149 旧开关升级、非法枚举、审批前后分别撤权、缺失委托人、Scope 不足、重复审批、Bridge 图片和上传票据失效。拒绝后文件保留，审批未消费，未生成额外消息。
-  - MCP 注册表与工具目录 37 项测试通过。Bot 和 Fleet 前端单测 29 项、模拟接口的 Chromium Fleet 路由 3 项通过，覆盖 390、768 和 1280 像素。类型检查和构建通过。本次修改的组件设计扫描无问题，全局扫描仍报告 SessionsPanel.tsx 的既有问题。
+  - MCP 注册表与工具目录 37 项测试通过。Bot 和 Fleet 前端单测 29 项、模拟接口的 Chromium Fleet 路由 3 项通过，覆盖 390、768 和 1280 像素。类型检查和构建通过。本次修改的组件设计扫描无问题，全局扫描当时报告了 SessionsPanel.tsx 问题。
   - SQLx 离线查询校验通过。网关单测 571 项通过，另在隔离库通过一项历史导入测试。无缓存构建并强制重建独立验证网关，空库迁移 150/150 成功，`/health` 返回 `ok`。原开发库未升级，旧开关使用量未核对。
 - [x] **AUTH-02 · 统一执行身份和权限决策** 签发、调用、审批、Bridge 上传和票据校验复用执行上下文与资源决策。结束、身份错配和撤权后拒绝。
   - 基于 92f5f467 的工作树通过 SQLx 校验、572 项网关单测及一项隔离历史导入测试。独立测试库运行 12 项 task_acceptance_ws、11 项 flows、3 项 agent_uploads 和 3 项 session_migrations。覆盖并发 Session、原始委托人、角色收紧、审批重放、上传失效和空库及升级。
 - [x] **AUTH-03 · Turn Profile 和跨轮隔离** 在同一 Session 连续发送只读、编辑和自定义消息，验证 Scope、公开工具、旧 Token 403、子 Bot 继承及权限上限。网关无缓存构建并强制重建后，专用验证库升级至 151/151，健康检查通过。
   - Connector 0.1.66 常规测试 293 项通过。隔离安装的发布版通过启动检查。另用本机 codex-acp 和模拟上游验证初始化及工具发现。跨轮请求使用模拟 Agent，未发送真实模型提示。
-  - Web 通过 8 项定向单测、4 项输入区及 1 项 Bot 权限模拟 Chromium 测试、两类类型检查和生产构建。全局设计扫描仍报告既有 SessionsPanel.tsx 问题。
-- [ ] **INT-01 · Interaction** 多人响应与超时竞争仅一个终态。拒绝、过期、参数变化和重复消费均不能执行。已批准但投递失败可见，重连后旧决定不能应用于新请求。
-- [ ] **REC-01 · Connector** 在接受后、终态落盘后和 ACK 丢失时分别杀进程重启。核对未重复执行、结果按原 ID 重传且只提交一次，跨账户或 Host 不回放。
+  - Web 通过 8 项定向单测、4 项输入区及 1 项 Bot 权限模拟 Chromium 测试、两类类型检查和生产构建。全局设计扫描当时报告了 SessionsPanel.tsx 问题。
+- [x] **INT-01 · Interaction** 多人响应与超时竞争仅一个终态。拒绝、过期、参数变化和重复消费均不能执行。已批准但投递失败可见，重连后旧决定不能应用于新请求。
+  - 基于 253e7c19 的工作树使用隔离库运行 task_acceptance_ws、bot_visibility_policy、dispatch_intents 和 session_migrations 的定向用例。覆盖并发响应、连接替换、表单隐私、拒绝及过期授权、修改消息、跨轮重放、空库与 0151 升级。SQLx 校验通过，网关无缓存构建并强制重建，专属验证库迁移 152/152，健康检查通过。
+  - Web 通过 18 项定向单测和 3 项使用模拟 HTTP 响应的 Chromium 审批卡测试。类型检查和生产构建通过，设计扫描当时报告了 SessionsPanel.tsx 问题。
+  - 面板复查通过。优先级采用 InlineEditActions，取消后保留原值。解绑会话归入独立的 ItemSection，使用 OperationsItem 执行重新绑定。7 处违规已修复。Web 通过 pnpm design-system:check、20 项定向单测、5 项 Chromium 测试、两类类型检查及生产构建。
+- [x] **REC-01 · Connector** 在接受后、终态落盘后和 ACK 丢失时分别杀进程重启。核对未重复执行、结果按原 ID 重传且只提交一次，跨账户或 Host 不回放。
+  - 基于 253e7c19 的工作树，使用独立 PostgreSQL 测试库、真实网关、Connector 0.1.66 和模拟 ACP Agent。[进程测试](../../server/tests/support/connector_recovery.rs)在本地拦截指定帧，强制终止测试专用 Connector。两项测试均通过，未使用真实模型。Connector 常规测试通过 293 项，跳过一项需外部 Agent 的测试。
+  - 首次 prompt 进入后杀进程，重启并重复投递相同任务，网关返回 owned，调用日志只有一次。将占位消息调至宽限期外并重启网关，回收后原执行 ID 保留，无成功回执。
+  - 结果落盘后中断，切换账户和 Host 各观察 6 秒，均未回放。恢复原绑定后提交结果，丢弃 ACK 并再次杀进程。重传帧与原帧一致，数据库回执不变，仅有一条结果消息。收到匹配的 ACK 后待发文件清除。
 - [ ] **SQL-01 · SQLite** 仅在启用 SQLite 时验收。重复导入无重复记录，模拟磁盘满、崩溃、写竞争及回退，已确认映射和待投递结果无丢失。
 
 ## Connector 崩溃恢复与 SQLite
 
 当前保留文件存储。[state.rs](../../packages/cheers-acp-connector-rs/src/state.rs) 原子替换会话映射文件，按账户和 provider_session_key 查找 ACP session ID，空闲映射保留 30 天。[terminal_outbox.rs](../../packages/cheers-acp-connector-rs/src/terminal_outbox.rs) 单独保存不可变终态帧，按端点、账户、Bot 和 Host 隔离。只有对应的已提交 ACK 才能删除记录。PostgreSQL 的 bot_runs 决定执行归属。
+
+持久化保证从终态写入完成时开始。如果 Agent 已执行操作但 Connector 尚未落盘就崩溃，结果可能丢失。网关保留执行归属并等待回收，不自动重做该操作。
+
+在具备 Python 3 和独立 SQLx 测试库的 Unix CI 中，从仓库根目录执行以下命令。默认测试跳过这两个需要独立二进制的用例。
+
+```sh
+cargo build --locked --manifest-path packages/cheers-acp-connector-rs/Cargo.toml
+export CHEERS_CONNECTOR_SMOKE_BINARY="$PWD/packages/cheers-acp-connector-rs/target/debug/cce-acp-connector"
+cd server
+cargo test --locked --features integration --test task_acceptance_ws connector_crash_ -- --ignored --test-threads=1
+```
 
 | 重启时看到的事实 | 恢复动作 |
 |---|---|

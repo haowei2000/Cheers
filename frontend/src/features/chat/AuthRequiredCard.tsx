@@ -1,3 +1,4 @@
+import { DeliveryState, terminalLabel } from "@/features/bot-execution/interactions";
 import { Button as UiButton } from "@/components/ui/button";
 import { selectedContainerClasses } from "@/components/ui/selection";
 import { useState } from "react";
@@ -46,6 +47,8 @@ export function AuthRequiredCard({ message, channelId, currentUserId }: Props) {
   const [selectedMethodId, setSelectedMethodId] = useState(defaultMethod?.method_id ?? "");
   const selectedMethod = methods.find((method) => method.method_id === selectedMethodId) ?? defaultMethod;
   const [localResolved, setLocalResolved] = useState<"retry" | "cancel" | null>(null);
+  const [failed, setFailed] = useState(false);
+  const undelivered = failed || data.delivery_state === DeliveryState.Failed;
   const resolved = data.resolved === true || localResolved !== null;
   const isOwner =
     !!currentUserId &&
@@ -64,21 +67,18 @@ export function AuthRequiredCard({ message, channelId, currentUserId }: Props) {
     if (!channelId || !data.request_id || busy) return;
     setBusy(next);
     try {
-      await ackAuthRequired(
+      const result = await ackAuthRequired(
         channelId,
         data.request_id,
         next,
         next === "retry" ? selectedMethodId : undefined
       );
       setLocalResolved(next);
-      toast.success(next === "retry" ? "Retrying agent auth…" : "Auth cancelled");
+      setFailed(!result.delivered);
+      if (result.delivered) toast.success(next === "retry" ? "Retrying agent auth…" : "Auth cancelled");
     } catch (e) {
       const msg = typeof e === "string" ? e : e instanceof Error ? e.message : "failed";
-      if (msg.includes("already resolved")) {
-        setLocalResolved(next);
-      } else {
-        toast.error(msg);
-      }
+      toast.error(msg);
     } finally {
       setBusy(null);
     }
@@ -95,7 +95,7 @@ export function AuthRequiredCard({ message, channelId, currentUserId }: Props) {
       <div className="rounded-sm bg-zinc-900/40 px-3 py-2 text-compact text-content-muted">
         <span className="inline-flex items-center gap-2">
           <KeyRound className="h-3.5 w-3.5" />
-          {label}
+          {terminalLabel(data) ?? (undelivered ? "Auth response not delivered" : label)}
         </span>
       </div>
     );

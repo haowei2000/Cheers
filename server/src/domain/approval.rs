@@ -194,11 +194,11 @@ pub async fn list_audit(
     channel_id: Uuid,
     limit: i64,
 ) -> Result<Vec<Value>, sqlx::Error> {
-    const MERGEABLE: [&str; 3] = ["requested", "resolved", "timeout"];
+    const MERGEABLE: [&str; 4] = ["requested", "resolved", "timeout", "cancelled"];
     // Over-fetch: a resolved/timed-out request writes two rows that collapse
     // into one below, so ask for headroom to still return `limit` entries.
     let rows = sqlx::query!(
-        "SELECT event_type, bot_id, request_id, msg_id, actor_id, target_user_id,
+        "SELECT interaction_id,event_type, bot_id, request_id, msg_id, actor_id, target_user_id,
                 decision, option_id, detail, created_at
          FROM audit_approvals
          WHERE channel_id = $1
@@ -244,6 +244,7 @@ pub async fn list_audit(
 
         merged.push(json!({
             "event_type": event_type,
+            "interaction_id":r.interaction_id,
             "bot_id": bot_id,
             "request_id": request_id,
             "msg_id": r.msg_id.clone(),
@@ -269,6 +270,8 @@ fn normalized_detail(detail: Option<Value>) -> Value {
 
 /// A pending ACP permission message, looked up by its ACP `request_id`.
 pub struct PendingPermission {
+    pub data_connection_id: Option<Uuid>,
+    pub msg_type: String,
     pub msg_id: Uuid,
     pub channel_id: Uuid,
     pub bot_id: Uuid,
@@ -279,6 +282,8 @@ pub struct PendingPermission {
 
 fn row_to_pending(r: crate::infra::db::query_rows::PermissionRow) -> Option<PendingPermission> {
     Some(PendingPermission {
+        data_connection_id: r.data_connection_id.and_then(|id| id.parse().ok()),
+        msg_type: r.msg_type,
         msg_id: r.msg_id.parse().ok()?,
         channel_id: r.channel_id.parse().ok()?,
         bot_id: r.sender_id.parse().ok()?,
@@ -309,11 +314,11 @@ pub async fn find_expired_pending(
 ) -> Result<Vec<PendingPermission>, sqlx::Error> {
     let rows = sqlx::query_as!(
         crate::infra::db::query_rows::PermissionRow,
-        r###"SELECT msg_id, channel_id, sender_id, channel_seq, content, content_data
-         FROM messages
-         WHERE msg_type = 'permission'
-           AND created_at < NOW() - make_interval(secs => $1)
-           AND (content_data->>'resolved' IS NULL OR content_data->>'resolved' = 'false')
+        r###"SELECT msg_id AS "msg_id!",channel_id AS "channel_id!",bot_id AS "sender_id!",channel_seq,
+         content AS "content!",card AS "content_data?",data_connection_id,msg_type AS "msg_type!"
+         FROM interaction_cards
+         WHERE state='pending' AND (expires_at<=clock_timestamp()
+             OR (source='acp' AND created_at<clock_timestamp()-make_interval(secs=>$1)))
          ORDER BY created_at ASC
          LIMIT 200"###,
         ttl_secs as f64,
@@ -339,18 +344,7 @@ pub async fn find_pending_by_request_id_of_type(
     request_id: &str,
     msg_type: &str,
 ) -> Result<Option<PendingPermission>, sqlx::Error> {
-    let row = sqlx::query_as!(
-        crate::infra::db::query_rows::PermissionRow,
-        r###"SELECT msg_id, channel_id, sender_id, channel_seq, content, content_data
-         FROM messages
-         WHERE msg_type = $2 AND content_data->>'request_id' = $1
-         LIMIT 1"###,
-        request_id,
-        msg_type,
-    )
-    .fetch_optional(db)
-    .await?;
-    Ok(row.and_then(row_to_pending))
+    lookup(db, None, request_id, msg_type).await
 }
 
 /// Find a channel-scoped interactive card (`permission` / `auth_required`).
@@ -360,62 +354,24 @@ pub async fn find_pending_of_type(
     request_id: &str,
     msg_type: &str,
 ) -> Result<Option<PendingPermission>, sqlx::Error> {
-    let row = sqlx::query_as!(
+    lookup(db, Some(channel_id), request_id, msg_type).await
+}
+
+async fn lookup(
+    db: &PgPool,
+    channel: Option<Uuid>,
+    request_id: &str,
+    msg_type: &str,
+) -> Result<Option<PendingPermission>, sqlx::Error> {
+    let row=sqlx::query_as!(
         crate::infra::db::query_rows::PermissionRow,
-        r###"SELECT msg_id, channel_id, sender_id, channel_seq, content, content_data
-         FROM messages
-         WHERE channel_id = $1 AND msg_type = $3
-           AND content_data->>'request_id' = $2
-         LIMIT 1"###,
-        channel_id.to_string(),
-        request_id,
-        msg_type,
-    )
-    .fetch_optional(db)
-    .await?;
+        r###"SELECT msg_id AS "msg_id!",channel_id AS "channel_id!",bot_id AS "sender_id!",channel_seq,
+         content AS "content!",card AS "content_data?",data_connection_id,msg_type AS "msg_type!"
+         FROM interaction_cards
+         WHERE external_request_id=$1 AND msg_type=$2 AND ($3::varchar IS NULL OR channel_id=$3) AND NOT is_deleted"###,
+        request_id,msg_type,channel.map(|id|id.to_string())
+    ).fetch_optional(db).await?;
     Ok(row.and_then(row_to_pending))
-}
-
-/// Merge `patch` into the permission message's `content_data` (top-level keys).
-pub async fn patch_content_data(
-    db: &PgPool,
-    msg_id: Uuid,
-    patch: Value,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE messages
-         SET content_data = COALESCE(content_data, '{}'::jsonb) || $2::text::jsonb
-         WHERE msg_id = $1",
-        msg_id.to_string(),
-        patch.to_string(),
-    )
-    .execute(db)
-    .await?;
-    Ok(())
-}
-
-/// Atomic compare-and-set finalize: merge `patch` only if the card is not yet
-/// resolved. Returns `true` iff this caller won (row updated). The two finalizers
-/// — a human `resolve_permission` (HTTP) and a connector `permission_cancel`
-/// (WS, timeout) — race on independent tasks; without this guard both could pass
-/// a read-side `resolved` check and write contradictory `content_data` + dual
-/// audit/trace rows. The `resolved` flag is the single atomic arbiter.
-pub async fn patch_content_data_if_unresolved(
-    db: &PgPool,
-    msg_id: Uuid,
-    patch: Value,
-) -> Result<bool, sqlx::Error> {
-    let res = sqlx::query!(
-        "UPDATE messages
-         SET content_data = COALESCE(content_data, '{}'::jsonb) || $2::text::jsonb
-         WHERE msg_id = $1
-           AND (content_data->>'resolved' IS NULL OR content_data->>'resolved' = 'false')",
-        msg_id.to_string(),
-        patch.to_string(),
-    )
-    .execute(db)
-    .await?;
-    Ok(res.rows_affected() > 0)
 }
 
 /// Look up an option's `kind` by its `optionId` within a permission message's

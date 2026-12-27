@@ -166,6 +166,7 @@ async fn reclaim_placeholder(
              WHERE bot_run_id=$1",
             run.bot_run_id,
         ).execute(&mut *tx).await?;
+        crate::domain::bot_execution::interactions::cancel_turn(&mut tx, &run.bot_run_id).await?;
     }
     sqlx::query!("DELETE FROM messages WHERE msg_id=$1", msg_id.to_string())
         .execute(&mut *tx)

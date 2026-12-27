@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 
 use crate::app_state::AppState;
 use crate::domain::approval::{self, PendingPermission};
+use crate::domain::bot_execution::interactions::{self, InteractionState};
 use crate::domain::trace;
 use crate::gateway::realtime::frame::WireFrame;
 
@@ -85,36 +86,40 @@ pub(crate) async fn finalize_expired(
         .unwrap_or_default()
         .to_string();
 
-    let patch = json!({
-        "resolved": true,
-        "resolved_kind": "expired",
-        "resolved_reason": reason,
-        "resolved_at": chrono::Utc::now().to_rfc3339(),
-    });
-    // Atomic finalize: bail if a human resolve already won (independent task).
-    match approval::patch_content_data_if_unresolved(&state.db, pending.msg_id, patch.clone()).await
-    {
-        Ok(false) => return false, // already resolved by a human — skip everything
-        Ok(true) => {}
+    let terminal = if reason.contains("timeout") || reason.contains("expired") {
+        InteractionState::Expired
+    } else {
+        InteractionState::Cancelled
+    };
+    let patch = match interactions::end(&state.db, pending.msg_id, terminal, reason).await {
+        Ok(Some(patch)) => patch,
+        Ok(None) => return false,
         Err(e) => {
-            tracing::warn!(error = %e, request_id, "finalize_expired: patch failed");
+            tracing::warn!(error=%e,request_id,"interaction finalization failed");
             return false;
         }
+    };
+    let outcome = patch["resolved_kind"].as_str().unwrap_or("cancelled");
+    if pending.msg_type != "permission" {
+        let mut data = pending.content_data.clone();
+        if let (Some(target), Some(src)) = (data.as_object_mut(), patch.as_object()) {
+            target.extend(src.clone());
+        }
+        let wire = crate::gateway::ws::agent_bridge::bot_card_frame(
+            pending.channel_id,
+            pending.msg_id,
+            pending.channel_seq,
+            pending.bot_id,
+            &pending.content,
+            &pending.msg_type,
+            data,
+        );
+        state
+            .fanout
+            .broadcast_channel(pending.channel_id, wire)
+            .await;
+        return true;
     }
-
-    let _ = approval::record_audit(
-        &state.db,
-        approval::AuditEvent {
-            event_type: "timeout",
-            bot_id: Some(pending.bot_id),
-            channel_id: pending.channel_id,
-            request_id: Some(request_id.clone()),
-            msg_id: Some(pending.msg_id),
-            detail: Some(json!({ "via": reason })),
-            ..Default::default()
-        },
-    )
-    .await;
 
     // Sibling trace-timeline row for the expiry, anchored to the bot turn.
     let anchor = pending
@@ -133,8 +138,8 @@ pub(crate) async fn finalize_expired(
             phase: "approval".to_string(),
             status: Some("cancelled".to_string()),
             request_id: Some(request_id.clone()),
-            approval_kind: Some("expired".to_string()),
-            decision: Some("expired".to_string()),
+            approval_kind: Some(outcome.to_string()),
+            decision: Some(outcome.to_string()),
             ..Default::default()
         },
     )
@@ -156,8 +161,8 @@ pub(crate) async fn finalize_expired(
                 &anchor,
                 &request_id,
                 "cancelled",
-                "expired",
-                Some("expired"),
+                outcome,
+                Some(outcome),
                 None,
                 None,
             ),
@@ -190,6 +195,16 @@ pub(crate) async fn finalize_expired(
 /// One sweep: finalize every pending card older than `ttl_secs` as `expired`.
 /// Returns how many cards this pass actually finalized (CAS winners).
 pub async fn sweep_once(state: &AppState, ttl_secs: u64) -> usize {
+    // A crash between commit and enqueue leaves delivery unconfirmed. Never replay.
+    if let Err(e) = sqlx::query!(
+        "UPDATE interactions SET delivery_state='failed',updated_at=clock_timestamp()
+        WHERE delivery_state='pending' AND resolved_at<clock_timestamp()-interval '1 minute'"
+    )
+    .execute(&state.db)
+    .await
+    {
+        tracing::warn!(error=%e,"could not settle interrupted deliveries");
+    }
     let expired = match approval::find_expired_pending(&state.db, ttl_secs).await {
         Ok(rows) => rows,
         Err(e) => {

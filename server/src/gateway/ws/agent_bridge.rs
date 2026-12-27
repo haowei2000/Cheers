@@ -1,11 +1,4 @@
-#[derive(Debug)]
-struct ElicitationRow {
-    msg_id: String,
-    channel_id: String,
-    channel_seq: Option<i64>,
-    content: String,
-    content_data: Option<serde_json::Value>,
-}
+use crate::domain::bot_execution::interactions::{self, InteractionKind};
 /// Agent Bridge WebSocket 处理器。
 ///
 /// 两个端点：
@@ -862,7 +855,7 @@ async fn handle_data(
                                     continue;
                                 }
                             }
-                            handle_data_frame(&frame, &state, &bot, &mut socket).await;
+                            handle_data_frame(&frame, &state, &bot, connection_id, &mut socket).await;
                         } else {
                             malformed += 1;
                             tracing::warn!(bot_id = %bot.bot_id, malformed, "malformed data frame (ignored)");
@@ -1254,7 +1247,13 @@ async fn log_capability_denial(
 /// execution and always answer with terminal_ack; the retired reply alias is
 /// explicitly rejected. The shared schema and golden fixtures pin the canonical
 /// producer shapes (see bridge_frames::tests::to_gateway_fixtures_parse_typed).
-async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socket: &mut WebSocket) {
+async fn handle_data_frame(
+    frame: &Value,
+    state: &AppState,
+    bot: &BotInfo,
+    connection_id: Uuid,
+    socket: &mut WebSocket,
+) {
     let ftype = frame.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
     match ftype {
@@ -1431,7 +1430,7 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
         // ── 审批请求（转发给频道内用户）─────────────────────────────────────
         "permission_request" => {
             let client_msg_id = client_msg_id(frame);
-            match handle_permission_request_frame(frame, state, bot).await {
+            match handle_permission_request_frame(frame, state, bot, connection_id).await {
                 Ok(message_id) => {
                     if let Some(client_msg_id) = client_msg_id {
                         let _ =
@@ -1455,11 +1454,11 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
         }
         // ── 审批终态（超时/取消，连接器本地裁决后通知，避免卡片永久 pending）──
         "permission_cancel" => {
-            handle_permission_cancel_frame(frame, state, bot).await;
+            handle_permission_cancel_frame(frame, state, bot, connection_id).await;
         }
         "elicitation_request" => {
             let client_msg_id = client_msg_id(frame);
-            match handle_elicitation_request_frame(frame, state, bot).await {
+            match handle_elicitation_request_frame(frame, state, bot, connection_id).await {
                 Ok(message_id) => {
                     if let Some(client_msg_id) = client_msg_id {
                         let _ =
@@ -1479,15 +1478,15 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
             }
         }
         "elicitation_cancel" => {
-            handle_elicitation_terminal_frame(frame, state, bot, false).await;
+            handle_elicitation_terminal_frame(frame, state, bot, connection_id, false).await;
         }
         "elicitation_complete" => {
-            handle_elicitation_terminal_frame(frame, state, bot, true).await;
+            handle_elicitation_terminal_frame(frame, state, bot, connection_id, true).await;
         }
         // ── ACP agent auth expired / failed — channel card for human re-login ─
         "auth_required" => {
             let client_msg_id = client_msg_id(frame);
-            match handle_auth_required_frame(frame, state, bot).await {
+            match handle_auth_required_frame(frame, state, bot, connection_id).await {
                 Ok(message_id) => {
                     if let Some(client_msg_id) = client_msg_id {
                         let _ =
@@ -1509,7 +1508,7 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
             }
         }
         "auth_cancel" => {
-            handle_auth_cancel_frame(frame, state, bot).await;
+            handle_auth_cancel_frame(frame, state, bot, connection_id).await;
         }
         "session_update" => {
             if let Err(e) =
@@ -2142,6 +2141,7 @@ async fn handle_permission_request_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
 ) -> Result<Uuid, &'static str> {
     let channel_id: Uuid = frame
         .get("channel_id")
@@ -2229,6 +2229,15 @@ async fn handle_permission_request_frame(
     .map_err(crate::gateway::log_db_err(
         "permission_request: insert message",
     ))?;
+    content_data = interactions::open(
+        &mut tx,
+        msg_id,
+        InteractionKind::Permission,
+        Some(connection_id),
+        state.runtime_settings.values().approval_card_ttl_secs,
+    )
+    .await
+    .map_err(crate::gateway::log_db_err("open ACP interaction"))?;
     tx.commit()
         .await
         .map_err(crate::gateway::log_db_err("permission_request: commit tx"))?;
@@ -2262,34 +2271,6 @@ async fn handle_permission_request_frame(
                 reject_option_id,
             },
         );
-    }
-
-    // Audit the request itself so `approval_audit` holds the full
-    // requested → resolved/timeout chain in one place (resolve and timeout are
-    // already audited; this closes the gap at card creation). Best-effort: an
-    // audit-write failure must not block the user-visible card.
-    if let Err(err) = crate::domain::approval::record_audit(
-        &state.db,
-        crate::domain::approval::AuditEvent {
-            event_type: "requested",
-            bot_id: Some(bot.bot_id),
-            channel_id,
-            request_id: frame
-                .get("request_id")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            msg_id: Some(msg_id),
-            detail: Some(json!({
-                "title": title,
-                "body": body,
-                "tool": tool,
-            })),
-            ..Default::default()
-        },
-    )
-    .await
-    {
-        tracing::warn!(%channel_id, error = %err, "permission_request: audit write failed");
     }
 
     // Mirror the request into the durable trace timeline as an approval event,
@@ -2465,6 +2446,7 @@ async fn handle_elicitation_request_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
 ) -> Result<Uuid, &'static str> {
     let channel_id: Uuid = frame
         .get("channel_id")
@@ -2620,6 +2602,15 @@ async fn handle_elicitation_request_frame(
     .execute(&mut *tx)
     .await
     .map_err(crate::gateway::log_db_err("elicitation: insert"))?;
+    content_data = interactions::open(
+        &mut tx,
+        msg_id,
+        InteractionKind::Elicitation,
+        Some(connection_id),
+        state.runtime_settings.values().approval_card_ttl_secs,
+    )
+    .await
+    .map_err(crate::gateway::log_db_err("open ACP interaction"))?;
     tx.commit()
         .await
         .map_err(crate::gateway::log_db_err("elicitation: commit"))?;
@@ -2663,58 +2654,53 @@ async fn handle_elicitation_terminal_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
     completed: bool,
 ) {
-    let (field, value) = if completed {
-        (
-            "elicitation_id",
-            frame.get("elicitation_id").and_then(Value::as_str),
-        )
+    let request_id = if completed {
+        let Some(id) = frame.get("elicitation_id").and_then(Value::as_str) else {
+            return;
+        };
+        let Ok(Some(rid)) =
+            interactions::complete_url(&state.db, bot.bot_id, connection_id, id).await
+        else {
+            return;
+        };
+        rid
     } else {
-        (
-            "request_id",
-            frame.get("request_id").and_then(Value::as_str),
-        )
+        let Some(id) = frame.get("request_id").and_then(Value::as_str) else {
+            return;
+        };
+        id.to_owned()
     };
-    let Some(value) = value else {
+    let Ok(Some(pending)) = crate::domain::approval::find_pending_by_request_id_of_type(
+        &state.db,
+        &request_id,
+        "elicitation",
+    )
+    .await
+    else {
         return;
     };
-    let row = if completed {
-        sqlx::query_as!(ElicitationRow,
-            "UPDATE messages SET content_data = content_data || jsonb_build_object('resolved', true, 'status', 'completed')
-             WHERE sender_id = $1 AND msg_type = 'elicitation'
-               AND content_data ->> 'elicitation_id' = $2
-               AND content_data ->> 'status' = 'accept'
-             RETURNING msg_id, channel_id, channel_seq, content, content_data",
-            bot.bot_id.to_string(),
-            value,
-        ).fetch_optional(&state.db)
-        .await
+    if pending.bot_id != bot.bot_id || pending.data_connection_id != Some(connection_id) {
+        return;
+    }
+    if completed {
+        let wire = bot_card_frame(
+            pending.channel_id,
+            pending.msg_id,
+            pending.channel_seq,
+            pending.bot_id,
+            &pending.content,
+            "elicitation",
+            pending.content_data,
+        );
+        state
+            .fanout
+            .broadcast_channel(pending.channel_id, wire)
+            .await;
     } else {
-        sqlx::query_as!(ElicitationRow,
-            "UPDATE messages SET content_data = content_data || jsonb_build_object('resolved', true, 'status', 'cancelled')
-             WHERE sender_id = $1 AND msg_type = 'elicitation' AND content_data ->> $2 = $3
-               AND COALESCE((content_data ->> 'resolved')::boolean, false) = false
-             RETURNING msg_id, channel_id, channel_seq, content, content_data",
-            bot.bot_id.to_string(),
-            field,
-            value,
-        ).fetch_optional(&state.db)
-        .await
-    };
-    if let Ok(Some(row)) = row {
-        if let Ok(channel_id) = row.channel_id.parse::<Uuid>() {
-            state.fanout.broadcast_channel(channel_id, WireFrame::channel(channel_id, "message", json!({
-                "v": MESSAGE_SCHEMA_VERSION,
-                "msg_id": row.msg_id,
-                "channel_id": channel_id,
-                "channel_seq": row.channel_seq.unwrap_or_default(),
-                "sender_type":"bot", "sender_id":bot.bot_id,
-                "content":row.content,
-                "msg_type":"elicitation", "is_partial":false, "file_ids":[], "mentions":[], "files":[],
-                "content_data":row.content_data.unwrap_or(Value::Null),
-            }))).await;
-        }
+        crate::gateway::approval_sweeper::finalize_expired(state, &pending, "cancelled").await;
     }
 }
 
@@ -2723,6 +2709,7 @@ async fn handle_auth_required_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
 ) -> Result<Uuid, &'static str> {
     let channel_id: Uuid = frame
         .get("channel_id")
@@ -2844,6 +2831,15 @@ async fn handle_auth_required_frame(
     .execute(&mut *tx)
     .await
     .map_err(crate::gateway::log_db_err("auth_required: insert message"))?;
+    content_data = interactions::open(
+        &mut tx,
+        msg_id,
+        InteractionKind::Confirmation,
+        Some(connection_id),
+        state.runtime_settings.values().approval_card_ttl_secs,
+    )
+    .await
+    .map_err(crate::gateway::log_db_err("open ACP interaction"))?;
     tx.commit()
         .await
         .map_err(crate::gateway::log_db_err("auth_required: commit tx"))?;
@@ -2887,7 +2883,12 @@ async fn handle_auth_required_frame(
     Ok(msg_id)
 }
 
-async fn handle_auth_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
+async fn handle_auth_cancel_frame(
+    frame: &Value,
+    state: &AppState,
+    bot: &BotInfo,
+    connection_id: Uuid,
+) {
     let Some(request_id) = frame.get("request_id").and_then(Value::as_str) else {
         return;
     };
@@ -2910,6 +2911,7 @@ async fn handle_auth_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo
         }
     };
     if pending.bot_id != bot.bot_id
+        || pending.data_connection_id != Some(connection_id)
         || pending
             .content_data
             .get("resolved")
@@ -2918,47 +2920,18 @@ async fn handle_auth_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo
     {
         return;
     }
-    let now = chrono::Utc::now().to_rfc3339();
-    let patch = json!({
-        "resolved": true,
-        "resolved_kind": reason,
-        "resolved_at": now,
-        "chosen_action": "cancel",
-    });
-    if let Ok(true) = crate::domain::approval::patch_content_data_if_unresolved(
-        &state.db,
-        pending.msg_id,
-        patch.clone(),
-    )
-    .await
-    {
-        let mut content_data = pending.content_data.clone();
-        if let (Value::Object(target), Value::Object(src)) = (&mut content_data, &patch) {
-            for (k, v) in src {
-                target.insert(k.clone(), v.clone());
-            }
-        }
-        let wire = bot_card_frame(
-            pending.channel_id,
-            pending.msg_id,
-            pending.channel_seq,
-            pending.bot_id,
-            &pending.content,
-            "auth_required",
-            content_data,
-        );
-        state
-            .fanout
-            .broadcast_channel(pending.channel_id, wire)
-            .await;
-        tracing::info!(request_id, reason, "auth_required card finalized");
-    }
+    crate::gateway::approval_sweeper::finalize_expired(state, &pending, reason).await;
 }
 
 /// Finalize a still-pending approval card after the connector reported the ACP
 /// request reached a terminal state locally (timeout / cancel) with no human
 /// decision. Idempotent: skips cards already resolved by a human.
-async fn handle_permission_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
+async fn handle_permission_cancel_frame(
+    frame: &Value,
+    state: &AppState,
+    bot: &BotInfo,
+    connection_id: Uuid,
+) {
     let Some(request_id) = frame.get("request_id").and_then(Value::as_str) else {
         return;
     };
@@ -2978,6 +2951,7 @@ async fn handle_permission_cancel_frame(frame: &Value, state: &AppState, bot: &B
         };
     // Only this bot's own requests; and skip if a human already resolved it.
     if pending.bot_id != bot.bot_id
+        || pending.data_connection_id != Some(connection_id)
         || pending
             .content_data
             .get("resolved")

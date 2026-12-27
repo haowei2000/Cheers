@@ -1103,12 +1103,14 @@ async fn attention_is_scoped_to_the_live_turn_and_unresolved_request(db: PgPool)
     let run = runs(&db, trigger).await.remove(0);
     let source = run["placeholder_msg_id"].as_str().unwrap();
     let execution = Uuid::new_v4().to_string();
-    sqlx::query("UPDATE bot_runs SET execution_id=$1 WHERE placeholder_msg_id=$2")
-        .bind(&execution)
-        .bind(source)
-        .execute(&db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE bot_runs SET execution_id=$1,status='accepted' WHERE placeholder_msg_id=$2",
+    )
+    .bind(&execution)
+    .bind(source)
+    .execute(&db)
+    .await
+    .unwrap();
     let session = sessions::resolve_primary_session(&db, bot, &channel)
         .await
         .unwrap()
@@ -1140,9 +1142,22 @@ async fn attention_is_scoped_to_the_live_turn_and_unresolved_request(db: PgPool)
                      VALUES ($1,$2,'bot',$3,'request',$4,$5)")
             .bind(&card).bind(&channel).bind(bot.to_string()).bind(kind).bind(data)
             .execute(&db).await.unwrap();
+        assert_eq!(state().await, "running");
+        sqlx::query("INSERT INTO interactions(source,kind,external_request_id,channel_id,bot_id,session_id,turn_id,execution_id,msg_id,request,expires_at)
+              SELECT CASE WHEN m.content_data->>'kind'='mcp_approval' THEN 'mcp' ELSE 'acp' END::interaction_source,
+              CASE WHEN m.content_data->>'kind'='mcp_approval' THEN 'approval' ELSE m.msg_type END::interaction_kind,
+              m.msg_id,t.channel_id,t.bot_id,t.session_id,t.bot_run_id,t.execution_id,m.msg_id,m.content_data,NOW()+interval '1 hour'
+              FROM messages m,bot_runs t WHERE m.msg_id=$1 AND t.placeholder_msg_id=$2")
+              .bind(&card).bind(source).execute(&db).await.unwrap();
         assert_eq!(state().await, "requires_action");
         sqlx::query("UPDATE messages SET content_data=content_data || '{\"resolved\":true}'::jsonb WHERE msg_id=$1")
             .bind(&card).execute(&db).await.unwrap();
+        assert_eq!(state().await, "requires_action");
+        sqlx::query("UPDATE interactions SET state='resolved' WHERE msg_id=$1")
+            .bind(&card)
+            .execute(&db)
+            .await
+            .unwrap();
         assert_eq!(state().await, "running");
         sqlx::query("UPDATE messages SET content_data=content_data || '{\"resolved\":false}'::jsonb, is_deleted=true WHERE msg_id=$1")
             .bind(&card).execute(&db).await.unwrap();

@@ -77,6 +77,9 @@ async fn see_and_answer(
     if !may_see {
         return (false, false);
     }
+    if p.content_data["kind"] == crate::domain::mcp_approval::KIND {
+        return (true, p.content_data["approver_user_id"] == user_id);
+    }
     let op_kind = p
         .content_data
         .get("tool")

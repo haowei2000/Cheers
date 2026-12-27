@@ -31,17 +31,16 @@ pub async fn find_pending_for_user(
 ) -> Result<Vec<FleetPending>, sqlx::Error> {
     let rows = sqlx::query_as!(
         crate::infra::db::query_rows::FleetPermissionRow,
-        r###"SELECT m.msg_id, m.channel_id, c.name AS channel_name, m.sender_id,
-                m.content_data, m.created_at
-         FROM messages m
+        r###"SELECT m.msg_id AS "msg_id!", m.channel_id AS "channel_id!", c.name AS channel_name, m.bot_id AS "sender_id!",
+                m.card AS "content_data?", m.created_at AS "created_at!"
+         FROM interaction_cards m
          JOIN channels c ON c.channel_id = m.channel_id
          JOIN channel_memberships cm
            ON cm.channel_id = m.channel_id
           AND cm.member_id = $2 AND cm.member_type = 'user'
          WHERE c.workspace_id = $1
            AND m.msg_type = 'permission'
-           AND (m.content_data->>'resolved' IS NULL
-                OR m.content_data->>'resolved' = 'false')
+           AND m.state='pending' AND NOT m.is_deleted AND m.expires_at>clock_timestamp()
          ORDER BY m.created_at DESC
          LIMIT 100"###,
         workspace_id.to_string(),
@@ -74,16 +73,15 @@ pub async fn find_pending_for_user_all(
 ) -> Result<Vec<FleetPending>, sqlx::Error> {
     let rows = sqlx::query_as!(
         crate::infra::db::query_rows::FleetPermissionRow,
-        r###"SELECT m.msg_id, m.channel_id, c.name AS channel_name, m.sender_id,
-                m.content_data, m.created_at
-         FROM messages m
+        r###"SELECT m.msg_id AS "msg_id!", m.channel_id AS "channel_id!", c.name AS channel_name, m.bot_id AS "sender_id!",
+                m.card AS "content_data?", m.created_at AS "created_at!"
+         FROM interaction_cards m
          JOIN channels c ON c.channel_id = m.channel_id
          JOIN channel_memberships cm
            ON cm.channel_id = m.channel_id
           AND cm.member_id = $1 AND cm.member_type = 'user'
          WHERE m.msg_type = 'permission'
-           AND (m.content_data->>'resolved' IS NULL
-                OR m.content_data->>'resolved' = 'false')
+           AND m.state='pending' AND NOT m.is_deleted AND m.expires_at>clock_timestamp()
          ORDER BY m.created_at DESC
          LIMIT 100"###,
         user_id.to_string(),

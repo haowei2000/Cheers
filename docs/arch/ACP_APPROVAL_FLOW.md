@@ -24,7 +24,7 @@
 | 频道成员 | **可见**审批卡 + **可申请**裁决权 | 透明 + 可用性，但看见 ≠ 能批 |
 | 授权管理 | bot owner **随时签发 / 收回** 裁决权（委托） | owner 是机器主人，掌控委托 |
 | 「记住决定」 | `allow_always`/`reject_always` 由 **agent 自己记**，平台不持久化 | 贴合 ACP；本地决策归 daemon/agent（§12） |
-| 审计 | 每一次**裁决 / 申请 / 授权 / 收回 / 超时**都落 `approval_audit`（append-only） | **本特性的核心**：可追溯即威慑 |
+| 审计 | 每一次**裁决 / 申请 / 授权 / 收回 / 超时**都落 `audit_approvals`（append-only） | **本特性的核心**：可追溯即威慑 |
 | 委托存储 | 独立轻量表 `approval_delegations`，**不复用 `bot_grants`** | 不复活已搁置的 Grant 引擎 |
 
 ---
@@ -169,18 +169,18 @@ connector 只能回这两个（`runtime_adapter.rs:44` `to_acp_value`）：
        · auto_allow 本地策略命中 → 直接 Selected（不打扰频道）
        · 否则 forward_to_backend → 发 PermissionRequest 帧 + 起 wait_timeout
 2. 网关 handle_permission_request_frame (agent_bridge.rs:733)
-       · 落库 messages(msg_type='permission', content_data{options,bot_owner_id,request_id,...})
-       · broadcast_channel 给全频道（看得见）
+       · 在同一事务创建 interactions 和 permission 消息，并写入 audit_approvals
+       · 按 SEE 策略向可见用户广播
        · send_ack_ok（异步，不带 resolution）
 3. 前端渲染交互卡（§5）
        · 裁决人 → 显示按钮（按 option kind）
        · 非裁决人 → 只读 + 「申请裁决权」
 4. 裁决人点击 → POST .../resolve { option_id }
-       · 服务端 is_approver 校验
-       · audit('resolved', decision=kind, option_id, actor)
-       · 更新 permission 消息 content_data{resolved:true, resolved_by, resolved_at, chosen}
-       · 经 locator 发 control 帧 permission_resolution 给 bot
-       · broadcast 更新后的卡片（全频道看到「✅ 由 @x 批准」）
+       · 服务端校验 Owner、委托或 RESPOND 权限
+       · 检查执行和有效期，原子更新 interactions，触发器写审计并同步消息
+       · 按原始 data_connection_id 定位控制连接
+       · 保留 option_id，记录控制队列的投递结果，失败不重放
+       · 按 SEE 策略广播更新后的卡片
 5. connector ControlInbound::PermissionResolution (mod.rs:307)
        → handle_permission_resolution → Selected{optionId} → ACP（§6 修正后）
 6. allow_always / reject_always 的「记住」：agent 自己留，平台不持久化
@@ -190,7 +190,9 @@ connector 只能回这两个（`runtime_adapter.rs:44` `to_acp_value`）：
 
 ---
 
-## 4. 存储 Schema（migration 0019）
+## 4. 历史 Schema（migration 0019）
+
+当前交互表、终态、消息展示及审计规则见 [INT-01](BOT_EXECUTION.zh-CN.md#int-01-交互记录) 和 [0152](../../server/migrations/0152_interactions.sql)。下方保留早期表名。
 
 ```sql
 -- 裁决权委托：bot owner 把「裁决某 bot 在某频道的审批」的权力委托给某用户。

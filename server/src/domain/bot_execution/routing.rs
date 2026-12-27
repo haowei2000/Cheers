@@ -137,18 +137,15 @@ pub async fn channel_sessions(
               s.status AS "status!: RuntimeSessionStatus", s.last_used_at, s.created_at, s.metadata,
               COALESCE(ba.display_name, ba.username) AS bot_name,
               CASE WHEN EXISTS (
-                 SELECT FROM messages c
-                 JOIN messages m ON m.channel_id=c.channel_id AND m.sender_id=c.sender_id
-                 LEFT JOIN bot_runs t ON t.placeholder_msg_id=m.msg_id
-                 WHERE c.channel_id=$1 AND c.sender_id=s.bot_id AND c.sender_type='bot'
-                   AND NOT c.is_deleted AND c.msg_type IN ('permission','elicitation')
-                   AND c.content_data->>'resolved'='false'
+                 SELECT FROM interactions i
+                 JOIN bot_runs t ON t.bot_run_id=i.turn_id AND t.execution_id=i.execution_id
+                 JOIN messages m ON m.msg_id=t.placeholder_msg_id
+                 JOIN messages c ON c.msg_id=i.msg_id
+                 WHERE i.channel_id=$1 AND i.bot_id=s.bot_id AND i.session_id=s.session_id
+                   AND i.state='pending' AND i.expires_at>clock_timestamp() AND NOT c.is_deleted
+                   AND t.status='accepted' AND t.terminal_committed_at IS NULL
+                   AND t.session_id=s.session_id AND t.channel_id=i.channel_id AND t.bot_id=i.bot_id
                    AND m.sender_type='bot' AND m.is_partial AND NOT m.is_deleted AND m.channel_seq IS NULL
-                   AND m.content_data->>'session_id'=s.session_id
-                   AND (c.content_data->>'session_id' IS NULL OR c.content_data->>'session_id'=s.session_id)
-                   AND (c.content_data->>'source_msg_id'=m.msg_id
-                     OR (c.content_data->>'source_msg_id' IS NULL AND c.content_data->>'task_id'=m.task_id)
-                     OR (c.content_data->>'kind'='mcp_approval' AND c.content_data->>'task'=t.execution_id))
               ) THEN $3::activity_state ELSE s.state END AS "state!: ActivityState"
          FROM agent_session_routes r JOIN agent_sessions s ON s.session_id=r.session_id
          JOIN bots ba ON ba.bot_id=s.bot_id

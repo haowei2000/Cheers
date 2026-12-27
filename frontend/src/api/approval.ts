@@ -1,3 +1,4 @@
+import type { DeliveryState } from "@/features/bot-execution/interactions";
 import { apiJson } from "./client";
 import type { TraceEvent } from "@/types";
 
@@ -37,7 +38,7 @@ export async function resolvePermission(
   channelId: string,
   requestId: string,
   optionId: string
-): Promise<{ ok: boolean; delivered: boolean; decision: string }> {
+): Promise<{ ok: boolean; delivered: boolean; delivery_state?: DeliveryState | null; decision: string }> {
   return apiJson(
     `/channels/${channelId}/permissions/${encodeURIComponent(requestId)}/resolve`,
     { method: "POST", body: JSON.stringify({ option_id: optionId }) }
@@ -50,7 +51,7 @@ export async function ackAuthRequired(
   requestId: string,
   action: "retry" | "cancel",
   methodId?: string
-): Promise<{ ok: boolean; delivered: boolean; action: string }> {
+): Promise<{ ok: boolean; delivered: boolean; delivery_state?: DeliveryState | null; action: string }> {
   return apiJson(
     `/channels/${channelId}/auth-required/${encodeURIComponent(requestId)}/ack`,
     { method: "POST", body: JSON.stringify({ action, method_id: methodId }) }
@@ -63,7 +64,7 @@ export async function resolveElicitation(
   requestId: string,
   action: "accept" | "decline" | "cancel",
   content?: Record<string, unknown>
-): Promise<{ ok: boolean; delivered: boolean; action: string }> {
+): Promise<{ ok: boolean; delivered: boolean; delivery_state?: DeliveryState | null; action: string }> {
   return apiJson(
     `/channels/${channelId}/elicitations/${encodeURIComponent(requestId)}/resolve`,
     { method: "POST", body: JSON.stringify({ action, content }) }

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO interactions(source,kind,external_request_id,bot_id,channel_id,session_id,turn_id,\n             execution_id,tool_call_id,msg_id,approver_user_id,operation_kind,resource,args_hash,\n             request,expires_at,data_connection_id)\n         SELECT $2,$3,NULLIF(content_data->>'request_id',''),sender_id,channel_id,session_id,turn_id,\n             content_data->>'execution_id',COALESCE(content_data->>'tool_call_id',content_data#>>'{tool,tool_call_id}'),\n             msg_id,NULLIF(COALESCE(content_data->>'approver_user_id',content_data->>'initiating_user_id'),''),\n             content_data#>>'{tool,kind}',content_data->>'resource',content_data->>'args_hash',\n             content_data,created_at+make_interval(secs=>$4),$5\n         FROM messages WHERE msg_id=$1 AND sender_type='bot'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "interaction_source",
+            "kind": {
+              "Enum": [
+                "acp",
+                "mcp",
+                "cheers"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "interaction_kind",
+            "kind": {
+              "Enum": [
+                "permission",
+                "approval",
+                "elicitation",
+                "confirmation"
+              ]
+            }
+          }
+        },
+        "Float8",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c49c6a34a8b24dcbf836a430a0edfa5a1a39516750451ea35de269d8264aa9d"
+}

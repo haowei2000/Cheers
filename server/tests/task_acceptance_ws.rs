@@ -2443,6 +2443,13 @@ async fn parallel_sessions_keep_turns_tools_approvals_and_tokens_separate(db: Pg
         false,
     );
     assert_eq!(terminal_ack(&mut bridge.data, &done).await["ok"], true);
+    let state: String =
+        sqlx::query_scalar("SELECT state::text FROM interactions WHERE execution_id=$1")
+            .bind(eb.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(state, "cancelled");
     let receipt = ledger(&db, &b).await;
     assert_eq!(receipt["turn_state"], "completed");
     assert_eq!(terminal_ack(&mut bridge.data, &done).await["ok"], true);
@@ -2838,6 +2845,17 @@ async fn approve_call(
     tool: &str,
     args: &Value,
 ) -> String {
+    answer_call(fixture, db, token, tool, args, true).await
+}
+
+async fn answer_call(
+    fixture: &Fixture,
+    db: &PgPool,
+    token: &str,
+    tool: &str,
+    args: &Value,
+    allow: bool,
+) -> String {
     // request_approval waits for the person; answer the card it posts.
     let channel = fixture.channel.to_string();
     let asked = fixture.tool(
@@ -2868,17 +2886,23 @@ async fn approve_call(
         })
         .await
         .expect("request_approval posts a card");
-        fixture
+        let option = if allow { "allow_once" } else { "reject_once" };
+        let result = fixture
             .post(
                 &format!("/channels/{channel}/permissions/{approval_id}/resolve"),
-                json!({"option_id":"allow_once"}),
+                json!({"option_id":option}),
             )
             .await;
+        assert!(result["delivery_state"].is_null());
     };
     let (asked, ()) = tokio::join!(asked, answer);
     assert_eq!(asked["isError"], false, "{asked}");
     let approved = &asked["structuredContent"];
-    assert_eq!(approved["decision"], "approved", "{asked}");
+    assert_eq!(
+        approved["decision"],
+        if allow { "approved" } else { "denied" },
+        "{asked}"
+    );
     approved["approval_id"].as_str().unwrap().to_string()
 }
 
@@ -3064,8 +3088,31 @@ async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool)
         "{refused}"
     );
 
+    for allow in [false, true] {
+        let id = answer_call(&fixture, &db, &token, "desk_rm", &rm, allow).await;
+        if allow {
+            sqlx::query("UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1")
+                .bind(&id).execute(&db).await.unwrap();
+        }
+        // A forged chat projection cannot grant permission.
+        sqlx::query("UPDATE messages SET content_data=content_data || jsonb_build_object('chosen_kind','allow_once') WHERE content_data->>'request_id'=$1")
+            .bind(&id).execute(&db).await.unwrap();
+        let mut attempt = rm.clone();
+        attempt["approval_id"] = json!(id);
+        let refused = fixture.tool(&token, "desk_rm", attempt).await;
+        assert!(
+            result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
+            "{refused}"
+        );
+    }
     let approval_id = approve_call(&fixture, &db, &token, "desk_rm", &rm).await;
 
+    // A changed chat projection cannot change what was approved.
+    sqlx::query("UPDATE messages SET content_data='{}' WHERE content_data->>'request_id'=$1")
+        .bind(&approval_id)
+        .execute(&db)
+        .await
+        .unwrap();
     // Different arguments are not what was approved.
     let other = fixture
         .tool(
@@ -3801,4 +3848,205 @@ async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: Pg
     .fetch_one(&db)
     .await
     .unwrap());
+}
+
+#[sqlx::test]
+async fn interactions_have_one_winner_and_never_follow_a_new_connection(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let frame = |id: Uuid| {
+        json!({"v":1,"type":"permission_request","client_msg_id":Uuid::new_v4(),
+        "request_id":id,"channel_id":task["channel_id"],"msg_id":task["placeholder_msg_id"],
+        "execution_id":execution,"task_id":task["task_id"],"title":"Read","body":"Allow read?",
+        "options":[{"optionId":"opaque-id","kind":"allow_once","name":"Allow"},{"optionId":"no","kind":"reject_once","name":"Reject"}]})
+    };
+    let resolve = |rid: Uuid, option: &str| {
+        fixture
+            .client
+            .post(format!(
+                "{}/api/v1/channels/{}/permissions/{rid}/resolve",
+                fixture.base, fixture.channel
+            ))
+            .bearer_auth(&fixture.token)
+            .json(&json!({"option_id":option}))
+            .send()
+    };
+    let (rid, expired, offline) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let race = Uuid::new_v4();
+    for id in [rid, expired, offline, race] {
+        send(&mut bridge.data, frame(id)).await;
+        let ack = next_type(&mut bridge.data, "send_ack").await;
+        assert_eq!(ack["ok"], true, "{ack}");
+    }
+    let (a, b) = tokio::join!(resolve(rid, "opaque-id"), resolve(rid, "no"));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let (won, lost, option) = if a.status().is_success() {
+        (a, b, "opaque-id")
+    } else {
+        (b, a, "no")
+    };
+    assert_eq!(lost.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        won.json::<Value>().await.unwrap()["delivery_state"],
+        "delivered"
+    );
+    let response = next_type(&mut bridge.control, "permission_resolution").await;
+    assert_eq!(response["option_id"], option);
+    let events:Vec<String>=sqlx::query_scalar("SELECT event_type FROM audit_approvals WHERE request_id=$1 AND interaction_id IS NOT NULL ORDER BY event_type")
+        .bind(rid.to_string()).fetch_all(&db).await.unwrap();
+    assert_eq!(events, ["delivery_delivered", "requested", "resolved"]);
+    sqlx::query(
+        "UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1",
+    )
+    .bind(expired.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        resolve(expired, "opaque-id").await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let expired_state: String =
+        sqlx::query_scalar("SELECT state::text FROM interactions WHERE external_request_id=$1")
+            .bind(expired.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(expired_state, "expired");
+    // Race a Bridge timeout against an HTTP decision, then drain the data
+    // stream through a ping before inspecting the resulting audit.
+    let timeout = async {
+        send(
+            &mut bridge.data,
+            json!({"v":1,"type":"permission_cancel","request_id":race,"reason":"timeout"}),
+        )
+        .await;
+        send(&mut bridge.data, json!({"type":"ping"})).await;
+        next_type(&mut bridge.data, "pong").await;
+    };
+    let ((), response) = tokio::join!(timeout, resolve(race, "opaque-id"));
+    let events:Vec<String>=sqlx::query_scalar("SELECT event_type FROM audit_approvals WHERE request_id=$1 AND event_type IN ('timeout','resolved')")
+        .bind(race.to_string()).fetch_all(&db).await.unwrap();
+    match response.unwrap().status() {
+        StatusCode::CONFLICT => assert_eq!(events, ["timeout"]),
+        StatusCode::OK => assert_eq!(events, ["resolved"]),
+        status => panic!("unexpected resolution status {status}"),
+    }
+    let mut replacement = fixture.bridge(true).await;
+    let failed = resolve(offline, "no")
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(failed["delivery_state"], "failed", "{failed}");
+    let card:Value=sqlx::query_scalar("SELECT m.content_data FROM messages m JOIN interactions i USING(msg_id) WHERE external_request_id=$1")
+        .bind(offline.to_string()).fetch_one(&db).await.unwrap();
+    assert_eq!(card["delivery_state"], "failed");
+    assert_eq!(card["chosen_kind"], "reject_once");
+    send(&mut replacement.data, frame(offline)).await;
+    assert_eq!(
+        next_type(&mut replacement.data, "send_ack").await["ok"],
+        false
+    );
+}
+
+#[sqlx::test]
+async fn interactive_forms_forward_answers_without_persisting_them(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let request = Uuid::new_v4();
+    let mut form = json!({"v":1,"type":"elicitation_request","client_msg_id":Uuid::new_v4(),
+        "request_id":request,"channel_id":task["channel_id"],"msg_id":task["placeholder_msg_id"],
+        "execution_id":execution,"task_id":task["task_id"],
+        "params":{"mode":"form","message":"Choose a label","requestedSchema":{"type":"object","properties":{"label":{"type":"string"}}}}});
+    send(&mut bridge.data, form.clone()).await;
+    let ack = next_type(&mut bridge.data, "send_ack").await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    let result = fixture
+        .post(
+            &format!(
+                "/channels/{}/elicitations/{request}/resolve",
+                fixture.channel
+            ),
+            json!({"action":"accept","content":{"label":"private-answer"}}),
+        )
+        .await;
+    assert_eq!(result["delivery_state"], "delivered");
+    let reply = next_type(&mut bridge.control, "elicitation_resolution").await;
+    assert_eq!(reply["content"]["label"], "private-answer");
+    let saved:bool=sqlx::query_scalar("SELECT concat(i.response,m.content_data,a.detail) LIKE '%private-answer%' FROM interactions i JOIN messages m USING(msg_id) JOIN audit_approvals a USING(interaction_id) WHERE i.external_request_id=$1 AND a.event_type='resolved'")
+        .bind(request.to_string()).fetch_one(&db).await.unwrap();
+    assert!(!saved);
+    let url = Uuid::new_v4();
+    let mut link = form.clone();
+    link["client_msg_id"] = json!(Uuid::new_v4());
+    link["request_id"] = json!(url);
+    link["params"] = json!({"mode":"url","message":"Continue","url":"https://example.test/continue","elicitationId":"external"});
+    send(&mut bridge.data, link).await;
+    assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], true);
+    fixture
+        .post(
+            &format!("/channels/{}/elicitations/{url}/resolve", fixture.channel),
+            json!({"action":"accept"}),
+        )
+        .await;
+    next_type(&mut bridge.control, "elicitation_resolution").await;
+    send(
+        &mut bridge.data,
+        json!({"v":1,"type":"elicitation_complete","elicitation_id":"external"}),
+    )
+    .await;
+    send(&mut bridge.data, json!({"type":"ping"})).await;
+    next_type(&mut bridge.data, "pong").await;
+    let status: String = sqlx::query_scalar(
+        "SELECT card->>'status' FROM interaction_cards WHERE external_request_id=$1",
+    )
+    .bind(url.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(status, "completed");
+    let auth = Uuid::new_v4();
+    form["type"] = json!("auth_required");
+    form["client_msg_id"] = json!(Uuid::new_v4());
+    form["request_id"] = json!(auth);
+    form["methods"] = json!([{"method_id":"device","name":"Device"}]);
+    form["method_id"] = json!("device");
+    send(&mut bridge.data, form).await;
+    let ack = next_type(&mut bridge.data, "send_ack").await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    let result = fixture
+        .post(
+            &format!("/channels/{}/auth-required/{auth}/ack", fixture.channel),
+            json!({"action":"retry","method_id":"device"}),
+        )
+        .await;
+    assert_eq!(result["delivery_state"], "delivered");
+    let reply = next_type(&mut bridge.control, "auth_acknowledged").await;
+    assert_eq!(reply["method_id"], "device");
+}
+
+#[cfg(unix)]
+#[path = "support/connector_recovery.rs"]
+mod connector_recovery;
+
+#[cfg(unix)]
+#[sqlx::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3"]
+async fn connector_crash_after_acceptance_never_reexecutes(db: PgPool) {
+    connector_recovery::after_acceptance(&db).await;
+}
+
+#[cfg(unix)]
+#[sqlx::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3"]
+async fn connector_crash_replays_only_unacknowledged_results_in_scope(db: PgPool) {
+    connector_recovery::terminal_recovery(&db).await;
 }

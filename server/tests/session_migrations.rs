@@ -552,3 +552,44 @@ async fn turn_profiles_upgrade_freezes_existing_permissions_once(db: PgPool) {
             .is_err()
     );
 }
+
+#[sqlx::test(migrations = false)]
+async fn interactions_upgrade_closes_pending_cards_and_preserves_history(db: PgPool) {
+    let migrations = sqlx::migrate!("./migrations");
+    let prefix = sqlx::migrate::Migrator {
+        migrations: migrations
+            .iter()
+            .take_while(|m| m.version <= 151)
+            .cloned()
+            .collect(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    prefix.run(&db).await.unwrap();
+    use server::domain::bot_execution::interactions::{
+        ApprovalDecision, DeliveryState, InteractionKind, InteractionSource, InteractionState,
+    };
+    sqlx::raw_sql(r#"
+        INSERT INTO workspaces(workspace_id,name) VALUES ('w','w');
+        INSERT INTO channels(channel_id,workspace_id,name) VALUES ('c','w','test');
+        INSERT INTO bots(bot_id,username) VALUES ('bot','legacy');
+        INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content,msg_type,content_data) VALUES
+         ('a','c','bot','bot','request','permission','{"request_id":"r1","resolved":false}'),
+         ('b','c','bot','bot','request','permission','{"request_id":"r2","resolved":true,"kind":"mcp_approval","chosen_kind":"allow_once","resolved_at":"bad"}');
+    "#).execute(&db).await.unwrap();
+    migrate(&db).await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0152_interactions.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    let rows: Vec<(InteractionSource,InteractionKind,InteractionState,Option<ApprovalDecision>,Option<DeliveryState>,Option<String>,serde_json::Value)>=sqlx::query_as(
+        "SELECT i.source,i.kind,i.state,i.decision,i.delivery_state,i.execution_id,m.content_data FROM interactions i JOIN messages m USING(msg_id) ORDER BY msg_id"
+    ).fetch_all(&db).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].0, InteractionSource::Acp);
+    assert_eq!(rows[0].2, InteractionState::Cancelled);
+    assert_eq!(rows[0].6["resolved"], true);
+    assert_eq!(rows[1].1, InteractionKind::Approval);
+    assert_eq!(rows[1].2, InteractionState::Resolved);
+    assert_eq!(rows[1].3, Some(ApprovalDecision::Allow));
+    assert!(rows[1].4.is_none() && rows[1].5.is_none());
+}

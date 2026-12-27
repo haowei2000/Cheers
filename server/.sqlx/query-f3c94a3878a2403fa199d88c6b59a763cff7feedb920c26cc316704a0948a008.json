@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions SET delivery_state=$2,updated_at=clock_timestamp()\n         WHERE msg_id=$1 AND state='resolved' AND delivery_state='pending' RETURNING interaction_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interaction_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "delivery_state",
+            "kind": {
+              "Enum": [
+                "pending",
+                "delivered",
+                "failed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f3c94a3878a2403fa199d88c6b59a763cff7feedb920c26cc316704a0948a008"
+}

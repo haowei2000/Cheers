@@ -456,7 +456,7 @@ Both principals must hold admin or owner rights for deletion and movement.
    `APPROVAL_REQUIRED` and told to call `request_approval`.
 2. `request_approval {channel_id, tool, arguments_json, reason?}` requires
    `cheers:workspace:write` and the target tool’s own scope. It posts a
-   `permission` card of kind `mcp_approval`, bound in its `content_data` to
+   `permission` card of kind `mcp_approval`. Its `interactions` record binds the
    task, person, resource and a SHA-256 of the exact arguments (`approval_id`
    excluded). It waits up to 10 minutes and returns `approved`, `denied` or
    `expired`; expiry finalizes the card so a late click cannot approve.
@@ -464,7 +464,7 @@ Both principals must hold admin or owner rights for deletion and movement.
    not the bot owner, not a delegate. Nothing is sent to the connector.
 4. Both the request and retry must pass the target scope, current bot policy,
    execution and live role checks. A refusal at these gates leaves the approval
-   unused. The atomic consume checks the exact card and a ten-minute lifetime
+   unused. The atomic consume checks the interaction, live execution, user, resource, argument digest and a ten-minute lifetime
    measured from creation. A consumed grant remains spent if the resource call fails.
 
 ## 7. Status
@@ -487,7 +487,7 @@ Both principals must hold admin or owner rights for deletion and movement.
 | Scope refusals as tool errors for `client_credentials` tokens | ✅ M4c, #818 |
 | Task-bound tokens (`cheers_execution` → `task` claim, per-request running check) | ✅ M5a, #815 |
 | Mandatory delegation and per-resource bot limits | ✅ AUTH-01 |
-| Single-use approval for restricted calls | ✅ AUTH-01 |
+| Single-use approval for restricted calls | ✅ AUTH-01 and INT-01 |
 | Fleet shows each host's delivery mode and reason | ❌ M2 follow-up |
 | DPoP upstream | ❌ optional, M5 follow-up |
 

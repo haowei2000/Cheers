@@ -318,22 +318,25 @@ pub(crate) async fn complete(
         "UPDATE bot_runs SET terminal_client_msg_id=$2,terminal_fingerprint=$3,
          terminal_committed_at=clock_timestamp(),status=$4,last_event_type=$5,updated_at=clock_timestamp(),
          stop_reason=COALESCE($6,stop_reason),error_message=$7
-         WHERE placeholder_msg_id=$1",
+         WHERE placeholder_msg_id=$1 RETURNING bot_run_id",
         request.msg_id.to_string(),
         execution.client_msg_id,
         execution.fingerprint,
         status as RunStatus,
         execution.kind,request.stop_reason,request.error_message,
     )
-    .execute(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(TerminalError::database("record terminal receipt"))?;
-    if result.rows_affected() != 1 {
+    let Some(result) = result else {
         return Err(TerminalError::rejected(
             "TERMINAL_CONFLICT",
             "task execution disappeared before its receipt was recorded",
         ));
-    }
+    };
+    crate::domain::bot_execution::interactions::cancel_turn(tx, &result.bot_run_id)
+        .await
+        .map_err(TerminalError::database("close pending interactions"))?;
     let Some(claim_id) = claim_id else {
         return Ok(None);
     };
