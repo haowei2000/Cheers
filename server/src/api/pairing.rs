@@ -437,9 +437,9 @@ mod connector_asset_tests {
         #[test]
         fn floor_accepts_current_and_newer_versions() {
             assert!(!connector_version_below_floor(MIN_CONNECTOR_VERSION));
-            assert!(!connector_version_below_floor("0.1.55"));
-            assert!(!connector_version_below_floor("0.1.56"));
-            assert!(!connector_version_below_floor("v0.1.55"));
+            assert!(!connector_version_below_floor("0.1.64"));
+            assert!(!connector_version_below_floor("0.1.65"));
+            assert!(!connector_version_below_floor("v0.1.64"));
         }
 
         #[test]
@@ -503,12 +503,14 @@ static DOWNLOAD_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLo
 /// - 0.1.52 adds workspace remote_terminal/remote_open policy fields.
 /// - 0.1.54 requires a durable gateway grant before standard task execution.
 /// - 0.1.55 requires execution-scoped terminal results and durable result receipts.
+/// - 0.1.64 adds the `session_list` workspace RPC used by host-session import;
+///   older connectors reject it as `E_UNKNOWN_OP`.
 ///
 /// Bump it with incompatible config or mandatory execution protocol changes;
 /// the download proxy refuses anything below it (#539) so a forgotten
 /// `CHEERS_CONNECTOR_RELEASE_VERSION` bump fails loudly at the server instead
 /// of crash-looping on user machines.
-pub const MIN_CONNECTOR_VERSION: &str = "0.1.55";
+pub const MIN_CONNECTOR_VERSION: &str = "0.1.64";
 const MIN_WINDOWS_CONNECTOR_VERSION: &str = "0.1.64";
 
 /// True when `v` must not be distributed: strictly older than
