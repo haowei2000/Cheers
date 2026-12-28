@@ -1,3 +1,9 @@
+import { scopeKey } from "@/lib/submissions/types";
+import { useSubmissionRecovery } from "@/lib/submissions/useSubmissionRecovery";
+import { SubmissionRecoveryPanel } from "./SubmissionRecoveryPanel";
+import { acknowledgeSubmissionContext } from "./submissionDraft";
+import { fromJsonString } from "@bufbuild/protobuf";
+import { SendMessageRequestSchema } from "@cheers/contracts/chat/v2";
 import { ResourceCardProvider } from "./ResourceCardContext";
 import { channelFileClient } from "./workbench/channelFileClient";
 import { clientSessionGeneration } from "@/lib/clientSession";
@@ -158,6 +164,7 @@ export function ChannelView({
   // flips this off and lets the normal effects run.
   const isPreview =
     !!channel && channel.type !== "dm" && channel.is_member === false;
+  const submissionRecovery = useSubmissionRecovery(!isPreview ? channel?.channel_id : undefined);
   const activeChannelRef = useRef<string | null>(channel?.channel_id ?? null);
   activeChannelRef.current = channel?.channel_id ?? null;
   const mountedRef = useRef(false);
@@ -388,7 +395,8 @@ export function ChannelView({
     else void catchUp();
     void loadCommands();
     void loadVoiceTranscript();
-  }, [catchUp, loadCommands, loadVoiceTranscript, loadingRef, pendingCatchUpRef]);
+    submissionRecovery.controller.reconnect();
+  }, [catchUp, loadCommands, loadVoiceTranscript, loadingRef, pendingCatchUpRef, submissionRecovery.controller]);
 
 
   const {
@@ -1241,18 +1249,42 @@ export function ChannelView({
     return sendResourceInteraction(sourceChannel, event);
   }, [channel]);
 
+  const appliedSubmissions = useRef(new Set<string>());
+  const submittedContext = useRef(new Map<string, ReturnType<typeof useContextPickStore.getState>["byChannel"][string]>());
+  useEffect(() => {
+    const result = submissionRecovery.confirmation;
+    if (!result || result.pending.scope.channel !== channel?.channel_id) return;
+    const key = `${scopeKey(result.pending.scope)}:${result.pending.id}`;
+    if (appliedSubmissions.current.has(key)) return;
+    appliedSubmissions.current.add(key);
+    setMessages((current) => upsertMessage(current, result.message));
+    acknowledgeSubmissionContext(result.pending, submittedContext.current.get(result.pending.scope.channel) ?? []);
+    submittedContext.current.delete(result.pending.scope.channel);
+    if (!result.recovered) return;
+    const request = fromJsonString(SendMessageRequestSchema, result.pending.request);
+    if (request.body.case !== "text" || request.interaction) return;
+    if (replyTarget && draftText === result.pending.draft && replyTarget.message.msg_id === request.replyToMsgId
+        && contentWithReplyQuote(draftText.trim(), replyTarget.quote) === request.body.value.content) setReplyTarget(null);
+    if (channel.conversation_mode === "discuss" && creatingDiscussion && !request.replyToMsgId && draftText === result.pending.draft) {
+      setCreatingDiscussion(false); setDiscussionComposerRoot(result.message);
+      setOpenDiscussionRequest((current) => ({ id: result.message.msg_id, nonce: (current?.nonce ?? 0) + 1 }));
+    }
+  }, [submissionRecovery.confirmation, channel?.channel_id, channel?.conversation_mode, setMessages, draftText, replyTarget, creatingDiscussion]);
+
   const handleSend = useCallback(
     async (
       content: string,
       mentionIds: string[],
       fileIds: string[],
       mentionNames: string[] = [],
+      originalDraft?: string,
     ) => {
       if (!channel) return;
       // Attached resource context (docs/design/RESOURCE_CONTEXT.md): read the
       // channel's pending picks and ship them as a bundle, then clear on success.
       const pending =
         useContextPickStore.getState().byChannel[channel.channel_id] ?? [];
+      submittedContext.current.set(channel.channel_id, pending);
       const bundle = toBundle(pending, channel.channel_id);
       const sendParams: NonNullable<Message["_sendParams"]> = {
         ...turnPolicy,
@@ -1270,10 +1302,15 @@ export function ChannelView({
             : {}),
         ...(bundle ? { context_bundle: bundle } : {}),
       };
+      const sendGeneration = clientSessionGeneration();
       try {
         const { content: body, ...opts } = sendParams;
-        const sent = await sendMessage(channel.channel_id, body, opts);
+        const sent = await sendMessage(channel.channel_id, body, opts, originalDraft ?? content);
+        if (sendGeneration !== clientSessionGeneration()) return;
         turnSent();
+        const currentPicks = useContextPickStore.getState();
+        for (const item of pending) if (currentPicks.byChannel[channel.channel_id]?.includes(item)) currentPicks.remove(channel.channel_id, item.id);
+        if (activeChannelRef.current !== channel.channel_id) return;
         if (
           channel.conversation_mode === "discuss" &&
           creatingDiscussion
@@ -1286,10 +1323,8 @@ export function ChannelView({
           setDiscussionComposerRoot(sent);
         }
         setReplyTarget((current) => current === replyTarget ? null : current);
-        useContextPickStore.getState().clear(channel.channel_id);
       } catch (error) {
-        // Rejections such as an offline @bot are intentionally not persisted.
-        // Keep the draft in the composer and surface the server's reason instead.
+        // Preserve the draft; the shared outbox retains the original request and refusal.
         toast.error(error instanceof Error ? error.message : "Couldn't send message");
         throw error;
       }
@@ -1651,6 +1686,7 @@ export function ChannelView({
   // pre-fills session / @ / context (and sets reply_to on send). Esc clears nesting.
   const composerFooter = (
     <>
+      <SubmissionRecoveryPanel recovery={submissionRecovery} />
       {activeSuggestion && dismissedSuggestionMsgId !== activeSuggestion.msgId && (
         <SuggestedQuestionsComposerBanner
           questions={activeSuggestion.questions}
@@ -1672,6 +1708,9 @@ export function ChannelView({
         />
       )}
       <MessageComposer
+        sendDisabled={submissionRecovery.blocked}
+        confirmation={submissionRecovery.confirmation}
+        editRejected={submissionRecovery.editingID ? submissionRecovery.pending : undefined}
         reply={replyTarget ? {
           target: replyTarget,
           senderName: memberNames.get(replyTarget.message.sender_id),

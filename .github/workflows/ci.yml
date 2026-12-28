@@ -197,7 +197,7 @@ jobs:
         run: cargo clippy --all-targets --features integration || true
 
   browser-e2e:
-    name: Browser E2E (Personal channels)
+    name: Browser E2E (v2 recovery and Agent delivery)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
@@ -245,13 +245,18 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm --dir frontend install --frozen-lockfile
 
-      - name: Install Chromium
-        run: pnpm --dir frontend exec playwright install --with-deps chromium
+      - name: Install browser engines
+        run: pnpm --dir frontend exec playwright install --with-deps chromium firefox webkit
 
       - name: Type-check browser tests
         run: pnpm --dir frontend run typecheck:e2e
 
-      - name: Register, log in, and create Personal channels in a real browser
+      - name: Verify browser persistence and cross-tab submission recovery
+        env:
+          CHEERS_SUBMISSION_BROWSERS: chromium,firefox,webkit
+        run: pnpm --dir frontend run test:submissions:browser
+
+      - name: Register, create channels, and recover v2 delivery to a scripted Agent
         run: cargo test --manifest-path server/Cargo.toml --locked --features integration --test browser_e2e -- --include-ignored --nocapture
 
       - name: Upload browser failure diagnostics

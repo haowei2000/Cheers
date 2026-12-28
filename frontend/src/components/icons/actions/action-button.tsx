@@ -202,6 +202,8 @@ const commonActionPresentations = {
     test: { content: "text", variant: "secondary" },
   },
   recovery: {
+    dismiss: { content: "text", variant: "secondary" },
+    review: { content: "text", variant: "secondary" },
     check: { content: "iconText", icon: RefreshCw, variant: "secondary" },
     restart: { content: "iconText", icon: RefreshCw, variant: "secondary" },
     retry: { content: "iconText", icon: RefreshCw, variant: "secondary" },

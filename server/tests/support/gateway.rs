@@ -13,6 +13,7 @@ use uuid::Uuid;
 pub struct TestGateway {
     process: Option<Child>,
     directory: PathBuf,
+    log_on_panic: bool,
     // Each real server owns its production PG pool. Bound process resources
     // while leaving the races within an individual gateway fully concurrent.
     _process_permit: OwnedSemaphorePermit,
@@ -23,7 +24,7 @@ impl Drop for TestGateway {
             let _ = process.kill();
             let _ = process.wait();
         }
-        if std::thread::panicking() {
+        if std::thread::panicking() && self.log_on_panic {
             if let Ok(log) = std::fs::read_to_string(self.directory.join("gateway.log")) {
                 eprintln!("test gateway log after failure:\n{log}");
             }
@@ -133,6 +134,8 @@ impl TestGateway {
         let mut gateway = Self {
             process: None,
             directory,
+            // Browser dev-delivery logs can contain one-time email codes.
+            log_on_panic: browser_origin.is_none(),
             _process_permit: process_permit,
         };
         let private = gateway.directory.join("private.pem");

@@ -162,6 +162,78 @@ test("an ordinary user registers, signs in, and creates persisted Public and Pri
     await expect(page.getByRole("button", { name: channel.name, exact: true })).toBeVisible();
   }
 
+  await test.step("Send a real v2 message in the public channel", async () => {
+    const channel = channels[0];
+    await page.getByRole("button", { name: channel.name, exact: true }).click();
+    const editor = page.getByRole("textbox", { name: "Message", exact: true });
+    await editor.fill("Browser v2 public message");
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v2/channels/${channel.channel_id}/messages` && response.request().method() === "POST"),
+      page.getByRole("button", { name: "Send message", exact: true }).click(),
+    ]);
+    expect(response.status()).toBe(201);
+    const receipt = await response.json();
+    expect(receipt.submission_status).toBe("COMMITTED");
+    expect(receipt.accepted_targets ?? []).toEqual([]);
+    await expect(page.locator(`[data-msg-id="${receipt.message_id}"]`).getByText("Browser v2 public message", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check the original send" })).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator(`[data-msg-id="${receipt.message_id}"]`).getByText("Browser v2 public message", { exact: true })).toBeVisible();
+  });
+
+  await test.step("Recover a lost real response and receive the authenticated Agent result", async () => {
+    const channel = channels[1]; const agentName = required("E2E_AGENT_USERNAME");
+    let botId: string | undefined;
+    await expect.poll(async () => {
+      const response = await page.request.get(`/api/v1/channels/${channel.channel_id}/members`, { headers: { Authorization: `Bearer ${signedIn.access_token}` } });
+      if (!response.ok()) return false;
+      const members: Array<{ username?: string; member_id: string; is_online?: boolean }> = await response.json();
+      const bot = members.find((member) => member.username === agentName && member.is_online);
+      botId = bot?.member_id; return Boolean(botId);
+    }, { timeout: 30000, message: "The local authenticated Agent fixture must become ready" }).toBe(true);
+    await page.getByRole("button", { name: channel.name, exact: true }).click();
+    await page.reload();
+    const instruction = `@${agentName} Browser durable Agent instruction`;
+    let original = ""; let committed: { submission_id: string; message_id: string; accepted_targets: Array<{ bot_id: string; session_id: string; turn_id: string }> } | undefined;
+    let allowLookup = false; let browserPosts = 0;
+    const postRoute = `**/api/v2/channels/${channel.channel_id}/messages`;
+    const lookupRoute = `**/api/v2/channels/${channel.channel_id}/submissions/*`;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === `/api/v2/channels/${channel.channel_id}/messages`) browserPosts++;
+    });
+    await page.route(postRoute, async (route) => {
+      original = route.request().postData()!;
+      expect(route.request().postDataJSON().mention_ids).toContain(botId);
+      const response = await route.fetch(); // The real Gateway must commit before we discard its response.
+      expect(response.status()).toBe(201);
+      committed = await response.json();
+      await route.abort("failed");
+    });
+    await page.route(lookupRoute, async (route) => { if (!allowLookup) await route.abort("failed"); else await route.continue(); });
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(instruction);
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Check the original send" })).toBeEnabled();
+    expect(committed?.accepted_targets).toHaveLength(1);
+    expect(committed!.accepted_targets[0].bot_id).toBe(botId);
+    await page.unroute(postRoute);
+    allowLookup = true;
+    await page.reload();
+    await expect(page.locator("[data-msg-id]").getByText("Browser Agent result", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Check the original send" })).toHaveCount(0);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).not.toHaveValue(instruction);
+    expect(browserPosts).toBe(1);
+    const replay = await page.request.post(`/api/v2/channels/${channel.channel_id}/messages`, {
+      headers: { Authorization: `Bearer ${signedIn.access_token}`, "Content-Type": "application/json" }, data: original,
+    });
+    expect(replay.status()).toBe(200); expect(await replay.json()).toEqual(committed);
+    const history = await page.request.get(`/api/v1/channels/${channel.channel_id}/messages`, { headers: { Authorization: `Bearer ${signedIn.access_token}` } });
+    const messages: { messages: Array<{ msg_id: string; content: string; is_partial: boolean }> } = await history.json();
+    expect(messages.messages.filter((message) => message.msg_id === committed!.message_id)).toHaveLength(1);
+    expect(messages.messages.filter((message) => message.content === "Browser Agent result" && !message.is_partial)).toHaveLength(1);
+    await page.unroute(lookupRoute);
+    await page.screenshot({ path: test.info().outputPath("v2-agent-recovery.png") });
+  });
+
   await test.step("Rename a legacy artifact and open its filename-selected table", async () => {
     const channelId = channels[1].channel_id;
     const created = await page.evaluate(async ({ token, channelId }) => {

@@ -947,3 +947,7 @@ Validate migrations in the Item Gallery at 390, 768, and 1280px in both themes,
 including 200% zoom, named group hover, idle-pointer suppression, and native
 checkbox states. Keep the security audit enabled; the Tailwind 3 glob dependency
 chain was removed to eliminate the unpatched `braces` advisory.
+
+### Message-send recovery
+
+`SubmissionRecoveryPanel` is a specialized status surface beside the composer, not a browse collection. It inherits ControlSize and preserves critical send/consent states. The shared recovery actions and Dialog own geometry, focus and approval interaction. See the [submission implementation](src/lib/submissions/README.md) for behavior and the `e2e/fixtures/submissionUI.html` browser fixture for status, consent and responsive verification.

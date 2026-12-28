@@ -362,3 +362,7 @@ Review 时直接打回：
 - [ ] §2 已有的模式（tab / 空态 / spinner）又发明新样式
 - [ ] `toast.error(String(e))`——用 `notify.error(messageOf(e))`（§2.17）
 - [ ] §2.17 已有对应级别时手写错误横条 / 整页错误标记；在调用点单独处理 401（归 client 分类器管）
+
+### 消息发送恢复
+
+`SubmissionRecoveryPanel` 是 Composer 相邻的专用状态面，不是浏览集合。它继承 ControlSize，保留关键发送与授权状态，操作和弹窗使用共享 primitive。行为与验收见[发送恢复实现](src/lib/submissions/README.md)，浏览器 UI fixture 位于 `e2e/fixtures/submissionUI.html`。

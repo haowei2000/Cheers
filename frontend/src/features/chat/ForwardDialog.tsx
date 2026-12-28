@@ -1,3 +1,7 @@
+import { useSubmissionRecovery } from "@/lib/submissions/useSubmissionRecovery";
+import { SubmissionRecoveryPanel } from "./SubmissionRecoveryPanel";
+import { fromJsonString } from "@bufbuild/protobuf";
+import { SendMessageRequestSchema } from "@cheers/contracts/chat/v2";
 import { SearchInput } from "@/components/ui/search-input";
 import { useEffect, useMemo, useState } from "react";
 import { Forward, Hash, MessageCircle } from "@/components/icons/actions/action-icons";
@@ -21,6 +25,17 @@ export function ForwardDialog({
   const [targets, setTargets] = useState<Channel[] | null>(null);
   const [q, setQ] = useState("");
   const [sending, setSending] = useState<string | null>(null);
+  const [destination, setDestination] = useState<string>();
+  const recovery = useSubmissionRecovery(destination);
+  useEffect(() => {
+    const result = recovery.confirmation;
+    if (!result?.recovered) return;
+    const request = fromJsonString(SendMessageRequestSchema, result.pending.request);
+    if (request.body.case === "forward" && request.body.value.sourceChannelId === source.source_channel_id
+        && request.body.value.messageIds.join(",") === source.items.map((item) => item.msg_id).join(",")) {
+      toast.success("Forward confirmed"); onClose();
+    }
+  }, [recovery.confirmation, source, onClose]);
 
   useEffect(() => {
     let alive = true;
@@ -55,6 +70,7 @@ export function ForwardDialog({
 
   async function forwardTo(target: Channel) {
     if (sending) return;
+    setDestination(target.channel_id);
     setSending(target.channel_id);
     try {
       await forwardMessages(target.channel_id, source);
@@ -89,6 +105,7 @@ export function ForwardDialog({
       }
       onClose={onClose}
     >
+      <SubmissionRecoveryPanel recovery={recovery} allowEdit={false} />
       <SearchInput
         aria-label="Search channels and direct messages"
         value={q}
@@ -107,7 +124,7 @@ export function ForwardDialog({
           filtered.map((c) => (
             <NavigationItem
               key={c.channel_id}
-              disabled={sending !== null}
+              disabled={sending !== null || recovery.blocked}
               onClick={() => void forwardTo(c)}
               title={labelOf(c)}
               leading={c.type === "dm" ? (

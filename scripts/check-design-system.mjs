@@ -48,7 +48,7 @@ const expectedCommonActionPresentations = {
   confirmation: { cancel: "text", delete: "iconText", remove: "iconText" },
   security: { add: "iconText", copy: "iconText", disable: "iconText", done: "iconText", enable: "iconText", link: "iconText", revoke: "iconText", setup: "iconText", unlink: "iconText", update: "iconText" },
   settings: { check: "iconText", disable: "iconText", dismiss: "text", enable: "iconText", open: "iconText", resolve: "text", restart: "iconText", retry: "iconText", review: "text", save: "iconText", signOut: "iconText", switch: "iconText", test: "text" },
-  recovery: { check: "iconText", restart: "iconText", retry: "iconText" },
+  recovery: { check: "iconText", restart: "iconText", retry: "iconText", dismiss: "text", review: "text" },
 };
 if (contract.defaultPresentationLevel !== "medium") {
   fail("defaultPresentationLevel must remain medium");

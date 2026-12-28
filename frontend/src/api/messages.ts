@@ -1,3 +1,5 @@
+import { exactInputJSON } from "./messageSubmissionContract";
+import { submitText, submitForward } from "@/lib/submissions/applicationSubmissions";
 import type { TurnPolicy } from "./bots";
 import { apiJson } from "./client";
 import type { Message } from "@/types";
@@ -37,10 +39,7 @@ export interface ForwardSource {
 }
 
 export function forwardMessages(channelId: string, forward: ForwardSource): Promise<Message> {
-  return apiJson<Message>(`/channels/${channelId}/messages`, {
-    method: "POST",
-    body: JSON.stringify({ msg_type: "forward", content_data: { forward } }),
-  });
+  return submitForward(channelId, forward);
 }
 
 export type SendMessageOptions = TurnPolicy & {
@@ -62,12 +61,10 @@ export type SendMessageOptions = TurnPolicy & {
 export async function sendMessage(
   channelId: string,
   content: string,
-  opts: SendMessageOptions = {}
+  opts: SendMessageOptions = {},
+  draftText = content,
 ): Promise<Message> {
-  return apiJson<Message>(`/channels/${channelId}/messages`, {
-    method: "POST",
-    body: JSON.stringify({ content, ...opts }),
-  });
+  return submitText(channelId, content, opts, draftText);
 }
 
 export async function cancelMessage(
@@ -84,7 +81,7 @@ export function sendResourceInteraction(channelId: string, event: ResourceIntera
   const source = parseLocator(event.sourceUri);
   if (source?.kind !== "desk" && !(source?.kind === "resource" && source.resourceKind==="desk")) return Promise.reject(new Error("A Desk resource is required."));
   const path = source.kind==="desk"?source.path:event.sourceUri;
-  return sendMessage(channelId, `Resource request ${event.actionId}: ${JSON.stringify(event.input)}`, {
+  return sendMessage(channelId, `Resource request ${event.actionId}: ${exactInputJSON(event.input)}`, {
     mention_ids: [event.botId],
     context_bundle: {
       items: source.kind==="desk"?[{ verb: "fs.read", params: { channel_id: channelId, path }, label: path, kind: "file" }]:[],

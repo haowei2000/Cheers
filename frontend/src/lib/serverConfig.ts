@@ -9,6 +9,15 @@
 // key, read synchronously, no async config loading.
 
 const STORAGE_KEY = "cheers.server_base";
+let revision = 0;
+const configListeners = new Set<() => void>();
+export function subscribeServerConfig(listener: () => void): () => void { configListeners.add(listener); return () => { configListeners.delete(listener); }; }
+function changed(): void { revision++; for (const listener of configListeners) listener(); }
+/** Fence in-flight scoped work across even an A → B → A server switch. */
+export function serverConfigRevision(): number { return revision; }
+if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
+  if (event.key === STORAGE_KEY || event.key === null) changed();
+});
 
 /** Running inside the Tauri desktop shell? */
 export function isTauri(): boolean {
@@ -36,6 +45,7 @@ export function getServerBase(): string | null {
 
 /** Persist the gateway origin. Pass null to clear (back to same-origin). */
 export function setServerBase(url: string | null): void {
+  changed();
   try {
     if (url === null) localStorage.removeItem(STORAGE_KEY);
     else localStorage.setItem(STORAGE_KEY, normalizeBase(url) ?? "");

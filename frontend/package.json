@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:submissions:browser": "playwright test --config playwright.submissions.config.ts"
   },
   "dependencies": {
     "@a2ui/react": "^0.16.1",

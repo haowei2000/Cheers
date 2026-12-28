@@ -555,10 +555,12 @@ export function DeleteAccountAction({ onDeleted }: { onDeleted: () => void }) {
     if (confirmation !== "DELETE") return;
     setBusy(true);
     try {
-      await deleteAccount({
+      const result = await deleteAccount({
         confirmation,
         current_password: password || undefined,
       });
+      if (result.identityChanged) return;
+      if (result.localCleanupFailed) toast.error("Account deleted. Clear this site's browser data to finish removing local pending sends.");
       onDeleted();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Couldn't delete account");

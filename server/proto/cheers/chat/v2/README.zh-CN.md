@@ -2,7 +2,7 @@
 
 [English（权威原文）](README.md) · 中文
 
-结构由 [submissions.proto](submissions.proto) 定义，生成 Rust、TypeScript、Swift 和 Java/Kotlin 类型。新增 HTTP 入口使用 ProtoJSON；既有 v1 保持原解码与返回格式。iOS 与 Android 已接入各自的持久待发送队列与 v2；Web 已有经过测试的生成类型适配器，线上发送仍保持 v1，等待浏览器持久化与恢复接入。
+结构由 [submissions.proto](submissions.proto) 定义，生成 Rust、TypeScript、Swift 和 Java/Kotlin 类型。新增 HTTP 入口使用 ProtoJSON；既有 v1 保持原解码与返回格式。iOS 与 Android 已接入各自的持久待发送队列与 v2；Web 发送入口已通过共享持久队列接入 v2，提供恢复 UI 与显式授权；v1 读取保持不变。
 
 - `POST /api/v2/channels/{channel_id}/messages`：必须携带客户端生成的 UUIDv7 `submission_id`，正文只能选择 `text` 或 `forward`。Context 只是补充 Prompt 与资源引用；真正上下文管理仍归 Agent。
 - `GET /api/v2/channels/{channel_id}/submissions/{submission_id}`：恢复已提交的回执；当前频道访问权限仍然有效。
@@ -20,4 +20,6 @@
 
 AI_CONSENT_REQUIRED 错误通过类型化 ai_disclosures 保留原有用户审查资料，不自动授权。新增 v1 单条消息读取复用现有 DTO 与权限检查，供回执对账。iOS 与 Android 在频道进入及重订阅时恢复，未打开频道留到进入后处理；Android 已验证 APK 编译、JVM 持久化与真实 HTTP 适配器测试。便携测试与 JVM 测试不替代模拟器、真机和真实 Gateway/Agent 联合验证。
 
-Web 后续切换需统一服务器/账号/频道隔离的浏览器持久队列与多标签页协调，再接入频道进入/重连、保留新草稿修改、显式授权、转发、桌面 QuickPanel 与资源动作；确认旧发送时保留后续新增 Context。需验证存储不可用、刷新、标签页竞态、退出/切换服务器、Cookie 续期及桌面 WebView 能力。当前纯适配器不新增线上 v2 发送。
+[浏览器实现与验证](../../../../../frontend/src/lib/submissions/README.md)包括 IndexedDB、Web Locks、无内容广播提示、身份隔离、回执/消息对账及恢复 UI。频道 Composer、转发、桌面 QuickPanel、资源动作统一走 v2；频道进入/重连恢复原请求，保留后续文本与 Context，授权及策略变化需显式审查。账号删除清理原账号本地分区，失败提示不把已完成的服务端删除误报为失败，也不退出后续登录。无 v1 POST 回退。
+
+真实 Chromium 与 WebKit 各通过 25 个拦截 HTTP 场景，覆盖持久化、跨标签页、UI、各发送入口与窄屏。[真实浏览器集成夹具](../../../../../frontend/e2e/README.md)另行验证真实 Gateway 到已认证脚本 Agent 的投递、丢失提交响应后的刷新恢复及同 ID 重放只产生一个 Turn。CI 在 Linux 请求三个引擎；本机 Firefox 无法打开 profile。Safari/Tauri、成功运行 Firefox 及外部模型验收仍待完成。

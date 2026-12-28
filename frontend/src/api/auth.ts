@@ -1,3 +1,6 @@
+import { submissionClient, applicationOutbox } from "@/lib/submissions/applicationSubmissions";
+import { authSessionGeneration } from "@/stores/authStore";
+import { serverConfigRevision } from "@/lib/serverConfig";
 import { apiJson, currentAccessToken } from "./client";
 import { getServerBase, isTauri } from "@/lib/serverConfig";
 import { invokeDesktop } from "@/lib/desktop";
@@ -557,11 +560,21 @@ export async function startExternalIdentityOAuthLink(
 export async function deleteAccount(input: {
   confirmation: string;
   current_password?: string;
-}): Promise<{ deleted: true }> {
-  return apiJson("/users/me/delete", {
+}): Promise<{ deleted: true; localCleanupFailed?: true; identityChanged?: true }> {
+  // Capture the requested account before awaiting deletion; never erase a later login.
+  const identity = authSessionGeneration(); const server = serverConfigRevision();
+  const scope = submissionClient().scope("account-deletion");
+  const result = await apiJson<{ deleted: true }>("/users/me/delete", {
     method: "POST",
     body: JSON.stringify(input),
   });
+  if (!result.deleted) throw new Error("Account deletion was not confirmed.");
+  let localCleanupFailed: true | undefined;
+  try { await applicationOutbox().eraseAccount(scope.server, scope.account); }
+  catch { localCleanupFailed = true; }
+  return { deleted: true, ...(localCleanupFailed ? { localCleanupFailed } : {}),
+    ...(identity !== authSessionGeneration() || server !== serverConfigRevision() ? { identityChanged: true as const } : {}) };
+
 }
 
 /** Request a one-time email verification code for self-service sign-up. Rejects an
