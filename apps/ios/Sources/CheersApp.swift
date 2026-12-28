@@ -22,7 +22,9 @@ struct RootView: View {
     var body: some View {
         Group {
 #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-ui-testing-login") {
+            if ProcessInfo.processInfo.arguments.contains("-ui-testing-submission") {
+                SubmissionRecoveryFixtureView()
+            } else if ProcessInfo.processInfo.arguments.contains("-ui-testing-login") {
                 LoginView()
             } else if ProcessInfo.processInfo.arguments.contains("-ui-testing-message-trace") {
                 MessageTraceFixtureView()

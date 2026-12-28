@@ -4187,3 +4187,35 @@ async fn connector_crash_after_acceptance_never_reexecutes(db: PgPool) {
 async fn connector_crash_replays_only_unacknowledged_results_in_scope(db: PgPool) {
     connector_recovery::terminal_recovery(&db).await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3; no external provider"]
+async fn v2_submission_replay_preserves_one_connector_execution() {
+    use futures_util::FutureExt;
+    let root = std::env::var("DATABASE_URL").expect("isolated local PostgreSQL connection");
+    let admin = PgPool::connect(&root).await.unwrap();
+    let name = format!("cheers_feat_session_replay_{}", Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let mut url = url::Url::parse(&root).unwrap();
+    url.set_path(&name);
+    let db = PgPool::connect(url.as_str()).await.unwrap();
+    let result = std::panic::AssertUnwindSafe(async {
+        sqlx::migrate!().run(&db).await.unwrap();
+        connector_recovery::submission_replay(&db).await;
+    })
+    .catch_unwind()
+    .await;
+    db.close().await;
+    sqlx::query(&format!("DROP DATABASE {name}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    admin.close().await;
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}

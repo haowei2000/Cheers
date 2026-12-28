@@ -67,6 +67,8 @@ final class AppModel {
 
     @ObservationIgnored
     private(set) var token: String?
+    @ObservationIgnored
+    private let networkSession: URLSession
 
     /// Refresh tokens rotate on every use. Every credential replacement (timer,
     /// foreground, socket auth failure, API 401 retry, password change) runs as this
@@ -82,7 +84,8 @@ final class AppModel {
     @ObservationIgnored
     private var needsSocketAuthenticationRefresh = false
 
-    init() {
+    init(networkSession: URLSession = APIClient.defaultSession) {
+        self.networkSession = networkSession
         let defaults = UserDefaults.standard
         if ProcessInfo.processInfo.arguments.contains("-ui-testing-reset-session") {
             KeychainStore.remove(Keys.token)
@@ -128,6 +131,7 @@ final class AppModel {
         return APIClient(
             baseURL: baseURL,
             token: token,
+            session: networkSession,
             accountId: userId,
             submissionOutbox: submissionOutbox,
             reauthenticate: { [weak self] rejected in
@@ -138,6 +142,17 @@ final class AppModel {
             }
         )
     }
+
+#if DEBUG
+    /// Synthetic identity for the opt-in UI fixture; never persisted or available in Release.
+    static func submissionUITestApp(networkSession: URLSession) -> AppModel {
+        let value = AppModel(networkSession: networkSession)
+        value.serverURLString = "https://submission-fixture.test/api/v1"
+        value.token = "synthetic-ui-fixture"
+        value.session = UserSession(userId: "submission-ui-fixture", displayName: "Fixture", role: "member", username: "fixture", avatarURL: nil)
+        return value
+    }
+#endif
 
     // MARK: Step-up
 

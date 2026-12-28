@@ -123,3 +123,25 @@ jobs:
         run: gradle --no-daemon -p apps/android :app:assembleDebug :app:testDebugUnitTest
       - name: Run existing protocol tests
         run: gradle --no-daemon -p apps/android/protocol-tests test
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Native Compose receipt and consent recovery
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: gradle --no-daemon -p apps/android :app:connectedDebugAndroidTest
+      - name: Retain native UI results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-submission-ui-results
+          path: |
+            apps/android/app/build/reports/androidTests/
+            apps/android/app/build/outputs/androidTest-results/
+          if-no-files-found: ignore

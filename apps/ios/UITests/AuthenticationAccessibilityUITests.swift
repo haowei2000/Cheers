@@ -63,3 +63,71 @@ final class AuthenticationAccessibilityUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Accounts and data on this server may differ from Cheers Cloud."].exists)
     }
 }
+
+/// Runs the production ChatView, ChatModel, APIClient and durable outbox.
+/// HTTP is a debug-only fixture; physical devices and live Gateway parity are separate.
+final class SubmissionRecoveryUITests: XCTestCase {
+    @MainActor private func launch(_ mode: String, channel: String = UUID().uuidString) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment["CHEERS_SUBMISSION_MODE"] = mode
+        app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = channel
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["message-composer"].waitForExistence(timeout: 15))
+        return app
+    }
+    @MainActor private func waitStatus(_ text: String, app: XCUIApplication) {
+        let status = app.staticTexts["submission-fixture-status"]
+        let matched = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [matched], timeout: 15), .completed)
+    }
+    @MainActor private func enter(_ text: String, app: XCUIApplication) {
+        let field = app.descendants(matching: .any)["message-composer"]
+        field.tap(); field.typeKey("a", modifierFlags: .command); field.typeText(text)
+    }
+    @MainActor private func send(_ app: XCUIApplication) {
+        let button = app.buttons["Send message"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
+        button.tap()
+    }
+
+    @MainActor func testDelayedReceiptPreservesLaterDraft() {
+        let app = launch("delayed")
+        enter("Original", app: app); send(app); waitStatus("Posts: 1", app: app)
+        enter("Later instruction", app: app)
+        app.buttons["Release fixture response"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Later instruction")
+        waitStatus("Posts: 1; grants: 0", app: app)
+    }
+
+    @MainActor func testRelaunchRecoversOriginalSendWithoutAnotherPost() {
+        let app = launch("offline")
+        enter("Original", app: app); send(app)
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 15))
+        waitStatus("Posts: 1", app: app)
+        app.terminate()
+        app.launchEnvironment["CHEERS_SUBMISSION_MODE"] = "committed"
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Retry"].exists)
+        XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
+        waitStatus("Posts: 0; grants: 0", app: app)
+    }
+
+    @MainActor func testCancelConsentAndReviewedRetryRetainOriginalBytes() {
+        let app = launch("consent")
+        enter("Original", app: app); send(app)
+        XCTAssertTrue(app.buttons["Not now"].waitForExistence(timeout: 15))
+        app.buttons["Not now"].tap()
+        waitStatus("Posts: 1; grants: 0", app: app)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.buttons["Agree & Send"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        waitStatus("Posts: 2; grants: 1; identical: true", app: app)
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
+    }
+}

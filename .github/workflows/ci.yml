@@ -181,6 +181,14 @@ jobs:
       - name: Unit and integration tests (real Postgres)
         run: cargo test --features integration
 
+      - name: Build the local recovery-test connector
+        run: cargo build --locked --manifest-path ../packages/cheers-acp-connector-rs/Cargo.toml --bin cce-acp-connector
+
+      - name: Connector crash and v2 submission replay acceptance
+        env:
+          CHEERS_CONNECTOR_SMOKE_BINARY: ${{ github.workspace }}/packages/cheers-acp-connector-rs/target/debug/cce-acp-connector
+        run: cargo test --locked --features integration --test task_acceptance_ws -- --ignored
+
       # These need object storage, so `cargo test` above skips them.
       - name: Agent upload and artifact storage tests (real RustFS)
         env:
