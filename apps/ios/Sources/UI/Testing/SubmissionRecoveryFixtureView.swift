@@ -108,8 +108,17 @@ struct SubmissionRecoveryFixtureView: View {
         precondition(UUID(uuidString: environment["CHEERS_SUBMISSION_CHANNEL"] ?? "") != nil)
         SubmissionFixtureProtocol.wire.withLock { $0.mode = environment["CHEERS_SUBMISSION_MODE"] ?? "delayed" }
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [SubmissionFixtureProtocol.self]
-        let app = AppModel.submissionUITestApp(networkSession: URLSession(configuration: config))
+        let app: AppModel
+        if environment["CHEERS_SUBMISSION_MODE"] == "live" {
+            let root = environment["CHEERS_NATIVE_GATEWAY"] ?? ""
+            let url = URL(string: root)
+            precondition(url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port != nil, "native test Gateway must be isolated loopback")
+            app = AppModel.submissionUITestApp(networkSession: URLSession(configuration: config), base: root + "/api/v1",
+                account: environment["CHEERS_NATIVE_USER"]!, accessToken: environment["CHEERS_NATIVE_TOKEN"]!)
+        } else {
+            config.protocolClasses = [SubmissionFixtureProtocol.self]
+            app = AppModel.submissionUITestApp(networkSession: URLSession(configuration: config))
+        }
         let channelJSON = """
         {"channel_id":"\(environment["CHEERS_SUBMISSION_CHANNEL"]!)","name":"Recovery","type":"private"}
         """

@@ -11,6 +11,10 @@ on:
       - 'server/src/api/v2_messages.rs'
       - 'packages/cheers-contracts/**'
       - 'apps/android/**'
+      - 'server/tests/native_submissions_e2e.rs'
+      - 'server/tests/support/browser_agent.rs'
+      - 'server/tests/support/gateway.rs'
+      - 'tools/run-native-submission-client.py'
       - '.github/workflows/contracts.yml'
   push:
     branches: [develop, main]
@@ -20,6 +24,10 @@ on:
       - 'server/proto/**'
       - 'packages/cheers-contracts/**'
       - 'apps/android/**'
+      - 'server/tests/native_submissions_e2e.rs'
+      - 'server/tests/support/browser_agent.rs'
+      - 'server/tests/support/gateway.rs'
+      - 'tools/run-native-submission-client.py'
       - '.github/workflows/contracts.yml'
   workflow_dispatch:
 
@@ -104,9 +112,29 @@ jobs:
   android:
     name: Android build and unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cheers
+          POSTGRES_PASSWORD: cheers
+          POSTGRES_DB: cheers_native_android
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cheers"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://cheers:cheers@localhost:5432/cheers_native_android
     steps:
       - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -135,7 +163,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: gradle --no-daemon -p apps/android :app:connectedDebugAndroidTest
+          script: CHEERS_NATIVE_CLIENT=android cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture
       - name: Retain native UI results
         if: always()
         uses: actions/upload-artifact@v7
@@ -144,4 +172,5 @@ jobs:
           path: |
             apps/android/app/build/reports/androidTests/
             apps/android/app/build/outputs/androidTest-results/
+            apps/android/app/build/reports/native-screenshots/
           if-no-files-found: ignore

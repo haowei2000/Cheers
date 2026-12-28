@@ -145,11 +145,14 @@ final class AppModel {
 
 #if DEBUG
     /// Synthetic identity for the opt-in UI fixture; never persisted or available in Release.
-    static func submissionUITestApp(networkSession: URLSession) -> AppModel {
+    static func submissionUITestApp(networkSession: URLSession,
+                                    base: String = "https://submission-fixture.test/api/v1",
+                                    account: String = "submission-ui-fixture",
+                                    accessToken: String = "synthetic-ui-fixture") -> AppModel {
         let value = AppModel(networkSession: networkSession)
-        value.serverURLString = "https://submission-fixture.test/api/v1"
-        value.token = "synthetic-ui-fixture"
-        value.session = UserSession(userId: "submission-ui-fixture", displayName: "Fixture", role: "member", username: "fixture", avatarURL: nil)
+        value.serverURLString = base
+        value.token = accessToken
+        value.session = UserSession(userId: account, displayName: "Fixture", role: "member", username: "fixture", avatarURL: nil)
         return value
     }
 #endif

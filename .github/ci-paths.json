@@ -34,7 +34,8 @@
           "packages/cheers-contracts/**",
           "server/proto/**",
           "buf.yaml",
-          "buf.gen.yaml"
+          "buf.gen.yaml",
+          "tools/run-native-submission-client.py"
         ],
         "frontend": [
           "frontend/**",
@@ -81,7 +82,11 @@
           "packages/cheers-contracts/**",
           "server/proto/**",
           "buf.yaml",
-          "buf.gen.yaml"
+          "buf.gen.yaml",
+          "tools/run-native-submission-client.py",
+          "server/tests/native_submissions_e2e.rs",
+          "server/tests/support/browser_agent.rs",
+          "server/tests/support/gateway.rs"
         ]
       }
     },

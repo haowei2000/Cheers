@@ -91,6 +91,10 @@ final class SubmissionRecoveryUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed)
         button.tap()
     }
+    @MainActor private func capture(_ name: String, app: XCUIApplication) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name; image.lifetime = .keepAlways; add(image)
+    }
 
     @MainActor func testDelayedReceiptPreservesLaterDraft() {
         let app = launch("delayed")
@@ -100,6 +104,7 @@ final class SubmissionRecoveryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Later instruction")
         waitStatus("Posts: 1; grants: 0", app: app)
+        capture("submission-delayed-receipt", app: app)
     }
 
     @MainActor func testRelaunchRecoversOriginalSendWithoutAnotherPost() {
@@ -114,6 +119,7 @@ final class SubmissionRecoveryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Retry"].exists)
         XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
         waitStatus("Posts: 0; grants: 0", app: app)
+        capture("submission-relaunch-recovery", app: app)
     }
 
     @MainActor func testCancelConsentAndReviewedRetryRetainOriginalBytes() {
@@ -129,5 +135,40 @@ final class SubmissionRecoveryUITests: XCTestCase {
         waitStatus("Posts: 2; grants: 1; identical: true", app: app)
         XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
         XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
+        capture("submission-consent-retry", app: app)
+    }
+}
+
+/// Selected separately by the native_submissions_e2e fixture with its temporary
+/// ordinary-user identity. Absence of the fixture is a failure, never a skip.
+final class SubmissionGatewayUITests: XCTestCase {
+    @MainActor func testRealGatewayLostResponseAndAgentResult() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let root = try XCTUnwrap(environment["CHEERS_NATIVE_GATEWAY"])
+        let app = XCUIApplication()
+        app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        for key in ["GATEWAY", "USER", "TOKEN", "CHANNEL"] {
+            app.launchEnvironment["CHEERS_NATIVE_" + key] = try XCTUnwrap(environment["CHEERS_NATIVE_" + key])
+        }
+        app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = environment["CHEERS_NATIVE_CHANNEL"]
+        app.launchEnvironment["CHEERS_SUBMISSION_MODE"] = "live"
+        app.launch()
+        let field = app.descendants(matching: .any)["message-composer"]
+        XCTAssertTrue(field.waitForExistence(timeout: 15))
+        field.tap(); field.typeText("Original")
+        app.buttons["Send message"].tap()
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 15))
+        XCTAssertEqual(field.value as? String, "Original")
+        var release = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/release_receipt")))
+        release.httpMethod = "POST"
+        let (_, response) = try await URLSession.shared.data(for: release)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 15))
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.staticTexts["Browser Agent result"].waitForExistence(timeout: 20))
+        XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "native-gateway-recovery"; image.lifetime = .keepAlways; add(image)
     }
 }

@@ -187,7 +187,9 @@ jobs:
       - name: Connector crash and v2 submission replay acceptance
         env:
           CHEERS_CONNECTOR_SMOKE_BINARY: ${{ github.workspace }}/packages/cheers-acp-connector-rs/target/debug/cce-acp-connector
-        run: cargo test --locked --features integration --test task_acceptance_ws -- --ignored
+        run: |
+          cargo test --locked --features integration --test task_acceptance_ws connector_crash_ -- --ignored
+          cargo test --locked --features integration --test task_acceptance_ws v2_submission_replay_preserves_one_connector_execution -- --ignored
 
       # These need object storage, so `cargo test` above skips them.
       - name: Agent upload and artifact storage tests (real RustFS)
@@ -199,6 +201,7 @@ jobs:
         run: |
           timeout 60 bash -c 'until curl -s -o /dev/null -w "%{http_code}" http://localhost:9000/rustfs/health/live | grep -Eq "200|403"; do sleep 1; done'
           cargo test --features integration --test agent_uploads --test artifact_store -- --ignored
+          cargo test --features integration --test task_acceptance_ws bridge_images_use_the_exact_delegated_grant -- --ignored
 
       # Known warnings remain informational, but reuse the artifacts above.
       - name: Clippy (non-blocking)
@@ -551,7 +554,7 @@ jobs:
     # SwiftUI MainActor-isolation inference that lets a View hold a @MainActor
     # model). macos-14 defaults to Xcode 15.4 / Swift 5.10 and fails on both.
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 35
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
     defaults:
@@ -560,6 +563,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
 
       # Select the newest Xcode on the image rather than pinning a version: the
       # runner default lags well behind what the project is developed against,
@@ -627,10 +635,12 @@ jobs:
             -scheme Cheers \
             -destination "id=${{ steps.ios-simulator.outputs.iphone_id }}" \
             -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
+            -resultBundlePath "$RUNNER_TEMP/cheers-ios-phone.xcresult" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
+            -skip-testing:CheersUITests/SubmissionGatewayUITests \
             CODE_SIGNING_ALLOWED=NO \
             test-without-building
 
@@ -644,13 +654,61 @@ jobs:
             -scheme Cheers \
             -destination "id=${{ steps.ios-simulator.outputs.ipad_id }}" \
             -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
+            -resultBundlePath "$RUNNER_TEMP/cheers-ios-ipad.xcresult" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 120 \
             -only-testing:CheersUITests \
+            -skip-testing:CheersUITests/SubmissionGatewayUITests \
             CODE_SIGNING_ALLOWED=NO \
             test-without-building
+
+      - name: Start isolated native-test PostgreSQL
+        working-directory: .
+        run: |
+          brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
+          PG_NATIVE_BIN="$(brew --prefix postgresql@16)/bin"
+          PG_NATIVE_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+          "$PG_NATIVE_BIN/initdb" -D "$RUNNER_TEMP/cheers-native-pg" -A trust
+          "$PG_NATIVE_BIN/pg_ctl" -D "$RUNNER_TEMP/cheers-native-pg" -l "$RUNNER_TEMP/cheers-native-pg.log" -o "-h 127.0.0.1 -p $PG_NATIVE_PORT" -w start
+          echo "DATABASE_URL=postgres://$(whoami)@127.0.0.1:$PG_NATIVE_PORT/postgres" >> "$GITHUB_ENV"
+
+      - name: Native iOS recovery against the real Gateway and local Agent
+        working-directory: .
+        env:
+          CHEERS_NATIVE_CLIENT: ios
+          CHEERS_IPHONE_ID: ${{ steps.ios-simulator.outputs.iphone_id }}
+        run: cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture
+
+      - name: Stop native-test PostgreSQL
+        if: always()
+        working-directory: .
+        run: |
+          if [ -f "$RUNNER_TEMP/cheers-native-pg/postmaster.pid" ]; then
+            "$(brew --prefix postgresql@16)/bin/pg_ctl" -D "$RUNNER_TEMP/cheers-native-pg" -m fast -w stop
+          fi
+
+      - name: Export native UI screenshots
+        if: always()
+        working-directory: .
+        run: |
+          for result in "$RUNNER_TEMP"/cheers-ios-*.xcresult; do
+            if [ -d "$result" ]; then
+              xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/ios-submission-images/$(basename "$result")"
+            fi
+          done
+
+      - name: Retain iOS native UI evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-submission-ui-results
+          path: |
+            ${{ runner.temp }}/cheers-ios-*.xcresult
+            ${{ runner.temp }}/ios-submission-images/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Build (Release device, unsigned)
         # Feature PRs already verify the app and tests on the Simulator. The

@@ -1,18 +1,27 @@
 package com.cheers.android
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.os.Environment
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelStore
@@ -20,6 +29,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.cheers.android.data.Session
 import com.cheers.android.di.AppContainer
 import com.cheers.android.di.SessionState
@@ -27,6 +37,7 @@ import com.cheers.android.ui.chat.ChatScreen
 import com.cheers.android.ui.components.ProvideResponsivePresentationLevel
 import com.cheers.android.ui.theme.CheersTheme
 import java.util.Collections
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -39,6 +50,9 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -48,7 +62,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /** Actual Compose screen, ViewModel, Keystore/DataStore and disk outbox.
- * HTTP is controlled locally; these tests do not claim live Gateway/device parity.
+ * Three controlled HTTP cases plus one isolated real-Gateway acceptance case.
+ * Emulator evidence does not establish physical-device or real-provider parity.
  */
 @RunWith(AndroidJUnit4::class)
 class SubmissionRecoveryUiTest {
@@ -120,14 +135,14 @@ class SubmissionRecoveryUiTest {
         mountedContainer = container
     }
 
-    private fun show() {
+    private fun show(targetChannel: String = channel) {
         mounted = true
         ui.setContent {
             val active = mountedContainer!!
             key(generation) {
                 CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
                     CheersTheme { ProvideResponsivePresentationLevel {
-                        ChatScreen(active, channel, "Recovery", false, {})
+                        ChatScreen(active, targetChannel, "Recovery", false, {})
                     } }
                 }
             }
@@ -141,6 +156,12 @@ class SubmissionRecoveryUiTest {
     }
     private fun waitForCheck() = ui.waitUntil(10_000) {
         ui.onAllNodesWithText("Check send").fetchSemanticsNodes().isNotEmpty()
+    }
+    private fun capture(name: String) {
+        val folder = requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES))
+        File(folder, "$name.png").outputStream().use { output ->
+            check(ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, output))
+        }
     }
     private fun reopenWithFreshOutbox() {
         val next = AppContainer(context)
@@ -166,6 +187,7 @@ class SubmissionRecoveryUiTest {
         ui.waitUntil(10_000) { ui.onAllNodesWithText("Original").fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasSetTextAction()).assertTextEquals("Later instruction")
         assertEquals(1, bodies.size)
+        capture("submission-delayed-receipt")
     }
 
     @Test fun freshScreenRecoversDiskIntentWithoutAnotherPost() {
@@ -174,8 +196,9 @@ class SubmissionRecoveryUiTest {
         val original = bodies.single()
         mode = "committed"; reopenWithFreshOutbox()
         ui.waitUntil(10_000) { ui.onAllNodesWithText("Original").fetchSemanticsNodes().isNotEmpty() && ui.onAllNodesWithText("Check send").fetchSemanticsNodes().isEmpty() }
-        ui.onNode(hasSetTextAction()).assertTextEquals("")
+        ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         assertEquals(listOf(original), bodies.toList())
+        capture("submission-fresh-screen-recovery")
     }
 
     @Test fun cancelledConsentDoesNotGrantAndReviewedRetryKeepsBytes() {
@@ -188,7 +211,37 @@ class SubmissionRecoveryUiTest {
         ui.waitUntil(10_000) { ui.onAllNodesWithText("Allow and retry").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Allow and retry").performClick()
         ui.waitUntil(10_000) { bodies.size == 2 && ui.onAllNodesWithText("Check send").fetchSemanticsNodes().isEmpty() }
-        ui.onNode(hasSetTextAction()).assertTextEquals("")
+        ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         assertEquals(1, grants.get()); assertEquals(bodies[0], bodies[1])
+        capture("submission-consent-retry")
+    }
+
+    @Test fun realGatewayRecoversOneCommittedSendAndAgentResult() {
+        val args = InstrumentationRegistry.getArguments()
+        fun required(name: String) = requireNotNull(args.getString("cheers.$name")) { "Run with the native_submissions_e2e Gateway fixture: missing $name" }
+        val root = required("gateway")
+        val target = required("channel")
+        val next = AppContainer(context)
+        runBlocking {
+            val epoch = next.sessionStore.beginLogin()
+            check(next.sessionStore.saveLoginIfCurrent(epoch, Session(
+                serverUrl = "$root/api/v1/", token = required("token"), userId = required("user"),
+                displayName = "Native viewer", role = "member", loginName = "native-fixture",
+                loginEpoch = epoch, refreshToken = required("refresh"), accessTokenExpiresAtMillis = Long.MAX_VALUE,
+            )))
+            withTimeout(10_000) { next.sessionState.first { it is SessionState.LoggedIn } }
+        }
+        container.appScope.cancel(); container = next; mountedContainer = next
+        show(target); type("Original"); send(); waitForCheck()
+        ui.onNode(hasSetTextAction()).assertTextEquals("Original")
+        OkHttpClient().newCall(Request.Builder().url("$root/__native_test/release_receipt")
+            .post("".toRequestBody()).build()).execute().use { assertEquals(200, it.code) }
+        ui.onNodeWithText("Check send").performClick()
+        ui.waitUntil(15_000) { ui.onAllNodesWithText("Check send").fetchSemanticsNodes().isEmpty() }
+        ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        reopenWithFreshOutbox()
+        ui.waitUntil(20_000) { ui.onAllNodesWithText("Browser Agent result").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        capture("native-gateway-recovery")
     }
 }

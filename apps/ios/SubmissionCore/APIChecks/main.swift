@@ -8,6 +8,7 @@ final class State: @unchecked Sendable {
     var accepted = false
     var loseResponse = true
     var consent = false
+    var lastResponse: String?
     func update<T>(_ body: (State) -> T) -> T { lock.lock(); defer {lock.unlock()}; return body(self) }
 }
 final class Stub: URLProtocol, @unchecked Sendable {
@@ -55,6 +56,7 @@ final class Stub: URLProtocol, @unchecked Sendable {
         """
     }
     func respond(_ status:Int,_ body:String) {
+        Self.state.update { $0.lastResponse = body }
         client?.urlProtocol(self,didReceive:HTTPURLResponse(url:request.url!,statusCode:status,httpVersion:nil,headerFields:["Content-Type":"application/json"])!,cacheStoragePolicy:.notAllowed)
         client?.urlProtocol(self,didLoad:Data(body.utf8));client?.urlProtocolDidFinishLoading(self)
     }
@@ -111,5 +113,7 @@ func checks() async throws {
 do { try await checks() }
 catch {
     FileHandle.standardError.write(Data("iOS API fixture failed: \(error)\n".utf8))
+    let diagnostic = Stub.state.update { "paths=\($0.paths); synthetic response=\($0.lastResponse ?? "none")" }
+    FileHandle.standardError.write(Data((diagnostic + "\n").utf8))
     exit(1)
 }
