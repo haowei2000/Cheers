@@ -135,7 +135,9 @@ class PlanTests(unittest.TestCase):
         workflow = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
         for pattern in ["apps/android/**", "server/proto/**", "packages/cheers-contracts/**"]:
             self.assertIn(pattern, workflow)
-        self.assertIn(":app:assembleDebug :app:testDebugUnitTest", workflow)
+        # Task coverage must not depend on argument order or adjacency.
+        for task in (":app:assembleDebug", ":app:assembleDebugAndroidTest", ":app:testDebugUnitTest"):
+            self.assertIn(task, workflow)
         self.assertIn("apps/android/protocol-tests test", workflow)
 
     def test_global_configuration_change_selects_every_lane(self):
