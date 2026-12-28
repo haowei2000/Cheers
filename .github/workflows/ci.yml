@@ -443,10 +443,10 @@ jobs:
 
   desktop-check:
     name: Desktop Check
-    # macos-15: the Tauri crate needs Apple frameworks; no `tauri build` in CI
+    # Intel macOS avoids the ARM runner-capacity queue. Tauri needs Apple frameworks; no `tauri build` in CI
     # (slow, and unsigned artifacts aren't shippable anyway). Unit tests cover
     # the shell's local logic without launching an installed app or agent.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     needs: changes
     if: needs.changes.outputs.desktop == 'true' || github.event_name == 'workflow_dispatch'
@@ -538,10 +538,11 @@ jobs:
   # ─────────────────────────────────────────────
   ios-build:
     name: iOS Build
-    # macos-15, not macos-14: the sources need Swift 6 (`@retroactive`, and the
+    # Intel macOS 15 keeps Swift 6/Xcode support while avoiding ARM runner queues.
+    # The sources need Swift 6 (`@retroactive`, and the
     # SwiftUI MainActor-isolation inference that lets a View hold a @MainActor
     # model). macos-14 defaults to Xcode 15.4 / Swift 5.10 and fails on both.
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
