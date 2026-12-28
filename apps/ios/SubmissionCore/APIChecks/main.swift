@@ -60,6 +60,9 @@ final class Stub: URLProtocol, @unchecked Sendable {
     }
 }
 func checks() async throws {
+    func stage(_ name: String) {
+        FileHandle.standardError.write(Data("iOS API fixture: \(name)\n".utf8))
+    }
     let folder=FileManager.default.temporaryDirectory.appendingPathComponent("cheers-ios-api-"+UUID().uuidString)
     defer {try? FileManager.default.removeItem(at:folder)}
     let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[Stub.self]
@@ -67,6 +70,7 @@ func checks() async throws {
     let api=APIClient(baseURL:URL(string:"https://gateway.test/mount/api/v1")!,token:"test-token",
                       session:URLSession(configuration:config),accountId:"account-a",submissionOutbox:outbox)
     let channel="00000000-0000-4000-8000-000000000001"
+    stage("lost-response recovery")
     let result=try await api.sendMessage(channelId:channel,SendMessageRequest(content:"Saved message"))
     precondition(result.msgId=="00000000-0000-4000-8000-000000000002")
     precondition(result.contextBundle?.items.first?.displayLabel == "Plan" && result.contextBundle?.prompt == "Extra background")
@@ -77,16 +81,19 @@ func checks() async throws {
     let cleared = try await api.pendingSubmission(channelId:channel)
     precondition(cleared == nil)
     Stub.state.update{$0.paths=[];$0.accepted=false;$0.consent=true;$0.loseResponse=false}
+    stage("consent refusal")
     do {_=try await api.sendMessage(channelId:channel,SendMessageRequest(content:"Saved message"));preconditionFailure("expected consent")}
     catch APIError.aiConsentRequired(let values) {precondition(values.count==1 && values[0].providerName=="Provider")}
     let pending=try await api.pendingSubmission(channelId:channel)!
     precondition(pending.rejection?.code=="AI_CONSENT_REQUIRED")
     Stub.state.update{$0.consent=false}
+    stage("reviewed consent recovery")
     _=try await api.recoverSubmission(channelId:channel,reviewed:true)
     let resent=Stub.state.update{try! JSONSerialization.jsonObject(with:$0.payload!) as! [String:Any]}
     precondition(resent["submission_id"] as? String==pending.id)
     let reviewedCleared = try await api.pendingSubmission(channelId:channel)
     precondition(reviewedCleared == nil)
+    stage("forward and Context mapping")
     let forward=try SendMessageRequest(content:"",forward:ForwardMessageContent(sourceChannelId:channel,messageIds:[result.msgId])).submissionRequest()
     precondition(forward.forward.messageIds==[result.msgId] && forward.forward.sourceChannelID==channel)
     let context=try SendMessageRequest(content:"Read",fileIds:[result.msgId],sessionId:channel,
@@ -101,4 +108,8 @@ func checks() async throws {
     precondition(APIClient.normalizeBaseURL("https://GATEWAY.test:443/") == APIClient.normalizeBaseURL("https://gateway.test/api/v1"))
     print("iOS API checks passed: v2 routing, lost-response receipt lookup, projection reconciliation, consent, forwarding and context mapping")
 }
-try await checks()
+do { try await checks() }
+catch {
+    FileHandle.standardError.write(Data("iOS API fixture failed: \(error)\n".utf8))
+    exit(1)
+}
