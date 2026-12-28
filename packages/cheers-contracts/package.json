@@ -16,5 +16,11 @@
     "@bufbuild/buf": "1.76.0",
     "@bufbuild/protoc-gen-es": "2.10.2",
     "typescript": "5.9.3"
+  },
+  "exports": {
+    "./chat/v2": {
+      "types": "./generated/typescript/cheers/chat/v2/submissions_pb.d.ts",
+      "import": "./generated/typescript/cheers/chat/v2/submissions_pb.js"
+    }
   }
 }

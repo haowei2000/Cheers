@@ -2,7 +2,7 @@
 
 [English（权威原文）](README.md) · 中文
 
-结构由 [submissions.proto](submissions.proto) 定义，生成 Rust、TypeScript、Swift 和 Java/Kotlin 类型。新增 HTTP 入口使用 ProtoJSON；既有 v1 保持原解码与返回格式。iOS 与 Android 已接入各自的持久待发送队列与 v2；Web 尚未切换。
+结构由 [submissions.proto](submissions.proto) 定义，生成 Rust、TypeScript、Swift 和 Java/Kotlin 类型。新增 HTTP 入口使用 ProtoJSON；既有 v1 保持原解码与返回格式。iOS 与 Android 已接入各自的持久待发送队列与 v2；Web 已有经过测试的生成类型适配器，线上发送仍保持 v1，等待浏览器持久化与恢复接入。
 
 - `POST /api/v2/channels/{channel_id}/messages`：必须携带客户端生成的 UUIDv7 `submission_id`，正文只能选择 `text` 或 `forward`。Context 只是补充 Prompt 与资源引用；真正上下文管理仍归 Agent。
 - `GET /api/v2/channels/{channel_id}/submissions/{submission_id}`：恢复已提交的回执；当前频道访问权限仍然有效。
@@ -19,3 +19,5 @@
 完整字段、错误语义、验证命令与剩余客户端迁移工作见[英文原文](README.md)。四端共享序列化样例与 Gateway 真实数据库/HTTP 测试分别验证结构兼容和业务行为。
 
 AI_CONSENT_REQUIRED 错误通过类型化 ai_disclosures 保留原有用户审查资料，不自动授权。新增 v1 单条消息读取复用现有 DTO 与权限检查，供回执对账。iOS 与 Android 在频道进入及重订阅时恢复，未打开频道留到进入后处理；Android 已验证 APK 编译、JVM 持久化与真实 HTTP 适配器测试。便携测试与 JVM 测试不替代模拟器、真机和真实 Gateway/Agent 联合验证。
+
+Web 后续切换需统一服务器/账号/频道隔离的浏览器持久队列与多标签页协调，再接入频道进入/重连、保留新草稿修改、显式授权、转发、桌面 QuickPanel 与资源动作；确认旧发送时保留后续新增 Context。需验证存储不可用、刷新、标签页竞态、退出/切换服务器、Cookie 续期及桌面 WebView 能力。当前纯适配器不新增线上 v2 发送。

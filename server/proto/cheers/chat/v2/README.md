@@ -2,7 +2,7 @@
 
 English is authoritative · [中文](README.zh-CN.md) · [Generated consumers](../../../../../packages/cheers-contracts/README.md)
 
-[submissions.proto](submissions.proto) owns transport structure. The [HTTP adapter](../../../../src/api/v2_messages.rs) validates requests; the [message domain](../../../../src/domain/messages.rs) owns authorization and dispatch; [submission storage](../../../../src/domain/message_submissions.rs) owns receipts. SQL storage is defined by [migration 0153](../../../../migrations/0153_message_submissions.sql). Existing v1 routes retain their decoder and response format. iOS and Android use generated v2 types and platform-owned durable pending-send coordinators. Web has generated types but retains its existing send flow.
+[submissions.proto](submissions.proto) owns transport structure. The [HTTP adapter](../../../../src/api/v2_messages.rs) validates requests; the [message domain](../../../../src/domain/messages.rs) owns authorization and dispatch; [submission storage](../../../../src/domain/message_submissions.rs) owns receipts. SQL storage is defined by [migration 0153](../../../../migrations/0153_message_submissions.sql). Existing v1 routes retain their decoder and response format. iOS and Android use generated v2 types and platform-owned durable pending-send coordinators. Web has a [tested generated-type adapter](../../../../../frontend/src/api/messageSubmissionContract.ts), while live sends retain their existing v1 flow until browser persistence/recovery is integrated.
 
 ## Request and receipt
 
@@ -75,3 +75,9 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration --t
 Tests create `cheers_feat_session_*` databases and use the existing shared PostgreSQL. Do not start another infrastructure stack. iOS pending-send persistence and portable adapter/recovery checks are implemented under `apps/ios/SubmissionCore`. Simulator, physical-device and real-client/Agent recovery verification remain required. Android uses the same submission semantics with JVM persistence/HTTP tests and APK compilation; see its [implementation notes](../../../../../apps/android/app/src/main/java/com/cheers/android/data/submissions/README.md). Web migration remains a subsequent step.
 
 `GET /api/v1/channels/{channel_id}/messages/{message_id}` returns the existing permission-checked message DTO for receipt reconciliation. It excludes deleted, secret and partial messages, reuses existing hydration, and adds no new message representation.
+
+## Remaining Web cutover
+
+The pure Web adapter covers existing text, forwarding, Session/reply/mention/file IDs, Turn policy, supplementary Context and Interaction inputs; typed receipt/error readers preserve additive response fields. Tests reject unsupported data and already-imprecise numeric sequences. This increment adds no live v2 sends.
+
+Before switching `api/messages.ts`, integrate a durable browser outbox with server/account/channel isolation and cross-tab coordination, then reconcile committed message projections. Connect channel entry/reconnect, retained composer edits, explicit consent review, forwarding destinations, desktop QuickPanel and resource actions to the same coordinator. Preserve newly added Context picks when acknowledging an older send. Verify unavailable storage, reload, tab races, sign-out/server switching, cookie refresh and desktop WebView capabilities. A receipt remains proof of persistence, not Agent execution.

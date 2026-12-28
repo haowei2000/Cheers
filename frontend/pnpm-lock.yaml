@@ -24,9 +24,15 @@ importers:
       '@babel/standalone':
         specifier: ^8.1.9
         version: 8.1.9
+      '@bufbuild/protobuf':
+        specifier: 2.10.2
+        version: 2.10.2
       '@cheers/canvas-runtime':
         specifier: file:../packages/cheers-canvas-runtime
         version: file:../packages/cheers-canvas-runtime(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@cheers/contracts':
+        specifier: file:../packages/cheers-contracts
+        version: file:../packages/cheers-contracts
       '@codemirror/commands':
         specifier: ^6.10.4
         version: 6.11.1
@@ -856,6 +862,9 @@ packages:
   '@bufbuild/protobuf@1.10.1':
     resolution: {integrity: sha512-wJ8ReQbHxsAfXhrf9ixl0aYbZorRuOWpBNzm8pL8ftmSxQx/wnJD5Eg861NwJU/czy2VXFIebCeZnZrI9rktIQ==}
 
+  '@bufbuild/protobuf@2.10.2':
+    resolution: {integrity: sha512-uFsRXwIGyu+r6AMdz+XijIIZJYpoWeYzILt5yZ2d3mCjQrWUTVpVD9WL/jZAbvp+Ed04rOhrsk7FiTcEDseB5A==}
+
   '@cacheable/memory@2.2.0':
     resolution: {integrity: sha512-CTLKqLItRCEixEAewD3/j9DB3/o96gpTPD4eJ1v+DGOlxZRZncRQkGYqqnAGCscYd6RNeXfGeiuCphsPtqyIfQ==}
 
@@ -867,6 +876,9 @@ packages:
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
+
+  '@cheers/contracts@file:../packages/cheers-contracts':
+    resolution: {directory: ../packages/cheers-contracts, type: directory}
 
   '@codemirror/autocomplete@6.20.3':
     resolution: {integrity: sha512-tlosUqb+3BbxCxZdu4tKeRghPFC+QM7q4X5YhKV2eCmPG+1r2F3f4AaSz5sCrFqUtX4Jh20VFTKecl16MgiV9g==}
@@ -5121,6 +5133,8 @@ snapshots:
 
   '@bufbuild/protobuf@1.10.1': {}
 
+  '@bufbuild/protobuf@2.10.2': {}
+
   '@cacheable/memory@2.2.0':
     dependencies:
       '@cacheable/utils': 2.5.0
@@ -5137,6 +5151,10 @@ snapshots:
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+
+  '@cheers/contracts@file:../packages/cheers-contracts':
+    dependencies:
+      '@bufbuild/protobuf': 2.10.2
 
   '@codemirror/autocomplete@6.20.3':
     dependencies:

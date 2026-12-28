@@ -27,7 +27,7 @@ Exact generator versions are in `tooling.json`, `package-lock.json`, `Cargo.lock
 
 ## Reproduce sources
 
-Use Node 22, Rust with Cargo, Python 3 and a working Swift toolchain. Generation needs Swift on the host. Normal consumer builds use committed generated sources.
+Use Node 22, Rust with Cargo, Python 3 and a working Swift toolchain. Generation needs Swift on the host. Normal consumer builds use committed generated sources. The package exports `@cheers/contracts/chat/v2` for Web consumers, with the same pinned Protobuf-ES runtime; browser bundling does not run generators.
 
 From the repository root, run these commands.
 

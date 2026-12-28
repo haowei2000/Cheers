@@ -63,7 +63,9 @@
     "workbox-window": "^7.4.1",
     "yaml": "^2.9.0",
     "zod": "^4.6.7",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.0",
+    "@bufbuild/protobuf": "2.10.2",
+    "@cheers/contracts": "file:../packages/cheers-contracts"
   },
   "devDependencies": {
     "@babel/core": "^8.1.9",

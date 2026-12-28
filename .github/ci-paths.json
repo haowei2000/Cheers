@@ -124,7 +124,8 @@
           "packages/cheers-workbench-sdk/**",
           "scripts/build-extension-catalog.mjs",
           "scripts/lib/extension-catalog.test.mjs",
-          "website/**"
+          "website/**",
+          "packages/cheers-contracts/**"
         ]
       }
     }

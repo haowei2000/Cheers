@@ -7,6 +7,8 @@ ARG PNPM_REGISTRY=https://registry.npmjs.org
 WORKDIR /repo/frontend
 RUN corepack enable
 COPY packages/cheers-canvas-runtime/ ../packages/cheers-canvas-runtime/
+COPY packages/cheers-contracts/package.json ../packages/cheers-contracts/package.json
+COPY packages/cheers-contracts/generated/typescript/ ../packages/cheers-contracts/generated/typescript/
 COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN pnpm config set registry "${PNPM_REGISTRY}" && \
     pnpm install --frozen-lockfile

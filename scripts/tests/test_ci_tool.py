@@ -127,6 +127,9 @@ class PlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.selected("ci", [path]), {"gateway", "frontend", "ios"})
 
+    def test_contract_library_changes_rebuild_both_consumer_images(self):
+        self.assertEqual(self.selected("cd", ["packages/cheers-contracts/package.json"]), {"gateway", "frontend"})
+
     def test_android_contract_workflow_covers_shared_inputs(self):
         # Android has its own workflow until the main CI planner gains an Android lane.
         workflow = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()

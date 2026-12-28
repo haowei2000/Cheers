@@ -43,24 +43,26 @@ export function forwardMessages(channelId: string, forward: ForwardSource): Prom
   });
 }
 
+export type SendMessageOptions = TurnPolicy & {
+  file_ids?: string[];
+  mention_ids?: string[];
+  /** Group tokens (@all/@bots/@humans/@here) or names, resolved server-side. */
+  mention_names?: string[];
+  reply_to_msg_id?: string;
+  // Route the prompt to a specific session in this channel (a bot's "other" or
+  // primary session). Omit to use mention-based routing → the channel primary.
+  session_id?: string;
+  // Resource-context bundle (docs/design/RESOURCE_CONTEXT.md): refs to Cheers
+  // resources the sender attached, delivered to any triggered bot.
+  context_bundle?: unknown;
+  msg_type?: string;
+  content_data?: unknown;
+};
+
 export async function sendMessage(
   channelId: string,
   content: string,
-  opts: TurnPolicy & {
-    file_ids?: string[];
-    mention_ids?: string[];
-    /** Group tokens (@all/@bots/@humans/@here) or names, resolved server-side. */
-    mention_names?: string[];
-    reply_to_msg_id?: string;
-    // Route the prompt to a specific session in this channel (a bot's "other" or
-    // primary session). Omit to use mention-based routing → the channel primary.
-    session_id?: string;
-    // Resource-context bundle (docs/design/RESOURCE_CONTEXT.md): refs to Cheers
-    // resources the sender attached, delivered to any triggered bot.
-    context_bundle?: unknown;
-    msg_type?: string;
-    content_data?: unknown;
-  } = {}
+  opts: SendMessageOptions = {}
 ): Promise<Message> {
   return apiJson<Message>(`/channels/${channelId}/messages`, {
     method: "POST",
