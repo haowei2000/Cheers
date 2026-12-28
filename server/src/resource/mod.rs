@@ -60,6 +60,7 @@ pub struct Principal {
     /// The task execution a task-bound token serves. Work that outlives the call, such as an
     /// upload ticket, must stop when this task does.
     pub task: Option<Uuid>,
+    pub(crate) execution: Option<crate::domain::bot_execution::execution_context::ExecutionContext>,
 }
 
 impl Principal {
@@ -69,6 +70,7 @@ impl Principal {
             principal_id: bot_id,
             on_behalf_of: None,
             task: None,
+            execution: None,
         }
     }
 
@@ -82,7 +84,11 @@ impl Principal {
 
     #[allow(dead_code)]
     pub fn for_task(self, task: Option<Uuid>) -> Self {
-        Self { task, ..self }
+        Self {
+            task,
+            execution: None,
+            ..self
+        }
     }
 
     pub fn user(user_id: Uuid) -> Self {
@@ -91,6 +97,7 @@ impl Principal {
             principal_id: user_id,
             on_behalf_of: None,
             task: None,
+            execution: None,
         }
     }
 
@@ -267,11 +274,28 @@ pub async fn dispatch(
     // A `cheers:` URI becomes the call it names before anything else looks at it, so the
     // match below — and every handler's authorization — sees only resources it already
     // knew. See resolve_frame.
-    let (resource, params) = match resolve_frame(raw_resource, &raw_params) {
+    let (resource, mut params) = match resolve_frame(raw_resource, &raw_params) {
         Ok(pair) => pair,
         Err((code, msg)) => return err_res(req_id, &code, &msg),
     };
     let resource = resource.as_str();
+
+    if principal.principal_type == PrincipalType::Bot {
+        let approval = params
+            .as_object_mut()
+            .and_then(|args| args.remove("approval_id"));
+        if let Err((code, message)) = crate::domain::bot_execution::authorization::enforce(
+            db,
+            &principal,
+            resource,
+            &params,
+            approval.as_ref().and_then(Value::as_str),
+        )
+        .await
+        {
+            return err_res(req_id, &code, &message);
+        }
+    }
 
     let result = match resource {
         "resource.resolve" => resolve_resource(db, &principal, &params).await,
@@ -386,7 +410,7 @@ pub async fn dispatch(
 
 /// 浏览器用户经 WS 发起的 resource_req 入口。在通用 `dispatch` 之上加「用户路径」
 /// 专属策略：注册表中标记 `destructive` 的资源（当前 `fs.rm` / `fs.mv`）需 owner/admin
-/// （bot 路径不受此限——bot 是工作区文件的主要作者）。其余 verb 沿用 `dispatch` 内的
+/// （Bot 由执行域检查角色、资源策略和审批）。其余 verb 沿用 `dispatch` 内的
 /// channel-role 鉴权。
 ///
 /// 门控名单来自 `cheers_mcp_server::registry`，不再是本文件里的字面量——新增破坏性
@@ -496,7 +520,7 @@ pub fn not_found(what: &str) -> (String, String) {
 }
 
 /// A required UUID param; absent or malformed is `INVALID_PARAMS` "`{key} required`".
-fn uuid_param(params: &Value, key: &str) -> Result<Uuid, (String, String)> {
+pub(crate) fn uuid_param(params: &Value, key: &str) -> Result<Uuid, (String, String)> {
     params
         .get(key)
         .and_then(Value::as_str)

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bhb.host_id\n         FROM bot_host_bindings bhb\n         JOIN hosts uh ON uh.host_id = bhb.host_id\n         WHERE bhb.bot_id = $1\n           AND bhb.status = 'active' AND bhb.revoked_at IS NULL\n           AND NOT uh.is_disabled AND uh.revoked_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dd58c7a67ab2bf3b2db01737bdd85dbd1703a6918ae2c84cbb8c531c9bea23b5"
+}

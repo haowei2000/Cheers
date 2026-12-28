@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions i SET state='resolved',resolved_by=$2,decision=$3,\n             response=$4,resolved_at=clock_timestamp(),updated_at=clock_timestamp(),\n             delivery_state=CASE WHEN source='acp' THEN 'pending'::delivery_state END\n         WHERE msg_id=$1 AND state='pending' AND expires_at>clock_timestamp()\n           AND (approver_user_id IS NULL OR approver_user_id=$2)\n           AND (source<>'mcp' OR (kind='approval' AND approver_user_id=$2 AND execution_id IS NOT NULL))\n           AND EXISTS (SELECT FROM messages m WHERE m.msg_id=i.msg_id AND NOT m.is_deleted)\n           AND (turn_id IS NULL OR EXISTS (SELECT FROM bot_runs r\n               WHERE r.bot_run_id=i.turn_id AND r.execution_id=i.execution_id\n                AND r.bot_id=i.bot_id AND r.channel_id=i.channel_id\n                AND r.status='accepted' AND r.terminal_committed_at IS NULL FOR SHARE))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "approval_decision",
+            "kind": {
+              "Enum": [
+                "allow",
+                "reject"
+              ]
+            }
+          }
+        },
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c77fbcb354ce01360cdc2232ba5431b4354e9761e89275c30ec1d2918f738c3"
+}

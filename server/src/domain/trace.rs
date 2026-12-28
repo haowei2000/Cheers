@@ -303,6 +303,7 @@ fn row_to_json(r: crate::infra::db::query_rows::TraceRow) -> Value {
         "bot_id": r.bot_id.clone(),
         "task_id": r.task_id.clone(),
         "run_id": r.run_id.clone(),
+        "turn_id":r.turn_id,"session_id":r.session_id,"execution_id":r.execution_id,
         "trace_seq": r.trace_seq.clone(),
         "stream": r.stream.clone(),
         "kind": r.kind.clone(),
@@ -316,7 +317,7 @@ fn row_to_json(r: crate::infra::db::query_rows::TraceRow) -> Value {
         "decision": r.decision.clone(),
         "option_id": r.option_id.clone(),
         "actor_id": r.actor_id.clone(),
-        "created_at": Some(r.created_at.clone())
+        "created_at": Some(r.created_at)
             .map(|t| t.to_rfc3339())
             .unwrap_or_default(),
     }))
@@ -454,7 +455,11 @@ pub async fn list_for_message(
     msg_id: &str,
     limit: i64,
 ) -> Result<Vec<Value>, sqlx::Error> {
-    let rows = sqlx::query_as!(crate::infra::db::query_rows::TraceRow, r###"SELECT id, msg_id, channel_id, bot_id, task_id, run_id, trace_seq, stream, kind, phase, status, title, message, data, request_id, approval_kind, decision, option_id, actor_id, created_at FROM message_traces WHERE msg_id = $1 AND channel_id = $2 ORDER BY trace_seq ASC LIMIT $3"###,
+    let rows = sqlx::query_as!(crate::infra::db::query_rows::TraceRow, r###"SELECT t.id, t.msg_id, t.channel_id, t.bot_id, t.task_id, t.run_id, t.trace_seq, t.stream, t.kind, t.phase, t.status, t.title, t.message, t.data, t.request_id, t.approval_kind, t.decision, t.option_id, t.actor_id, t.created_at,
+         r.bot_run_id AS "turn_id?", r.session_id AS "session_id?", r.execution_id AS "execution_id?"
+         FROM message_traces t LEFT JOIN messages m ON m.msg_id=t.msg_id AND m.channel_id=t.channel_id
+         LEFT JOIN bot_runs r ON r.bot_run_id=m.turn_id AND r.bot_id=t.bot_id AND r.channel_id=t.channel_id
+         WHERE t.msg_id = $1 AND t.channel_id = $2 ORDER BY trace_seq ASC LIMIT $3"###,
         msg_id,
         channel_id,
         limit,
@@ -471,14 +476,22 @@ pub async fn list_for_channel(
     limit: i64,
 ) -> Result<Vec<Value>, sqlx::Error> {
     let rows = if let Some(k) = kind {
-        sqlx::query_as!(crate::infra::db::query_rows::TraceRow, r###"SELECT id, msg_id, channel_id, bot_id, task_id, run_id, trace_seq, stream, kind, phase, status, title, message, data, request_id, approval_kind, decision, option_id, actor_id, created_at FROM message_traces WHERE channel_id = $1 AND kind = $2 ORDER BY created_at DESC LIMIT $3"###,
+        sqlx::query_as!(crate::infra::db::query_rows::TraceRow, r###"SELECT t.id, t.msg_id, t.channel_id, t.bot_id, t.task_id, t.run_id, t.trace_seq, t.stream, t.kind, t.phase, t.status, t.title, t.message, t.data, t.request_id, t.approval_kind, t.decision, t.option_id, t.actor_id, t.created_at,
+         r.bot_run_id AS "turn_id?", r.session_id AS "session_id?", r.execution_id AS "execution_id?"
+         FROM message_traces t LEFT JOIN messages m ON m.msg_id=t.msg_id AND m.channel_id=t.channel_id
+         LEFT JOIN bot_runs r ON r.bot_run_id=m.turn_id AND r.bot_id=t.bot_id AND r.channel_id=t.channel_id
+         WHERE t.channel_id = $1 AND kind = $2 ORDER BY t.created_at DESC LIMIT $3"###,
             channel_id,
             k,
             limit,
         ).fetch_all(db)
             .await?
     } else {
-        sqlx::query_as!(crate::infra::db::query_rows::TraceRow, r###"SELECT id, msg_id, channel_id, bot_id, task_id, run_id, trace_seq, stream, kind, phase, status, title, message, data, request_id, approval_kind, decision, option_id, actor_id, created_at FROM message_traces WHERE channel_id = $1 ORDER BY created_at DESC LIMIT $2"###,
+        sqlx::query_as!(crate::infra::db::query_rows::TraceRow, r###"SELECT t.id, t.msg_id, t.channel_id, t.bot_id, t.task_id, t.run_id, t.trace_seq, t.stream, t.kind, t.phase, t.status, t.title, t.message, t.data, t.request_id, t.approval_kind, t.decision, t.option_id, t.actor_id, t.created_at,
+         r.bot_run_id AS "turn_id?", r.session_id AS "session_id?", r.execution_id AS "execution_id?"
+         FROM message_traces t LEFT JOIN messages m ON m.msg_id=t.msg_id AND m.channel_id=t.channel_id
+         LEFT JOIN bot_runs r ON r.bot_run_id=m.turn_id AND r.bot_id=t.bot_id AND r.channel_id=t.channel_id
+         WHERE t.channel_id = $1 ORDER BY t.created_at DESC LIMIT $2"###,
             channel_id,
             limit,
         ).fetch_all(db)

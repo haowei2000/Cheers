@@ -44,9 +44,9 @@ pub async fn handle_ls(db: &PgPool, principal: &Principal, params: &Value) -> Re
                 "path": row.path.clone(),
                 "version": row.version.clone(),
                 "is_dir": row.is_dir.clone(),
-                "size_bytes": row.size_bytes.clone().unwrap_or(0),
-                "created_at": Some(row.created_at.clone()),
-                "updated_at": Some(row.updated_at.clone()),
+                "size_bytes": row.size_bytes.unwrap_or(0),
+                "created_at": Some(row.created_at),
+                "updated_at": Some(row.updated_at),
             })
         })
         .collect();
@@ -129,8 +129,8 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
         // Present only for a ranged read: the actual (clamped) line window returned.
         "start_line": range.map(|(s, _)| s),
         "end_line": range.map(|(_, e)| e),
-        "created_at": Some(row.created_at.clone()),
-        "updated_at": Some(row.updated_at.clone()),
+        "created_at": Some(row.created_at),
+        "updated_at": Some(row.updated_at),
     }))
 }
 
@@ -663,10 +663,10 @@ pub async fn handle_patch(db: &PgPool, principal: &Principal, params: &Value) ->
             "artifact moved or was replaced; reload before editing",
         ));
     }
-    if row.is_dir.clone() {
+    if row.is_dir {
         return Err(patch_error("path is a directory"));
     }
-    let current = row.version.clone();
+    let current = row.version;
     if current != expected {
         return Err(version_conflict(current));
     }
@@ -680,7 +680,7 @@ pub async fn handle_patch(db: &PgPool, principal: &Principal, params: &Value) ->
         &path,
         next,
     ).fetch_one(&mut *tx).await
-        .map_err(super::db_err("fs.patch: update file"))?.version.clone();
+        .map_err(super::db_err("fs.patch: update file"))?.version;
     let seq = insert_operation(
         &mut tx,
         channel_id,
@@ -766,7 +766,7 @@ pub(super) async fn write_with_idempotency(
                 "artifact moved or was replaced; reload before editing",
             ));
         }
-        let current = row.version.clone();
+        let current = row.version;
         if let Some(expected) = if_version {
             if expected != current {
                 return Err(version_conflict(current));
@@ -789,7 +789,6 @@ pub(super) async fn write_with_idempotency(
         .await
         .map_err(super::db_err("fs.write: update existing file"))?
         .version
-        .clone()
     } else {
         if let Some(expected) = if_version {
             if expected != 0 {
@@ -814,7 +813,6 @@ pub(super) async fn write_with_idempotency(
         .await
         .map_err(super::db_err("fs.write: insert new file"))?
         .version
-        .clone()
     };
 
     let seq = insert_operation(
@@ -895,14 +893,14 @@ pub async fn handle_edit(db: &PgPool, principal: &Principal, params: &Value) -> 
     .await
     .map_err(super::db_err("fs.edit: select file (FOR UPDATE)"))?
     .ok_or_else(|| super::not_found("file"))?;
-    if row.is_dir.clone() {
+    if row.is_dir {
         return Err(super::resource_error(
             "INVALID_PARAMS",
             "path is a directory",
         ));
     }
 
-    let current_version = row.version.clone();
+    let current_version = row.version;
     if let Some(expected) = if_version {
         if expected != current_version {
             return Err(version_conflict(current_version));
@@ -976,7 +974,7 @@ pub async fn handle_append(db: &PgPool, principal: &Principal, params: &Value) -
     .map_err(super::db_err("fs.append: select existing (FOR UPDATE)"))?;
 
     let version = if let Some(row) = existing {
-        if row.is_dir.clone() {
+        if row.is_dir {
             return Err(super::resource_error(
                 "INVALID_PARAMS",
                 "path is a directory",
@@ -1005,7 +1003,6 @@ pub async fn handle_append(db: &PgPool, principal: &Principal, params: &Value) -
         .await
         .map_err(super::db_err("fs.append: insert new file"))?
         .version
-        .clone()
     };
 
     let seq = insert_operation(
@@ -1171,7 +1168,6 @@ async fn mv_scoped(
     .await
     .map_err(super::db_err("fs.mv: count source subtree"))?
     .count
-    .clone()
     .unwrap_or(0);
     if source_count == 0 {
         return Err(super::not_found("file"));
@@ -1190,7 +1186,6 @@ async fn mv_scoped(
     .await
     .map_err(super::db_err("fs.mv: count target subtree"))?
     .count
-    .clone()
     .unwrap_or(0);
     if target_count > 0 {
         return Err(super::resource_error(
@@ -1370,8 +1365,7 @@ async fn update_content(
     .fetch_one(&mut **tx)
     .await
     .map_err(super::db_err("update_content: update file content"))?
-    .version
-    .clone())
+    .version)
 }
 
 /// Append ONE `channel_operations` audit row for an out-of-band write (e.g. a human

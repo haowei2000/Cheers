@@ -1,21 +1,38 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { McpNarrowSwitch } from "./BotMcpPolicySection";
+import { BotPermission, PermissionEffect, type BotMcpPolicy } from "@/api/bots";
+import { BotPermissionFields } from "./BotMcpPolicySection";
 
-describe("McpNarrowSwitch", () => {
-  it("spells out the state in words, not only the switch position", () => {
-    const on = renderToStaticMarkup(<McpNarrowSwitch narrow busy={false} onChange={() => {}} />);
-    expect(on).toContain('role="switch"');
-    expect(on).toMatch(/<input[^>]*\schecked/);
-    expect(on).toContain("only what that person could do");
+const policy: BotMcpPolicy = {
+  bot_id: "bot-a",
+  defaults: {
+    [BotPermission.ChannelRead]: PermissionEffect.Allow,
+    [BotPermission.ChannelWrite]: PermissionEffect.Allow,
+    [BotPermission.MessagesWrite]: PermissionEffect.Allow,
+    [BotPermission.FilesRead]: PermissionEffect.Allow,
+    [BotPermission.FilesWrite]: PermissionEffect.Allow,
+    [BotPermission.FilesDelete]: PermissionEffect.Ask,
+    [BotPermission.WorkspaceRead]: PermissionEffect.Allow,
+    [BotPermission.MembershipWrite]: PermissionEffect.Allow,
+    [BotPermission.ProfileWrite]: PermissionEffect.Allow,
+  },
+  permissions: { [BotPermission.FilesWrite]: PermissionEffect.Deny },
+  approvable: [BotPermission.FilesWrite, BotPermission.FilesDelete, BotPermission.MessagesWrite],
+};
 
-    const off = renderToStaticMarkup(<McpNarrowSwitch narrow={false} busy={false} onChange={() => {}} />);
-    expect(off).not.toMatch(/<input[^>]*\schecked/);
-    expect(off).toContain("bot&#x27;s own role");
+describe("BotPermissionFields", () => {
+  it("shows effective values and mandatory limits without an opt-out", () => {
+    const html = renderToStaticMarkup(<BotPermissionFields policy={policy} busy={false} onChange={() => {}} />);
+    expect(html).toContain("Both the bot and the requester need access");
+    expect(html).toContain("Ask every time");
+    expect(html).toContain(">Deny<");
+    expect(html).toContain(">Allow<");
+    expect(html).not.toContain('role="switch"');
   });
 
-  it("disables the switch while a change is saving", () => {
-    const html = renderToStaticMarkup(<McpNarrowSwitch narrow busy onChange={() => {}} />);
-    expect(html).toMatch(/<input[^>]*disabled/);
+  it("locks all policy fields while the server saves a change", () => {
+    const html = renderToStaticMarkup(<BotPermissionFields policy={policy} busy onChange={() => {}} />);
+    expect(html).toContain("Saving…");
+    expect(html.match(/<button[^>]*disabled/g)).toHaveLength(Object.keys(policy.defaults).length);
   });
 });

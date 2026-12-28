@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT task_id,bot_id,channel_id,execution_id,status AS \"status!: RunStatus\",last_event_type,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at\n                 FROM bot_runs WHERE placeholder_msg_id=$1 FOR SHARE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "execution_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "status!: RunStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_run_status",
+            "kind": {
+              "Enum": [
+                "placeholder_created",
+                "pending",
+                "prepared",
+                "accepted",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "last_event_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "terminal_client_msg_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "terminal_fingerprint",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "terminal_committed_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "823d6ce3d62831ca64011d3b99476e7cdc07bfa32215676a8071d1facc4a80c9"
+}

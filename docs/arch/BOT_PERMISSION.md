@@ -1,5 +1,10 @@
 # Cheers Bot 权限模型
 
+**2026 年 6 月的设计记录。** 当前实现从 [Bot 执行授权](BOT_EXECUTION.zh-CN.md)、[事件权限模型](BOT_PERMISSION_MODEL.md)、[Gateway 授权检查](../../server/src/domain/bot_execution/authorization.rs)和 [MCP 工具范围](MCP_HTTP_OAUTH_TOOL_SCOPE.md)核对。下文的 Grant、trust_level 和仅按频道角色判断的方案属于历史背景。早期取舍另见[成员同构草案](BOT_PERMISSION_CLOSED_LOOP.md)。
+
+<details>
+<summary>查看 v7.1 的模型与迁移设想</summary>
+
 > 版本：v7.1（2026-06-25，R13 现状标注）
 > 分支：`break/rust-gateway-arch`
 > 配套：[ACP_INTEGRATION](./ACP_INTEGRATION.md) · [AGENT_BRIDGE_RESOURCE](./AGENT_BRIDGE_RESOURCE.md)
@@ -734,3 +739,5 @@ Agent 不可修改:
 10. session-xyz 需要临时 delete 权限:
     → 审批后签发 session 级 grant (scope_type='session', scope_id='sess-xyz', 24h 有效)
 ```
+
+</details>

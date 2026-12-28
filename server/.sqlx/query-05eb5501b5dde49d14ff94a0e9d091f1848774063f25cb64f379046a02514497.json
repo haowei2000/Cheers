@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE hosts SET is_disabled = $2, updated_at = NOW()\n         WHERE host_id = $1 AND revoked_at IS NULL RETURNING host_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "05eb5501b5dde49d14ff94a0e9d091f1848774063f25cb64f379046a02514497"
+}

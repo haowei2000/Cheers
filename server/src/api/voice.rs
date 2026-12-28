@@ -341,7 +341,7 @@ pub(crate) async fn voice_member(
     .ok_or_else(|| AppError::Forbidden("active channel membership required".into()))?;
 
     Ok(VoiceMember {
-        voice_enabled: row.voice_enabled.clone().unwrap_or(false),
+        voice_enabled: row.voice_enabled.unwrap_or(false),
         channel_role: row.channel_role.clone(),
         display_name: row.display_name.clone().unwrap_or_else(|| "Member".into()),
     })
@@ -530,7 +530,7 @@ pub async fn state(
         voice_session_id: r.voice_session_id.clone(),
         status: r.status.clone(),
         transcription_status: r.transcription_status.clone(),
-        started_at: Some(r.started_at.clone())
+        started_at: Some(r.started_at)
             .map(|v| v.to_rfc3339())
             .unwrap_or_default(),
     });
@@ -716,7 +716,7 @@ pub async fn start_transcription(
     tx.commit().await?;
 
     let provider_room_id: String = row.provider_room_id.clone();
-    let started_at: chrono::DateTime<Utc> = row.started_at.clone();
+    let started_at: chrono::DateTime<Utc> = row.started_at;
     let metadata = json!({
         "voice_session_id": voice_session_id,
         "channel_id": channel_id,
@@ -999,20 +999,20 @@ pub(crate) fn transcript_dto(
         provider_segment_id: row.provider_segment_id.clone(),
         provider_event_id: row.provider_event_id.clone(),
         track_id: row.track_id.clone(),
-        channel_seq: row.channel_seq.clone(),
+        channel_seq: row.channel_seq,
         text: row.text.clone(),
-        started_at_ms: row.started_at_ms.clone(),
-        ended_at_ms: row.ended_at_ms.clone(),
+        started_at_ms: row.started_at_ms,
+        ended_at_ms: row.ended_at_ms,
         language: row.language.clone(),
-        confidence: row.confidence.clone(),
+        confidence: row.confidence,
         supersedes_segment_id: row.supersedes_segment_id.clone(),
-        finalized_at: Some(row.finalized_at.clone())
+        finalized_at: Some(row.finalized_at)
             .map(|value| value.to_rfc3339())
             .unwrap_or_default(),
-        created_at: Some(row.created_at.clone())
+        created_at: Some(row.created_at)
             .map(|value| value.to_rfc3339())
             .unwrap_or_default(),
-        deleted_at: row.deleted_at.clone().map(|value| value.to_rfc3339()),
+        deleted_at: row.deleted_at.map(|value| value.to_rfc3339()),
     }
 }
 
@@ -1125,11 +1125,10 @@ pub async fn ingest_transcript_segment(
     }
     let joined_at: chrono::DateTime<Utc> = speaker
         .joined_at
-        .clone()
         .ok_or_else(|| sqlx::Error::Decode(Box::new(sqlx::error::UnexpectedNullError)))
         .map_err(|_| AppError::BadRequest("participant never joined the room".into()))?;
-    let left_at: Option<chrono::DateTime<Utc>> = speaker.left_at.clone();
-    let session_started_at: chrono::DateTime<Utc> = speaker.session_started_at.clone();
+    let left_at: Option<chrono::DateTime<Utc>> = speaker.left_at;
+    let session_started_at: chrono::DateTime<Utc> = speaker.session_started_at;
     let speech_started_at = session_started_at + chrono::Duration::milliseconds(body.started_at_ms);
     let speech_ended_at = session_started_at + chrono::Duration::milliseconds(body.ended_at_ms);
     let grace = chrono::Duration::seconds(30);

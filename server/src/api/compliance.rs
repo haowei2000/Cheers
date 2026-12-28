@@ -646,7 +646,7 @@ pub async fn disclosures(
                     "privacy_url": r.processor_privacy_url.clone(),
                     "data_use": r.processor_data_use.clone(),
                     "policy_version": r.processor_policy_version.clone(),
-                    "consented": r.consented.clone().unwrap_or(false),
+                    "consented": r.consented.unwrap_or(false),
                 })
             })
             .collect(),
@@ -705,7 +705,7 @@ pub async fn grant_consent(
         &channel_id,
         &bot_id,
     ).fetch_optional(&state.db).await?
-        .and_then(|r| Some(r.processor_policy_version.clone())).ok_or(AppError::NotFound)?;
+        .map(|r| r.processor_policy_version).ok_or(AppError::NotFound)?;
     if current != body.policy_version {
         return Err(AppError::Conflict(
             "AI disclosure changed; review the latest version".into(),

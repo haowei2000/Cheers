@@ -2,6 +2,8 @@
 //! Only explicitly marked, unaccepted runs are recoverable. Acceptance remains
 //! the durable execution fence; a queued offer never proves delivery/execution.
 
+use crate::domain::bot_execution::authorization::{self, TurnPolicy};
+use crate::domain::bot_execution::turns::{RunStatus, TurnOrigin};
 use std::{sync::Arc, time::Duration};
 
 use futures_util::{stream, StreamExt};
@@ -244,12 +246,13 @@ impl From<HumanIntent> for DispatchInput {
 
 /// Called in the human message's transaction. No network/media IO and no BUSY
 /// transition occurs here. An existing tombstone always retains its identity.
-pub async fn enqueue_human(
+pub(crate) async fn enqueue_human(
     tx: &mut Transaction<'_, Postgres>,
+    policy: &TurnPolicy,
     intent: HumanIntent,
 ) -> Result<Uuid, AppError> {
     intent.validate()?;
-    enqueue(tx, DispatchInput::from(intent)).await
+    enqueue(tx, DispatchInput::from(intent), policy, None).await
 }
 
 pub async fn enqueue_bot(
@@ -273,6 +276,8 @@ pub async fn enqueue_bot(
             intent.trigger_message,
             intent.file_ids,
         ),
+        &TurnPolicy::default(),
+        Some((intent.author_bot_id, intent.parent_execution_id)),
     )
     .await
 }
@@ -280,6 +285,7 @@ pub async fn enqueue_bot(
 pub async fn enqueue_bot_message(
     tx: &mut Transaction<'_, Postgres>,
     intent: BotMessageIntent,
+    parent_execution: Option<Uuid>,
 ) -> Result<Uuid, AppError> {
     if intent.version != 2 {
         return Err(AppError::BadRequest(
@@ -296,6 +302,8 @@ pub async fn enqueue_bot_message(
             intent.trigger_message,
             intent.file_ids,
         ),
+        &TurnPolicy::default(),
+        parent_execution.map(|execution| (intent.author_bot_id, execution)),
     )
     .await
 }
@@ -318,6 +326,8 @@ pub async fn enqueue_claim(
             intent.trigger_message,
             intent.file_ids,
         ),
+        &TurnPolicy::default(),
+        None,
     )
     .await
 }
@@ -325,20 +335,43 @@ pub async fn enqueue_claim(
 async fn enqueue(
     tx: &mut Transaction<'_, Postgres>,
     intent: DispatchInput,
+    policy: &TurnPolicy,
+    parent: Option<(Uuid, Uuid)>,
 ) -> Result<Uuid, AppError> {
     intent.validate()?;
     let params = &intent.params;
     let task_id = Uuid::new_v4();
+    let turn_id = Uuid::new_v4();
     let placeholder_id = dispatcher::derive_placeholder_id(params.trigger_msg_id, params.bot_id);
     let input =
         serde_json::to_value(&intent).map_err(|error| AppError::Internal(error.to_string()))?;
+    let (origin, initiator) = match intent.actor {
+        IntentActor::Human { author_id } => (TurnOrigin::User, Some(author_id)),
+        IntentActor::TaskClaim { requester_id, .. } => (TurnOrigin::User, Some(requester_id)),
+        IntentActor::Bot { .. } | IntentActor::BotMessage { .. } => (TurnOrigin::Bot, None),
+    };
+    let session_id = params
+        .session_id
+        .ok_or_else(|| AppError::BadRequest("missing dispatch session".into()))?
+        .to_string();
+    let (profile, permissions, user) = authorization::snapshot(
+        tx,
+        params.bot_id,
+        params.channel_id,
+        initiator,
+        policy,
+        parent,
+    )
+    .await?;
     let inserted = sqlx::query!(
         "INSERT INTO bot_runs
-         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at)
-         VALUES($1,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW())
+         (bot_run_id,task_id,channel_id,trigger_msg_id,bot_id,placeholder_msg_id,binding_type,status,chain_id,dispatch_input,next_offer_at,session_id,origin,initiator_user_id,profile,permissions)
+         VALUES($11,$1,$2,$3,$4,$5,'acp','pending',$6,$7,NOW(),$8,$9,
+            $10,$12,$13)
          ON CONFLICT(placeholder_msg_id) DO NOTHING",
         task_id.to_string(), params.channel_id.to_string(), params.trigger_msg_id.to_string(),
         params.bot_id.to_string(), placeholder_id.to_string(), params.chain_id, input,
+        session_id, origin as TurnOrigin, user,turn_id.to_string(),profile as authorization::TurnProfile,permissions,
     ).execute(&mut **tx).await?;
     if inserted.rows_affected() == 0 {
         let original = sqlx::query_scalar!(
@@ -351,21 +384,18 @@ async fn enqueue(
             .parse()
             .map_err(|_| AppError::Internal("invalid durable task identity".into()));
     }
-    let content_data = match intent.actor {
-        IntentActor::TaskClaim { claim_id, .. } => Some(json!({
-            "session_id": params.session_id,
-            "task_claim_id": claim_id,
-        })),
-        _ => params.session_id.map(|sid| json!({"session_id":sid})),
-    };
+    let mut content_data = json!({"session_id":session_id, "turn_id":turn_id});
+    if let IntentActor::TaskClaim { claim_id, .. } = intent.actor {
+        content_data["task_claim_id"] = json!(claim_id);
+    }
     sqlx::query!(
         "INSERT INTO messages
-         (msg_id,task_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,depth,chain_id,context_bundle,in_reply_to_msg_id,content_data)
-         VALUES($1,$2,$3,'bot',$4,'','text',TRUE,$9,$5,$6,$7,$8)",
+         (msg_id,task_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,depth,chain_id,context_bundle,in_reply_to_msg_id,content_data,turn_id,session_id)
+         VALUES($1,$2,$3,'bot',$4,'','text',TRUE,$9,$5,$6,$7,$8,$11,$10)",
         placeholder_id.to_string(), task_id.to_string(), params.channel_id.to_string(),
         params.bot_id.to_string(), params.chain_id, params.context_bundle,
         params.trigger_msg_id.to_string(), content_data,
-        params.depth,
+        params.depth, session_id,turn_id.to_string(),
     ).execute(&mut **tx).await?;
     Ok(task_id)
 }
@@ -537,7 +567,7 @@ pub(crate) async fn authorize_locked(
                 return Ok(false);
             }
             let parent = sqlx::query!(
-                "SELECT task_id,bot_id,channel_id,execution_id,status,last_event_type,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
+                "SELECT task_id,bot_id,channel_id,execution_id,status AS \"status!: RunStatus\",last_event_type,terminal_client_msg_id,terminal_fingerprint,terminal_committed_at
                  FROM bot_runs WHERE placeholder_msg_id=$1 FOR SHARE",
                 params.trigger_msg_id.to_string(),
             ).fetch_optional(&mut **tx).await?;
@@ -554,7 +584,7 @@ pub(crate) async fn authorize_locked(
                             && parent.channel_id == params.channel_id.to_string()
                             && parent.execution_id.as_deref()
                                 == Some(parent_execution_id.to_string().as_str())
-                            && parent.status == "completed"
+                            && parent.status == RunStatus::Completed
                             && parent.last_event_type.as_deref() == Some("done")
                             && parent.terminal_client_msg_id.is_some()
                             && parent.terminal_fingerprint.is_some()
@@ -591,21 +621,15 @@ pub(crate) async fn authorize_locked(
         return Ok(false);
     };
     let session = sqlx::query!(
-        "SELECT provider_session_key,status FROM agent_sessions WHERE session_id=$1 AND bot_id=$2 FOR UPDATE",
+        "SELECT provider_session_key FROM agent_sessions WHERE session_id=$1 AND bot_id=$2 AND closed_at IS NULL FOR UPDATE",
         session_id.to_string(), params.bot_id.to_string(),
     ).fetch_optional(&mut **tx).await?;
-    if !session.is_some_and(|session| {
-        session.provider_session_key == params.provider_session_key
-            && !matches!(
-                session.status.as_str(),
-                "terminated" | "revoked" | "expired"
-            )
-    }) {
+    if !session.is_some_and(|session| session.provider_session_key == params.provider_session_key) {
         return Ok(false);
     }
     let bound = sqlx::query!(
         "SELECT binding_id FROM agent_session_bindings
-         WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3 FOR SHARE",
+         WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3 AND detached_at IS NULL FOR SHARE",
         session_id.to_string(),
         params.bot_id.to_string(),
         params.channel_id.to_string(),
@@ -922,13 +946,13 @@ async fn attempt(
         run.placeholder_msg_id,
     ).fetch_optional(&mut *tx).await?;
     let current = sqlx::query!(
-        "SELECT status,execution_id,accepted_at,dispatch_input,dispatch_lease_id,dispatch_lease_until,task_frame
+        "SELECT status AS \"status!: RunStatus\",execution_id,accepted_at,dispatch_input,dispatch_lease_id,dispatch_lease_until,task_frame
          FROM bot_runs WHERE bot_run_id=$1 FOR UPDATE", run.bot_run_id,
     ).fetch_optional(&mut *tx).await?;
     let Some(current) = current else {
         return Ok(false);
     };
-    if !matches!(current.status.as_str(), "pending" | "prepared")
+    if !current.status.awaiting_offer()
         || current.execution_id.is_some()
         || current.accepted_at.is_some()
         || current.dispatch_input.as_ref() != Some(&run.dispatch_input)
@@ -1007,7 +1031,7 @@ async fn attempt(
         fanout
             .broadcast_channel(
                 intent.params.channel_id,
-                dispatcher::placeholder_frame(&intent.params, placeholder),
+                dispatcher::placeholder_frame(&intent.params, placeholder, &run.bot_run_id),
             )
             .await;
     }

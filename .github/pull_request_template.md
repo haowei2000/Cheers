@@ -30,6 +30,14 @@
 - [ ] Does not contain `.env`, logs, databases, uploaded files, private keys, tokens or production configurations
 - [ ] Updated documentation when it comes to configuration, deployment, permissions, file uploads, or Agent Bridge
 
-## Related Issues
+## Decisions and evidence
 
-Closes #
+<!-- For cross-client or contract changes, link the reviewed decision (D-xxx) and contract.
+Name affected clients, compatibility or fallback, cases run, results and remaining checks.
+Omit this section when unrelated. Keep credentials and private reports out of the PR. -->
+
+## Related issues
+
+<!-- Into develop, use Refs #<issue> for a reference.
+Into main from develop, use Closes #<issue> only when the merge meets the acceptance criteria.
+For release or device checks still pending, keep the issue open. -->

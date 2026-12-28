@@ -1,3 +1,4 @@
+import { DeliveryState, terminalLabel } from "@/features/bot-execution/interactions";
 import { Button as UiButton } from "@/components/ui/button";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { Badge } from "@/components/ui/badge";
@@ -110,9 +111,11 @@ export function PermissionCard({
     resolverMember?.display_name || resolverMember?.username || resolvedBy?.slice(0, 8);
 
   const isOwner = !!currentUserId && currentUserId === data.bot_owner_id;
-  const [amApprover, setAmApprover] = useState(
-    approverOverride !== undefined ? approverOverride : isOwner
-  );
+  const mcp = data.kind === "mcp_approval";
+  const [delegated, setDelegated] = useState(false);
+  const amApprover = mcp
+    ? !!currentUserId && currentUserId === data.approver_user_id
+    : approverOverride ?? (isOwner || delegated);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [requested, setRequested] = useState(false);
@@ -174,20 +177,20 @@ export function PermissionCard({
   // Owner is always an approver; for non-owners, check delegations once.
   // Skipped when the caller already resolved may-answer server-side.
   useEffect(() => {
-    if (approverOverride !== undefined) return;
+    if (mcp || approverOverride !== undefined) return;
     if (resolved || isOwner || !channelId || !currentUserId) return;
     let alive = true;
     listApprovers(botId, channelId)
       .then((res) => {
         if (!alive) return;
         const mine = res.delegates.some((d) => d.user_id === currentUserId);
-        setAmApprover(mine || res.owner_id === currentUserId);
+        setDelegated(mine || res.owner_id === currentUserId);
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [approverOverride, botId, channelId, currentUserId, isOwner, resolved]);
+  }, [mcp, approverOverride, botId, channelId, currentUserId, isOwner, resolved]);
 
   async function onResolve(id: string) {
     if (!channelId || !requestId || !id || busy) return;
@@ -198,28 +201,18 @@ export function PermissionCard({
     try {
       const res = await resolvePermission(channelId, requestId, id);
       // The resolved card is broadcast back over WS; local mutation guarantees immediate UX responsiveness.
-      if (res && res.delivered === false) setUndelivered(true);
+      if (!mcp && res.delivered === false) setUndelivered(true);
       setLocalResolved({
         resolved: true,
-        chosen_kind: kind,
+        chosen_kind: res.decision ?? kind,
         resolved_by: currentUserId,
       });
       onResolved?.();
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes("already resolved")) {
-        // If the approval was already resolved on the server, transition locally to resolved
-        // and notify container (e.g. Activity/NotificationCenter) to remove the card immediately.
-        setLocalResolved({
-          resolved: true,
-          chosen_kind: kind ?? "allow",
-          resolved_by: currentUserId,
-        });
-        setError(null);
-        onResolved?.();
-      } else {
-        setError(e instanceof Error ? e.message : "Couldn't resolve the approval");
-      }
+      // A losing click says nothing about the winner. Wait for the server card.
+      setError(msg);
+      if (msg.includes("already resolved")) onResolved?.();
     } finally {
       setBusy(false);
     }
@@ -264,12 +257,12 @@ export function PermissionCard({
 
   // ── Resolved: a single quiet trace-style line ────────────────────────────
   if (resolved) {
-    const expired = resolvedKind === "expired";
+    const terminal = terminalLabel(data) ?? (resolvedKind === "expired" ? "Expired" : undefined);
     const ok = isAllow(chosenKind);
     return (
       <div className="flex items-center gap-2 py-1 text-compact">
-        <Badge tone={expired ? "neutral" : ok ? "success" : "danger"} indicator>
-          {expired ? "Expired" : ok ? "Approved" : "Denied"}
+        <Badge tone={terminal ? "neutral" : ok ? "success" : "danger"} indicator>
+          {terminal ?? (ok ? "Approved" : "Denied")}
         </Badge>
         {command && (
           <code className="font-code text-content-muted truncate min-w-0">
@@ -281,7 +274,7 @@ export function PermissionCard({
             · {resolverName}
           </span>
         )}
-        {undelivered && (
+        {!mcp && (undelivered || data.delivery_state === DeliveryState.Failed) && (
           <span
             className="text-warning-400/90 whitespace-nowrap"
             title="The decision was recorded but couldn't be delivered to the agent (the connector or session may be offline). The agent may not act on it."
@@ -309,6 +302,7 @@ export function PermissionCard({
             </p>
           )}
         </div>
+        {mcp ? <span className="text-compact text-content-muted">Awaiting requester</span> : (
         <UiButton
           action="request"
           variant="secondary"
@@ -319,6 +313,7 @@ export function PermissionCard({
         >
           {requested ? "Requested" : "Request"}
         </UiButton>
+        )}
       </div>
     );
   }

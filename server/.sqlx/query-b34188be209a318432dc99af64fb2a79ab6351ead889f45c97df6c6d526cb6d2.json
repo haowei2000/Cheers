@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT interaction_id,event_type, bot_id, request_id, msg_id, actor_id, target_user_id,\n                decision, option_id, detail, created_at\n         FROM audit_approvals\n         WHERE channel_id = $1\n         ORDER BY created_at DESC\n         LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interaction_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "event_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "request_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "msg_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "actor_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "target_user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "decision",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "option_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "detail",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "b34188be209a318432dc99af64fb2a79ab6351ead889f45c97df6c6d526cb6d2"
+}

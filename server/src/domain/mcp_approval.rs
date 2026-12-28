@@ -1,4 +1,4 @@
-//! Server-enforced approval for destructive MCP calls
+//! Server-enforced approval for restricted MCP calls
 //! (docs/arch/MCP_AUTH_ISOLATION.md §6, M5c).
 //!
 //! On a human's task (a token with `task` and `obo`), a destructive resource
@@ -10,7 +10,7 @@
 //! An approval is an ordinary `permission` card (`content_data.kind =
 //! "mcp_approval"`), so every client renders it and it resolves through the
 //! existing endpoint, which lets only the bound human answer. Its
-//! `content_data` holds the binding: task execution, approver, resource and a
+//! interaction record holds the binding: task execution, approver, resource and a
 //! hash of the exact arguments. Approval is one-time: the gated call consumes
 //! it with a compare-and-set, so it can never authorize a second call.
 
@@ -34,7 +34,7 @@ const OPTION_REJECT: &str = "reject_once";
 pub struct Binding<'a> {
     pub bot_id: Uuid,
     pub channel_id: Uuid,
-    pub task: &'a str,
+    pub task: String,
     pub approver: Uuid,
     pub resource: &'a str,
     pub args_hash: String,
@@ -66,7 +66,14 @@ pub async fn request(
     let msg_id = Uuid::new_v4();
     let title = format!("Approve {tool}?");
     let content = format!("{title}\n\n{summary}");
-    let content_data = json!({
+    let kind = if cheers_mcp_server::registry::by_resource(binding.resource)
+        .is_some_and(|s| s.destructive)
+    {
+        "delete"
+    } else {
+        "edit"
+    };
+    let mut content_data = json!({
         "kind": KIND,
         "request_id": approval_id,
         "task": binding.task,
@@ -75,7 +82,7 @@ pub async fn request(
         "args_hash": binding.args_hash,
         "title": title,
         "body": summary,
-        "tool": { "kind": "delete", "title": tool },
+        "tool": { "kind": kind, "title": tool },
         "options": [
             { "optionId": OPTION_ALLOW, "name": "Allow once", "kind": "allow_once" },
             { "optionId": OPTION_REJECT, "name": "Reject", "kind": "reject_once" }
@@ -84,38 +91,38 @@ pub async fn request(
     });
     let mut tx = state.db.begin().await?;
     let channel_seq = crate::domain::channel_seq::allocate(&mut tx, binding.channel_id).await?;
+    let turn = crate::domain::bot_execution::turns::lock_execution(
+        &mut tx,
+        binding.bot_id,
+        binding.channel_id,
+        &binding.task,
+    )
+    .await?;
+    turn.stamp(&mut content_data);
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-             is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         binding.channel_id.to_string(),
         binding.bot_id.to_string(),
         &content,
         &content_data.to_string(),
-        channel_seq,
+        channel_seq,turn.turn_id,turn.session_id,
     )
     .execute(&mut *tx)
     .await?;
+    content_data = crate::domain::bot_execution::interactions::open(
+        &mut tx,
+        msg_id,
+        crate::domain::bot_execution::interactions::InteractionKind::Approval,
+        None,
+        WAIT.as_secs(),
+    )
+    .await?;
     tx.commit().await?;
 
-    if let Err(error) = approval::record_audit(
-        &state.db,
-        approval::AuditEvent {
-            event_type: "requested",
-            bot_id: Some(binding.bot_id),
-            channel_id: binding.channel_id,
-            request_id: Some(approval_id.clone()),
-            msg_id: Some(msg_id),
-            detail: Some(json!({ "kind": KIND, "tool": tool, "resource": binding.resource })),
-            ..Default::default()
-        },
-    )
-    .await
-    {
-        tracing::warn!(%error, "mcp approval: audit write failed");
-    }
     broadcast(
         state,
         binding.bot_id,
@@ -139,24 +146,21 @@ pub async fn wait(state: &AppState, approval_id: &str, timeout: Duration) -> Dec
                 return decision;
             }
             if tokio::time::Instant::now() >= deadline {
-                let expired = json!({ "resolved": true, "chosen_kind": "expired" });
-                return match approval::patch_content_data_if_unresolved(
-                    &state.db,
-                    card.msg_id,
-                    expired,
-                )
-                .await
+                if crate::gateway::approval_sweeper::finalize_expired(state, &card, "mcp_timeout")
+                    .await
                 {
-                    Ok(true) | Err(_) => Decision::Expired,
-                    // Resolved between the read and the expiry: honour it.
-                    Ok(false) => approval::find_pending_by_request_id(&state.db, approval_id)
-                        .await
-                        .ok()
-                        .flatten()
-                        .and_then(|card| decided(&card.content_data))
-                        .unwrap_or(Decision::Expired),
-                };
+                    return Decision::Expired;
+                }
+                return approval::find_pending_by_request_id(&state.db, approval_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .and_then(|card| decided(&card.content_data))
+                    .unwrap_or(Decision::Expired);
             }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Decision::Expired;
         }
         tokio::time::sleep(POLL).await;
     }
@@ -165,6 +169,9 @@ pub async fn wait(state: &AppState, approval_id: &str, timeout: Duration) -> Dec
 fn decided(content_data: &Value) -> Option<Decision> {
     if content_data.get("resolved").and_then(Value::as_bool) != Some(true) {
         return None;
+    }
+    if content_data["interaction_state"] == "expired" {
+        return Some(Decision::Expired);
     }
     Some(
         match content_data.get("chosen_kind").and_then(Value::as_str) {
@@ -186,24 +193,30 @@ pub enum Refusal {
 
 /// Checks `approval_id` against the call and consumes it once.
 pub async fn consume(
-    state: &AppState,
+    db: &sqlx::PgPool,
     approval_id: Option<&str>,
     binding: &Binding<'_>,
 ) -> Result<(), Refusal> {
     let approval_id = approval_id.ok_or(Refusal::Missing)?;
-    let card = approval::find_pending(&state.db, binding.channel_id, approval_id)
+    let card = approval::find_pending(db, binding.channel_id, approval_id)
         .await
         .ok()
         .flatten()
         .ok_or(Refusal::Mismatch)?;
     check(&card, binding)?;
     let consumed = sqlx::query!(
-        "UPDATE messages
-         SET content_data = content_data || jsonb_build_object('consumed_at', NOW())
-         WHERE msg_id = $1 AND content_data->>'consumed_at' IS NULL",
-        card.msg_id.to_string(),
+        "UPDATE interactions i SET consumed_at=clock_timestamp(),updated_at=clock_timestamp()
+         WHERE msg_id=$1 AND source='mcp' AND kind='approval' AND state='resolved'
+           AND decision='allow' AND resolved_by=approver_user_id AND consumed_at IS NULL
+           AND expires_at>clock_timestamp() AND bot_id=$2 AND channel_id=$3 AND execution_id=$4
+           AND approver_user_id=$5 AND resource=$6 AND args_hash=$7
+           AND EXISTS(SELECT FROM bot_runs r WHERE r.bot_run_id=i.turn_id AND r.execution_id=i.execution_id
+             AND r.initiator_user_id=i.approver_user_id AND r.bot_id=i.bot_id AND r.channel_id=i.channel_id
+             AND r.status='accepted' AND r.terminal_committed_at IS NULL FOR SHARE)",
+        card.msg_id.to_string(),binding.bot_id.to_string(),binding.channel_id.to_string(),binding.task,
+        binding.approver.to_string(),binding.resource,binding.args_hash,
     )
-    .execute(&state.db)
+    .execute(db)
     .await
     .map_err(|error| {
         tracing::error!(%error, "mcp approval: consume failed");
@@ -212,7 +225,7 @@ pub async fn consume(
     if consumed.rows_affected() == 1 {
         Ok(())
     } else {
-        Err(Refusal::Used)
+        Err(Refusal::NotApproved)
     }
 }
 
@@ -224,7 +237,7 @@ fn check(card: &PendingPermission, binding: &Binding<'_>) -> Result<(), Refusal>
     let approver = binding.approver.to_string();
     let bound = card.bot_id == binding.bot_id
         && field("kind") == Some(KIND)
-        && field("task") == Some(binding.task)
+        && field("task") == Some(binding.task.as_str())
         && field("approver_user_id") == Some(approver.as_str())
         && field("resource") == Some(binding.resource)
         && field("args_hash") == Some(binding.args_hash.as_str());
@@ -293,7 +306,7 @@ mod tests {
         Binding {
             bot_id: Uuid::nil(),
             channel_id: Uuid::nil(),
-            task: "exec-1",
+            task: "exec-1".into(),
             approver: Uuid::from_u128(7),
             resource: "fs.rm",
             args_hash: args_hash.into(),
@@ -311,6 +324,8 @@ mod tests {
             data.extend(extra);
         }
         PendingPermission {
+            msg_type: "permission".into(),
+            data_connection_id: None,
             msg_id: Uuid::nil(),
             channel_id: Uuid::nil(),
             bot_id: Uuid::nil(),

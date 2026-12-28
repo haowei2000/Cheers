@@ -1,8 +1,10 @@
+import { RuntimeSessionStatus, SessionRole } from "@/features/bot-execution/sessionActivity";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ControlTrigger } from "@/components/ui/control-trigger";
 import { BotPostureSection } from "@/features/bots/BotPostureSection";
 import { SessionChip } from "./SessionChip";
+import { ComposerTurnPolicy, useTurnPolicy } from "./ComposerTurnPolicy";
 import { ComposerModelPopover } from "./ComposerModelPopover";
 import { MessageComposer } from "./MessageComposer";
 import type { ConfigOption } from "@/api/bots";
@@ -28,8 +30,8 @@ const options: ConfigOption[] = scenario === "empty" ? [] : [model, {
   options: [{ value: "medium", name: "Medium" }, { value: "high", name: "High" }],
 }];
 const sessions = scenario === "empty" ? [] : [
-  { session_id: "primary", bot_id: botId, bot_name: botName, is_primary: true, role: "primary", status: "idle", last_used_at: "", workspace: { cwd: "/workspace/default" } },
-  { session_id: "pinned", bot_id: botId, bot_name: botName, is_primary: false, role: "other", status: "idle", last_used_at: "", workspace: { cwd: "/workspace/a-long-project-directory" }, session_config: { config_options: { model: "gpt-session" } } },
+  { session_id: "primary", bot_id: botId, bot_name: botName, is_primary: true, role: SessionRole.Primary, status: RuntimeSessionStatus.Idle, last_used_at: "", workspace: { cwd: "/workspace/default" } },
+  { session_id: "pinned", bot_id: botId, bot_name: botName, is_primary: false, role: SessionRole.Other, status: RuntimeSessionStatus.Idle, last_used_at: "", workspace: { cwd: "/workspace/a-long-project-directory" }, session_config: { config_options: { model: "gpt-session" } } },
 ];
 const requestCounts = new Map<string, number>();
 let discoveryReadyAt = 0;
@@ -69,17 +71,21 @@ const sendResourceReq: SendResourceReq = async (verb) => {
 };
 
 function Example() {
+  const { policy, change, sent } = useTurnPolicy(channelId);
+  const [last, setLast] = useState<string>();
   const [selected, setSelected] = useState(scenario === "empty" ? "" : "pinned");
   return <main className="min-h-screen space-y-6 bg-canvas p-4 text-content-primary">
     <h1 className="text-title">Agent options · {scenario}</h1>
     <BotPostureSection botId={botId} />
     <div className="min-h-[240px]" aria-hidden="true" />
     <MessageComposer channelId={channelId} channelName="preview" sessionTargetName={selected ? botName : undefined}
-      onSend={async () => {}}
+      onSend={async () => { setLast(JSON.stringify(policy)); sent(); }}
       toolbar={<>
         <SessionChip channelId={channelId} bots={[{ botId, name: botName }]} value={selected} onChange={setSelected} sendResourceReq={sendResourceReq} onManageSessions={() => {}} />
         <ComposerModelPopover channelId={channelId} bots={[{ botId, name: botName }]} selectedSessionId={selected} />
+        <ComposerTurnPolicy policy={policy} onChange={change} />
       </>} />
+    {last && <output aria-label="Sent turn policy">{last}</output>}
   </main>;
 }
 

@@ -1,0 +1,72 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT session_id, status AS \"status!: RuntimeSessionStatus\", current_scope_type AS \"current_scope_type!: SessionScopeType\", current_scope_id\n             FROM agent_sessions\n             WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND provider_session_id = $4\n             ORDER BY updated_at DESC\n             LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "status!: RuntimeSessionStatus",
+        "type_info": {
+          "Custom": {
+            "name": "runtime_session_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "busy",
+                "idle",
+                "paused",
+                "terminated",
+                "revoked",
+                "expired",
+                "error"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "current_scope_type!: SessionScopeType",
+        "type_info": {
+          "Custom": {
+            "name": "session_scope_type",
+            "kind": {
+              "Enum": [
+                "channel",
+                "task",
+                "workspace",
+                "user",
+                "global"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "current_scope_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d1d2c9d8c94164b3d08e6cdc81db4b60f94a3160b1b1edd2d5b571d940533931"
+}

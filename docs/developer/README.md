@@ -2,15 +2,16 @@
 
 > **Language**: English
 
-This directory keeps developer-oriented documentation.
+Start with the [architecture and contract index](../arch/README.md#contracts) and the [decision register](../arch/decisions/README.md). Use the guides below for implementation and verification.
 
 ## Documents
 
 - [Frontend guide](FRONTEND.md) / [中文](FRONTEND.zh-CN.md)
-- [Traceability: features, bugs, E2E cases, plans](TRACEABILITY.md) — draft proposal
+- [Trace a discussion through decision, issue, pull request and release](TRACEABILITY.md#github-workflow) · [中文](TRACEABILITY.md#zh)
+- [Cross-client acceptance](../testing/README.md) · [中文](../testing/README.zh-CN.md)
 - [Real browser E2E tests](../../frontend/e2e/README.md)
 - [Workbench plugin development](PLUGIN_DEVELOPMENT.md) / [中文(设计原文)](../arch/RENDERER_PLUGIN.md)
-- [CLAUDE working notes (Chinese)](../../CLAUDE.zh-CN.md) — repo-root Chinese mirror of `CLAUDE.md`
+- [Agent instructions](../../AGENTS.md) / [中文](../../AGENTS.zh-CN.md) · [Claude Code commands](../../CLAUDE.md#commands) / [中文](../../CLAUDE.zh-CN.md)
 
 ## Back to Hub
 

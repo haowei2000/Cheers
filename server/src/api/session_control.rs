@@ -44,7 +44,6 @@ pub(crate) async fn ensure_channel_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if ok {
         Ok(user_id)
@@ -175,15 +174,18 @@ pub async fn create_session(
         bot_id,
         &provider_account_id,
         &channel_id.to_string(),
-        "other",
         cwd.as_deref(),
         &additional_dirs,
     )
     .await?;
+    let is_primary = sessions::resolve_primary_session(&state.db, bot_id, &channel_id.to_string())
+        .await?
+        .is_some_and(|(id, _)| id == handle.session_id);
     Ok(Json(json!({
         "session_id": handle.session_id.to_string(),
         "provider_session_key": handle.provider_session_key,
-        "role": "other",
+        "role": sessions::SessionRole::from_primary(is_primary),
+        "is_primary": is_primary,
         "cwd": cwd,
         "additional_dirs": additional_dirs,
     })))
@@ -197,19 +199,76 @@ pub async fn close_session(
     Path((channel_id, bot_id, session_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<Json<Value>, AppError> {
     authorize_initiate(&state, &claims, channel_id, bot_id, "cheers/session_close").await?;
-    sessions::close_channel_session(&state.db, &channel_id.to_string(), session_id).await?;
+    sessions::close_channel_session(&state.db, bot_id, &channel_id.to_string(), session_id).await?;
     Ok(Json(
         json!({ "ok": true, "session_id": session_id.to_string() }),
     ))
 }
 
-// ── POST /api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/primary ─
+#[derive(Deserialize)]
+pub struct PriorityRequest {
+    priority: i32,
+}
 
-/// Promote an existing session to the channel's PRIMARY for this bot — the one
-/// Auto/mention messages route to. The binding role is the source of truth
-/// (domain::sessions::set_primary_session); the demoted session stays addressable
-/// as an "other" session. Gated like session_create/close: owner-default +
-/// grantable INITIATE, fail-closed.
+pub async fn set_priority(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((channel, bot, session)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<PriorityRequest>,
+) -> Result<Json<Value>, AppError> {
+    authorize_initiate(&state, &claims, channel, bot, "cheers/session_set_primary").await?;
+    sessions::change_binding(
+        &state.db,
+        bot,
+        &channel.to_string(),
+        session,
+        sessions::BindingChange::Priority(body.priority),
+    )
+    .await?;
+    Ok(Json(json!({"ok":true})))
+}
+
+pub async fn unbind(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((channel, bot, session)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Json<Value>, AppError> {
+    authorize_initiate(&state, &claims, channel, bot, "cheers/session_close").await?;
+    sessions::change_binding(
+        &state.db,
+        bot,
+        &channel.to_string(),
+        session,
+        sessions::BindingChange::Detach,
+    )
+    .await?;
+    Ok(Json(json!({"ok":true})))
+}
+
+pub async fn rebind(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((channel, bot, session)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Json<Value>, AppError> {
+    authorize_initiate(&state, &claims, channel, bot, "cheers/session_create").await?;
+    two_factor::ensure_2fa_for_remote_agent_access(
+        &state.db,
+        &claims.sub,
+        state.config.require_2fa_for_remote_agent_access,
+    )
+    .await?;
+    sessions::change_binding(
+        &state.db,
+        bot,
+        &channel.to_string(),
+        session,
+        sessions::BindingChange::Rebind,
+    )
+    .await?;
+    Ok(Json(json!({"ok":true})))
+}
+
+/// Move the binding ahead of the current default without changing session keys.
 pub async fn set_primary_session(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -251,7 +310,7 @@ async fn caller_role(
     )
     .fetch_optional(&state.db)
     .await? // DB error → propagates (no silent 'member' fallback)
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string());
     Ok(role)
 }
@@ -577,12 +636,23 @@ pub async fn session_controls(
     let can_set_primary = privileged || allowed("cheers/session_set_primary").await;
     let agent_type = bot_agent_type(&state, bot_id).await;
     let (default_mode, allowed_modes) = connector_config::posture_preset(&agent_type);
+    let detached_session_ids = if can_create_session {
+        crate::domain::bot_execution::routing::detached_session_ids(
+            &state.db,
+            bot_id,
+            &channel_id.to_string(),
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     Ok(Json(json!({
         "can_set_mode": can_set_mode,
         "can_set_config_option": can_set_config_option,
         "can_create_session": can_create_session,
         "can_close_session": can_close_session,
         "can_set_primary": can_set_primary,
+        "detached_session_ids": detached_session_ids,
         "allowed_modes": allowed_modes,
         // The agent's preset mode — the session's effective mode when no per-session
         // override is set. Lets the UI show the current mode read-only even without a
@@ -600,7 +670,7 @@ async fn bot_agent_type(state: &AppState, bot_id: Uuid) -> String {
                      JOIN hosts uh ON uh.host_id = bhb.host_id
                      WHERE bhb.bot_id = b.bot_id
                        AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-                       AND uh.status = 'active' AND uh.revoked_at IS NULL
+                       AND NOT uh.is_disabled AND uh.revoked_at IS NULL
                      ORDER BY bhb.updated_at DESC
                      LIMIT 1),
                     NULLIF(TRIM(b.bridge_provider), ''),

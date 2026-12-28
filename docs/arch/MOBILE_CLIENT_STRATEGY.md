@@ -1,8 +1,30 @@
 # Mobile Client Strategy
 
-> **Language**: English | [中文](MOBILE_CLIENT_STRATEGY.zh-CN.md)
->
-> **Status**: Accepted · **Date**: 2026-07-06 · **Revised**: 2026-07-19 · **Owner**: haowei
+English · [中文](MOBILE_CLIENT_STRATEGY.zh-CN.md) · [Decision register](decisions/README.md)
+
+**Rationale for the 2026-12-27 review.** The [Chinese decision register](decisions/README.md#d-002) records the approved direction. This page explains the trade-off and preserves the earlier proposals. [D-057](decisions/README.md#d-057) establishes the scope of the initial documentation work.
+
+## Why two native apps
+
+The [iOS](../../apps/ios/) SwiftUI and [Android](../../apps/android/) Compose apps can use their platforms’ navigation, accessibility, notifications and lifecycle APIs directly. Resuming Android development adds a second implementation to maintain. An Expo migration would also require rebuilding the native flows already present. The [React Web app](../../frontend/) serves narrow browsers and PWA independently under [D-040](decisions/README.md#d-040).
+
+The Rust Gateway owns business decisions. The clients share component semantics and acceptance criteria. Use iOS as the starting point and correct both implementations where observed behavior diverges from the approved rules. [D-002 through D-008](decisions/README.md#d-002) record the choice and the role of each native gallery.
+
+| Question | Where to look |
+|---|---|
+| Which tasks should a phone support? | [Capability matrix](../product/CAPABILITIES.md) for scope, gaps and alternatives |
+| Where does a task belong? | [Destination ownership](CLIENT_NAV_IA.md) |
+| Which behavior should both apps implement? | [Mobile interaction contract](../../design-system/mobile/INTERACTIONS.md) for the observed baseline, shared rules and deferred proposals |
+| What demonstrates parity? | [Shared acceptance cases](../testing/README.md#session-reply), starting with Session replies |
+
+## Historical rationale
+
+The July Android freeze ended with [D-003](decisions/README.md#d-003). The earlier Expo proposal and the [July prototype and app design](MOBILE_APP_DESIGN.md) remain available for historical context. The branch names, checklists and delivery claims below refer to that period.
+
+<details>
+<summary>Archive · July 2026 decisions and August notes</summary>
+
+> **Original record** · 2026-07-06 · Revised 2026-07-19
 
 Decision record for how Cheers ships to phones: how the three mobile branches
 land, and where native vs. cross-platform goes from here.
@@ -43,12 +65,9 @@ land, and where native vs. cross-platform goes from here.
 >   unacceptable, the decision to revisit is *Android's client*, not iOS's.
 > - **No React-team leverage on mobile.** Mobile work needs Swift, which is a narrower
 >   skill pool on this team than TypeScript. This is the real, ongoing price.
-> - **`MOBILE_APP_DESIGN.md` is partly stale.** Its Expo-shaped sections (expo-router,
->   expo-secure-store, the `apps/mobile/` tree) describe a codebase that will not exist;
->   its product/UX and push sections remain valid. That doc carries its own banner.
+> - **July assessment of `MOBILE_APP_DESIGN.md`.** The Expo structure had been abandoned. Parts of the product and push design still informed the SwiftUI app at that point.
 >
-> The 2026-07-06 analysis is kept below unedited — the branch-landing decision (Decision
-> 1) was carried out and is still accurate history.
+> The July 6 analysis below records the original branch integration and the later changes to the plan.
 
 ## Context
 
@@ -71,6 +90,8 @@ Verified with `git merge-tree`: the two native branches are purely additive
 `Sidebar`/`ChatLayout`).
 
 ## Decision
+
+> **Archived.** The merge order records historical work. [D-002 through D-004](decisions/README.md#d-002) supersede the proposed consolidation.
 
 **1 — Land all three branches now, in this order.**
 
@@ -138,6 +159,8 @@ reference an Expo rewrite copies from.
 
 ## Roadmap
 
+> **Archived.** See the [product roadmap](../ROADMAP.md) for current priorities.
+
 1. ✅ Decision recorded (this doc).
 2. ✅ Merge the three branches into `develop` (order above).
 3. ~~Scaffold `apps/mobile/` with Expo~~ — **cancelled 2026-07-19, never started.**
@@ -160,3 +183,5 @@ reference an Expo rewrite copies from.
 - [Wire Protocol](WIRE_PROTOCOL.md) — the `/ws` frame protocol both native apps implement
 - `apps/ios/README.md` — native iOS notes (DTO↔serde, reconnect, theming)
 - 2026-07-04 build note (Obsidian) — how the three branches were built
+
+</details>

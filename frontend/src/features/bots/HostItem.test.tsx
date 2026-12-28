@@ -1,3 +1,4 @@
+import { BotHostBindingStatus } from "@/api/hosts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
@@ -18,7 +19,7 @@ const host: HostItemData = {
   agent_type: "opencode",
   credential_prefix: "agbi_privateprefix",
   created_at: "2026-09-06T10:00:00Z",
-  status: "active",
+  status: BotHostBindingStatus.Active,
   online: false,
   mcp_connection_state: "unconfigured",
 };
@@ -42,16 +43,16 @@ describe("HostItem", () => {
     expect(html).toContain('aria-label="Sign-in expired"');
     expect(html.match(/<button\b/g)).toHaveLength(1);
   });
-  it("does not mistake a revoked or unpaired device for a usable online host", () => {
+  it("does not mistake a revoked or disabled device for a usable online host", () => {
     expect(
       hostIndicator({ ...host, online: true, revoked_at: host.created_at })
         .label,
     ).toBe("Revoked");
     expect(
-      hostIndicator({ ...host, online: true, status: "pending" }).label,
-    ).toBe("Pairing");
+      hostIndicator({ ...host, online: true, status: BotHostBindingStatus.Disabled }).label,
+    ).toBe("Binding disabled");
     expect(hostIndicator({ ...host, online: true }).label).toBe("Online");
-    expect(hostIndicator({ ...host, status: "standby" }).label).toBe("Standby");
+    expect(hostIndicator({ ...host, status: BotHostBindingStatus.Standby }).label).toBe("Standby");
   });
   it("names the MCP delivery mode and the token-refresh verdict", () => {
     expect(mcpDeliveryLabel(null)).toBe("Not reported");
@@ -67,11 +68,11 @@ describe("HostItem", () => {
     expect(verdict).toMatch(/^Keeps old tokens · codex-acp@2\.2\.2 · /);
   });
 
-  it("shows only known facts while a host is waiting for pairing", () => {
+  it("shows only known facts while a binding is disabled", () => {
     const html = renderToStaticMarkup(<MemoryRouter><HostDetailPanel
-      item={{ ...host, status: "pending", device_name: "Unnamed terminal", credential_prefix: "" }}
+      item={{ ...host, status: BotHostBindingStatus.Disabled, device_name: "Unnamed terminal", credential_prefix: "" }}
       view="connection" onChanged={() => undefined} /></MemoryRouter>);
-    expect(html).toContain("Pair this device to see sign-in and connection details.");
+    expect(html).toContain("Activate this binding to reconnect the bot.");
     expect(html).not.toContain("Key prefix");
     expect(html).not.toContain("Key rotated");
     expect(html).not.toContain("Agent sign-in");

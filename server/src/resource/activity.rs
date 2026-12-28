@@ -108,6 +108,6 @@ pub async fn handle_index(db: &PgPool, principal: &Principal, params: &Value) ->
         "channel_id": channel_id,
         "min_seq": row.min_seq.clone(),
         "max_seq": row.max_seq.clone(),
-        "count": row.count.clone().unwrap_or(0),
+        "count": row.count.unwrap_or(0),
     }))
 }

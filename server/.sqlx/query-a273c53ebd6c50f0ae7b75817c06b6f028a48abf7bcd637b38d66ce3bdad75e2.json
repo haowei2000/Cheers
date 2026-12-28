@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT profile AS \"profile!: TurnProfile\", permissions AS \"permissions!: sqlx::types::Json<Permissions>\", initiator_user_id\n            FROM bot_runs WHERE execution_id=$1 AND bot_id=$2 AND channel_id=$3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "profile!: TurnProfile",
+        "type_info": {
+          "Custom": {
+            "name": "turn_profile",
+            "kind": {
+              "Enum": [
+                "default",
+                "read_only",
+                "edit",
+                "custom"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "permissions!: sqlx::types::Json<Permissions>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "initiator_user_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "a273c53ebd6c50f0ae7b75817c06b6f028a48abf7bcd637b38d66ce3bdad75e2"
+}

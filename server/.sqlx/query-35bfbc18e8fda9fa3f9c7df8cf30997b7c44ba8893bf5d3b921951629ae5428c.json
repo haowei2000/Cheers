@@ -1,0 +1,170 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bot_run_id AS turn_id, task_id, bot_id, channel_id, session_id,\n               execution_id, host_id, chain_id, trigger_msg_id, placeholder_msg_id,\n               initiator_user_id, profile AS \"profile!: TurnProfile\", permissions, origin AS \"origin!: TurnOrigin\", turn_state AS \"state!: TurnState\",\n               accepted_at, started_at, terminal_committed_at, stop_reason\n           FROM bot_runs WHERE bot_id=$1 AND bot_run_id=$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "turn_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "task_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "execution_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "host_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "chain_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "trigger_msg_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 9,
+        "name": "placeholder_msg_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 10,
+        "name": "initiator_user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 11,
+        "name": "profile!: TurnProfile",
+        "type_info": {
+          "Custom": {
+            "name": "turn_profile",
+            "kind": {
+              "Enum": [
+                "default",
+                "read_only",
+                "edit",
+                "custom"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "permissions",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 13,
+        "name": "origin!: TurnOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "turn_origin",
+            "kind": {
+              "Enum": [
+                "user",
+                "bot",
+                "scheduled",
+                "autonomous",
+                "system"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "state!: TurnState",
+        "type_info": {
+          "Custom": {
+            "name": "turn_state",
+            "kind": {
+              "Enum": [
+                "queued",
+                "accepted",
+                "running",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "accepted_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 16,
+        "name": "started_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 17,
+        "name": "terminal_committed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 18,
+        "name": "stop_reason",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "35bfbc18e8fda9fa3f9c7df8cf30997b7c44ba8893bf5d3b921951629ae5428c"
+}

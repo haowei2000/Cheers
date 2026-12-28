@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.msg_id AS \"msg_id!\", m.channel_id AS \"channel_id!\", c.name AS channel_name, m.bot_id AS \"sender_id!\",\n                m.card AS \"content_data?\", m.created_at AS \"created_at!\"\n         FROM interaction_cards m\n         JOIN channels c ON c.channel_id = m.channel_id\n         JOIN channel_memberships cm\n           ON cm.channel_id = m.channel_id\n          AND cm.member_id = $2 AND cm.member_type = 'user'\n         WHERE c.workspace_id = $1\n           AND m.msg_type = 'permission'\n           AND m.state='pending' AND NOT m.is_deleted AND m.expires_at>clock_timestamp()\n         ORDER BY m.created_at DESC\n         LIMIT 100",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "msg_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "sender_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "content_data?",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at!",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "8a020df5a2f12f1b56a6b3dd3d9c6527ca2d25a483a1df209139889ada256efe"
+}

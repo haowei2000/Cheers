@@ -1,19 +1,19 @@
-# Context & Environment Architecture
+# Context and environment design history
 
-> **Status**: Design (v1) · **Decided**: 2026-05-30 · **Language**: English default
->
-> This document records the agreed architecture for how Cheers builds context
-> for bots, how channel memory is modeled, and how per-scenario "Environments"
-> are packaged as registrable plugins. It is design intent — verify against code
-> (`server/src/resource/` for the resource layer, and `server/src/gateway/dispatcher.rs`
-> for how context is injected into the agent prompt) before implementing. The Python
-> `backend/app/features/memory/` and `.../bot_runtime/pipeline/` push side referenced by
-> earlier drafts was removed with the Python backend and is not part of the current model
-> (see CURRENT MODEL below).
+**Historical environment design · May–June 2026.** The original proposal explored
+how channel files, messages and environment templates could supply an Agent with
+background information. Its terminology and ownership assumptions have changed.
 
----
+| For current work | Use |
+|---|---|
+| Context as supplementary prompt text and Agent-owned memory | [Resource glossary](../product/GLOSSARY.md#resources) and [D-027 through D-030](decisions/README.md#d-027) |
+| Add to Context, resource identity and delivery | [Resource references in the prompt](../design/RESOURCE_CONTEXT.md) |
+| Agent Session, channel history and execution permissions | [Session routing](SESSION_MODEL.md#routing), [message pagination](MESSAGE_PAGINATION.md) and [Bot execution](BOT_EXECUTION.md) |
 
-> ## ⚠️ CURRENT MODEL (2026-06-23 — supersedes parts of this doc)
+<details>
+<summary>June 2026 revision and the earlier environment proposal</summary>
+
+> ## June 2026 model, retained for context
 >
 > This doc was written (2026-05-30) when a **Python backend owned the bot runtime**, so a
 > platform-owned *memory* that the gateway **pushed** into the prompt was unambiguous —
@@ -358,3 +358,5 @@ other two at birth and then退场; the session only appends; memory is the writa
 distillate of the session plus the writable legacy of the template. All boundaries
 are one-directional, and the three converge into each turn's bot context via
 *push the index, pull the leaves*.
+
+</details>

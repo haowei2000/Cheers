@@ -6,35 +6,36 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Cheers is an **external-agent-first** chat platform: the **Rust gateway** (`server/`)
-is the only backend, the **React frontend** (`frontend/`) is the web client, and
-intelligence comes from externally connected ACP agents — there is no built-in Python
-agent service. See [docs/arch/ARCHITECTURE_OVERVIEW.md](docs/arch/ARCHITECTURE_OVERVIEW.md).
+Start with [AGENTS.md](AGENTS.md) for contract ownership, review and verification. Use the [decision register](docs/arch/decisions/README.md) for design intent and the target code and [help pages](docs/help/README.md) for current behavior.
+
+The [Rust Gateway](server/) serves the [React Web client](frontend/) and native apps. The [Rust Connector](packages/cheers-acp-connector-rs/) connects external ACP Agents. The Gateway serves [HTTP MCP](docs/arch/MCP_HTTP_OAUTH_TOOL_SCOPE.md) for tool access. See the [architecture overview](docs/arch/ARCHITECTURE_OVERVIEW.md).
 
 Repo layout:
 
-- `server/` — Rust (axum + sqlx/Postgres) gateway: REST API, browser WS gateway, Agent Bridge
+- `server/` — Rust (axum + sqlx/Postgres) gateway: REST API, client WebSockets, Agent Bridge and HTTP MCP
 - `frontend/` — React 18 + Vite + Tailwind + zustand + react-query web client (also the Tauri webview)
 - `packages/cheers-acp-connector-rs/` — Rust ACP connector daemon (the supported connector; the old npm connector was removed and must not be reintroduced). `bridge-protocol/` inside it is shared with the server build.
-- `packages/cheers-mcp-server/` — Rust MCP bridge, the standard way agents reach platform resources
+- `packages/cheers-mcp-server/` — MCP tools and [registry](packages/cheers-mcp-server/src/registry.rs) used by the Gateway
 - `apps/macos/` — Tauri desktop shell wrapping the frontend; `apps/ios/`, `apps/android/` — mobile apps
 - `deploy/helm/cheers/` — Helm chart, the canonical local/dev deployment
-- `docs/arch/` — design notes; some describe superseded models — check for ⚠️ SUPERSEDED markers, and treat README, `docs/help/`, and current code as authoritative
+- [Architecture index](docs/arch/README.md#contracts) — governing contracts, owners, usage and historical notes
 
 ## Architecture Big Picture
 
-One Rust process serves three "faces" on the same port:
+A [single Gateway process](docs/arch/decisions/README.md#d-033) exposes the following interfaces through its [router](server/src/router.rs).
 
 1. **REST API** (`server/src/api/`) — CRUD for users, channels, messages, bots, workspaces, files…
 2. **WS Gateway** (`server/src/gateway/`, `ws/`, `realtime/`) — browser/mobile realtime connections, presence, fan-out
 3. **Agent Bridge** (`server/src/gateway/bridge_frames.rs`, `dispatcher.rs`) — bot connector connections, task dispatch, streamed delta forwarding, ACP session management
+4. **HTTP MCP** ([handler](server/src/api/mcp.rs)) — OAuth-protected tools. Check the [frozen scope contract and known discrepancy](docs/arch/MCP_HTTP_OAUTH_TOOL_SCOPE.md) before changing any tool mapping.
 
 Supporting layers: `server/src/domain/` (business logic; sessions, mentions, chains, ACP policy/events), `server/src/resource/` (the typed resource-access protocol bots use to read/write platform state — messages, files, fs, members, plans…), `server/src/infra/` (Postgres, S3/rustfs, email, web push, STT, rate limiting), `server/src/notify/` (APNs, relay).
 
-Key model invariants (current, post-refactor):
+Check the following boundaries before editing a feature.
 
-- Authorization is **channel-role only** (no Grant/trust_level model — that's a dead concept in old docs)
-- Files are the only substrate; agents **pull** context; no separate "memory" concept
+- [Bot execution](docs/arch/BOT_EXECUTION.md#authorization-and-interaction) defines execution identity, Bot policy, delegated authority and resource checks. Review the [authorization code](server/src/domain/bot_execution/authorization.rs) and event permissions for the operation.
+- [Context](docs/design/RESOURCE_CONTEXT.md) adds prompt text and optional user-selected resource references. The Agent manages its own memory. A reference grants no access.
+- [Session routing](docs/arch/SESSION_MODEL.md#routing) distinguishes the selected target from the primary binding. Check [D-043](docs/testing/README.md#session-reply) when changing replies.
 - Message bodies are text + flat tokens (`<@bot:id>`, `<#file:id>`…); operations never go in the body — they use typed resource requests
 - Bot@bot triggering happens via the `post_message` resource tool with `mention_names`, not literal `@name` text in a reply
 
@@ -195,9 +196,7 @@ gateway startup (`sqlx::migrate!`). Treat them as database protocol changes:
 
 ## Branch Strategy
 
-Work branches target `develop`; `main` only accepts merges from `develop` (plus
-hotfix-from-main as the escape hatch). Never merge one feature branch into both
-`main` and `develop` — the criss-cross breaks GitHub's merge state.
+Target `develop` for working PRs, including hotfixes. The [source gate](.github/workflows/main-source-gate.yml) requires `develop` as the source for every PR targeting `main`. Follow the [issue and release workflow](docs/developer/TRACEABILITY.md#github-workflow).
 
 ## Problem-First Fixing (Required)
 

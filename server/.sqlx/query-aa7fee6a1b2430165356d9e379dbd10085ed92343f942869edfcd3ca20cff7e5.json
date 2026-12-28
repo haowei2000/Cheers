@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.session_id FROM agent_session_bindings b JOIN agent_sessions s\n            ON s.session_id=b.session_id AND s.bot_id=b.bot_id\n         WHERE b.bot_id=$1 AND b.scope_type='channel' AND b.scope_id=$2\n           AND b.detached_at IS NOT NULL AND s.closed_at IS NULL ORDER BY b.detached_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "session_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aa7fee6a1b2430165356d9e379dbd10085ed92343f942869edfcd3ca20cff7e5"
+}

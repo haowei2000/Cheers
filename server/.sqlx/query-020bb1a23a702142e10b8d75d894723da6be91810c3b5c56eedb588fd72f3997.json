@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH ranked AS (\n            SELECT binding_id, session_id,\n                row_number() OVER (ORDER BY (session_id=$3) DESC, priority, created_at, binding_id) AS pos,\n                min(priority) OVER () AS lowest, bool_or(is_primary AND session_id=$3) OVER () AS already\n            FROM agent_session_routes\n            WHERE bot_id=$1 AND scope_type='channel' AND scope_id=$2\n         )\n         UPDATE agent_session_bindings b\n            SET priority=CASE WHEN ranked.lowest=0 THEN ranked.pos*10 ELSE ranked.lowest-1 END,\n                updated_at=NOW()\n         FROM ranked WHERE b.binding_id=ranked.binding_id AND NOT ranked.already\n           AND (ranked.lowest=0 OR ranked.session_id=$3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "020bb1a23a702142e10b8d75d894723da6be91810c3b5c56eedb588fd72f3997"
+}

@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.bot_id, s.provider_session_key\n         FROM agent_session_bindings b\n         JOIN agent_sessions s ON s.session_id = b.session_id\n         WHERE b.scope_type = $1 AND b.scope_id = $2\n           AND b.session_id = $3\n           AND s.closed_at IS NULL AND b.detached_at IS NULL AND s.bot_id = b.bot_id\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "provider_session_key",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "session_scope_type",
+            "kind": {
+              "Enum": [
+                "channel",
+                "task",
+                "workspace",
+                "user",
+                "global"
+              ]
+            }
+          }
+        },
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "430d27118713e6acf8f5bbfeb15255c1c7176f25a9f49b9f9d2a52c1d258fee2"
+}

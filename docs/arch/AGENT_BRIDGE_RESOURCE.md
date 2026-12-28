@@ -14,16 +14,7 @@
 
 ---
 
-> ## ⚠️ 本文档部分内容描述的是已被取代的旧模型
->
-> 本文档成稿于「平台拥有 memory 层」的时代，下列概念在本文档中仍按**当前行为**呈现，但**均已废弃**：
-> `channel.memory` / `channel.memory.update` 这两个 resource 动词（指向已 DROP 的 `memory_entries` 表）·
-> ANCHOR/DECISIONS/PROGRESS 分层记忆模型 · `Grant` / `trust_level` 细粒度授权（R13 废弃）。
->
-> **现行模型（一句话）**：无独立 memory 概念；文件是唯一基质；Context = 插件策展的文件；agent 一律 pull；授权唯 channel-role。
-> 记忆相关动词请改用 `fs.*`（文件树），授权以 channel-role 为唯一事实源。
->
-> 完整定义见 [context-and-environment.md](./context-and-environment.md) 顶部的「⚠️ CURRENT MODEL (2026-06-23)」声明。
+> **历史假设。** 下文涉及的 `memory_entries`、`channel.memory`、Grant 和 trust_level 仅供追溯。当前的补充 Prompt 与资源读取见[资源引用路径](../design/RESOURCE_CONTEXT.md)，访问约束见[执行模型](BOT_EXECUTION.zh-CN.md)和 [MCP 授权范围](MCP_HTTP_OAUTH_TOOL_SCOPE.md)。
 
 ---
 

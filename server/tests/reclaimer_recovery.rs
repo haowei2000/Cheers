@@ -148,7 +148,10 @@ impl Scenario {
         let grant = server::gateway::task_acceptance::claim(
             db,
             self.bot,
-            self.generation,
+            server::gateway::task_acceptance::ControlConnection {
+                id: self.generation,
+                host_id: None,
+            },
             task,
             message,
             self.channel,

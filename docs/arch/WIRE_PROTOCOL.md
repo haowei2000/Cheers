@@ -1,12 +1,10 @@
 # Cheers 实时线协议规范 (Wire Protocol v2)
 
-> 版本：v2
-> 分支：`break/rust-gateway-arch`
-> 状态：协议层决策已定稿，待实现
-> 适用范围：客户端 ↔ **Rust Backend** 之间的实时通道（单进程，无 NATS）
+**版本说明。** v2 是本设计稿的修订号。线上事件帧的版本字段由 [WireFrame](../../server/src/gateway/realtime/frame.rs) 定义，当前为 `v = 1`。核对客户端控制消息时查看 [WebSocket 处理器](../../server/src/gateway/ws/browser.rs)，核对事件内容时查看相应的[生产方](README.zh-CN.md#contracts)。
 
-本规范是实时通道的**唯一契约来源**。Rust Backend 与前端都以此为准。
-内层业务帧（`data`）的语义沿用现有 `app/features/bot_runtime/pipeline/events.py`，本规范不改其内容，只定义外层信封、连接生命周期和投递语义。
+**恢复与已读。** 流式片段的 `seq` 用于单次输出的顺序处理。[频道消息序号](../../server/src/domain/channel_seq.rs)用于历史补齐。阅读位置取决于用户实际看到的终态消息或主动标记的范围。现状和目标差异见[消息分页](MESSAGE_PAGINATION.md)和[兼容验收](../testing/README.zh-CN.md#compatibility)。
+
+以下保留早期架构分支对信封、连接和投递的约定。涉及内置 Agent、旧模块路径及未落地的迁移计划时，以目标版本代码为准。
 
 > **v2 变更摘要**（相对 v1）：
 > - 删除 NATS。Rust Backend 是单进程，浏览器 WS 的 fan-out 在**进程内**完成（见 §8）。

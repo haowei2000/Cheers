@@ -6,11 +6,7 @@
 本文确定 **ACP 协议 / ACP connector**（外部 Agent，如 OpenCode、Claude、Codex 等）
 在 Rust Backend 架构下的接入设计。**平台无内置 Agent Service**；见 [BUILTIN_AGENT.md](./BUILTIN_AGENT.md)。
 
-> ⚠️ **部分内容描述的是已废弃模型。** 本文涉及的过时概念：`channel.memory` / `channel.memory.update`
-> 这两个 resource 动词（指向已删表）、写记忆需 `Grant`、以及把「频道记忆层 / platform memory」推入
-> 上下文正文（`channel.context → {..., memory, ...}`）。**现行模型**：无独立 memory 概念；文件是唯一基质；
-> Context = 插件策展的文件；agent 一律 pull；授权唯 channel-role。详见
-> [context-and-environment.md](./context-and-environment.md) 顶部的「⚠️ CURRENT MODEL (2026-06-23)」声明。
+> **历史假设。** 下文涉及的 `memory_entries`、`channel.memory`、Grant 和 trust_level 仅供追溯。当前的补充 Prompt 与资源读取见[资源引用路径](../design/RESOURCE_CONTEXT.md)，访问约束见[执行模型](BOT_EXECUTION.zh-CN.md)和 [MCP 授权范围](MCP_HTTP_OAUTH_TOOL_SCOPE.md)。
 
 ---
 

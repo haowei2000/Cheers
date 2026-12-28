@@ -142,7 +142,112 @@ pub struct ResourceSpec {
     pub tool: Option<ToolBinding>,
 }
 
+/// Policy groups are explicit. New tools have no implicit grant, including
+/// tools added under a familiar namespace.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+pub enum BotPermission {
+    #[serde(rename = "channel.read")]
+    ChannelRead,
+    #[serde(rename = "channel.write")]
+    ChannelWrite,
+    #[serde(rename = "messages.write")]
+    MessagesWrite,
+    #[serde(rename = "files.read")]
+    FilesRead,
+    #[serde(rename = "files.write")]
+    FilesWrite,
+    #[serde(rename = "files.delete")]
+    FilesDelete,
+    #[serde(rename = "workspace.read")]
+    WorkspaceRead,
+    #[serde(rename = "membership.write")]
+    MembershipWrite,
+    #[serde(rename = "profile.write")]
+    ProfileWrite,
+}
+
+impl BotPermission {
+    pub fn supports_approval(self) -> bool {
+        matches!(
+            self,
+            Self::FilesWrite | Self::FilesDelete | Self::MessagesWrite
+        )
+    }
+}
+
 impl ResourceSpec {
+    pub fn permission(&self) -> Option<BotPermission> {
+        use BotPermission::*;
+        Some(match self.resource {
+            "channel.info"
+            | "channel.members"
+            | "channel.messages"
+            | "channel.messages.index"
+            | "channel.messages.by-seq"
+            | "channel.messages.search"
+            | "channel.activity.read"
+            | "channel.stacks.list"
+            | "channel.stacks.get"
+            | "channel.stacks.export"
+            | "channel.context"
+            | "channel.plan.read"
+            | "channel.sessions.read"
+            | "channel.usage.read"
+            | "tags.list"
+            | "tags.items"
+            | "tags.by_target"
+            | "channel.task_claims.list"
+            | "channel.voice.transcript"
+            | "channel.voice.transcript.by-seq"
+            | "channel.commands.read"
+            | "channel.annotations.read"
+            | "resource.resolve"
+            | "ui.contract.read" => ChannelRead,
+            "channel.stacks.create"
+            | "channel.stacks.update_meta"
+            | "channel.stacks.attach_node"
+            | "channel.stacks.link_nodes"
+            | "channel.stacks.apply"
+            | "channel.code.status.write"
+            | "tags.create"
+            | "tags.attach"
+            | "tags.detach"
+            | "channel.task_claims.evaluate" => ChannelWrite,
+            "channel.messages.create"
+            | "channel.messages.suggestions.write"
+            | "channel.messages.cards.write" => MessagesWrite,
+            "channel.files"
+            | "channel.files.read"
+            | "channel.artifacts.resolve"
+            | "channel.artifacts.list"
+            | "channel.artifacts.get"
+            | "channel.artifacts.read"
+            | "fs.ls"
+            | "fs.read" => FilesRead,
+            "channel.artifacts.patch"
+            | "channel.artifacts.create"
+            | "channel.artifacts.update"
+            | "channel.artifacts.deliver"
+            | "channel.artifacts.upload_prepare"
+            | "channel.artifacts.upload_finish"
+            | "channel.files.create"
+            | "fs.write"
+            | "fs.edit"
+            | "fs.append"
+            | "fs.patch" => FilesWrite,
+            "channel.artifacts.delete" | "channel.artifacts.rename" | "fs.rm" | "fs.mv" => {
+                FilesDelete
+            }
+            "workspace.read" => WorkspaceRead,
+            "channel.leave" | "dm.open" => MembershipWrite,
+            "bot.status.write" => ProfileWrite,
+            // locator.read and approval.request use their resolved target.
+            _ => return None,
+        })
+    }
+
     pub fn tool_name(&self) -> Option<&'static str> {
         self.tool.map(|t| t.name)
     }
@@ -536,7 +641,6 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::req("artifact_id", ParamKind::String),
                     Param::req("if_version", ParamKind::Integer),
-                    Param::opt("approval_id", ParamKind::String),
                 ],
                 constants: &[],
                 shaping: Shaping::None,
@@ -547,7 +651,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
             write_tool("artifact_rename", "Rename an artifact",
                 "Move a text artifact to new_path. Its ID and links keep working. if_version is the artifact version returned by artifact_get/read; a stale version fails, and an existing new_path is never overwritten. On a person's task this needs their approval first: call request_approval with this tool and the same arguments, then pass the returned approval_id.",
                 SCOPE_WORKSPACE_WRITE,
-                &[Param::req("channel_id", ParamKind::String), Param::req("artifact_id", ParamKind::String), Param::req("new_path", ParamKind::String), Param::req("if_version", ParamKind::Integer), Param::opt("approval_id", ParamKind::String)]),
+                &[Param::req("channel_id", ParamKind::String), Param::req("artifact_id", ParamKind::String), Param::req("new_path", ParamKind::String), Param::req("if_version", ParamKind::Integer)]),
         ),
         db(
             "channel.artifacts.deliver",
@@ -626,7 +730,7 @@ pub fn catalog() -> &'static [ResourceSpec] {
             tool: write_tool(
                 "request_approval",
                 "Ask for approval",
-                "Ask the person whose task this is to approve one destructive call (artifact_delete, artifact_rename, desk_rm, desk_mv) with these exact arguments. Waits for their answer (up to 10 minutes) and returns decision approved, denied or expired, plus approval_id to pass to that call.",
+                "Ask the person whose task this is to approve one call that returned APPROVAL_REQUIRED with these exact arguments. Waits for their answer (up to 10 minutes) and returns decision approved, denied or expired, plus approval_id to pass to that call.",
                 SCOPE_WORKSPACE_WRITE,
                 &[
                     Param::req("channel_id", ParamKind::String),
@@ -845,7 +949,6 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::req("path", ParamKind::String),
                     Param::opt("recursive", ParamKind::Boolean),
-                    Param::opt("approval_id", ParamKind::String),
                 ],
                 constants: &[],
                 shaping: Shaping::None,
@@ -862,7 +965,6 @@ pub fn catalog() -> &'static [ResourceSpec] {
                     Param::req("channel_id", ParamKind::String),
                     Param::req("from", ParamKind::String),
                     Param::req("to", ParamKind::String),
-                    Param::opt("approval_id", ParamKind::String),
                 ],
             )),
         ),

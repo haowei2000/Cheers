@@ -1,3 +1,4 @@
+use crate::domain::bot_execution::authorization::{Permissions, TurnPolicy, TurnProfile};
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
@@ -104,12 +105,12 @@ pub async fn request_suggestions(
     let bot_id: Uuid = Some(source.sender_id.clone())
         .and_then(|s| s.parse().ok())
         .ok_or(AppError::NotFound)?;
-    if !source.bot_is_member.clone().unwrap_or(false) {
+    if !source.bot_is_member.unwrap_or(false) {
         return Err(AppError::Forbidden(
             "That bot is no longer in this channel".into(),
         ));
     }
-    if !source.suggestions_supported.clone().unwrap_or(false) {
+    if !source.suggestions_supported.unwrap_or(false) {
         return Err(AppError::BadRequest(
             "This bot needs a newer connector to suggest questions".into(),
         ));
@@ -199,6 +200,9 @@ mod suggestion_tests {
 
 #[derive(Deserialize)]
 pub struct SendMessageRequest {
+    #[serde(default)]
+    pub(crate) turn_profile: TurnProfile,
+    pub(crate) turn_permissions: Option<Permissions>,
     pub content: Option<String>,
     pub msg_type: Option<String>,
     pub reply_to_msg_id: Option<Uuid>,
@@ -384,12 +388,14 @@ pub async fn send_message(
         content_data,
         msg_id: None,
     };
-    let dto = messages::create_message(
+    let policy = TurnPolicy::new(body.turn_profile, body.turn_permissions)?;
+    let dto = messages::create_message_with_policy(
         &state.db,
         &state.fanout,
         &state.stream_registry,
         &state.bot_locator,
         params,
+        policy,
     )
     .await?;
 
@@ -598,7 +604,7 @@ pub async fn cancel_message(
     .await
     .ok()
     .flatten()
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string());
     let may_cancel = crate::domain::acp_policy::allows(
         &state.db,

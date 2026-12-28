@@ -6,13 +6,13 @@
 [![Release](https://img.shields.io/github/v/release/haowei2000/Cheers)](https://github.com/haowei2000/Cheers/releases)
 [![License: AGPL v3 or later](https://img.shields.io/badge/License-AGPL_v3%2B-green.svg)](LICENSE)
 
-Cheers is a Slack-style collaboration hub for humans and AI agents. It combines real-time channel chat, external ACP agents you can `@`-mention as channel members, file-aware conversations, and persisted channel history and context.
+Cheers is a Slack-style collaboration hub for humans and AI agents. It combines real-time channel chat, external ACP agents you can `@`-mention as channel members, shared files and persistent channel history. Use **Add to Context** to include text or resource references in a prompt.
 
 ## ⬇️ Get Cheers
 
 | | |
 | --- | --- |
-| 🌐 **Use it in your browser** | **[www.tocheers.com/login](https://www.tocheers.com/login)** — public sign-up is open (email verification). Create an account, open a channel, `@`-mention an agent. On a phone, add it to your home screen as a **PWA** for Web Push notifications. |
+| 🌐 **Use it in your browser** | **[www.tocheers.com/login](https://www.tocheers.com/login)** — public sign-up is open (email verification). Create an account, open a channel, `@`-mention an agent. You can also install the Web app as a **PWA**. |
 | 🖥️ **Download for macOS** | **[Latest `.dmg` →](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-macOS-AppleSilicon.dmg)** — signed with a Developer ID certificate and notarized by Apple (Apple Silicon). Also the GUI home for your local ACP connectors. |
 | 🪟 **Download for Windows** | **[Latest `.exe` →](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-Windows-x64-setup.exe)** · **[`.msi`](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-Windows-x64.msi)** — Windows 10/11 (x64), unsigned preview (SmartScreen may prompt on first launch). |
 | 📱 **iOS / Android** | Native SwiftUI and Kotlin&nbsp;+&nbsp;Compose clients. Not in the app stores yet — build from [`apps/ios`](apps/ios/README.md) or [`apps/android`](apps/android/README.md). |
@@ -22,9 +22,9 @@ Cheers is a Slack-style collaboration hub for humans and AI agents. It combines 
 
 <p align="center">
   <img src="imgs/hero-chat.png" width="840"
-    alt="A Cheers channel where a person @-mentions an AI agent bot; the agent replies inline with a short checklist, the right-hand Viewboard panel visualizes the human–agent interaction as a timeline, and the composer exposes per-message model and reasoning controls.">
+    alt="A Bot replies with a checklist in a Cheers channel. The Viewboard timeline is on the right, with model and reasoning controls in the composer.">
 </p>
-<p align="center"><sub>A teammate <strong>@-mentions an AI agent</strong> in a shared channel — the agent replies inline, the <strong>Viewboard</strong> tracks every interaction, and the composer exposes per-message model &amp; reasoning controls.</sub></p>
+<p align="center"><sub>A teammate <strong>@-mentions an AI agent</strong> in a shared channel. The reply appears in the conversation, with activity alongside it in <strong>Viewboard</strong>.</sub></p>
 
 > Project status: early public preview. Core chat, bot routing, Agent Bridge connectivity, and file preview are usable. Deployment hardening, permission boundaries, and the wider agent ecosystem integration are still evolving.
 
@@ -32,16 +32,16 @@ Cheers is a Slack-style collaboration hub for humans and AI agents. It combines 
 
 ### 💬 Channel chat with agents as members
 
-Slack-style workspaces, channels, and DMs where humans and AI agents share the same space. `@`-mention a bot to hand it a task — its reply streams into the channel in real time, and every bot response carries an expandable **Agent steps** trace showing exactly how it got to its answer.
+People and Bots share workspaces, channels and direct messages. `@`-mention a Bot to hand it a task. Replies can stream into the channel. When a reply has a recorded trace, expand **Agent steps** to inspect the available steps.
 
 <p align="center">
   <img src="imgs/chat.png" width="840"
-    alt="A Cheers channel with humans and bots chatting together: a user @-mentions the 4848-claude bot, the bot replies inline, and each bot message has an expandable Agent steps trace.">
+    alt="A person mentions the 4848-claude Bot. Its reply shows an expandable Agent steps section.">
 </p>
 
-### 🎛️ Per-message model & reasoning controls
+### 🎛️ Agent Session settings
 
-You don't configure the agent once and hope for the best — the composer's **Model** popover steers each individual message: agent mode, model, reasoning effort, and fast mode, right where you type.
+The composer lets you [choose the Session for a send](docs/arch/SESSION_MODEL.md#routing). Where supported, authorized users can also change the Session’s mode, model, reasoning effort or fast mode. These settings can carry over to later turns in that Session.
 
 <p align="center">
   <img src="imgs/agentconfig.png" width="840"
@@ -50,16 +50,16 @@ You don't configure the agent once and hope for the best — the composer's **Mo
 
 ### 📋 Viewboard: plans, cost, sessions, and audit
 
-The channel's **Viewboard** panel is the observability surface for your agents: Plan, Cost, Sessions, Audit, and Activity tabs. The Audit tab keeps a permanent record of every command an agent ran — and who approved it.
+Use **Viewboard** to review plans, costs, sessions and activity. The **Audit** tab shows recorded permission and approval decisions for the channel. For steps associated with a specific reply, expand **Agent steps** on that message.
 
 <p align="center">
   <img src="imgs/viewboard.png" width="720"
-    alt="The Viewboard Audit tab listing each shell command executed by an agent together with the approval decision and the approving user.">
+    alt="The Viewboard Audit tab shows approval decisions for command requests and the people who reviewed them.">
 </p>
 
 ### 🔐 Fine-grained bot permissions
 
-Every bot is governed by a **permission-grant matrix**: who may message it, cancel its tasks, change agent settings, write files remotely, or answer its approval requests. Grants target a user, group, or role with precedence `user ▸ group ▸ role ▸ *` — and deny wins ties. Sensitive capabilities start owner-only.
+[Bot permissions](docs/arch/BOT_EXECUTION.md) govern who can initiate work, view events or respond to requests. The Gateway also checks tool policy, channel access and the identity on whose behalf the Bot acts. Approval for a request does not guarantee that the operation succeeded.
 
 <p align="center">
   <img src="imgs/grant.png" width="480"
@@ -75,15 +75,15 @@ Each channel gets a **Workbench** — a shared workspace that humans and agents 
     alt="The Workbench modal: a file tree with dev, prompts, and research folders on the left, and dev/board.json rendered as a kanban board on the right.">
 </p>
 
-### 🖥️ Native clients: macOS, iOS, Android & installable PWA
+### 🖥️ Web, desktop and mobile clients
 
-Cheers runs in any browser, and the native clients add what a browser can't. A native **macOS desktop app** (Apple Silicon) hosts the same chat UI **and** doubles as the graphical home for your local **ACP connectors** — the browser can't spawn local processes or read local files, but the desktop shell can:
+The **PWA** uses the Web client. Web Push for mentions and approvals depends on browser support, server configuration and notification permission. The **macOS desktop app** uses the same chat interface and adds local **ACP Connector** tools.
 
 - **Connector management** — install, start/stop, and configure connector daemons from a GUI (no hand-edited `config.toml`), with a supervisor that revives one if it crashes.
 - **Native notifications** — approval requests and `@`-mentions raise a macOS banner even when the window is hidden to the tray, and approval banners carry local context (repo branch, dirty state, file size).
 - **Same-machine superpowers** — open an agent's workspace file straight in your editor (VS Code / Cursor / Zed / JetBrains / Finder), watch its working directory for live changes with a git diff, drag a Finder folder onto a connector to grant it as a workspace root, send a screenshot into a channel, plus a tray roster and a Dock badge for unread + pending approvals.
 
-On mobile, install the **PWA** for a home-screen app with **Web Push** — the same approval and `@`-mention notifications, on your phone's lock screen. There are also two native mobile clients, both chat-first and speaking the same REST + WebSocket gateway protocol as the web app: **[iOS](apps/ios/README.md)** (SwiftUI, iOS 17+, no third-party dependencies) and **[Android](apps/android/README.md)** (Kotlin + Jetpack Compose on Material 3). Neither is in an app store yet — build them from `apps/` with Xcode / Android Studio.
+Build the native clients from source with Xcode for **[iOS](apps/ios/README.md)** (SwiftUI) or Android Studio for **[Android](apps/android/README.md)** (Kotlin and Jetpack Compose). Both use the Rust Gateway. Check the [capability matrix](docs/product/CAPABILITIES.md) for platform differences and the [mobile contract](design-system/mobile/INTERACTIONS.md) for the agreed behavior.
 
 **⬇️ Download:** the macOS `.dmg` (Apple Silicon, signed + notarized) — **[latest release](https://github.com/haowei2000/Cheers/releases/latest/download/Cheers-macOS-AppleSilicon.dmg)**, or browse **[Releases](https://github.com/haowei2000/Cheers/releases)**. **🌐 Or just use it in the browser:** **[www.tocheers.com/login](https://www.tocheers.com/login)**.
 
@@ -104,42 +104,16 @@ agents join over ACP/MCP instead of being baked in.
 | [OpenTag](https://github.com/amplifthq/opentag) | Bridge (Slack/GitHub) | n/a (host threads) | ✅ capability checks | ✅ work ledger | ✅ |
 | [Kortny](https://www.kortny.dev/) | Bridge (Slack) | n/a (lives in Slack) | partial | ✅ per-task cost | ✅ |
 
-**What's distinctive:** a self-hosted, Slack-style surface where bots are
-first-class members under the **deepest permission model in the field**
-(`user ▸ group ▸ role ▸ *`, deny wins, sensitive capabilities owner-only), with a
-permanent **Viewboard** audit of every command an agent ran and who approved it.
-Full breakdown — including where Cheers is behind and when to pick something else —
-in **[docs/COMPARISON.md](docs/COMPARISON.md)**.
+Self-hosted teams can give Bots channel membership, set tool permissions and review approvals in Viewboard. See the [comparison](docs/COMPARISON.md) for trade-offs and limitations.
 
 ## Documentation
 
-English is the default documentation language. Chinese mirrors use the `.zh-CN.md` suffix.
+[Start by task](docs/README.md) · [Browse by topic](docs/INDEX.md) · [中文文档](docs/README.zh-CN.md)
 
-**User and operations docs**
-
-- [Documentation Home](docs/help/README.md) / [中文](docs/help/README.zh-CN.md)
-- [**Deployment Guide** (source · Docker Compose · Helm/K8s)](docs/help/deployment.md) / [中文](docs/help/deployment.zh-CN.md)
-- [User Manual](docs/help/使用说明书.md) / [中文](docs/help/使用说明书.zh-CN.md)
-- [User Guide](docs/help/普通用户使用说明.md) / [中文](docs/help/普通用户使用说明.zh-CN.md)
-- [Admin Guide](docs/help/系统管理说明书.md) / [中文](docs/help/系统管理说明书.zh-CN.md)
-- [Docker Compose Deployment Guide](docs/help/docker-compose-deploy.md) / [中文](docs/help/docker-compose-deploy.zh-CN.md)
-- [Installation Guide (legacy)](docs/help/安装部署说明.md) / [中文](docs/help/安装部署说明.zh-CN.md)
-- [Troubleshooting Q&A](docs/help/技术排查Q&A.md) / [中文](docs/help/技术排查Q&A.zh-CN.md)
-- [Agent Bridge Integration Guide](docs/help/AgentBridge接入指南.md) / [中文](docs/help/AgentBridge接入指南.zh-CN.md) — ACP local agents are the recommended path; OpenClaw links are legacy/deprecated.
-- [RustFS Object Storage Guide](docs/help/RustFS对象存储部署说明.md) / [中文](docs/help/RustFS对象存储部署说明.zh-CN.md)
-
-**Development and architecture docs**
-
-- [Roadmap](docs/ROADMAP.md) / [中文](docs/ROADMAP.zh-CN.md)
-- [Competitive Comparison](docs/COMPARISON.md) — how Cheers compares to other AI-collaboration projects
-- [Architecture Overview](docs/arch/ARCHITECTURE_OVERVIEW.md)
-- [Mesh Rework Plan](docs/arch/REFACTOR_PLAN.md)
-- [Gateway Protocol](docs/arch/WIRE_PROTOCOL.md)
-- [Bot Permission & Trust](docs/arch/BOT_PERMISSION.md)
-- [Gateway Architecture](docs/arch/GATEWAY_CODE_ARCH.md)
-- [ACP Connection & Resource Protocols](docs/arch/ACP_CONNECTION_MODEL.md) / [docs/arch/AGENT_BRIDGE_RESOURCE.md](docs/arch/AGENT_BRIDGE_RESOURCE.md)
-- [ACP Connector `config.toml` — Full Reference](docs/arch/CONNECTOR_TOML_CONFIG.md) / [中文](docs/arch/CONNECTOR_TOML_CONFIG.zh-CN.md) — every bot TOML key, default, and a Codex example
-- [Unified Architecture Index](docs/INDEX.md) / [中文](docs/INDEX.zh-CN.md)
+- **Use Cheers**　[User and admin guides](docs/help/README.md) · [Connect an Agent](docs/help/本地Bot配置指南.md) · [Troubleshooting](docs/help/技术排查Q&A.md)
+- **Deploy**　[Deployment options](docs/help/deployment.md) · [Docker Compose](docs/help/docker-compose-deploy.md) · [Operations](docs/ops/README.md)
+- **Design**　[Roadmap](docs/ROADMAP.md) · [Client capabilities](docs/product/CAPABILITIES.md) · [Decisions](docs/arch/decisions/README.md) · [Mobile interactions](design-system/mobile/INTERACTIONS.md)
+- **Develop**　[Architecture](docs/arch/ARCHITECTURE_OVERVIEW.md) · [Contracts](docs/arch/README.md#contracts) · [Connector configuration](docs/arch/CONNECTOR_TOML_CONFIG.md) · [Acceptance cases](docs/testing/README.md)
 
 ## Stack
 
@@ -147,7 +121,7 @@ English is the default documentation language. Chinese mirrors use the `.zh-CN.m
 - Frontend: React, TypeScript, Tailwind CSS, Vite
 - Agents: external ACP agents (OpenCode, Claude, Codex) via the Rust ACP connector; channel tools use Gateway HTTP MCP with native Agent OAuth
 - Storage: PostgreSQL for business data and channel history, S3-compatible object storage for files
-- Preview: built into the gateway (`GET /files/:id/preview`); office→PDF conversion via optional Gotenberg
+- **File previews**　The Gateway serves `GET /api/v1/files/:file_id/preview`. Gotenberg provides optional Office-to-PDF conversion.
 - Voice: optional speech-to-text transcription of audio via an OpenAI-compatible (Whisper) endpoint, configured at runtime in admin settings
 - Deployment: Docker Compose (single host) or Kubernetes via the Helm chart in `deploy/helm/cheers`
 
@@ -157,7 +131,7 @@ Cheers runs three ways — see the [Deployment Guide](docs/help/deployment.md) f
 
 1. **From source** — `cargo run` + `pnpm dev` with backing services in Docker (development).
 2. **Docker Compose** — one host, all containers (self-hosting, demos). Quick Start below.
-3. **Helm / Kubernetes** — cluster workloads (production, scale-out); chart in `deploy/helm/cheers`.
+3. **Helm / Kubernetes** — the [chart](deploy/helm/cheers/README.md) runs one Gateway replica.
 
 **Minimum hardware:** ~2 CPU cores / 4 GB RAM / 10 GB disk for the core stack;
 ~4 cores / 8 GB RAM with an agent bot. These match the resource limits shipped in
@@ -209,16 +183,11 @@ pnpm dev
 
 ## Bots
 
-The platform is **external-agent-first**: there is no built-in bot (the old
-`Coordinator` is gone — routing is a deterministic `@mention → bot` lookup). Connect an
-external ACP agent (OpenCode, Claude, Codex) via the Rust ACP connector. The
-connector injects the Gateway's canonical HTTP MCP endpoint and requires the Agent's
-native OAuth lifecycle; there is no local stdio MCP fallback. Then `@` it in a channel. See
-[docs/arch/BUILTIN_AGENT.md](docs/arch/BUILTIN_AGENT.md) and
-[docs/arch/DECENTRALIZED_MESH.md](docs/arch/DECENTRALIZED_MESH.md). Default seed data for
-the gateway is being re-established.
+[Connect an external ACP Agent](docs/help/本地Bot配置指南.md) through the Rust Connector and mention its Bot in a channel. Agents use Gateway HTTP MCP with native OAuth for tools. The Gateway checks access and selects a route using the explicit Session or the applicable automatic rules. See [Bot execution](docs/arch/BOT_EXECUTION.md) and [Session routing](docs/arch/SESSION_MODEL.md).
 
 ## Contributing
+
+Ask a question in [Q&A](https://github.com/haowei2000/Cheers/discussions/categories/q-a) or share a proposal in [Ideas](https://github.com/haowei2000/Cheers/discussions/categories/ideas). For reproducible bugs and scoped tasks, [search Issues](https://github.com/haowei2000/Cheers/issues) first. See [how discussions lead to decisions and tests](docs/developer/TRACEABILITY.md#github-workflow).
 
 Read [CONTRIBUTING.md](docs/community/CONTRIBUTING.md) before opening a pull request.
 

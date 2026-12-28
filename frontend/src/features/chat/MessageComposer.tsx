@@ -1,3 +1,4 @@
+import { copyDropTarget } from "@/components/ui/drop-target";
 import {
   memo,
   useState,
@@ -998,24 +999,18 @@ function MessageComposerImpl({
           top, a controls row (attach · session/model chips · commands · send)
           along the bottom. The ring is the focus state — no resting border. */}
       <div
-        onDragOver={(e) => {
-          if (disabled || !channelId || !hasCheersDragData(e.dataTransfer)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-          if (!contextDropActive) setContextDropActive(true);
-        }}
-        onDragLeave={(e) => {
-          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-          setContextDropActive(false);
-        }}
-        onDrop={(e) => {
-          if (disabled || !channelId) return;
-          const item = readCheersDragItem(e.dataTransfer);
-          if (!item) return;
-          e.preventDefault();
-          setContextDropActive(false);
-          addContext(channelId, item);
-        }}
+        {...copyDropTarget(
+          "Message composer",
+          (data) => !disabled && Boolean(channelId) && hasCheersDragData(data),
+          setContextDropActive,
+          (data) => {
+            if (disabled || !channelId) return false;
+            const item = readCheersDragItem(data);
+            if (!item) return false;
+            addContext(channelId, item);
+            return true;
+          },
+        )}
         className={cn(
           "rounded-sm bg-panel transition-colors shadow-2xs",
           disabled

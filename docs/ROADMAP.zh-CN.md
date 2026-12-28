@@ -1,14 +1,78 @@
-# Cheers Roadmap
+# Cheers 产品路线图
 
-> **语言**：中文 | [English](ROADMAP.md)
+[English](ROADMAP.md) · 中文 · [项目概览](PROJECT_OVERVIEW.zh-CN.md) · [终端能力矩阵](product/CAPABILITIES.zh-CN.md)
 
-本文档描述 Cheers 的里程碑规划与当前进度。详细任务拆解见 [docs/INDEX.zh-CN.md](INDEX.zh-CN.md) 的历史任务记录，完整设计背景可参考 [docs/arch/ARCHITECTURE_OVERVIEW.md](arch/ARCHITECTURE_OVERVIEW.md)。
+**2026-12-27 评审确认的产品方向。** 中文版记录评审原意。[决策清单](arch/decisions/README.md)界定已确认的范围。具体版本的交付证据按 [GitHub 追溯流程](developer/TRACEABILITY.md#zh)查询。
 
-> 面向工程的**执行**路线图（逐里程碑的落地顺序、验收门、改造项 R1–R14）见 [docs/arch/ROADMAP.md](arch/ROADMAP.md)——那是独立的工程执行文档；本文是面向公众的产品路线图。
+## 战略方向
 
----
+团队应能在频道里把任务交给外部 Agent，看清谁在处理、何时需要人介入，事后也能找到成果。即使多个 Bot 同时工作，成员也要清楚每次回复延续哪个会话、自己授权了哪些操作。这些目标适用于采用托管或自部署的中小团队。
 
-## 里程碑 1：核心链路（已完成）
+## 首个跨端目标
+
+**把回复发到用户选定的 Agent Session。** 假设同一个 Bot 在频道中有会话 A 和 B，默认会话为 B。使用自动模式回复一条明确来自 A 的消息，应继续发给 A。如果手选 B，则保留与 A 中原消息的回复关系，任务交给 B。选定会话失效时保留草稿，请用户重新选择。切换目标不改变频道时间线和阅读位置。
+
+[决策 D-043](arch/decisions/README.md#d-043)规定了回复规则。Web、iOS 和 Android 按[共享回复用例](testing/README.zh-CN.md#session-reply)验证任务实际发给了哪个会话。Android 当前的发送限制见[能力矩阵](product/CAPABILITIES.zh-CN.md)。
+
+## 终端定位与边界
+
+### 移动协作
+
+恢复 Android 原生功能开发，采用 Kotlin 和 Jetpack Compose。iOS 继续使用 SwiftUI。以 iOS 流程为基线，先在各自的 Gallery 验证对应组件，再按[移动交互契约](../design-system/mobile/INTERACTIONS.zh-CN.md)对齐任务结果。[移动策略](arch/MOBILE_CLIENT_STRATEGY.zh-CN.md)说明了维护两套原生实现的成本。
+
+手机应能独立完成团队基础设置、创建 Bot、远程配对 Host、聊天、处理决策和轻量编辑。Activity 汇集跨频道的个人待办，Fleet 管理 Bot 和 Host，频道可直接进入 Stacks。
+
+### 添加上下文
+
+手机用户应能用点选完成资源选择，无需拖拽。Artifact 和 Stack 都可以作为引用目标。**添加上下文**将文字与选中的引用补充到 Agent 的提示词中，读取资源仍需核验权限。记忆由 Agent 自行管理。Stack 关系图的编辑手势和共享排序仍待评审。详见[资源术语](product/GLOSSARY.md#resources)和[引用传输格式](design/RESOURCE_CONTEXT.md)。
+
+### Web 与桌面端
+
+React Web 覆盖浏览器、窄屏适配和 PWA。Web 和桌面端负责高级管理与复杂的 Workbench 编辑。macOS 和 Windows 桌面端用 Tauri 复用 Web 体验，按平台能力提供本机 Connector 管理和系统集成。即使 Agent 在本机运行，消息和权限决定也要经过 Gateway。
+
+## 多端落地优先级
+
+下表用于安排后续实施。[D-057](arch/decisions/README.md#d-057)将首轮工作限定为文档，业务代码、CI 和数据库变更另行实施。
+
+| 优先级 | 目标与启动条件 |
+|---|---|
+| P0 | 修正文档冲突，建立 Android 检查和[共享验收](testing/README.zh-CN.md)，从 Session 回复开始。依赖权限、精确已读与旧版兼容、重试和发布恢复能力前，先分别验证。 |
+| P1 | 补齐 Gallery 与移动端流程。按需派生稳定共享类型，覆盖新旧版本、本地化、无障碍与性能。 |
+| P2 | 重复维护成本、负载或隔离需求明确后，再扩展生成工具、多设备测试或独立后台任务部署。 |
+| P3 | 暂缓拆分服务、共享客户端运行时、替换通信协议和通用离线写入。 |
+
+发布前特别核对两项兼容要求。账号在某个频道启用精确阅读位置后，旧客户端的写入不能覆盖该位置。已有的任务认领授权不能自动获得编辑 Stack 的权限。详见 [D-055](arch/decisions/README.md#d-055)、[D-056](arch/decisions/README.md#d-056) 和[兼容验收](testing/README.zh-CN.md#compatibility)。
+
+## 相关文档
+
+- [帮助与运维](help/README.zh-CN.md) · [使用说明书](help/使用说明书.zh-CN.md)
+- [设计分层与责任](arch/README.zh-CN.md#layers) · [架构总览](arch/ARCHITECTURE_OVERVIEW.md) · [Bot 执行模型](arch/BOT_EXECUTION.zh-CN.md)
+- [工程执行路线图](arch/ROADMAP.md)保留早期里程碑和改造项，其中的实现快照仅反映当时情况。
+
+## 早期计划与提案
+
+<details>
+<summary>终端、集成与多 Agent 治理的历史议题</summary>
+
+2026 年的详细计划见[七月移动策略记录](arch/MOBILE_CLIENT_STRATEGY.zh-CN.md)和提交 `e091c6d2` 中的本路线图。具体进展请查各自的 Issue 和发布记录。
+
+- **iOS 加固** [#318](https://github.com/haowei2000/Cheers/issues/318) 涉及间距和密集列表、本地化、登录与推送诊断、实时重连、审批深链、隐私披露、用户同意和可信设备。
+- **macOS 安全与政策** [#319](https://github.com/haowei2000/Cheers/issues/319) 涉及政策入口、账号删除、升级签名与 Connector 最小权限默认值。
+- **Workbench 与扩展** [#320](https://github.com/haowei2000/Cheers/issues/320) 涉及安装、文件访问、保存与重载、权限拒绝、大看板、故障恢复和第三方作者示例。
+- **桌面集成** 曾讨论随应用启动和恢复 Connector、托盘、快捷键、日志、本地编辑器及直接读取本机文件或数据流。本机直连方案只传输数据，授权和消息持久化仍由 Gateway 负责。
+- **协作治理** 包括 [Bot 间任务交接](design/BOT_DISPATCH.md)、频道成员简表、审批筛选、变更预览、费用上限、审计保留与导出。早期调研还涉及 Slack、Discord 和钉钉桥接。参见[竞品分析](COMPARISON.zh-CN.md)。
+- **其他提案** 包括工作区隔离、远端 Bot 工作目录与清理、消息队列职责、备份与恢复演练、搜索、线程及多步任务的人工复核。
+
+</details>
+
+<a name="early-milestones"></a>
+
+<details>
+<summary>核心聊天、多 Agent 与门户阶段的早期里程碑原文</summary>
+
+以下勾选项和状态只反映当时的记录。内置 Coordinator 和平台管理记忆属于旧设计。现行系统接入外部 Agent，由 Agent 自行管理记忆。
+
+### 里程碑 1：核心链路（已完成）
 
 **目标**：跑通「用户 @bot → Bot 回复」完整链路。
 
@@ -24,7 +88,7 @@
 
 ---
 
-## 里程碑 2：多 Agent 协作（已完成）
+### 里程碑 2：多 Agent 协作（已完成）
 
 **目标**：同一频道多 Bot 协同工作，管理员无需命令行即可配置 Bot。
 
@@ -38,7 +102,7 @@
 
 ---
 
-## 里程碑 3：智能调度（已完成）
+### 里程碑 3：智能调度（已完成）
 
 **目标**：引入 Coordinator 主控 Bot，实现任务自动分配与结果汇总。
 
@@ -51,7 +115,7 @@
 
 ---
 
-## 门户阶段一：门户基础（进行中）
+### 门户阶段一：门户基础（进行中）
 
 **目标**：完善平台智能调度体验，不涉及公共平台。
 
@@ -66,14 +130,14 @@
 - [ ] 缓存优化
 - [ ] 多媒体输入与响应
 
-### UI
+#### UI
 
 - [ ] 将“优先用间距分组”的规则同步到原生 iOS 界面；移除仅为视觉呈现的分割线，
       仅在高密度数据行中保留必要的行规则。
 
 ---
 
-## 门户阶段二：公共平台（规划中）
+### 门户阶段二：公共平台（规划中）
 
 **目标**：开放公共知识与数据平台，支持跨团队访问申请。
 
@@ -86,7 +150,7 @@
 
 ---
 
-## 门户阶段三：能力发现与编排增强（规划中）
+### 门户阶段三：能力发现与编排增强（规划中）
 
 **目标**：Bot 能主动声明能力，Coordinator 动态学习并编排。
 
@@ -96,98 +160,4 @@
 
 可参考 [文档索引](INDEX.zh-CN.md) 中的历史协议设计说明（已归档，不再作为当前实施依据）。
 
----
-
-## 战略方向
-
-> **不做"更好的 Slack"，做"Agent 舰队的治理工作面"。聊天是界面，治理才是产品。**
-
-团队正在走向同时运行 5–20 个 agent 的时代。到那时，真正难的问题——谁能指挥哪个 agent、
-它花谁的预算、谁批准了哪个动作、agent 们在哪协作——只有**拥有身份、权限与审计模型**的
-一方能回答。这正是 Cheers 在建的东西：bot 是 Cheers **自有**治理模型中的一等成员，
-而不是寄居在别人聊天应用里的客人。（完整竞品分析见 [COMPARISON.zh-CN.md](COMPARISON.zh-CN.md)。）
-
-三步走：
-
-1. **把治理做到无可争辩**——审批体验做到像 review 一个 PR 一样顺滑（diff 预览、一键
-   批/拒、决定记入审计）；per-bot / per-channel 的**费用预算**，超限自动暂停并升级审批
-   （是治理，不只是统计）；**审计导出**与保留策略，把 Viewboard 留痕变成自部署企业的
-   合规能力。
-2. **官方 Slack/Discord 桥作为获客漏斗**——在 Slack 里 `@` 一个 Cheers bot；工作在
-   Cheers 频道内、受完整权限与审计约束地执行；结果回帖并附完整留痕链接。团队无需搬家
-   即可开始用；桥是漏斗，平台是产品。
-3. **多 Agent 编排**——频道即受治理的"会议室"：多个外部 agent（ACP/MCP）与人类在同一
-   授权矩阵下共事，Workbench 是共享黑板，人类是审批节点。当 agent 本身商品化，稀缺的
-   是它们共享的、受治理的空间。
-
-新条目的路线图过滤问题：**这让多 agent 治理更强吗？**
-
-### Fleet 视图 —— 后续
-
-Fleet 视图（工作区任务控制中心：审批收件箱 + bot 名册）已交付实时 P2
-（`bot_processing` 芯片、rail 待批角标）。记录如下：
-
-- **Bot 间 dispatch 过授权矩阵**（进行中）—— 一个 agent 可以 `@` 另一个 agent 交接
-  子任务，但每一次这样的 dispatch 都要过 `user ▸ group ▸ role ▸ *` 矩阵里新增的
-  `dispatch` 能力位（deny 优先，默认仅 owner），并留审计。这是任何桥接派都做不到的
-  治理优势 —— 见 [docs/design/BOT_DISPATCH.md](design/BOT_DISPATCH.md)。
-- **Fleet P3**（已记录，未开始）—— 频道内 mini 舰队条（work lane 里紧凑的按频道
-  名册）+ 审批收件箱筛选（按 bot / 按操作类型 / 按频道）。
-
-### 资源上下文 —— 把 Cheers 资源当成 agent 的可附加上下文
-
-Cheers 原生的 `@context`：任何参与者都能把 Cheers 自己的资源（plan、看板、文件、
-消息/线程、决定）作为结构化上下文附加到一次 agent 调用上 —— 两个生产者（人-手动
-拾取、bot-自动 handoff）共用一套底座，读取由消费方权限决定。设计见
-[docs/design/RESOURCE_CONTEXT.md](design/RESOURCE_CONTEXT.md)。阶段：
-F0 底座 → F1 人工 picker → F2 bot handoff → F3 建议式上下文。
-
-## 近期计划(资源占用考虑/安全性问题/关键断点->行动建议->工作量)
-
-### 下一优先事项（2026 H2）
-
-Passkey / iOS Friends / 桌面自动更新之后的产品重点：
-
-1. **iOS App 加固**（原生 `apps/ios` 已在用，不再「排在 PWA 之后再说」）——跟踪 [#318](https://github.com/haowei2000/Cheers/issues/318)
-   - [ ] **界面** — spacing-first / HIG 对齐、本地化缺口、密列表与装饰分割线清理。
-   - [ ] **Tracing** — 登录、推送、实时重连、审批深链的端到端关联，方便定位移动端回归。
-   - [ ] **Policy & security** — App Store / 隐私披露、远程操作文案、AI 同意面、会话/信任设备与 Web/桌面行为对齐。
-2. **macOS 桌面 — 安全与政策打磨**——跟踪 [#319](https://github.com/haowei2000/Cheers/issues/319)
-   - [ ] 与 Web 同步政策面（隐私、支持、远程操作、账号删除）进 Tauri / About / Settings。
-   - [ ] 加固更新器与签名体验（Gatekeeper 说明、可信 feed、Settings → About → Check for updates）。
-   - [ ] Connector/daemon 安全默认（最小权限、远程操作警示清晰）。
-3. **插件 / Workbench 机制 — 集成测试与优化**——跟踪 [#320](https://github.com/haowei2000/Cheers/issues/320)
-   - [ ] 官方插件 + 模板安装的集成测试矩阵（加载、fs 桥、存盘重载、权限拒绝）。
-   - [ ] 性能与可靠性（冷启动、大看板、失败恢复）。
-   - [ ] 第三方作者插件契约文档，示例在 CI 保持绿灯。
-
-### UI
-
-- [ ] UI hover 状态统一
-- [ ] 将“优先用间距分组”的规则同步到原生 iOS 界面；移除仅为视觉呈现的分割线，
-      仅在高密度数据行中保留必要的行规则。
-- [ ] 中英文遗漏修复
-- [ ] 默认选项优化
-
-### 后端
-
-- [ ] 代码整理
-- [ ] 消息队列职责与流程更明晰
-- [ ] 远程 Bot 工作区隔离规划：明确每个 Bot 的独立工作目录、权限边界、清理策略与部署/运行时防护
-- [ ] 默认opencode的权限限制
-
-### Feature
-
-- [ ] 钉钉集成
-- [x] iOS App（v1 已交付）—— **下一步**：界面 / tracing / policy & security（见上一优先事项）
-- [ ] Android App（在 iOS 加固后再评估）
-
----
-
-## 长期方向
-
-- [ ] **Human-in-the-loop**：Task 生命周期确认节点、Critique Loop、自主错误恢复
-- [ ] **多租户 / 权限体系**：工作空间隔离、成员角色细化、Auth 完整集成
-- [ ] **数据库可靠性**：PostgreSQL 备份/恢复演练、迁移回滚预案与大库维护手册
-- [ ] **知识库**: 知识库语义搜索、Grep等搜索方式内置支持
-- [ ] **Threads API**: 线程级对话，频道内频繁记录合为threads，保证记忆隔离
+</details>

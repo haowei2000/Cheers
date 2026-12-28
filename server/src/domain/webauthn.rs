@@ -183,10 +183,10 @@ pub async fn list_credentials(
             credential_pk: row.credential_pk.clone(),
             credential_id: row.credential_id.clone(),
             name: row.name.clone(),
-            backup_eligible: row.backup_eligible.clone(),
-            backup_state: row.backup_state.clone(),
+            backup_eligible: row.backup_eligible,
+            backup_state: row.backup_state,
             created_at: row.created_at.clone().to_rfc3339(),
-            last_used_at: row.last_used_at.clone().map(|v| v.to_rfc3339()),
+            last_used_at: row.last_used_at.map(|v| v.to_rfc3339()),
         })
         .collect())
 }
@@ -281,7 +281,7 @@ pub async fn finish_registration(
     .await?
     .ok_or_else(|| AppError::BadRequest("passkey registration session not found".into()))?;
 
-    let expires_at: chrono::DateTime<Utc> = row.expires_at.clone();
+    let expires_at: chrono::DateTime<Utc> = row.expires_at;
     let status: String = row.status.clone();
     if expires_at <= Utc::now() || status != "pending" {
         sqlx::query!(

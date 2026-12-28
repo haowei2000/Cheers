@@ -51,6 +51,7 @@ import {
   type MentionCandidate,
   type CommandCandidate,
 } from "./MessageComposer";
+import { ComposerTurnPolicy, useTurnPolicy } from "./ComposerTurnPolicy";
 import { SessionChip } from "./SessionChip";
 import { ComposerModelPopover } from "./ComposerModelPopover";
 import { stopTurn } from "./stopTurn";
@@ -861,6 +862,7 @@ export function ChannelView({
     onAttached: handleSessionAttached,
   });
 
+  const { policy: turnPolicy, change: changeTurnPolicy, sent: turnSent } = useTurnPolicy(channel?.channel_id);
   const composerPinnedTargetName = selectedSessionId && selectedSessionBotId
     ? switcherBots.find((bot) => bot.botId === selectedSessionBotId)?.name ?? selectedSessionBotId
     : undefined;
@@ -905,12 +907,17 @@ export function ChannelView({
             }
             selectedSessionId={selectedSessionId}
           />
+          {(switcherBots.length > 0 || mentionedBots.length > 0 || turnPolicy.turn_profile) && (
+            <ComposerTurnPolicy key={channel.channel_id} policy={turnPolicy} onChange={changeTurnPolicy} />
+          )}
         </>
       ) : null,
     // sendResourceReq and openSessionsBoard are identity-stable (useCallback).
     [
       channel,
       switcherBots,
+      turnPolicy,
+      changeTurnPolicy,
       selectedSessionId,
       selectedSessionBotId,
       mentionedBots,
@@ -1201,6 +1208,8 @@ export function ChannelView({
       botLabels,
       selectChannel,
       jumpToMessage,
+      setFilesFocus,
+      setFilesOpen,
       setWbTarget,
       openBoard,
       setWbOpen,
@@ -1246,6 +1255,7 @@ export function ChannelView({
         useContextPickStore.getState().byChannel[channel.channel_id] ?? [];
       const bundle = toBundle(pending, channel.channel_id);
       const sendParams: NonNullable<Message["_sendParams"]> = {
+        ...turnPolicy,
         content: contentWithReplyQuote(content, replyTarget?.quote),
         ...(mentionIds.length ? { mention_ids: mentionIds } : {}),
         ...(mentionNames.length ? { mention_names: mentionNames } : {}),
@@ -1263,6 +1273,7 @@ export function ChannelView({
       try {
         const { content: body, ...opts } = sendParams;
         const sent = await sendMessage(channel.channel_id, body, opts);
+        turnSent();
         if (
           channel.conversation_mode === "discuss" &&
           creatingDiscussion
@@ -1286,6 +1297,8 @@ export function ChannelView({
     [
       channel,
       selectedSessionId,
+      turnPolicy,
+      turnSent,
       replyTo,
       replyTarget,
       creatingDiscussion,

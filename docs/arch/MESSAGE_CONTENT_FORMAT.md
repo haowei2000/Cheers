@@ -7,10 +7,7 @@
 > `<#chan:id>`). Operations never live in message text in any format. Rich/structured
 > message bodies use the existing `messages.content_data` JSONB, not the text channel.
 >
-> Extends [context-and-environment §5.2](./context-and-environment.md) (mentions are a
-> first-class `message_mentions` join table) and [DECENTRALIZED_MESH §2](./DECENTRALIZED_MESH.md)
-> (only `@`-mentions drive dispatch). This doc fixes the textual *carrier* of those
-> mentions so it cannot drift from the table.
+> **Scope.** This design covers the text representation. For the actual targets of a send, follow [Session routing](SESSION_MODEL.md#routing) and [Gateway dispatch](../../server/src/domain/messages.rs). Explicit Session selection, replies and defaults also affect routing. The old [Agent Bridge resource RPC](AGENT_BRIDGE_RESOURCE.md) is retired. See [HTTP MCP](MCP_HTTP_OAUTH_TOOL_SCOPE.md) for Agent tool access.
 
 ---
 

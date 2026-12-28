@@ -8,6 +8,8 @@ Cheers 在"让人与 AI Agent 处于同一对话"这一类开源项目中的位�
 > **诚实说明。** 本表反映各项目 **截至 2026-07 的公开定位**,是尽力而为的整理,并非基准测试。
 > 标 "—" 表示 *不是该项目的文档重点*,而非 *做不到*。欢迎纠错——对本文件提 PR。
 
+> Cheers 一行按本仓库的[许可证](../LICENSE)和[执行模型](arch/BOT_EXECUTION.zh-CN.md)更新。其他项目保留原比较日期。
+
 ## 两大阵营:平台 vs. 桥接
 
 这个领域最有用的区分,是**谁拥有聊天界面**:
@@ -26,7 +28,7 @@ Cheers 在"让人与 AI Agent 处于同一对话"这一类开源项目中的位�
 
 | 项目 | 阵营 | Agent 协议 | Bot 为平级成员 | 细粒度权限 | 审批 + 审计 | 共享文件工作区 | 后端 | 自部署 | 许可证 |
 |---|---|---|---|---|---|---|---|---|---|
-| **Cheers** | 平台 | **ACP + MCP**(外部优先) | ✅ 频道成员 | ✅ 逐能力授权矩阵 | ✅ Viewboard 审计 + 审批 | ✅ Workbench(`board.json` → 看板) | **Rust**(Axum/SQLx) | ✅ | MIT |
+| **Cheers** | 平台 | **ACP + MCP**(外部优先) | ✅ 频道成员 | ✅ Bot 策略与事件权限 | ✅ Viewboard 审计 + 审批 | ✅ Workbench(`board.json` → 看板) | **Rust**(Axum/SQLx) | ✅ | [AGPL-3.0-or-later](../LICENSE) |
 | ChatClaw | 平台 | OpenAI 兼容 / OpenClaw | ✅ 群聊 | — | — | — | — | ✅ | — |
 | OpenAgents | 平台 | 多 Agent 网络 | ✅ 共享线程 | — | — | ✅ 共享文件/浏览器 | — | ✅ | — |
 | OpenSail | 平台 + workflow | MCP | 部分(偏 workflow) | ✅ | ✅ 审批门 + 运行历史 | ✅ 沙箱工作区 | Tauri/桌面 | ✅ | 开源 |
@@ -52,13 +54,8 @@ Cheers 在"让人与 AI Agent 处于同一对话"这一类开源项目中的位�
 1. **既是平台、又以外部 Agent 为先。** 多数平台走自有或 OpenAI 兼容协议;多数 ACP 项目是不拥有
    界面的桥接。Cheers 处在交集——一个自部署的、Slack 风格的界面,Agent 通过 **ACP/MCP** 接入。
    这个组合确实罕见。
-2. **该领域最深的权限模型。** 每个 Bot 都受一套授权矩阵约束——谁可以给它发消息、取消它的任务、
-   改它的设置、远程写文件、或回应它的审批请求——目标可为用户、群组或角色,优先级
-   `user ▸ group ▸ role ▸ *`,同级时 deny 优先,敏感能力默认仅 owner。见
-   [Bot 权限与信任](arch/BOT_PERMISSION.md)。
-3. **可观测性 + 共享工作面是一等 UI。** **Viewboard**(Plan / Cost / Sessions / Audit / Activity)
-   永久记录每条 Agent 执行过的命令以及谁批准的;**Workbench** 是一棵共享文件树,把结构化文件
-   实时渲染(`board.json` 变成看板),供人与 Agent 共同编辑。
+2. **按操作授权。** [Bot 执行模型](arch/BOT_EXECUTION.zh-CN.md#权限与审批)分别定义事件的发起、查看、响应权限，以及工具调用时对 Bot、频道和委托人的检查。
+3. **执行记录与协作。** Viewboard 的 Audit 面板展示已记录的审批决定。消息有执行轨迹时，可展开查看对应步骤。团队还可以在 Workbench 共同编辑结构化文件。
 
 ## Cheers 目前的短板
 

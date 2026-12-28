@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_session_bindings (\n            binding_id, session_id, bot_id, provider, provider_account_id, provider_agent_id,\n            scope_type, scope_id, channel_id, task_id, created_at, priority\n        ) VALUES (\n            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(),\n            (SELECT LEAST(COALESCE(MAX(priority), 0)::bigint + 10, 2147483647)::int\n             FROM agent_session_bindings\n             WHERE bot_id=$3::varchar AND scope_type=$7::session_scope_type AND scope_id=$8::varchar\n               AND detached_at IS NULL)\n        )\n        ON CONFLICT (session_id, scope_type, scope_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "session_scope_type",
+            "kind": {
+              "Enum": [
+                "channel",
+                "task",
+                "workspace",
+                "user",
+                "global"
+              ]
+            }
+          }
+        },
+        "Varchar",
+        "Varchar",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "47b2c6b4e3747d8e811a4c733a17d106d24d5f392b261b61c850959a2d412922"
+}

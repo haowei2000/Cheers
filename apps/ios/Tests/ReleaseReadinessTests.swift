@@ -1198,35 +1198,36 @@ final class A2UILensTests: XCTestCase {
 }
 
 final class PairingPhaseTests: XCTestCase {
-    private func resolve(_ status: String, online: Bool = false, expired: Bool = false,
+    private func resolve(_ status: PairingHosts.Host.Status, online: Bool = false, expired: Bool = false,
                          revoked: String? = nil,
                          botId: String = "bot", hostId: String = "new") -> PairingPhase {
         let response = PairingHosts(botId: "bot", hosts: [
-            .init(hostId: "old", status: "active", online: true, revokedAt: nil),
+            .init(hostId: "old", status: .active, online: true, revokedAt: nil),
             .init(hostId: "new", status: status, online: online, revokedAt: revoked)
         ])
         return .resolve(response, botId: botId, hostId: hostId, expired: expired)
     }
 
     func testMatchBotAndDeviceBeforeReportingSuccess() {
-        XCTAssertEqual(resolve("pending"), .waiting)
-        XCTAssertEqual(resolve("active", online: true, botId: "different"), .unavailable)
-        XCTAssertEqual(resolve("active", online: true, hostId: "absent"), .unavailable)
-        XCTAssertEqual(resolve("active", online: true, revoked: "now"), .unavailable)
-        XCTAssertEqual(resolve("standby", online: true), .standby)
-        XCTAssertEqual(resolve("unknown", online: true), .unavailable)
+        XCTAssertEqual(resolve(.pending), .waiting)
+        XCTAssertEqual(resolve(.active, online: true, botId: "different"), .unavailable)
+        XCTAssertEqual(resolve(.active, online: true, hostId: "absent"), .unavailable)
+        XCTAssertEqual(resolve(.active, online: true, revoked: "now"), .unavailable)
+        XCTAssertEqual(resolve(.standby, online: true), .standby)
+        XCTAssertEqual(resolve(.disabled, online: true), .unavailable)
+        XCTAssertEqual(resolve(.unknown, online: true), .unavailable)
     }
 
     func testExpiryOnlyAppliesToPendingDevices() {
-        XCTAssertEqual(resolve("pending", expired: true), .expired)
-        XCTAssertEqual(resolve("active", expired: true), .connecting)
-        XCTAssertEqual(resolve("active", online: true, expired: true), .online)
+        XCTAssertEqual(resolve(.pending, expired: true), .expired)
+        XCTAssertEqual(resolve(.active, expired: true), .connecting)
+        XCTAssertEqual(resolve(.active, online: true, expired: true), .online)
     }
 
     func testControlOnlyBridgeAndTransientFailure() throws {
         let json = #"{"bot_id":"b","hosts":[{"host_id":"h","status":"active","online":false,"connected_at":"2026-01-01T10:00:00Z"}]}"#
         let controlOnly = try JSONDecoder().decode(PairingHosts.self, from: Data(json.utf8))
-        let online = PairingHosts(botId: "b", hosts: [.init(hostId: "h", status: "active", online: true, revokedAt: nil)])
+        let online = PairingHosts(botId: "b", hosts: [.init(hostId: "h", status: .active, online: true, revokedAt: nil)])
         var progress = PairingPhase.Progress()
         func observe(_ list: PairingHosts?) {
             progress.update(list, botId: "b", hostId: "h", expired: false)
@@ -1244,6 +1245,16 @@ final class PairingPhaseTests: XCTestCase {
         XCTAssertEqual(progress.phase, .offline)
         observe(online)
         XCTAssertEqual(progress.phase, .online)
+    }
+
+    func testPendingCodeWithoutDevice() throws {
+        let json = #"{"bot_id":"b","pairing_state":"pending","hosts":[]}"#
+        var list = try JSONDecoder().decode(PairingHosts.self, from: Data(json.utf8))
+        XCTAssertEqual(PairingPhase.resolve(list, botId: "b", hostId: "h", expired: false), .waiting)
+        list.pairingState = .expired
+        XCTAssertEqual(PairingPhase.resolve(list, botId: "b", hostId: "h", expired: false), .expired)
+        list.pairingState = .revoked
+        XCTAssertEqual(PairingPhase.resolve(list, botId: "b", hostId: "h", expired: false), .unavailable)
     }
 
     func testDecodeScopedHosts() throws {

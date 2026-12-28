@@ -309,6 +309,17 @@ async fn broker_workspace_read(state: &AppState, principal: Principal, frame: &V
     let Some(path) = str_param("path") else {
         return resource::err_res(req_id, "INVALID_PARAMS", "path required");
     };
+    if let Err((code, message)) = crate::domain::bot_execution::authorization::enforce(
+        &state.db,
+        &principal,
+        "workspace.read",
+        &params,
+        None,
+    )
+    .await
+    {
+        return resource::err_res(req_id, &code, &message);
+    }
     let session_id = uuid_param("session_id");
     let root = str_param("root");
     match crate::api::workspace::read_workspace_file_as_bot(

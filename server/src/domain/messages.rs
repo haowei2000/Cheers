@@ -91,7 +91,26 @@ pub async fn create_message(
     fanout: &Arc<dyn Fanout>,
     stream_registry: &StreamRegistry,
     bot_locator: &Arc<dyn BotLocator>,
+    params: CreateMessageParams,
+) -> Result<MessageDto, AppError> {
+    create_message_with_policy(
+        db,
+        fanout,
+        stream_registry,
+        bot_locator,
+        params,
+        Default::default(),
+    )
+    .await
+}
+
+pub(crate) async fn create_message_with_policy(
+    db: &PgPool,
+    fanout: &Arc<dyn Fanout>,
+    stream_registry: &StreamRegistry,
+    bot_locator: &Arc<dyn BotLocator>,
     mut params: CreateMessageParams,
+    policy: super::bot_execution::authorization::TurnPolicy,
 ) -> Result<MessageDto, AppError> {
     info!(user_id = %params.user_id, channel_id = %params.channel_id, "create_message start");
 
@@ -162,6 +181,14 @@ pub async fn create_message(
                         }
                         error => error,
                     })?;
+            if mentions
+                .iter()
+                .any(|m| m.member_type == mentions::MemberType::Bot && m.member_id != bot)
+            {
+                return Err(AppError::BadRequest(
+                    "session does not belong to the mentioned bot".into(),
+                ));
+            }
             Some((bot, sid))
         }
         None => None,
@@ -397,21 +424,10 @@ pub async fn create_message(
                     None => {
                         let account_id =
                             resolve_provider_account_id_for_bot_tx(&mut tx, *bot_id).await?;
-                        sessions::ensure_primary_session_workspace_tx(
+                        sessions::ensure_live_dispatch_primary_tx(
                             &mut tx,
                             *bot_id,
                             &account_id,
-                            &params.channel_id.to_string(),
-                            None,
-                            &[],
-                        )
-                        .await?;
-                        // The authoritative binding may belong to a promoted
-                        // session; never assume the deterministic ensure result
-                        // is the destination, and never revive a closed session.
-                        sessions::resolve_primary_session_tx(
-                            &mut tx,
-                            *bot_id,
                             &params.channel_id.to_string(),
                         )
                         .await?
@@ -424,6 +440,7 @@ pub async fn create_message(
         };
         dispatch_intents::enqueue_human(
             &mut tx,
+            &policy,
             HumanIntent {
                 version: 1,
                 author_id: params.user_id,
@@ -653,7 +670,7 @@ pub(crate) async fn validate_file_ids(
         .fetch_optional(db)
         .await
         .map_err(AppError::Db)?
-        .and_then(|row| Some(row.status.clone()));
+        .map(|row| row.status);
 
         match status {
             Some(status) if status == "uploaded" => {}
@@ -856,7 +873,6 @@ async fn ensure_member(db: &PgPool, channel_id: Uuid, user_id: Uuid) -> Result<(
     .await
     .map_err(AppError::Db)?
     .ok
-    .clone()
     .unwrap_or(false);
 
     if is_member {

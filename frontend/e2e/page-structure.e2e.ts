@@ -242,18 +242,18 @@ test("device pairing waits for the selected host, recovers and opens chat only w
   await page.route("**/api/v1/hosts/guidance", route => route.fulfill({ json: {
     prompt_template: "Pair {{code}}", pairing_code_placeholder: "{{code}}",
   } }));
-  await page.route("**/api/v1/bots/bot-1/hosts", route => {
+  await page.route("**/api/v1/bots/bot-1/hosts*", route => {
     if (route.request().method() === "POST") {
       issued++;
       return route.fulfill({ json: {
-        bot_id: "bot-1", host_id: "B", agent_type: "codex", pairing_code: "fixture-code",
+        bot_id: "bot-1", host_id: "B", agent_type: "codex", pairing_id: "code-b", pairing_code: "fixture-code",
         expires_at: new Date(Date.now() + 900000).toISOString(), reachability: { configured: true },
       } });
     }
     if (phase === "failed") return route.fulfill({ status: 503, json: { detail: "Offline" } });
-    return route.fulfill({ json: { hosts: [
+    return route.fulfill({ json: { pairing_state: phase === "pending" ? "pending" : "redeemed", hosts: [
       { host_id: "A", status: phase === "pending" ? "active" : "standby", online: phase === "pending" },
-      { host_id: "B", status: phase === "pending" ? "pending" : "active", online: phase === "online" },
+      ...(phase === "pending" ? [] : [{ host_id: "B", status: "active", online: phase === "online" }]),
     ] } });
   });
   await page.goto(fixture("/fleet/bots"));
@@ -297,9 +297,9 @@ test("switching from this Mac keeps the chosen bot and agent, and Back cancels o
   await page.route("**/api/v1/hosts/guidance", route => route.fulfill({ json: {
     prompt_template: "Pair {{code}}", pairing_code_placeholder: "{{code}}",
   } }));
-  await page.route("**/api/v1/bots/bot-2/hosts", route => {
-    const host = { bot_id: "bot-2", host_id: "B", agent_type: "claude", status: "pending", online: false };
-    if (route.request().method() === "GET") return route.fulfill({ json: { hosts: [host] } });
+  await page.route("**/api/v1/bots/bot-2/hosts*", route => {
+    const host = { bot_id: "bot-2", host_id: "B", agent_type: "claude", pairing_id: "code-b", status: "pending" };
+    if (route.request().method() === "GET") return route.fulfill({ json: { hosts: [], pairing_state: "pending" } });
     return route.fulfill({ json: { ...host, pairing_code: "second-device",
       expires_at: new Date(Date.now() + 900000).toISOString(), reachability: { configured: true } } });
   });

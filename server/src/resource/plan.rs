@@ -52,7 +52,7 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
                 "entries": entries,
                 "total": row.total.clone(),
                 "completed": row.completed.clone(),
-                "updated_at": Some(row.updated_at.clone()),
+                "updated_at": Some(row.updated_at),
             })
         })
         .collect();

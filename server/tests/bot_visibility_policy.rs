@@ -33,6 +33,7 @@ struct Fixture {
     bot: Uuid,
     credential: String,
     card: Uuid,
+    placeholder: Uuid,
     tool_trace: Uuid,
     approval_trace: Uuid,
 }
@@ -136,16 +137,27 @@ impl Fixture {
             .bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
         let credential = server::infra::crypto::generate_host_credential();
         let host_id = Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Visibility fixture','active',$3 FROM bots WHERE bot_id = $2")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,credential_hash) SELECT $1,created_by,'Visibility fixture',$3 FROM bots WHERE bot_id = $2")
             .bind(&host_id).bind(bot.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential)).execute(db).await.unwrap();
         sqlx::query("INSERT INTO bot_host_bindings(binding_id,bot_id,host_id,status) VALUES($1,$2,$3,'active')")
             .bind(Uuid::new_v4().to_string()).bind(bot.to_string()).bind(&host_id).execute(db).await.unwrap();
+        // Live traces must belong to a real granted turn. The approval card
+        // has its own message ID and is only the anchor for the HTTP fixtures.
+        let placeholder = Uuid::new_v4();
+        sqlx::query("INSERT INTO bot_runs(bot_run_id,task_id,channel_id,bot_id,trigger_msg_id,placeholder_msg_id,status,execution_id)
+            VALUES ($1,$2,$3,$4,$5,$6,'accepted',$7)")
+            .bind(Uuid::new_v4().to_string()).bind(Uuid::new_v4().to_string()).bind(channel.to_string()).bind(bot.to_string())
+            .bind(Uuid::new_v4().to_string()).bind(placeholder.to_string()).bind(Uuid::new_v4().to_string()).execute(db).await.unwrap();
+        sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,is_partial)
+            VALUES ($1,$2,'bot',$3,'','text',true)")
+            .bind(placeholder.to_string()).bind(channel.to_string()).bind(bot.to_string()).execute(db).await.unwrap();
         let card = Uuid::new_v4();
         sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,content_data,channel_seq) VALUES($1,$2,'bot',$3,'A private approval','permission',FALSE,$4,1)")
             .bind(card.to_string()).bind(channel.to_string()).bind(bot.to_string())
             .bind(json!({"kind":"agent_bridge_permission_request","request_id":card,"resolved":false,"tool":{"kind":"execute"},"options":[{"optionId":"allow","kind":"allow_once","name":"Allow"}]}))
             .execute(db).await.unwrap();
+        seed_interaction(db, card).await;
         sqlx::query("UPDATE channels SET next_seq=1 WHERE channel_id=$1")
             .bind(channel.to_string())
             .execute(db)
@@ -187,6 +199,7 @@ impl Fixture {
             bot,
             credential,
             card,
+            placeholder,
             tool_trace,
             approval_trace,
         }
@@ -287,7 +300,7 @@ impl Fixture {
         visible: bool,
     ) {
         let id = Uuid::new_v4();
-        send(bridge,json!({"type":"trace","id":id,"channel_id":self.channel,"msg_id":self.card,"phase":phase,"status":"running","title":"SEE probe"})).await;
+        send(bridge,json!({"type":"trace","id":id,"channel_id":self.channel,"msg_id":self.placeholder,"phase":phase,"status":"running","title":"SEE probe"})).await;
         send(bridge, json!({"type":"ping"})).await;
         next_type(bridge, "pong").await;
         let sentinel = self.sentinel().await;
@@ -762,6 +775,7 @@ async fn repeated_cards_share_complete_group_rules_across_see_respond_and_event_
         sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,content_data,channel_seq) VALUES($1,$2,'bot',$3,'Repeated approval','permission',FALSE,$4,$5)")
             .bind(id.to_string()).bind(f.channel.to_string()).bind(f.bot.to_string())
             .bind(json!({"request_id":id,"resolved":false,"tool":{"kind":if seq%2==0 {"read"}else{"execute"}}})).bind(seq).execute(&db).await.unwrap();
+        seed_interaction(&db, id).await;
         trace::record(
             &db,
             TraceEvent {
@@ -850,6 +864,7 @@ async fn policy_read_budget_is_per_operation_bot_and_distinct_live_viewer(db: Pg
         sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_type,sender_id,content,msg_type,is_partial,content_data,channel_seq) VALUES($1,$2,'bot',$3,'Budget approval','permission',FALSE,$4,$5)")
             .bind(id.to_string()).bind(f.channel.to_string()).bind(f.bot.to_string())
             .bind(json!({"request_id":id,"resolved":false,"tool":{"kind":"execute"}})).bind(seq).execute(&db).await.unwrap();
+        seed_interaction(&db, id).await;
         trace::record(
             &db,
             TraceEvent {
@@ -981,7 +996,7 @@ async fn policy_read_budget_is_per_operation_bot_and_distinct_live_viewer(db: Pg
         .unwrap();
     for operation in 1..=3_i64 {
         let id = Uuid::new_v4();
-        send(&mut bridge,json!({"type":"trace","id":id,"channel_id":f.channel,"msg_id":f.card,"phase":"approval","status":"running","title":"Read budget"})).await;
+        send(&mut bridge,json!({"type":"trace","id":id,"channel_id":f.channel,"msg_id":f.placeholder,"phase":"approval","status":"running","title":"Read budget"})).await;
         send(&mut bridge, json!({"type":"ping"})).await;
         next_type(&mut bridge, "pong").await;
         assert_eq!(
@@ -1160,4 +1175,10 @@ fn url_encode(value: &str) -> String {
             _ => format!("%{b:02X}"),
         })
         .collect()
+}
+
+async fn seed_interaction(db: &PgPool, msg: Uuid) {
+    sqlx::query("INSERT INTO interactions(source,kind,external_request_id,channel_id,bot_id,msg_id,request,expires_at)
+         SELECT 'acp','permission',content_data->>'request_id',channel_id,sender_id,msg_id,content_data,NOW()+interval '1 hour'
+         FROM messages WHERE msg_id=$1").bind(msg.to_string()).execute(db).await.unwrap();
 }

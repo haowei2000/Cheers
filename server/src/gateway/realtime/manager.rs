@@ -296,7 +296,7 @@ impl ConnectionManager {
         )
         .fetch_one(&self.db)
         .await?;
-        Ok(row.is_member.clone().unwrap_or(false))
+        Ok(row.is_member.unwrap_or(false))
     }
 }
 

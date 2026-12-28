@@ -1,34 +1,18 @@
 # Mobile App Design
 
-> **Language**: English | [中文](MOBILE_APP_DESIGN.zh-CN.md)
->
-> **Status**: Draft · **Date**: 2026-07-17 · **Revised**: 2026-07-19 · **Owner**: haowei
+English · [中文](MOBILE_APP_DESIGN.zh-CN.md) · [Native strategy](MOBILE_CLIENT_STRATEGY.md)
 
-> ## ⚠️ Read first — the Expo parts of this document are superseded
->
-> This design was written for an Expo (React Native) app at `apps/mobile/`. On
-> **2026-07-19** that direction was dropped: the mobile client is the **native SwiftUI
-> app at `apps/ios`**, and `apps/mobile/` will not be created. See
-> [MOBILE_CLIENT_STRATEGY.md](MOBILE_CLIENT_STRATEGY.md).
->
-> | Section | Status |
-> |---|---|
-> | Product / UX design, screens, information architecture | **Valid** — platform-agnostic, implement in SwiftUI |
-> | §5 Push notifications | **Valid** — already revised 2026-07-18 to direct APNs + relay |
-> | Codebase table, `apps/mobile/` tree, expo-router, expo-secure-store, NativeWind | **Superseded** — read as "the shape the native app must provide", not as instructions |
->
-> Expo-specific mechanics are being replaced section by section as the native app
-> catches up, rather than deleted in one sweep — the reasoning in them is still the
-> reasoning the SwiftUI implementation has to answer.
+**Archive · July 2026.** The [prototype](../design/mobile-app-prototype.html) and numbered sections below preserve the original design exploration. The Expo proposal was dropped on July 19. The December 27 review ended the Android freeze and superseded drawer-first navigation. Treat the old screen inventory, milestones and release status as historical.
 
-Design for the Cheers mobile app. Originally written for a consolidated Expo
-(React Native) codebase at `apps/mobile/`; the target is now the native SwiftUI
-app at `apps/ios` (see the banner above). Covers product/UX design, app
-architecture, and the push notification system (which requires new server work,
-specified here and tracked as follow-ups).
+| For current work | Use |
+|---|---|
+| Approved direction and feature scope | [Decision register](decisions/README.md) and [capability matrix](../product/CAPABILITIES.md) |
+| Entry points and mobile behavior | [Destination ownership](CLIENT_NAV_IA.md) and [mobile interactions](../../design-system/mobile/INTERACTIONS.md) for M01–M16, with M17 deferred |
+| Recovery, drafts and notification actions | [Shared mobile rules](../../design-system/mobile/INTERACTIONS.md#mobile-rules) and [compatibility cases](../testing/README.md#compatibility) |
+| iOS submission | [Release owner’s submission packet](../release/IOS_APP_STORE_SUBMISSION.md) |
 
-Companion interactive prototype: [docs/design/mobile-app-prototype.html](../design/mobile-app-prototype.html)
-(open in a browser — 8 key screens plus a light-mode variant).
+<details>
+<summary>Archive §§1–4 · Companion concept, Expo structure and data flow</summary>
 
 ## 1. Context & Goals
 
@@ -55,6 +39,8 @@ retry affordance instead), E2EE, the workbench/ViewBoard system, admin
 consoles (link out to web).
 
 ## 2. Decision Summary
+
+> **Superseded proposal.** For the native clients see [D-002 through D-008](decisions/README.md#d-002).
 
 | Dimension | Decision | Rationale |
 | --- | --- | --- |
@@ -145,13 +131,14 @@ the message in the list with a retry affordance (no outbox/queue in v1).
 **Pagination**: `GET /channels/:id/messages?before=<oldest>` on top-reach,
 `limit` ≤ 200, exactly as web/iOS.
 
+</details>
+
+<details>
+<summary>Archive §§5–6 · Push transport alternatives and authentication assumptions</summary>
+
 ## 5. Push Notifications
 
-The gateway has **no push infrastructure today** — "notifications" are an
-in-app invite inbox (`GET /api/v1/notifications`) plus best-effort user-scope
-WS frames emitted via `push_notification()` in `server/src/api/notifications.rs`.
-This section specifies the v1 push system. Server work is a follow-up PR
-tracked in the roadmap (§8), not part of the app scaffold.
+The initial proposal started with an in-app invite inbox and user-scoped WebSocket frames. The July 18 revision in §5.1 added APNs and a relay. For the actual transport paths see [Gateway notifications](../../server/src/notify/mod.rs), [APNs](../../server/src/notify/apns.rs) and [relay](../../server/src/notify/relay.rs).
 
 ### 5.1 Transport: direct APNs + official relay
 
@@ -258,6 +245,8 @@ notification; tapping it lands on the resolved card.
 
 ### 5.4 Client: categories, actions, deep links, badge
 
+> **Archived Expo flow.** [D-044](decisions/README.md#d-044) governs quick approval. The presence of an action button or a token cannot establish authorization. Review [iOS notification routing](../../apps/ios/Sources/Support/PushRouter.swift) separately from the design below.
+
 - **Category `acp-approval`** carries **Approve / Reject action buttons**.
   The background notification-response handler reads the JWT from
   SecureStore (`AFTER_FIRST_UNLOCK`) and calls
@@ -296,14 +285,16 @@ notification; tapping it lands on the resolved card.
   notification-resolution endpoints at minimum), with `token_version`
   revocation semantics preserved. Tracked in §8.
 
+</details>
+
+<details>
+<summary>Archive §7 · Drawer prototype, screens, gestures and visual exploration</summary>
+
 ## 7. UX & Information Architecture
 
 ### 7.1 Navigation
 
-> **Cross-client IA lock:** destinations and Settings nesting are defined in
-> [CLIENT_NAV_IA.md](./CLIENT_NAV_IA.md) (shared with Mac/web). Mobile keeps
-> drawer chrome; labels converge on **Activity · Fleet · Friends · Settings**
-> (not “Agents” as the primary-nav name — Fleet is canonical).
+> **Historical layout.** [Destination ownership](CLIENT_NAV_IA.md) retains the shared names from #355. Each platform can choose its own navigation and Settings nesting.
 
 ```
 Root (auth gate)
@@ -509,7 +500,14 @@ tokens (light / dark):
   (large-title + blur on iOS; flat surface + centered title on Android).
   Bottom sheets (`@gorhom/bottom-sheet`) are the workhorse on both.
 
+</details>
+
+<details>
+<summary>Archive §§8–9 · Cancelled Expo milestones and alternatives</summary>
+
 ## 8. Milestones
+
+> **Cancelled.** These M1–M3 milestones belonged to the Expo proposal. [Mobile interaction cases](../../design-system/mobile/INTERACTIONS.md) use a separate numbering scheme.
 
 1. **M1 — chat parity**: scaffold `apps/mobile/` + `packages/core`; login,
    Chats, Chat (streaming, pagination, gap-heal), read state, You basics.
@@ -535,14 +533,17 @@ tokens (light / dark):
   pipe; policy-heavy push belongs in a domain service.
 - **WatermelonDB/SQLite offline sync** — overweight for v1; Query persister
   on MMKV covers cold-start rendering.
-- **Dual-native (keep Swift + Kotlin)** / **PWA-only** — already rejected in
-  [MOBILE_CLIENT_STRATEGY.md](MOBILE_CLIENT_STRATEGY.md).
+- The July proposal rejected both dual-native and PWA-only development. The [December strategy](MOBILE_CLIENT_STRATEGY.md) revisited that choice.
+
+</details>
+
+<details>
+<summary>Archive §§10–11 · July 18 release snapshot and original references</summary>
 
 ## 10. App Store Release Readiness
 
-Current branch status (2026-07-18): the SwiftUI target at `apps/ios/`
-builds for `generic/platform=iOS Simulator`, but it is **not yet ready for
-formal App Store submission**. The remaining release gates are:
+On 2026-07-18, the SwiftUI target at `apps/ios/`
+built for `generic/platform=iOS Simulator` and still had the following open items. Check the [submission packet](../release/IOS_APP_STORE_SUBMISSION.md) before release.
 
 - **Apple signing**: configure the real Apple Developer Team
   (`DEVELOPMENT_TEAM`) and production provisioning. The project currently uses
@@ -589,7 +590,7 @@ Useful Apple references:
 
 ## 11. References
 
-- [MOBILE_CLIENT_STRATEGY.md](MOBILE_CLIENT_STRATEGY.md) — accepted direction this design implements
+- [Mobile client strategy](MOBILE_CLIENT_STRATEGY.md) — historical proposals and the later decision
 - [WIRE_PROTOCOL.md](WIRE_PROTOCOL.md) — the `/ws` frame contract
 - [MESSAGE_PAGINATION.md](MESSAGE_PAGINATION.md) — cursor pagination the app reuses
 - [ACP_APPROVAL_FLOW.md](ACP_APPROVAL_FLOW.md) — permission request/resolve semantics
@@ -597,3 +598,5 @@ Useful Apple references:
 - `apps/ios/Sources/Support/Theme.swift` — validated light/dark token mapping
 - `frontend/src/features/chat/PermissionCard.tsx` — approval card semantics (allow*/reject* options, `delivered`, edit diffs, staged git diff)
 - [docs/design/mobile-app-prototype.html](../design/mobile-app-prototype.html) — interactive prototype of the 8 key screens
+
+</details>

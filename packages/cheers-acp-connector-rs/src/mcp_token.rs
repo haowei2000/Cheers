@@ -98,6 +98,28 @@ fn key(channel_id: &str, execution_id: Option<&str>) -> TokenKey {
     (channel_id.to_string(), execution_id.map(str::to_string))
 }
 
+/// A route is immutable. A delayed request can never follow another turn
+/// to its credential, even if an old route ID is presented again.
+#[derive(Clone)]
+pub(crate) struct SessionRoute {
+    pub channel_id: String,
+    pub execution_id: Option<String>,
+}
+
+impl SessionRoute {
+    pub fn bind(
+        routes: &mut HashMap<String, Self>,
+        id: &str,
+        channel: &str,
+        execution: Option<&str>,
+    ) {
+        routes.entry(id.to_owned()).or_insert_with(|| Self {
+            channel_id: channel.to_owned(),
+            execution_id: execution.map(str::to_owned),
+        });
+    }
+}
+
 /// Mints and caches host-bound MCP access tokens.
 pub(crate) struct McpTokenProvider {
     mcp_url: String,
@@ -105,11 +127,8 @@ pub(crate) struct McpTokenProvider {
     binding_id: Option<String>,
     credential: String,
     http: reqwest::Client,
-    /// One entry per channel. A bot works in many channels at once and each
-    /// gets a token narrowed to it, so a single slot would have every channel
-    /// evicting the others' tokens on every turn. Held across the mint await so
-    /// concurrent `session/new` calls for one channel collapse into a single
-    /// token request rather than stampeding the endpoint.
+    /// One token per (channel, execution) pair. Concurrent requests for
+    /// the same execution share a mint, including during renewal.
     cached: Mutex<HashMap<TokenKey, CachedToken>>,
     discovered: Mutex<Option<Discovered>>,
 }
@@ -177,18 +196,13 @@ impl McpTokenProvider {
                 return Ok(token.value.clone());
             }
         }
+        // Different sessions in this channel can still be active. Prune
+        // only entries that already require renewal.
+        cached.retain(|_, token| token.renew_after > Instant::now());
         let minted = self.mint(channel_id, execution_id).await?;
         let value = minted.value.clone();
         cached.insert(key, minted);
         Ok(value)
-    }
-
-    /// Drops this channel's tokens bound to other executions: those tasks
-    /// have ended, so their tokens are refused anyway.
-    pub(crate) async fn retain_execution(&self, channel_id: &str, current: Option<&str>) {
-        self.cached.lock().await.retain(|(channel, execution), _| {
-            channel != channel_id || execution.is_none() || execution.as_deref() == current
-        });
     }
 
     /// Mints a new token for `channel_id` now, replacing the cached one, and
@@ -200,6 +214,9 @@ impl McpTokenProvider {
         execution_id: Option<&str>,
     ) -> anyhow::Result<String> {
         let mut cached = self.cached.lock().await;
+        // Different sessions in this channel can still be active. Prune
+        // only entries that already require renewal.
+        cached.retain(|_, token| token.renew_after > Instant::now());
         let minted = self.mint(channel_id, execution_id).await?;
         let value = minted.value.clone();
         cached.insert(key(channel_id, execution_id), minted);
@@ -288,6 +305,13 @@ impl McpTokenProvider {
             value: token.access_token,
             renew_after: Instant::now() + renew_margin(token.expires_in),
         })
+    }
+
+    pub(crate) async fn finish_execution(&self, channel: &str, execution: &str) {
+        self.cached
+            .lock()
+            .await
+            .remove(&key(channel, Some(execution)));
     }
 
     /// Resolves the token endpoint and scope set once, then caches them.
@@ -584,13 +608,21 @@ mod tests {
             assert!(!requests[1].contains("cheers_execution"), "{}", requests[1]);
         }
 
-        // The channel moved on to exec-2: exec-1's token is dropped, the
-        // channel-only one is kept.
-        provider.retain_execution("channel-a", Some("exec-2")).await;
+        provider.bearer("channel-a", Some("exec-2")).await.unwrap();
         provider.bearer("channel-a", None).await.unwrap();
-        assert_eq!(gateway.token_requests.lock().await.len(), 2);
         provider.bearer("channel-a", Some("exec-1")).await.unwrap();
         assert_eq!(gateway.token_requests.lock().await.len(), 3);
+        provider
+            .cached
+            .lock()
+            .await
+            .get_mut(&key("channel-a", Some("exec-1")))
+            .unwrap()
+            .renew_after = Instant::now();
+        provider.bearer("channel-a", Some("exec-3")).await.unwrap();
+        let cache = provider.cached.lock().await;
+        assert!(!cache.contains_key(&key("channel-a", Some("exec-1"))));
+        assert!(cache.contains_key(&key("channel-a", Some("exec-2"))));
     }
 
     #[tokio::test]

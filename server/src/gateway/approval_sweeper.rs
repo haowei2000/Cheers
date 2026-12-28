@@ -18,10 +18,13 @@
 
 use std::time::Duration;
 
+use crate::gateway::realtime::fanout::Fanout;
 use serde_json::{json, Value};
+use sqlx::PgPool;
 
 use crate::app_state::AppState;
 use crate::domain::approval::{self, PendingPermission};
+use crate::domain::bot_execution::interactions::{self, Termination};
 use crate::domain::trace;
 use crate::gateway::realtime::frame::WireFrame;
 
@@ -78,45 +81,48 @@ pub(crate) async fn finalize_expired(
     pending: &PendingPermission,
     reason: &str,
 ) -> bool {
-    let request_id = pending
-        .content_data
-        .get("request_id")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-
-    let patch = json!({
-        "resolved": true,
-        "resolved_kind": "expired",
-        "resolved_reason": reason,
-        "resolved_at": chrono::Utc::now().to_rfc3339(),
-    });
-    // Atomic finalize: bail if a human resolve already won (independent task).
-    match approval::patch_content_data_if_unresolved(&state.db, pending.msg_id, patch.clone()).await
-    {
-        Ok(false) => return false, // already resolved by a human — skip everything
-        Ok(true) => {}
+    let terminal = if reason.contains("timeout") || reason.contains("expired") {
+        Termination::Expired(reason)
+    } else {
+        Termination::Cancelled(reason)
+    };
+    match interactions::end(&state.db, pending.msg_id, terminal).await {
+        Ok(Some(card)) => {
+            publish_terminal(&state.db, state.fanout.as_ref(), card).await;
+            true
+        }
+        Ok(None) => false,
         Err(e) => {
-            tracing::warn!(error = %e, request_id, "finalize_expired: patch failed");
-            return false;
+            tracing::warn!(error=%e,msg_id=%pending.msg_id,"interaction finalization failed");
+            false
         }
     }
+}
 
-    let _ = approval::record_audit(
-        &state.db,
-        approval::AuditEvent {
-            event_type: "timeout",
-            bot_id: Some(pending.bot_id),
-            channel_id: pending.channel_id,
-            request_id: Some(request_id.clone()),
-            msg_id: Some(pending.msg_id),
-            detail: Some(json!({ "via": reason })),
-            ..Default::default()
-        },
-    )
-    .await;
-
-    // Sibling trace-timeline row for the expiry, anchored to the bot turn.
+/// Publish the committed projection, never a speculative patch on the old
+/// request. Permission traces and cards share the same live SEE audience.
+pub(crate) async fn publish_terminal(db: &PgPool, fanout: &dyn Fanout, pending: PendingPermission) {
+    let wire = crate::gateway::ws::agent_bridge::bot_card_frame(
+        pending.channel_id,
+        pending.msg_id,
+        pending.channel_seq,
+        pending.bot_id,
+        &pending.content,
+        &pending.msg_type,
+        pending.content_data.clone(),
+    );
+    if pending.msg_type != "permission" {
+        fanout.broadcast_channel(pending.channel_id, wire).await;
+        return;
+    }
+    let request_id = pending.content_data["request_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let outcome = pending.content_data["resolved_kind"]
+        .as_str()
+        .unwrap_or("cancelled");
+    // Sibling trace-timeline row for the terminal decision, anchored to the bot turn.
     let anchor = pending
         .content_data
         .get("source_msg_id")
@@ -124,7 +130,7 @@ pub(crate) async fn finalize_expired(
         .map(str::to_string)
         .unwrap_or_else(|| pending.msg_id.to_string());
     let _ = trace::record(
-        &state.db,
+        db,
         trace::TraceEvent {
             msg_id: anchor.clone(),
             channel_id: pending.channel_id.to_string(),
@@ -133,22 +139,22 @@ pub(crate) async fn finalize_expired(
             phase: "approval".to_string(),
             status: Some("cancelled".to_string()),
             request_id: Some(request_id.clone()),
-            approval_kind: Some("expired".to_string()),
-            decision: Some("expired".to_string()),
+            approval_kind: Some(outcome.to_string()),
+            decision: Some(outcome.to_string()),
             ..Default::default()
         },
     )
     .await;
 
-    let approval_seers = crate::gateway::ws::agent_bridge::allowed_seers(
-        state,
+    let approval_seers = crate::gateway::ws::agent_bridge::channel_seers(
+        db,
+        fanout,
         pending.bot_id,
         pending.channel_id,
         crate::domain::bot_event_policy::EV_PERMISSION_REQUEST,
     )
     .await;
-    state
-        .fanout
+    fanout
         .broadcast_channel_to_users(
             pending.channel_id,
             approval_trace_wire(
@@ -156,8 +162,8 @@ pub(crate) async fn finalize_expired(
                 &anchor,
                 &request_id,
                 "cancelled",
-                "expired",
-                Some("expired"),
+                outcome,
+                Some(outcome),
                 None,
                 None,
             ),
@@ -165,31 +171,24 @@ pub(crate) async fn finalize_expired(
         )
         .await;
 
-    let mut content_data = pending.content_data.clone();
-    if let (Value::Object(target), Value::Object(src)) = (&mut content_data, &patch) {
-        for (k, v) in src {
-            target.insert(k.clone(), v.clone());
-        }
-    }
-    let wire = crate::gateway::ws::agent_bridge::bot_card_frame(
-        pending.channel_id,
-        pending.msg_id,
-        pending.channel_seq,
-        pending.bot_id,
-        &pending.content,
-        "permission",
-        content_data,
-    );
-    state
-        .fanout
+    fanout
         .broadcast_channel_to_users(pending.channel_id, wire, approval_seers)
         .await;
-    true
 }
 
 /// One sweep: finalize every pending card older than `ttl_secs` as `expired`.
 /// Returns how many cards this pass actually finalized (CAS winners).
 pub async fn sweep_once(state: &AppState, ttl_secs: u64) -> usize {
+    // A crash between commit and enqueue leaves delivery unconfirmed. Never replay.
+    if let Err(e) = sqlx::query!(
+        "UPDATE interactions SET delivery_state='failed',updated_at=clock_timestamp()
+        WHERE delivery_state='pending' AND resolved_at<clock_timestamp()-interval '1 minute'"
+    )
+    .execute(&state.db)
+    .await
+    {
+        tracing::warn!(error=%e,"could not settle interrupted deliveries");
+    }
     let expired = match approval::find_expired_pending(&state.db, ttl_secs).await {
         Ok(rows) => rows,
         Err(e) => {

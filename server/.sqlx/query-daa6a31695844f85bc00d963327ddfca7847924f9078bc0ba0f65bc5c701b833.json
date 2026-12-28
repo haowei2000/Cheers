@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bhb.status AS \"status!: BotHostBindingStatus\"\n         FROM hosts h JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id\n         WHERE h.host_id = $1 AND bhb.bot_id = $2 FOR UPDATE OF h, bhb",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status!: BotHostBindingStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_host_binding_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "standby",
+                "disabled"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "daa6a31695844f85bc00d963327ddfca7847924f9078bc0ba0f65bc5c701b833"
+}

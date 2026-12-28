@@ -2,24 +2,12 @@
 
 > **语言**：中文 | [English](AGENTS.md)
 
-面向在 Cheers 上工作的编码智能体的项目专属说明。
+## 按任务定位契约
 
-英文版是为开源文档集准备的默认公开版本，本文件是其中文镜像。
-
-## 关键主题
-
-- 项目概览与技术栈
-- 分支策略
-- 架构总览
-- 环境搭建、构建与测试命令
-- 编码与测试约定
-
-## 当前指引
-
-- 优先以英文 `.md` 文件作为默认公开入口。
-- `.zh-CN.md` 文件作为中文镜像。
-- 涉及实现细节时，先以当前代码和用户/运维文档为准进行核实。
-- 历史设计笔记可能描述的是规划中的功能；存疑时，以 README、`docs/help/` 和当前代码为权威。
+- 查已发布行为时核对当前代码、README 和 `docs/help/`。查目标设计时定位相关[决策编号](docs/arch/decisions/README.md)与[权威定义](docs/arch/README.zh-CN.md#contracts)。发现历史提案冲突时说明差异。
+- 产品变更查[能力矩阵](docs/product/CAPABILITIES.zh-CN.md)和[术语表](docs/product/GLOSSARY.md)。原生界面另查[移动交互](design-system/mobile/INTERACTIONS.zh-CN.md)，执行链路从 [Bot Execution](docs/arch/BOT_EXECUTION.zh-CN.md) 开始。
+- 复用已有实现与用例编号，协调重叠改动。业务含义、授权与破坏性契约变更由人决策。发现差异时保留已批准的基线。
+- 检查[受影响场景](docs/testing/README.zh-CN.md)，在 PR 记录结果、跳过项和[关联问题](docs/developer/TRACEABILITY.md#zh)。公共入口优先英文，中文镜像保持同步。
 
 ## 前端 UI 继承标准（强制）
 
@@ -80,9 +68,7 @@ TypeScript 版 `packages/cheers-acp-connector` npm 包已经删除。
 
 ## 技术栈与测试
 
-外部智能体优先：**Rust 网关**（`server/`）是唯一后端，**React 前端**（`frontend/`）保留，
-智能体从外部接入（`packages/cheers-mcp-server` 是标准桥接）。参见
-[docs/arch/ARCHITECTURE_OVERVIEW.md](docs/arch/ARCHITECTURE_OVERVIEW.md)。
+[Rust Gateway](server/) 为 [React Web 客户端](frontend/)和原生客户端提供服务。外部 ACP Agent 通过 [Rust Connector](packages/cheers-acp-connector-rs/) 接入。工具调用使用 Gateway 提供的 [HTTP MCP](docs/arch/MCP_HTTP_OAUTH_TOOL_SCOPE.md)。参见[架构总览](docs/arch/ARCHITECTURE_OVERVIEW.md)。
 
 ```bash
 # 网关单元/构建检查

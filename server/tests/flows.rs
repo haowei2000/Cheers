@@ -473,7 +473,10 @@ async fn r5_concurrent_dispatch_dispatches_task_exactly_once(db: PgPool) {
     let grant = server::gateway::task_acceptance::claim(
         &db,
         bot,
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         task,
         placeholder,
         ch,
@@ -728,7 +731,10 @@ async fn flow4_done_finalizes_and_second_done_is_idempotent(db: PgPool) {
     let grant = server::gateway::task_acceptance::claim(
         &db,
         bot,
-        transport.control_generation(bot).await.unwrap(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: transport.control_generation(bot).await.unwrap(),
+            host_id: None,
+        },
         task_id.parse().unwrap(),
         placeholder,
         ch,
@@ -870,6 +876,14 @@ fn req(resource: &str, params: Value) -> Value {
     serde_json::json!({ "req_id": "t", "resource": resource, "params": params })
 }
 
+async fn allow_unattended_file_removal(db: &PgPool, bot: Uuid) {
+    sqlx::query(r#"UPDATE bots SET permissions='{"files.delete":"allow"}' WHERE bot_id=$1"#)
+        .bind(bot.to_string())
+        .execute(db)
+        .await
+        .unwrap();
+}
+
 /// fs.write → read → ls → edit → read → rm → read(404)，全程经 `dispatch`，
 /// 用 `Principal::bot` 模拟外接 agent 的资源访问路径。
 #[sqlx::test]
@@ -956,17 +970,24 @@ async fn m2_fs_roundtrip_through_dispatch(db: PgPool) {
     .await;
     assert_eq!(r["data"]["content"], "world", "edit 后内容应更新");
 
-    // rm
-    let r = dispatch(
-        &db,
-        who,
-        &req(
-            "fs.rm",
-            serde_json::json!({ "channel_id": cid, "path": "notes/a.md" }),
-        ),
-        &resource_locator,
-    )
-    .await;
+    // A standalone bot cannot satisfy ask, and an explicit allow still
+    // needs an admin role. Neither refusal may remove the file.
+    let remove = req(
+        "fs.rm",
+        serde_json::json!({ "channel_id": cid, "path": "notes/a.md" }),
+    );
+    let denied = dispatch(&db, who, &remove, &resource_locator).await;
+    assert_eq!(denied["error"]["code"], "PERMISSION_DENIED", "{denied}");
+    allow_unattended_file_removal(&db, bot).await;
+    let denied = dispatch(&db, who, &remove, &resource_locator).await;
+    assert_eq!(denied["error"]["code"], "PERMISSION_DENIED", "{denied}");
+    sqlx::query("UPDATE channel_memberships SET role='admin' WHERE channel_id=$1 AND member_id=$2")
+        .bind(&cid)
+        .bind(bot.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    let r = dispatch(&db, who, &remove, &resource_locator).await;
     assert_eq!(r["ok"], true, "fs.rm 应成功: {r}");
 
     // read → NOT_FOUND
@@ -984,7 +1005,7 @@ async fn m2_fs_roundtrip_through_dispatch(db: PgPool) {
     assert_eq!(r["error"]["code"], "NOT_FOUND", "删后再读应 NOT_FOUND: {r}");
 }
 
-/// 非频道成员的 bot：读写都应 NOT_MEMBER（channel-role 是唯一授权事实源）。
+/// 非频道成员的 bot：读写都应 NOT_MEMBER（默认资源权限不能绕过成员校验）。
 #[sqlx::test]
 async fn m2_fs_authz_non_member_rejected(db: PgPool) {
     let resource_locator: Arc<dyn BotLocator> = InProcessBotLocator::new();
@@ -1088,7 +1109,7 @@ async fn m2_dispatch_unknown_resource(db: PgPool) {
 //
 // 浏览器 WS 经 `resource_req` → `dispatch_user(Principal::user)`。在通用 dispatch
 // 的 channel-role 鉴权之上，破坏性 `fs.rm`/`fs.mv` 收紧到 owner/admin（评审：
-// 普通 member 不应能一帧 `rm -r` 掉整个工作区，含 agent 记忆）。bot 路径不受此限。
+// 普通 member 不应能一帧 `rm -r` 掉整个工作区，含 agent 记忆）。Bot 还需要满足资源策略。
 
 /// member 可读写，但破坏性 `fs.rm` 被拒（PERMISSION_DENIED）。
 #[sqlx::test]
@@ -2325,17 +2346,10 @@ async fn phasea_sessions_read_lists_channel_sessions(db: PgPool) {
     let cid = ch.to_string();
 
     // Create an "other" session bound to the channel (status = idle).
-    let handle = server::domain::sessions::create_channel_session(
-        &db,
-        bot,
-        "acct1",
-        &cid,
-        "other",
-        None,
-        &[],
-    )
-    .await
-    .expect("create channel session");
+    let handle =
+        server::domain::sessions::create_channel_session(&db, bot, "acct1", &cid, None, &[])
+            .await
+            .expect("create channel session");
 
     let r = dispatch(
         &db,
@@ -2356,8 +2370,10 @@ async fn phasea_sessions_read_lists_channel_sessions(db: PgPool) {
         Some(handle.session_id.to_string().as_str())
     );
     assert_eq!(s["bot_id"].as_str(), Some(bot.to_string().as_str()));
-    assert_eq!(s["role"].as_str(), Some("other"));
-    assert_eq!(s["is_primary"].as_bool(), Some(false));
+    assert_eq!(s["role"].as_str(), Some("primary"));
+    assert_eq!(s["is_primary"].as_bool(), Some(true));
+    assert_eq!(s["priority"], 10);
+    assert_eq!(s["state"], "idle");
     assert_eq!(s["status"].as_str(), Some("idle"));
     // 会话卡片字段：bot_name（display_name→username 回落）+ created_at。
     assert!(
@@ -2385,12 +2401,7 @@ async fn phasea_sessions_read_lists_channel_sessions(db: PgPool) {
     assert_eq!(denied["error"]["code"].as_str(), Some("NOT_MEMBER"));
 }
 
-// Regression: promote an "other" session to primary, then close it. The
-// deterministic session (demoted to role='other' by the promotion) must be
-// re-acquirable as primary again — before the fix, `upsert_session_binding`'s
-// ON CONFLICT target (bot+scope, role='primary') didn't match the demoted row,
-// so the fallback re-insert hit `uq_cheers_session_binding_session_scope` and
-// the channel was left with no primary at all.
+// Closing a promoted session immediately restores the next ranked candidate.
 #[sqlx::test]
 async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: PgPool) {
     let ws = seed_workspace(&db).await;
@@ -2404,25 +2415,17 @@ async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: Pg
         bot,
         "acct1",
         &server::domain::sessions::primary_provider_session_key(&cid, bot),
-        server::domain::sessions::SESSION_SCOPE_CHANNEL,
+        server::domain::sessions::SessionScopeType::Channel,
         &cid,
         None,
-        "primary",
     )
     .await
     .expect("acquire deterministic primary");
 
-    let other = server::domain::sessions::create_channel_session(
-        &db,
-        bot,
-        "acct1",
-        &cid,
-        "other",
-        None,
-        &[],
-    )
-    .await
-    .expect("create other session");
+    let other =
+        server::domain::sessions::create_channel_session(&db, bot, "acct1", &cid, None, &[])
+            .await
+            .expect("create other session");
 
     server::domain::sessions::set_primary_session(&db, bot, &cid, other.session_id)
         .await
@@ -2436,51 +2439,36 @@ async fn phasea_sessions_primary_falls_back_after_promoted_session_closes(db: Pg
         "promoted session should be primary"
     );
 
-    // The promoted primary handles a turn before it's closed — finalize_session
-    // detaches its binding (COALESCE'd, idempotent) while it stays live/addressable.
-    // close_channel_session's demotion must not be gated on detached_at IS NULL,
-    // or this (the common case: a primary that has done any work) never demotes.
+    // Finishing a turn preserves the binding until an explicit close.
     server::domain::sessions::finalize_session(&db, other.session_id)
         .await
         .expect("finalize promoted session after a turn");
 
-    server::domain::sessions::close_channel_session(&db, &cid, other.session_id)
+    server::domain::sessions::close_channel_session(&db, bot, &cid, other.session_id)
         .await
         .expect("close promoted session");
-    // The closed session's own binding must be demoted off 'primary' even though
-    // it was already detached by finalize_session — `uq_cheers_session_binding_primary`
-    // only cares about role, so a stale 'primary' row here would block any future
-    // promotion for this bot+scope forever.
-    let closed_role: String =
-        sqlx::query_scalar("SELECT role FROM agent_session_bindings WHERE session_id = $1")
-            .bind(other.session_id.to_string())
-            .fetch_one(&db)
-            .await
-            .expect("closed session still has a binding row");
-    assert_eq!(
-        closed_role, "other",
-        "closed session's binding must be demoted off 'primary' even when already detached"
-    );
-    assert!(
-        server::domain::sessions::resolve_primary_session(&db, bot, &cid)
-            .await
-            .expect("resolve primary after close")
-            .is_none(),
-        "no live primary once the promoted session is closed"
-    );
+    let detached: bool = sqlx::query_scalar(
+        "SELECT detached_at IS NOT NULL FROM agent_session_bindings WHERE session_id=$1",
+    )
+    .bind(other.session_id.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(detached);
+    let fallback = server::domain::sessions::resolve_primary_session(&db, bot, &cid)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fallback.0, deterministic.session_id);
 
-    // The Auto-dispatch fallback path: re-acquire the deterministic session as
-    // primary. Must succeed (not hit a unique-constraint DB error) and must
-    // actually re-bind the deterministic session as primary.
     let reacquired = server::domain::sessions::acquire_scope_session(
         &db,
         bot,
         "acct1",
         &server::domain::sessions::primary_provider_session_key(&cid, bot),
-        server::domain::sessions::SESSION_SCOPE_CHANNEL,
+        server::domain::sessions::SessionScopeType::Channel,
         &cid,
         None,
-        "primary",
     )
     .await
     .expect("re-acquiring the deterministic session as primary must not error");
@@ -3571,7 +3559,10 @@ async fn cancel_chain_blocks_downstream_and_is_idempotent(db: PgPool) {
     let grant = server::gateway::task_acceptance::claim(
         &db,
         bot_a,
-        transport.control_generation(bot_a).await.unwrap(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: transport.control_generation(bot_a).await.unwrap(),
+            host_id: None,
+        },
         task_id,
         a_placeholder,
         ch,
@@ -3613,7 +3604,7 @@ async fn cancel_chain_blocks_downstream_and_is_idempotent(db: PgPool) {
             .unwrap();
     assert_eq!(state, (true, None));
     let receipt: (String, Option<chrono::DateTime<chrono::Utc>>) =
-        sqlx::query_as("SELECT status,terminal_committed_at FROM bot_runs WHERE task_id=$1")
+        sqlx::query_as("SELECT status::text,terminal_committed_at FROM bot_runs WHERE task_id=$1")
             .bind(task_id.to_string())
             .fetch_one(&db)
             .await
@@ -4242,8 +4233,8 @@ async fn hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
     let second = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO hosts
-         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
-         SELECT $1, created_by, 'host-a', $3, 'agbi_first', 'active'
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix)
+         SELECT $1, created_by, 'host-a', $3, 'agbi_first'
          FROM bots WHERE bot_id = $2",
     )
     .bind(first.to_string())
@@ -4265,8 +4256,8 @@ async fn hosts_enforce_one_active_and_independent_credentials(db: PgPool) {
 
     sqlx::query(
         "INSERT INTO hosts
-         (host_id, owner_user_id, device_name, credential_hash, credential_prefix, status)
-         SELECT $1, created_by, 'host-b', $3, 'agbi_second', 'active'
+         (host_id, owner_user_id, device_name, credential_hash, credential_prefix)
+         SELECT $1, created_by, 'host-b', $3, 'agbi_second'
          FROM bots WHERE bot_id = $2",
     )
     .bind(second.to_string())
@@ -4345,7 +4336,8 @@ async fn interactive_files_validate_writes_and_renames(db: PgPool) {
     let ws = seed_workspace(&db).await;
     let ch = seed_channel(&db, ws).await;
     let bot = seed_bot(&db).await;
-    add_member(&db, ch, bot, "bot").await;
+    add_member_role(&db, ch, bot, "bot", "admin").await;
+    allow_unattended_file_removal(&db, bot).await;
     let contract = dispatch(
         &db,
         Principal::bot(bot),

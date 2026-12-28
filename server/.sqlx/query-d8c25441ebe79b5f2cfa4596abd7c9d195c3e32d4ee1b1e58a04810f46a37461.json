@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.binding_id AS \"binding_id!\", s.session_id, s.provider_session_key\n         FROM agent_session_routes b\n         JOIN agent_sessions s ON s.session_id = b.session_id\n         WHERE b.bot_id = $1 AND b.scope_type = $2 AND b.scope_id = $3\n           AND b.is_primary AND s.closed_at IS NULL\n         LIMIT 1 FOR SHARE OF s",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "provider_session_key",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "session_scope_type",
+            "kind": {
+              "Enum": [
+                "channel",
+                "task",
+                "workspace",
+                "user",
+                "global"
+              ]
+            }
+          }
+        },
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "d8c25441ebe79b5f2cfa4596abd7c9d195c3e32d4ee1b1e58a04810f46a37461"
+}

@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions SET state='cancelled',resolved_at=clock_timestamp(),updated_at=clock_timestamp(),\n         response=jsonb_build_object('resolved_kind','cancelled','status','cancelled','resolved_reason','turn_ended','chosen_action','cancel')\n         WHERE turn_id=$1 AND state='pending' RETURNING msg_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "msg_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c72ff40384a7005cb9f38dad13798178995566980f87b953e95de4b23ecfef21"
+}

@@ -412,7 +412,6 @@ async fn cancelling_after_parent_commit_leaves_a_recoverable_fixed_child(db: PgP
         target,
         &target.to_string(),
         &turn.channel.to_string(),
-        "other",
         Some("/later"),
         &[],
     )
@@ -571,11 +570,14 @@ async fn self_mentions_depth_limit_and_unready_targets_never_admit_children(db: 
                 )
                 .await
                 .unwrap();
-                sqlx::query("UPDATE agent_sessions SET status='terminated' WHERE session_id=$1")
-                    .bind(session.session_id.to_string())
-                    .execute(&db)
-                    .await
-                    .unwrap();
+                sessions::close_channel_session(
+                    &db,
+                    target,
+                    &turn.channel.to_string(),
+                    session.session_id,
+                )
+                .await
+                .unwrap();
             }
             _ => unreachable!(),
         }
@@ -632,7 +634,10 @@ async fn accepted_children_are_excluded_from_recovery_and_cannot_gain_a_second_e
     let grant = server::gateway::task_acceptance::claim(
         &db,
         turn.targets[0],
-        connection,
+        server::gateway::task_acceptance::ControlConnection {
+            id: connection,
+            host_id: None,
+        },
         task,
         placeholder,
         turn.channel,
@@ -650,7 +655,10 @@ async fn accepted_children_are_excluded_from_recovery_and_cannot_gain_a_second_e
     let duplicate = server::gateway::task_acceptance::claim(
         &db,
         turn.targets[0],
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         task,
         placeholder,
         turn.channel,
@@ -680,7 +688,10 @@ async fn a_prepared_child_cannot_accept_after_dispatch_permission_is_revoked(db:
     let grant = server::gateway::task_acceptance::claim(
         &db,
         turn.targets[0],
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         frame["task_id"].as_str().unwrap().parse().unwrap(),
         frame["placeholder_msg_id"]
             .as_str()

@@ -173,7 +173,7 @@ pub async fn search_users(
         .into_iter()
         .map(|r| {
             let user_id: String = r.user_id.clone().unwrap_or_default();
-            let is_bot: bool = r.is_bot.clone().unwrap_or(false);
+            let is_bot: bool = r.is_bot.unwrap_or(false);
             let friendship_status: Option<String> = r.friendship_status.clone();
             let requester_id: Option<String> = r.friendship_requester_id.clone();
             let friendship_id: Option<String> = r.friendship_id.clone();
@@ -236,7 +236,7 @@ pub async fn list_friends(
                     "username": r.username.clone().unwrap_or_default(),
                     "display_name": r.display_name.clone(),
                     "avatar_url": r.avatar_url.clone(),
-                    "is_bot": r.is_bot.clone().unwrap_or(false),
+                    "is_bot": r.is_bot.unwrap_or(false),
                 })
             })
             .collect(),
@@ -295,7 +295,7 @@ pub async fn add_friend(
 
     // ── Handle Bot target ────────────────────────────────────────────────────
     if let Some(bot) = bot_row {
-        let is_disabled = bot.is_disabled.clone();
+        let is_disabled = bot.is_disabled;
         if is_disabled {
             return Err(AppError::Forbidden(
                 "该 Bot 已被禁用 (This bot is disabled)".into(),
@@ -606,8 +606,8 @@ pub async fn list_friend_requests(
     Ok(Json(
         rows.into_iter()
             .map(|r| {
-                let created_at = Some(r.created_at.clone()).map(|t| t.to_rfc3339());
-                let is_bot: bool = r.is_bot.clone().unwrap_or(false);
+                let created_at = Some(r.created_at).map(|t| t.to_rfc3339());
+                let is_bot: bool = r.is_bot.unwrap_or(false);
                 let target_bot_id: Option<String> = r.target_bot_id.clone();
                 let target_bot_name: Option<String> = r.target_bot_name.clone();
                 json!({

@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions s\n         SET status=$1,state=$4,state_updated_at=$2,last_used_at=$2,updated_at=$2\n         WHERE s.session_id=$3 AND s.closed_at IS NULL\n           AND NOT EXISTS (\n               SELECT 1 FROM messages m\n               WHERE m.sender_type='bot' AND m.is_partial=TRUE AND m.channel_seq IS NULL\n                 AND m.is_deleted=FALSE AND m.content_data->>'session_id'=s.session_id\n           )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "runtime_session_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "busy",
+                "idle",
+                "paused",
+                "terminated",
+                "revoked",
+                "expired",
+                "error"
+              ]
+            }
+          }
+        },
+        "Timestamptz",
+        "Text",
+        {
+          "Custom": {
+            "name": "activity_state",
+            "kind": {
+              "Enum": [
+                "unknown",
+                "idle",
+                "running",
+                "requires_action"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bfc7634d7acc474628b1199d452a3cc158e96949fbc14e5d1f9db5c279a0da49"
+}

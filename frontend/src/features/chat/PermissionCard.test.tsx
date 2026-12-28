@@ -1,3 +1,4 @@
+import { DeliveryState, InteractionState } from "@/features/bot-execution/interactions";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Message } from "@/types";
@@ -77,5 +78,31 @@ describe("PermissionCard options", () => {
     expect(markup).not.toContain("This command pushes the current branch");
     expect(markup).not.toContain("Run this command once");
     expect(markup).not.toContain(">Git push<");
+  });
+});
+
+describe("interaction cards", () => {
+  it("only lets the designated user answer MCP, even with owner or delegate rights", () => {
+    const message: Message = { ...permission, content_data: {
+      ...permission.content_data, kind: "mcp_approval", approver_user_id: "requester",
+    } };
+    const render = (id: string) => renderToStaticMarkup(
+      <PermissionCard message={message} channelId="channel-1" currentUserId={id} approverOverride />,
+    );
+    expect(render("requester")).toContain("Allow once");
+    expect(render("user-1")).toContain("Awaiting requester");
+    expect(render("user-1")).not.toContain("Allow once");
+  });
+
+  it("shows failed delivery after reload and separates cancellation from denial", () => {
+    const render = (interaction_state: InteractionState, delivery_state?: DeliveryState) =>
+      renderToStaticMarkup(<PermissionCard message={{ ...permission, content_data: {
+        ...permission.content_data, resolved: true, interaction_state, delivery_state, chosen_kind: "allow_once",
+      } }} />);
+    const failed = render(InteractionState.Resolved, DeliveryState.Failed);
+    expect(failed).toContain("Approved");
+    expect(failed).toContain("not delivered");
+    expect(render(InteractionState.Cancelled)).toContain("Cancelled");
+    expect(render(InteractionState.Expired)).toContain("Expired");
   });
 });

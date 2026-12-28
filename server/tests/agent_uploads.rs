@@ -80,7 +80,7 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(&channel).bind(&bot).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'uploads','active',$3 FROM bots WHERE bot_id = $2")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,credential_hash) SELECT $1,created_by,'uploads',$3 FROM bots WHERE bot_id = $2")
             .bind(&host).bind(&bot)
             .bind(server::infra::crypto::hash_host_credential(&credential))
             .execute(db).await.unwrap();
@@ -509,6 +509,32 @@ async fn tickets_are_refused_unless_valid_and_live(db: PgPool) {
         fixture.put(&upload, &ticket(&other), bytes.clone()).await,
         StatusCode::UNAUTHORIZED
     );
+
+    let bot: String =
+        sqlx::query_scalar("SELECT bot_id FROM agent_file_uploads WHERE upload_id=$1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    for effect in ["deny", "allow"] {
+        let response = fixture
+            .client
+            .put(format!("{}/api/v1/bots/{bot}/mcp-policy", fixture.base))
+            .bearer_auth(&fixture.user_token)
+            .json(&json!({"permission":"files.write","effect":effect}))
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success());
+    }
+    assert_eq!(
+        fixture.put(&upload, &token, bytes.clone()).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(status(&db, &upload).await, "pending");
+    let upload = fixture.prepare(&bytes).await;
+    let id = upload["upload_id"].as_str().unwrap();
+    let token = ticket(&upload);
 
     // A ticket whose task has ended stops working.
     sqlx::query("UPDATE agent_file_uploads SET execution_id = $2 WHERE upload_id = $1")

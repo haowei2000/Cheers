@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { AlertTriangle, Check, Clock3, Laptop, PauseCircle, Tag as TagIcon } from "@/components/icons/actions/action-icons";
+import { AlertTriangle, Check, Laptop, PauseCircle, Tag as TagIcon } from "@/components/icons/actions/action-icons";
 import { ActionButton } from "@/components/icons/actions/action-button";
 import { listHostSessions, type HostSession } from "@/api/sessionControl";
 import { AsyncContent } from "@/components/ui/async-content";
@@ -23,7 +23,7 @@ import { connectorAddAllowedRoots } from "@/lib/desktopConnector";
 import { isTauri } from "@/lib/serverConfig";
 import type { FleetHost } from "@/api/fleet";
 import { listHostRepositories, type HostRepository } from "@/api/bots";
-import { deleteMyHost, type Host } from "@/api/hosts";
+import { BotHostBindingStatus, ConnectionState, HostLifecycle, deleteMyHost, isActiveBinding, setHostDisabled, type Host } from "@/api/hosts";
 import { HostDetailPanel } from "@/features/bots/HostItem";
 import { TagList } from "@/features/tags/TagList";
 import { TagPickerDialog } from "@/features/tags/TagPickerDialog";
@@ -310,6 +310,8 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [confirmAvailability, setConfirmAvailability] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -342,7 +344,22 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
     }
   }
 
-  const activeBindings = bindings.filter((item) => item.status === "active");
+  const disabled = host?.status === HostLifecycle.Disabled;
+  async function changeAvailability() {
+    if (!host) return;
+    setChanging(true);
+    try {
+      await setHostDisabled(host.host_id, !disabled);
+      setConfirmAvailability(false);
+      await onChanged();
+    } catch (cause) {
+      notify.error(messageOf(cause));
+    } finally {
+      setChanging(false);
+    }
+  }
+
+  const activeBindings = bindings.filter(isActiveBinding);
   const sessionBindings = activeBindings.filter((item) => !selectedSession || item.bot_id === selectedSession.botId);
   return <div className="space-y-4">
     {tab === "device" && host && <SettingsCard title="Device" icon={Laptop}
@@ -350,14 +367,20 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
         onClick={() => setConfirmDelete(true)}>Delete host</Button>}
       description="Device identity and lifecycle reported by Cheers.">
       <div className="space-y-3">
-        <MetaRow label="Name">{hostDisplayName(host.device_name, host.host_id, host.status === "pending")}</MetaRow>
+        <MetaRow label="Name">{hostDisplayName(host.device_name, host.host_id)}</MetaRow>
         <MetaRow label="Status">{host.revoked_at
           ? <Badge tone="neutral">Revoked</Badge>
-          : host.status === "pending"
-          ? <Badge tone="warning" icon={Clock3}>Waiting for pairing</Badge>
-          : host.status === "active"
+          : host.status === HostLifecycle.Active
             ? <Badge tone="success" icon={Check}>Active</Badge>
             : <Badge tone="neutral" icon={PauseCircle}>Disabled</Badge>}</MetaRow>
+        <MetaRow label="Connection">{host.connection_state === ConnectionState.Online ? "Online"
+          : host.connection_state === ConnectionState.Offline ? "Offline" : "Unknown"}</MetaRow>
+        {!host.revoked_at && <MetaRow label="Device access">
+          <Button action={disabled ? "enable" : "disable"} variant="secondary" onClick={() => setConfirmAvailability(true)}>
+            {disabled ? "Enable" : "Disable"}
+          </Button>
+        </MetaRow>}
+        {host.disconnected_at && <MetaRow label="Last disconnected"><DateTimeText value={host.disconnected_at} /></MetaRow>}
         {host.connector_version && <MetaRow label="Connector version">{host.connector_version}</MetaRow>}
         {host.last_seen_at && <MetaRow label="Last seen"><DateTimeText value={host.last_seen_at} /></MetaRow>}
         {host.connected_at && <MetaRow label="Last connected"><DateTimeText value={host.connected_at} /></MetaRow>}
@@ -373,8 +396,8 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
     {tab === "agent" && bindings.length > 1 && <SettingsCard title="Bot bindings">
       <ItemList presentationLevel="medium" controlSize="regular">
         {bindings.map((item) => <NavigationItem key={item.bot_id} title={item.bot_name}
-          subtitle={item.agent_type} status={<Badge tone={item.status === "active" ? "success" : item.status === "pending" ? "warning" : "neutral"}>
-            {item.status === "active" ? "Active" : item.status === "pending" ? "Waiting for pairing" : "Standby"}
+          subtitle={item.agent_type} status={<Badge tone={item.status === BotHostBindingStatus.Active ? "success" : item.status === BotHostBindingStatus.Disabled ? "warning" : "neutral"}>
+            {item.status === BotHostBindingStatus.Active ? "Active" : item.status === BotHostBindingStatus.Disabled ? "Disabled" : "Standby"}
           </Badge>} selected={item.bot_id === binding?.bot_id}
           onClick={() => navigate(`/fleet/hosts/${item.host_id}/${item.bot_id}`, { state: location.state })} />)}
       </ItemList>
@@ -402,9 +425,15 @@ export function FleetHostDetail({ host, binding, bindings, tab = "device", selec
       : <SettingsCard title={tab === "agent" ? "Agent" : "Connection"}>
           <p className="font-utility text-regular text-content-muted">Bind a bot to view its {tab} details.</p>
         </SettingsCard>)}
+    {confirmAvailability && host && <ConfirmDialog title={disabled ? "Enable this device?" : "Disable this device?"}
+      confirmAction={disabled ? "enable" : "disable"} confirmLabel={disabled ? "Enable" : "Disable"} busy={changing}
+      onClose={() => setConfirmAvailability(false)} onConfirm={() => void changeAvailability()}>
+      {disabled ? "Bots with active bindings can reconnect using the existing device credential."
+        : "All bots using this device will disconnect. Their bindings and the device credential will be preserved."}
+    </ConfirmDialog>}
     {confirmDelete && host && <ConfirmDialog title="Delete this host?" confirmAction="delete" busy={deleting}
       onClose={() => setConfirmDelete(false)} onConfirm={() => void removeHost()}>
-      <p><strong className="text-content-primary">{hostDisplayName(host.device_name, host.host_id, host.status === "pending")}</strong> will lose its connection and be removed from your hosts. Pair it again to reconnect it.</p>
+      <p><strong className="text-content-primary">{hostDisplayName(host.device_name, host.host_id)}</strong> will lose its connection and be removed from your hosts. Pair it again to reconnect it.</p>
     </ConfirmDialog>}
     {tagPickerOpen && hostUri && <TagPickerDialog targetUri={hostUri} title="Host tags" onClose={() => setTagPickerOpen(false)} />}
   </div>;

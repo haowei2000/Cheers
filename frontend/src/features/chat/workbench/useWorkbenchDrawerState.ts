@@ -31,12 +31,9 @@ export function useWorkbenchDrawerState({
 }: UseWorkbenchDrawerStateOptions) {
   const configuration = useWorkbenchConfiguration(fs, open, filesTick);
   const cfg = useMemo(() => parseCfg(JSON.stringify(configuration.document ?? {})), [configuration.document]);
-  const [globalTemplates, setGlobalTemplates] = useState<TemplateManifest[]>([]);
-  const [personalTemplates, setPersonalTemplates] = useState<TemplateManifest[]>([]);
   const [sessionTemplates, setSessionTemplates] = useState<TemplateManifest[]>([]);
-  const [personalRendererExtensions, setPersonalRendererExtensions] = useState<RendererExtension[]>([]);
   const [sessionRendererExtensions, setSessionRendererExtensions] = useState<RendererExtension[]>([]);
-  const [extensionsRevision, setExtensionsRevision] = useState(0);
+  const [, setExtensionsRevision] = useState(0);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -177,19 +174,19 @@ export function useWorkbenchDrawerState({
 
   const allEnvs = useMemo(() => {
     const byId = new Map<string, TemplateManifest>();
-    for (const e of [...sessionTemplates, ...personalTemplates, ...globalTemplates]) {
+    for (const e of sessionTemplates) {
       if (!byId.has(e.id)) byId.set(e.id, e);
     }
     return [...byId.values()];
-  }, [sessionTemplates, personalTemplates, globalTemplates]);
+  }, [sessionTemplates]);
 
   const rendererExtensions = useMemo(() => {
     const byId = new Map<string, RendererExtension>();
-    for (const p of [...sessionRendererExtensions, ...personalRendererExtensions]) {
+    for (const p of sessionRendererExtensions) {
       if (!byId.has(p.extensionId)) byId.set(p.extensionId, p);
     }
     return [...byId.values()];
-  }, [sessionRendererExtensions, personalRendererExtensions]);
+  }, [sessionRendererExtensions]);
 
   return {
     cfg,

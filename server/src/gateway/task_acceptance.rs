@@ -3,10 +3,18 @@
 //! This grants one execution identity; it does not prove that execution began,
 //! and grants are never released or automatically replayed after a disconnect.
 
+use crate::domain::bot_execution::turns::RunStatus;
 use cheers_bridge_protocol::TaskAcceptanceStatus;
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
+
+/// Control-plane identity is supplied by the authenticated connection.
+/// Direct, in-process dispatch has no device binding.
+pub struct ControlConnection {
+    pub id: Uuid,
+    pub host_id: Option<Uuid>,
+}
 
 pub struct Decision {
     pub status: TaskAcceptanceStatus,
@@ -85,12 +93,13 @@ pub(crate) async fn may_execute(
 pub async fn claim(
     db: &PgPool,
     bot_id: Uuid,
-    connection_id: Uuid,
+    control: ControlConnection,
     task_id: Uuid,
     placeholder_msg_id: Uuid,
     channel_id: Uuid,
     execution_id: Uuid,
 ) -> Result<Decision, sqlx::Error> {
+    let connection_id = control.id;
     // Shared intent policy uses PgPool. Finish it before retaining a
     // transaction connection/locks; the immutable input is compared again under
     // the run lock, and mutable source/session authority is fenced below.
@@ -125,7 +134,7 @@ pub async fn claim(
     .fetch_optional(&mut *tx)
     .await?;
     let run = sqlx::query!(
-        "SELECT task_id, bot_id, channel_id, status, binding_type,
+        "SELECT task_id, bot_id, channel_id, status AS \"status!: RunStatus\", binding_type, session_id,
                 execution_id, execution_connection_id, dispatch_input,task_frame
          FROM bot_runs WHERE placeholder_msg_id = $1 FOR UPDATE",
         placeholder_msg_id.to_string(),
@@ -145,7 +154,7 @@ pub async fn claim(
                 && run.bot_id == bot_id.to_string()
                 && run.channel_id == channel_id.to_string()
                 && run.binding_type == "acp"
-                && matches!(run.status.as_str(), "prepared" | "accepted") =>
+                && matches!(run.status, RunStatus::Prepared | RunStatus::Accepted) =>
         {
             let expected_claim = match message
                 .content_data
@@ -163,13 +172,14 @@ pub async fn claim(
                 Decision::rejected("bot may no longer execute this task")
             } else {
                 match (run.execution_id, run.execution_connection_id) {
-                    (None, None) if run.status == "prepared" => {
+                    (None, None) if run.status == RunStatus::Prepared => {
                         if let Some(current_input) = run.dispatch_input.as_ref() {
                             let Some(intent) = intent.as_ref() else {
                                 return Ok(Decision::rejected("dispatch input changed"));
                             };
                             if dispatch_input.as_ref() != Some(current_input)
                                 || run.task_frame.is_none()
+                                || intent.params.session_id.map(|v| v.to_string()) != run.session_id
                                 || intent.params.bot_id != bot_id
                                 || intent.params.channel_id != channel_id
                                 || super::dispatcher::derive_placeholder_id(
@@ -202,27 +212,42 @@ pub async fn claim(
                             "UPDATE bot_runs
                          SET execution_id = $2, execution_connection_id = $3,
                              accepted_at = NOW(), status = 'accepted',
+                             host_id=$4::varchar,
                              last_event_type = 'task_accept', updated_at = NOW(),
                              dispatch_input=NULL,task_frame=NULL,next_offer_at=NULL,
                              dispatch_lease_id=NULL,dispatch_lease_until=NULL
                          WHERE placeholder_msg_id = $1 AND execution_id IS NULL
-                           AND execution_connection_id IS NULL",
+                           AND execution_connection_id IS NULL
+                           AND ($4::varchar IS NULL OR EXISTS (
+                                SELECT 1 FROM bot_host_bindings b JOIN hosts h ON h.host_id=b.host_id
+                                WHERE b.bot_id=bot_runs.bot_id AND b.host_id=$4 AND b.status='active'
+                                  AND b.revoked_at IS NULL AND h.revoked_at IS NULL AND NOT h.is_disabled
+                                FOR SHARE OF b,h))",
                             placeholder_msg_id.to_string(),
                             execution_id.to_string(),
-                            connection_id.to_string(),
+                            connection_id.to_string(),control.host_id.map(|h|h.to_string()),
                         )
                         .execute(&mut *tx)
-                        .await?;
+                        .await;
+                        let granted = match granted {
+                            Err(sqlx::Error::Database(e))
+                                if e.constraint() == Some("uq_bot_runs_execution_id") =>
+                            {
+                                tx.rollback().await?;
+                                return Ok(Decision::rejected("execution identity already in use"));
+                            }
+                            other => other?,
+                        };
                         if granted.rows_affected() == 1 {
                             Decision::granted()
                         } else {
-                            Decision::owned()
+                            Decision::rejected("host binding is no longer active")
                         }
                     }
                     (Some(execution), Some(connection))
                         if execution == execution_id.to_string()
                             && connection == connection_id.to_string()
-                            && run.status == "accepted" =>
+                            && run.status == RunStatus::Accepted =>
                     {
                         if claim_is_executable(
                             &mut tx,

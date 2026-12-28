@@ -502,14 +502,14 @@ pub async fn list_runs(
         .map(|row| {
             Ok(ScheduledMessageRunDto {
                 id: row.run_id.clone(),
-                scheduled_for: row.scheduled_for.clone(),
+                scheduled_for: row.scheduled_for,
                 trigger: row.trigger.clone(),
                 status: row.status.clone(),
-                attempt: row.attempt.clone(),
+                attempt: row.attempt,
                 message_id: row.message_id.clone(),
                 error: row.error.clone(),
-                started_at: row.started_at.clone(),
-                finished_at: row.finished_at.clone(),
+                started_at: row.started_at,
+                finished_at: row.finished_at,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -532,24 +532,21 @@ fn row_to_dto(
         mention_ids,
         schedule: ScheduleDto {
             kind,
-            run_at: row.run_at.clone(),
-            every_minutes: row.interval_minutes.clone(),
-            local_time: row
-                .local_time
-                .clone()
-                .map(|time| time.format("%H:%M").to_string()),
+            run_at: row.run_at,
+            every_minutes: row.interval_minutes,
+            local_time: row.local_time.map(|time| time.format("%H:%M").to_string()),
             timezone: row.timezone.clone(),
         },
-        next_run_at: row.next_run_at.clone(),
-        enabled: row.enabled.clone(),
+        next_run_at: row.next_run_at,
+        enabled: row.enabled,
         source_extension_id: row.source_extension_id.clone(),
         source_automation_id: row.source_automation_id.clone(),
-        last_run_at: row.last_run_at.clone(),
+        last_run_at: row.last_run_at,
         last_error: row.last_error.clone(),
-        consecutive_failures: row.consecutive_failures.clone(),
-        retry_attempt: row.retry_attempt.clone(),
-        created_at: row.created_at.clone(),
-        updated_at: row.updated_at.clone(),
+        consecutive_failures: row.consecutive_failures,
+        retry_attempt: row.retry_attempt,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
     })
 }
 
@@ -595,13 +592,13 @@ pub async fn claim_due(db: &PgPool) -> Result<Vec<ClaimedTask>, AppError> {
                 content: row.content.clone(),
                 mention_ids,
                 schedule_kind: row.schedule_kind.clone(),
-                interval_minutes: row.interval_minutes.clone(),
-                local_time: row.local_time.clone(),
+                interval_minutes: row.interval_minutes,
+                local_time: row.local_time,
                 timezone: row.timezone.clone(),
-                scheduled_for: row.scheduled_for.clone().ok_or_else(|| {
+                scheduled_for: row.scheduled_for.ok_or_else(|| {
                     sqlx::Error::Decode(Box::new(sqlx::error::UnexpectedNullError))
                 })?,
-                retry_attempt: row.retry_attempt.clone(),
+                retry_attempt: row.retry_attempt,
             })
         })
         .collect()
@@ -813,8 +810,8 @@ pub async fn run_now(state: &AppState, user_id: Uuid, id: &str) -> Result<String
         content: row.content.clone(),
         mention_ids,
         schedule_kind: row.schedule_kind.clone(),
-        interval_minutes: row.interval_minutes.clone(),
-        local_time: row.local_time.clone(),
+        interval_minutes: row.interval_minutes,
+        local_time: row.local_time,
         timezone: row.timezone.clone(),
         scheduled_for: Utc::now(),
         retry_attempt: 0,

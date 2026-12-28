@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use server::{
     domain::{
         messages::{self, CreateMessageParams},
-        sessions,
+        sessions::{self, RuntimeSessionStatus},
         task_claims::{self, ClaimDecision, ResolveClaimParams},
     },
     gateway::{
@@ -174,7 +174,10 @@ impl Fixture {
         let grant = task_acceptance::claim(
             db,
             self.bot,
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             task["task_id"].as_str().unwrap().parse().unwrap(),
             task["placeholder_msg_id"]
                 .as_str()
@@ -213,7 +216,7 @@ impl Fixture {
         sqlx::query_scalar("SELECT to_jsonb(r) FROM bot_runs r WHERE placeholder_msg_id=(SELECT execution_msg_id FROM task_claim_requests WHERE claim_id=$1)")
         .bind(self.claim.to_string()).fetch_one(db).await.unwrap()
     }
-    async fn session_status(&self, db: &PgPool) -> String {
+    async fn session_status(&self, db: &PgPool) -> RuntimeSessionStatus {
         sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(self.session.session_id.to_string())
             .fetch_one(db)
@@ -283,7 +286,7 @@ async fn approval_rollback(db: &PgPool, deferred: bool) {
     assert_eq!(fixture.run(db).await["status"], "pending");
     assert_eq!(
         fixture.session_status(db).await,
-        "idle",
+        RuntimeSessionStatus::Idle,
         "approval alone does not start the turn"
     );
 }
@@ -325,7 +328,10 @@ async fn done_and_error_settle_the_claim_with_the_receipt_or_roll_back_together(
         let state:(bool,Option<i64>,i64)=sqlx::query_as("SELECT m.is_partial,m.channel_seq,c.next_seq FROM messages m JOIN channels c USING(channel_id) WHERE m.msg_id=$1")
             .bind(task["placeholder_msg_id"].as_str().unwrap()).fetch_one(&db).await.unwrap();
         assert_eq!(state, (true, None, 2));
-        assert_eq!(fixture.session_status(&db).await, "busy");
+        assert_eq!(
+            fixture.session_status(&db).await,
+            RuntimeSessionStatus::Busy
+        );
         assert!(fixture
             .events
             .0
@@ -356,7 +362,10 @@ async fn done_and_error_settle_the_claim_with_the_receipt_or_roll_back_together(
                 "failed"
             }
         );
-        assert_eq!(fixture.session_status(&db).await, "idle");
+        assert_eq!(
+            fixture.session_status(&db).await,
+            RuntimeSessionStatus::Idle
+        );
         let run = fixture.run(&db).await;
         assert_eq!(run["last_event_type"], kind);
         assert!(!run["terminal_committed_at"].is_null());
@@ -406,7 +415,10 @@ async fn cancellation_or_requester_revocation_after_preparation_prevents_grant(d
         let decision = task_acceptance::claim(
             &db,
             fixture.bot,
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             task["task_id"].as_str().unwrap().parse().unwrap(),
             task["placeholder_msg_id"]
                 .as_str()
@@ -468,7 +480,6 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
         fixture.bot,
         &fixture.bot.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/unrelated"),
         &[],
     )
@@ -477,11 +488,24 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
     sessions::touch_session(&db, foreign.session_id)
         .await
         .unwrap();
-    let mut claim_result = fixture.result(&claim_task, claim_execution, "done");
-    // The frame cannot choose which session is finalized; only persisted turn
-    // metadata owns that transition.
-    claim_result["session_id"] = json!(foreign.session_id);
-    claim_result["provider_session_key"] = json!(foreign.provider_session_key);
+    let claim_result = fixture.result(&claim_task, claim_execution, "done");
+    // A mismatched session must not consume the receipt or finish the claim.
+    let mut wrong_session = claim_result.clone();
+    wrong_session["session_id"] = json!(foreign.session_id);
+    wrong_session["provider_session_key"] = json!(foreign.provider_session_key);
+    let rejected = stream::handle_done(
+        &fixture.registry,
+        &fixture.fanout,
+        &db,
+        &fixture.locator,
+        fixture.bot,
+        &wrong_session,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(rejected.code, "TERMINAL_FORBIDDEN");
+    assert_eq!(fixture.claim_state(&db).await["status"], "executing");
+    assert!(fixture.run(&db).await["terminal_committed_at"].is_null());
     assert_eq!(
         stream::handle_done(
             &fixture.registry,
@@ -497,18 +521,19 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
     );
     assert_eq!(
         fixture.session_status(&db).await,
-        "busy",
+        RuntimeSessionStatus::Busy,
         "another granted partial owns this same session"
     );
     assert_eq!(fixture.claim_state(&db).await["status"], "completed");
-    let foreign_status: String =
+    let foreign_status: RuntimeSessionStatus =
         sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(foreign.session_id.to_string())
             .fetch_one(&db)
             .await
             .unwrap();
     assert_eq!(
-        foreign_status, "busy",
+        foreign_status,
+        RuntimeSessionStatus::Busy,
         "an untrusted result session_id cannot idle another session"
     );
     let human_result = fixture.result(&human_task, human_execution, "done");
@@ -525,7 +550,10 @@ async fn finishing_a_claim_keeps_a_shared_session_busy_until_the_other_real_turn
         .unwrap(),
         TerminalOutcome::Committed
     );
-    assert_eq!(fixture.session_status(&db).await, "idle");
+    assert_eq!(
+        fixture.session_status(&db).await,
+        RuntimeSessionStatus::Idle
+    );
 }
 
 #[sqlx::test]
@@ -545,7 +573,10 @@ async fn an_accepted_claim_cannot_reconfirm_its_grant_after_cancel_or_expiry(db:
         let first = task_acceptance::claim(
             &db,
             fixture.bot,
-            connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: connection,
+                host_id: None,
+            },
             task_id,
             placeholder,
             fixture.channel,
@@ -577,7 +608,10 @@ async fn an_accepted_claim_cannot_reconfirm_its_grant_after_cancel_or_expiry(db:
         let repeated = task_acceptance::claim(
             &db,
             fixture.bot,
-            connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: connection,
+                host_id: None,
+            },
             task_id,
             placeholder,
             fixture.channel,
@@ -631,7 +665,10 @@ async fn a_grant_blocked_on_the_claim_row_rechecks_time_after_the_lock_wait(db: 
             task_acceptance::claim(
                 &db,
                 bot,
-                Uuid::new_v4(),
+                server::gateway::task_acceptance::ControlConnection {
+                    id: Uuid::new_v4(),
+                    host_id: None,
+                },
                 task_id,
                 placeholder,
                 channel,

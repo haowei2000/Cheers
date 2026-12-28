@@ -8,7 +8,7 @@ Cheers can be run three ways. Pick by goal:
 |---|---|---|
 | **1. From source** | Active development, debugging | `cargo run` + `pnpm dev` on your machine; backing services in Docker |
 | **2. Docker Compose** | Single-host self-hosting, demos | All services as containers on one host |
-| **3. Helm / Kubernetes** | Clusters, production, scale-out | All services as Kubernetes workloads |
+| **3. Helm / Kubernetes** | Kubernetes clusters, one Gateway replica | All services as Kubernetes workloads |
 
 ## Minimum hardware
 
@@ -37,9 +37,7 @@ Desktop users should give the VM at least 4 GB of memory (6–8 GB with the bot)
   the S3 endpoint + access/secret keys, and `ADMIN_PASSWORD` (to seed the admin
   user on first startup).
 - **Backing services:** PostgreSQL (required), an S3-compatible object store —
-  RustFS (required), Gotenberg (optional — office→PDF document preview), Redis
-  (optional — only for multi-instance fan-out; a single instance uses in-process
-  state).
+  RustFS (required), Gotenberg (optional — office→PDF document preview), Redis (optional). The Gateway uses in-process subscriptions and Bot routing.
 - **Sign in with Apple is opt-in per gateway.** The official hosted gateway sets
   `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_CLIENT_ID=app.cheers.ios`, and
   `APPLE_PRIVATE_KEY_P8`. Browser and macOS OAuth additionally require
@@ -129,8 +127,7 @@ the backing services).
 cp docker-compose.yml.template docker-compose.yml
 cp .env.example .env
 
-# 1) Start backing services (published to localhost). Add `gotenberg redis`
-#    too if you want office preview / multi-instance fan-out.
+# 1) For an isolated installation only. Skip this if you already have shared services.
 docker compose up -d postgres rustfs
 
 # 2) Edit .env for HOST access. The defaults use container hostnames
@@ -151,9 +148,13 @@ cd frontend && pnpm install && pnpm dev       # → http://localhost:5173
 
 The Vite dev server proxies `/api` and `/ws` to the gateway at
 `http://127.0.0.1:8000` (explicit IPv4 avoids a `localhost`/`::1` mismatch).
-Redis and Gotenberg are optional — leave `REDIS_URL`
-default and `GOTENBERG_URL` unset for a minimal run (office→PDF preview is simply
-disabled when `GOTENBERG_URL` is not set).
+
+For a minimal host run, remove `GOTENBERG_URL` from the host environment and its
+`.env` file. For Office preview, the [Gateway](../../server/src/main.rs) needs a
+reachable converter. The [Compose template](../../docker-compose.yml.template)
+uses `http://gotenberg:3000` inside its network. If the Gateway runs on the host,
+publish the converter's port on a free loopback port and set `GOTENBERG_URL` to
+that host address. Redis is optional for the single Gateway.
 
 ---
 
@@ -180,7 +181,7 @@ troubleshooting): [docker-compose-deploy.md](docker-compose-deploy.md) /
 
 ## Method 3 — Helm / Kubernetes
 
-Best for clusters, production, and scale-out (multi-replica gateway + Redis fan-out).
+The [chart](../../deploy/helm/cheers/README.md) runs one Gateway replica and uses Recreate during upgrades. Plan for a short interruption. Subscriptions and Connector sessions live in that process. Enabling Redis alone cannot route them across replicas. See the [replica constraint](../../deploy/helm/cheers/values.schema.json).
 
 ```bash
 # Local kind cluster: create it (the config maps NodePort 30080 → localhost:30080),

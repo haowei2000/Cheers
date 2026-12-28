@@ -394,8 +394,46 @@ async fn main() -> anyhow::Result<()> {
         .unwrap_or_else(|_| "0.0.0.0".into())
         .parse()?;
     let addr = std::net::SocketAddr::new(bind_address, config.port);
+    // Docker sends SIGTERM to the gateway as PID 1. Install the handlers
+    // before advertising readiness, then let Axum drain active HTTP requests.
+    let shutdown = shutdown_signal()?;
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     info!(addr = %addr, "listening");
+    serve(listener, app, shutdown).await?;
+    info!("gateway HTTP shutdown complete");
+    Ok(())
+}
+
+fn shutdown_signal() -> std::io::Result<impl std::future::Future<Output = ()>> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut terminate = signal(SignalKind::terminate())?;
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        Ok(async move {
+            let signal = tokio::select! {
+                _ = terminate.recv() => "SIGTERM",
+                _ = interrupt.recv() => "SIGINT",
+            };
+            info!(signal, "draining gateway HTTP requests");
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(async {
+            if let Err(err) = tokio::signal::ctrl_c().await {
+                error!(%err, "failed to listen for Ctrl-C");
+            }
+            info!("draining gateway HTTP requests");
+        })
+    }
+}
+
+async fn serve(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
     // ConnectInfo gives handlers the peer socket address — the rate limiter keys
     // on it unless TRUST_PROXY_HEADERS explicitly opts into proxy headers.
     axum::serve(
@@ -405,7 +443,50 @@ async fn main() -> anyhow::Result<()> {
     // Realtime WS frames (stream deltas, bridge frames) are small; Nagle plus
     // delayed ACK would hold each one for tens of milliseconds.
     .tcp_nodelay(true)
-    .await?;
+    .with_graceful_shutdown(shutdown)
+    .await
+}
 
-    Ok(())
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn shutdown_drains_an_in_flight_request() {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let started = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let app = axum::Router::new().route(
+                "/",
+                axum::routing::get({
+                    let started = started.clone();
+                    let release = release.clone();
+                    move || async move {
+                        started.notify_one();
+                        release.notified().await;
+                        "finished"
+                    }
+                }),
+            );
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let shutdown = Arc::new(Notify::new());
+            let server = tokio::spawn(serve(listener, app, shutdown.clone().notified_owned()));
+            let request = tokio::spawn(reqwest::get(format!("http://{addr}/")));
+            started.notified().await;
+            shutdown.notify_one();
+            // Wait for the listener to close while the handler is still blocked.
+            while tokio::net::TcpStream::connect(addr).await.is_ok() {
+                tokio::task::yield_now().await;
+            }
+            assert!(!server.is_finished());
+            release.notify_one();
+            let response = request.await.unwrap().unwrap();
+            assert_eq!(response.text().await.unwrap(), "finished");
+            server.await.unwrap().unwrap();
+        })
+        .await
+        .expect("gateway did not drain");
+    }
 }

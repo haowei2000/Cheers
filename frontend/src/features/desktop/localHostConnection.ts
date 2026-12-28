@@ -1,4 +1,5 @@
-import { createHost, listConnectorHosts, redeemHostPairing, revokeConnectorHost, type AgentType, type RedeemedHostPairing } from "@/api/bots";
+import { BotHostBindingStatus, HostLifecycle, isActiveBinding } from "@/api/hosts";
+import { cancelHostPairing, createHost, listConnectorHosts, redeemHostPairing, revokeConnectorHost, type AgentType, type RedeemedHostPairing } from "@/api/bots";
 import { invokeDesktop } from "@/lib/desktop";
 import type { DetectedAgent } from "./AgentPicker";
 
@@ -38,13 +39,17 @@ async function saveHost(redeemed: RedeemedHostPairing, workspacePath: string | n
 export async function prepareLocalHost(botId: string, agentType: AgentType, workspacePath: string | null): Promise<PreparedHost> {
   await ensureAgent(agentType, "local");
   const pairing = await createHost(botId, agentType, "Cheers Desktop");
+  const redeemed = await redeemHostPairing(pairing.pairing_code, "Cheers Desktop").catch(async error => {
+    // A lost response can race a successful redemption. Cancel only an unused code.
+    await cancelHostPairing(botId, pairing.host_id).catch(() => undefined);
+    throw error;
+  });
   try {
-    const redeemed = await redeemHostPairing(pairing.pairing_code, "Cheers Desktop");
     return await saveHost(redeemed, workspacePath);
   } catch (error) {
     // This host never became usable. Revoke the allocated credential before a
     // fresh attempt; do not leave an invisible active host behind.
-    await revokeConnectorHost(botId, pairing.host_id);
+    await revokeConnectorHost(botId, redeemed.host_id);
     throw error;
   }
 }
@@ -85,8 +90,11 @@ export async function startLocalHost(host: PreparedHost): Promise<"active" | "st
     const hosts = await listConnectorHosts(host.botId);
     const target = hosts.find(item => item.host_id === host.hostId && !item.revoked_at);
     // Standby is a binding role. Only the active host can have a live bridge.
-    if (target?.status === "standby") return "standby";
-    if (target?.status === "active" && target.online === true) return "active";
+    if (target?.lifecycle === HostLifecycle.Disabled || target?.status === BotHostBindingStatus.Disabled) {
+      throw new Error("The device or its bot binding is disabled. Manage it in Hosts.");
+    }
+    if (target?.status === BotHostBindingStatus.Standby) return "standby";
+    if (target && isActiveBinding(target) && target.online === true) return "active";
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   throw new Error("The host is saved but has not connected yet. Retry to check it again, or inspect it in Hosts.");

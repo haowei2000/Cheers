@@ -27,13 +27,6 @@ pub async fn handle_write(db: &PgPool, principal: &Principal, params: &Value) ->
         ));
     }
 
-    // ── policy seam (audit item 9) ──────────────────────────────────────────
-    // This is the single per-caller gate for the resource-verb write path: the
-    // Principal is already resolved to exactly this bot. A future per-caller
-    // policy check (e.g. an ACP capability gate, or an admin kill-switch on
-    // self-status writes) would slot in HERE, before persistence — no global
-    // dispatch refactor needed. Today the only gate is the throttle below.
-
     // Rate-limit per bot (audit item 2), same 5s floor as the REST /self-status
     // path (shared limiter keyed by bot_id) so a runaway agent can't storm the
     // member_updated broadcast. THROTTLED is the resource-layer twin of HTTP 429.

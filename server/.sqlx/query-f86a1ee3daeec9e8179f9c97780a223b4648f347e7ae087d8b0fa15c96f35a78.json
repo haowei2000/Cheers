@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT uh.device_name,\n                    (NOT uh.is_disabled AND bhb.status = 'active') AS \"active!\",\n                    COALESCE(bhb.revoked_at, uh.revoked_at) AS revoked_at,\n                    COALESCE(b.display_name, b.username) AS bot_name\n               FROM hosts uh\n               JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id\n               JOIN bots b ON b.bot_id = bhb.bot_id\n              WHERE uh.host_id = $1 AND bhb.bot_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "device_name",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "active!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "revoked_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 3,
+        "name": "bot_name",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "f86a1ee3daeec9e8179f9c97780a223b4648f347e7ae087d8b0fa15c96f35a78"
+}

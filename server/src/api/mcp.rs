@@ -1,3 +1,4 @@
+use crate::domain::bot_execution::execution_context::ExecutionContext;
 use axum::{
     body::{Body, Bytes},
     extract::{Query, State},
@@ -204,7 +205,7 @@ pub async fn authorize_inspect(
            JOIN bots b ON b.bot_id = bhb.bot_id
            LEFT JOIN channel_memberships bm ON bm.member_id=b.bot_id AND bm.member_type='bot'
            LEFT JOIN channels c ON c.channel_id=bm.channel_id
-           WHERE h.status = 'active' AND h.revoked_at IS NULL
+           WHERE NOT h.is_disabled AND h.revoked_at IS NULL
              AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled
              AND ($3::text IS NULL OR bhb.binding_id = $3)
              AND ($2 OR h.owner_user_id = $1 OR COALESCE(b.owner_user_id, b.created_by) = $1)
@@ -295,7 +296,7 @@ pub async fn authorize_approve(
             JOIN bots b ON b.bot_id = bhb.bot_id
             JOIN channel_memberships bm ON bm.member_id = b.bot_id AND bm.member_type = 'bot'
             WHERE h.host_id = $1 AND bhb.binding_id = $2 AND bm.channel_id = $3
-              AND h.status = 'active' AND h.revoked_at IS NULL
+              AND NOT h.is_disabled AND h.revoked_at IS NULL
               AND bhb.status = 'active' AND bhb.revoked_at IS NULL AND NOT b.is_disabled
               AND ($5 OR ((h.owner_user_id = $4 OR COALESCE(b.owner_user_id,b.created_by) = $4)
                   AND EXISTS (SELECT FROM channel_memberships um WHERE um.channel_id = bm.channel_id
@@ -711,7 +712,7 @@ pub async fn issue_mcp_access_token(
         );
     };
     let credential_hash = hash_host_credential(host_credential);
-    let row = match crate::domain::host_bindings::authenticate(
+    let row = match crate::domain::bot_execution::host_bindings::authenticate(
         &state.db,
         &credential_hash,
         Some(client_id),
@@ -728,17 +729,18 @@ pub async fn issue_mcp_access_token(
     };
     let (host_id, bot_id) = (row.host_id, row.bot_id);
     debug_assert_eq!(client_id, host_id);
-    if Uuid::parse_str(&bot_id).is_err() {
+    let (Ok(bot_uuid), Ok(host_uuid)) = (Uuid::parse_str(&bot_id), Uuid::parse_str(&host_id))
+    else {
         tracing::error!("MCP token exchange found invalid bot UUID");
         return mcp_http_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error");
-    }
+    };
 
     let requested_scopes = request.scope.as_deref().unwrap_or(SCOPE_READ);
     let scopes = match parse_requested_scopes(requested_scopes) {
         Some(scopes) => scopes,
         None => return mcp_http_error(StatusCode::BAD_REQUEST, "invalid or unknown scope"),
     };
-    let scope = scopes.join(" ");
+    let mut scope = scopes.join(" ");
 
     // Narrowing is checked here, not at call time: a token that names a channel
     // the bot is not in must never exist. Membership still decides each
@@ -784,9 +786,32 @@ pub async fn issue_mcp_access_token(
                     "cheers_execution must be a uuid and needs cheers_channel",
                 );
             };
-            match running_execution(&state, &bot_id, channel_id, &execution_id.to_string()).await {
-                Ok(Some(run)) => (Some(execution_id.to_string()), run.on_behalf_of),
-                Ok(None) => {
+            let Ok(channel_id) = channel_id.parse() else {
+                return oauth_token_error("invalid_target", "invalid channel");
+            };
+            match ExecutionContext::load(
+                &state.db,
+                bot_uuid,
+                execution_id,
+                Some(channel_id),
+                Some(host_uuid),
+            )
+            .await
+            {
+                Ok(Some(run)) => {
+                    scope = run.narrow_scopes(&scopes);
+                    if scope.is_empty() {
+                        return oauth_token_error(
+                            "invalid_scope",
+                            "no requested scope is available to this turn",
+                        );
+                    }
+                    (
+                        Some(execution_id.to_string()),
+                        run.initiator.map(|id| id.to_string()),
+                    )
+                }
+                Ok(_) => {
                     return oauth_token_error(
                         "invalid_grant",
                         "cheers_execution is not a running task of this bot in cheers_channel",
@@ -816,66 +841,6 @@ pub async fn issue_mcp_access_token(
         },
         None,
     )
-}
-
-/// A running execution's delegation: the human whose task it is.
-struct RunningExecution {
-    on_behalf_of: Option<String>,
-}
-
-/// The running execution `execution_id` of this bot in this channel, and the
-/// human it narrows to: the sender of its triggering message, or for a bot's
-/// message in a task chain, the human whose message started the chain. None
-/// when the bot's owner turned narrowing off, or no human started the work.
-/// Taken from the run record, never from the request.
-async fn running_execution(
-    state: &AppState,
-    bot_id: &str,
-    channel_id: &str,
-    execution_id: &str,
-) -> Result<Option<RunningExecution>, sqlx::Error> {
-    let row = sqlx::query!(
-        r#"SELECT b.mcp_narrow_to_sender AS "narrow!",
-                  CASE WHEN m.sender_type = 'user' THEN m.sender_id
-                       WHEN root.sender_type = 'user' THEN root.sender_id END AS "human?"
-         FROM bot_runs r
-         JOIN bots b ON b.bot_id = r.bot_id
-         LEFT JOIN messages m ON m.msg_id = r.trigger_msg_id
-         LEFT JOIN task_chains c ON c.chain_id = r.chain_id
-         LEFT JOIN messages root ON root.msg_id = c.root_msg_id
-         WHERE r.execution_id = $1 AND r.bot_id = $2 AND r.channel_id = $3
-           AND r.status = 'accepted' AND r.terminal_committed_at IS NULL"#,
-        execution_id,
-        bot_id,
-        channel_id,
-    )
-    .fetch_optional(&state.db)
-    .await?;
-    Ok(row.map(|row| RunningExecution {
-        on_behalf_of: row.human.filter(|_| row.narrow),
-    }))
-}
-
-/// Whether `execution_id` is a task of this bot in this channel that has been
-/// accepted and has not committed a terminal result.
-pub(crate) async fn execution_is_running(
-    state: &AppState,
-    bot_id: &str,
-    channel_id: &str,
-    execution_id: &str,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS(
-            SELECT 1 AS present FROM bot_runs
-            WHERE execution_id = $1 AND bot_id = $2 AND channel_id = $3
-              AND status = 'accepted' AND terminal_committed_at IS NULL
-         ) AS "value!" "#,
-        execution_id,
-        bot_id,
-        channel_id,
-    )
-    .fetch_one(&state.db)
-    .await
 }
 
 /// Whether this bot is a member of the channel, in any role.
@@ -1307,7 +1272,7 @@ async fn active_host(
            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
            JOIN bots b ON b.bot_id = bhb.bot_id
            WHERE h.host_id = $1 AND bhb.binding_id = $2
-             AND h.status = 'active' AND h.revoked_at IS NULL
+             AND NOT h.is_disabled AND h.revoked_at IS NULL
              AND bhb.status = 'active' AND bhb.revoked_at IS NULL
              AND h.credential_hash IS NOT NULL AND NOT b.is_disabled
            FOR SHARE OF h, bhb, b"#,
@@ -1351,18 +1316,17 @@ pub async fn mcp_http(State(state): State<AppState>, headers: HeaderMap, body: B
     let identity = match authenticate_mcp(&state, &headers).await {
         Ok(identity) => identity,
         Err(AuthMcpError::Unauthorized) => return unauthorized_mcp_response(&state),
+        Err(AuthMcpError::Forbidden) => {
+            return mcp_http_error(
+                StatusCode::FORBIDDEN,
+                "the task this token was minted for has ended or is no longer authorized",
+            )
+        }
         Err(AuthMcpError::Internal) => {
             return mcp_http_error(StatusCode::INTERNAL_SERVER_ERROR, "internal error")
         }
     };
     tracing::debug!(bot_id=%identity.bot_id, host_id=%identity.host_id, "authorized MCP request");
-    observe_mcp_delivery(&state, &identity);
-    // After the delivery check, so a stale Agent still presenting an ended
-    // task's token is judged before it is refused.
-    if let Some(refusal) = refuse_ended_task(&state, &identity).await {
-        return refusal;
-    }
-
     let host_id = identity.host_id;
     let request: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
@@ -1502,7 +1466,14 @@ pub async fn mcp_http(State(state): State<AppState>, headers: HeaderMap, body: B
     } else {
         SCOPE_READ
     };
-    if !identity.scopes.contains(required_scope) {
+    // A write-only custom turn can negotiate the protocol and discover
+    // its filtered tools without acquiring the read scope.
+    let task_discovery = identity.execution.is_some()
+        && matches!(
+            method,
+            "initialize" | "notifications/initialized" | "ping" | "tools/list"
+        );
+    if !task_discovery && !identity.scopes.contains(required_scope) {
         let message = format!("Insufficient OAuth scope {required_scope}");
         record_mcp_rejection(&state, host_id, -32003, &message, None).await;
         // A client_credentials token cannot step up, and most clients hide a
@@ -1630,10 +1601,18 @@ pub async fn mcp_http(State(state): State<AppState>, headers: HeaderMap, body: B
             if params.contains_key("cursor") {
                 return invalid_params(era, id, "cursor is not valid for this unpaginated catalog");
             }
+            let mut tools = mcp_tool_definitions();
+            if let Some(run) = &identity.execution {
+                tools.retain(|entry| {
+                    entry["name"]
+                        .as_str()
+                        .is_some_and(|name| run.visible_tool(name, &identity.scopes))
+                });
+            }
             json!({
                 "resultType": "complete",
-                "tools": mcp_tool_definitions(),
-                "ttlMs": MCP_CATALOG_TTL_MS,
+                "tools": tools,
+                "ttlMs": if identity.execution.is_some() {0} else {MCP_CATALOG_TTL_MS},
                 "cacheScope": "private",
                 "_meta": result_meta()
             })
@@ -1747,40 +1726,6 @@ pub async fn mcp_http(State(state): State<AppState>, headers: HeaderMap, body: B
         }
     }
     private_json_response(StatusCode::OK, final_response)
-}
-
-/// A task-bound token works only while its execution runs. Refused with 403,
-/// not 401: re-minting cannot help, so a client that re-authorizes on 401 must
-/// not be invited to.
-async fn refuse_ended_task(state: &AppState, identity: &McpIdentity) -> Option<Response> {
-    let task = identity.task.as_deref()?;
-    let Some(channel) = identity.channel_scope else {
-        return Some(mcp_http_error(
-            StatusCode::FORBIDDEN,
-            "task-bound token without a channel",
-        ));
-    };
-    match execution_is_running(
-        state,
-        &identity.bot_id.to_string(),
-        &channel.to_string(),
-        task,
-    )
-    .await
-    {
-        Ok(true) => None,
-        Ok(false) => Some(mcp_http_error(
-            StatusCode::FORBIDDEN,
-            "the task this token was minted for has ended",
-        )),
-        Err(error) => {
-            tracing::error!(error = %error, "MCP task-binding lookup failed");
-            Some(mcp_http_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal error",
-            ))
-        }
-    }
 }
 
 /// Judge `direct` delivery from the token generation this request presents
@@ -1899,7 +1844,7 @@ async fn mark_mcp_connected(
              mcp_client_name = COALESCE($4, mcp_client_name),
              mcp_client_version = COALESCE($5, mcp_client_version),
              updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
+         WHERE host_id = $1 AND NOT is_disabled AND revoked_at IS NULL
            AND (mcp_last_seen_at IS NULL
                 OR mcp_last_seen_at < NOW() - INTERVAL '30 seconds'
                 OR mcp_rejected_at >= mcp_last_seen_at
@@ -1930,7 +1875,7 @@ async fn mark_mcp_authorizing(state: &AppState, host_id: &str) -> Result<(), sql
              mcp_state_updated_at = CASE WHEN mcp_connection_state = 'connected'
                                          THEN mcp_state_updated_at ELSE NOW() END,
              updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+         WHERE host_id = $1 AND NOT is_disabled AND revoked_at IS NULL",
         host_id,
         state_value
     )
@@ -1996,7 +1941,7 @@ async fn mark_mcp_refresh_failed(state: &AppState, host_id: &str) -> Result<(), 
     sqlx::query!(
         "UPDATE hosts
          SET mcp_connection_state = $2, mcp_state_updated_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
+         WHERE host_id = $1 AND NOT is_disabled AND revoked_at IS NULL",
         host_id,
         state_value
     )
@@ -2677,22 +2622,22 @@ async fn complete_argument(
     if limited {
         tracing::debug!(host_id = %identity.host_id, "MCP completion rate limited");
     } else if name == "channel_id" {
-        // One row past the cap tells whether more matches exist.
-        let rows = sqlx::query_scalar!(
-            "SELECT channel_id FROM channel_memberships
-             WHERE member_type = 'bot' AND member_id = $1
-               AND starts_with(channel_id, $2)
-               AND ($3::TEXT IS NULL OR channel_id = $3)
-             ORDER BY channel_id LIMIT $4",
-            identity.bot_id.to_string(),
-            prefix,
-            identity.channel_scope.map(|channel| channel.to_string()),
-            (MAX_VALUES + 1) as i64,
-        )
-        .fetch_all(&state.db)
-        .await
-        .map_err(|_| "completion is unavailable".to_string())?;
-        values.extend(rows);
+        if let Some(channel) = identity.channel_scope {
+            let channel = channel.to_string();
+            if channel.starts_with(prefix)
+                && crate::domain::bot_execution::authorization::enforce(
+                    &state.db,
+                    &identity.principal(),
+                    "channel.info",
+                    &json!({"channel_id":channel}),
+                    None,
+                )
+                .await
+                .is_ok()
+            {
+                values.push(channel);
+            }
+        }
     } else if conformance_fixtures_enabled() {
         values.extend(
             ["apple", "apricot", "banana"]
@@ -2786,6 +2731,7 @@ fn progress_sse_response(progress_token: &Value, final_response: Value) -> Respo
 }
 
 enum AuthMcpError {
+    Forbidden,
     Unauthorized,
     Internal,
 }
@@ -2801,10 +2747,7 @@ struct McpIdentity {
     client_credentials: bool,
     /// The token's `iat`: its generation, for the `direct` delivery check.
     issued_at: u64,
-    /// Task execution the token is bound to, re-checked on every request.
-    task: Option<String>,
-    /// The human this task acts for; channel checks narrow to bot ∩ them.
-    on_behalf_of: Option<Uuid>,
+    execution: Option<ExecutionContext>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2841,9 +2784,12 @@ fn parse_requested_scopes(raw: &str) -> Option<Vec<&str>> {
 }
 
 impl McpIdentity {
-    fn principal(&self, bot_id: Uuid) -> Principal {
-        Principal::bot_for(bot_id, self.on_behalf_of)
-            .for_task(self.task.as_deref().and_then(|task| task.parse().ok()))
+    fn principal(&self) -> Principal {
+        let mut principal =
+            Principal::bot_for(self.bot_id, self.execution.and_then(|run| run.initiator));
+        principal.task = self.execution.map(|run| run.execution_id);
+        principal.execution = self.execution;
+        principal
     }
 }
 
@@ -2874,53 +2820,52 @@ async fn authenticate_mcp(
     }
     let bot_id = Uuid::parse_str(&claims.sub).map_err(|_| AuthMcpError::Unauthorized)?;
     let host_id = Uuid::parse_str(&claims.host_id).map_err(|_| AuthMcpError::Unauthorized)?;
-    // Unlike `chan`, a malformed `obo` rejects the token: dropping it would
-    // widen the token back to the bot's own role.
-    let on_behalf_of = match claims.obo.as_deref() {
-        None => None,
-        Some(value) => Some(Uuid::parse_str(value).map_err(|_| AuthMcpError::Unauthorized)?),
-    };
-    let row: Option<bool> = sqlx::query_scalar!(
-        "SELECT b.is_disabled
-         FROM hosts h
-         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         JOIN bots b ON b.bot_id = bhb.bot_id
-         WHERE h.host_id = $1 AND bhb.bot_id = $2
-           AND h.credential_hash = $3 AND bhb.binding_id = $4
-           AND h.status = 'active' AND h.revoked_at IS NULL
-           AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
-        host_id.to_string(),
-        bot_id.to_string(),
-        &claims.credential_hash,
-        &claims.binding_id
-    )
-    .fetch_optional(&state.db)
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "MCP access-token revocation lookup failed");
-        AuthMcpError::Internal
-    })?;
-    match row {
-        Some(false) => Ok(McpIdentity {
-            binding_id: Uuid::parse_str(&claims.binding_id)
-                .map_err(|_| AuthMcpError::Unauthorized)?,
-            bot_id,
-            host_id,
-            scopes: scopes.into_iter().map(str::to_string).collect(),
-            // An unparseable `chan` is treated as absent rather than rejected:
-            // the claim only ever narrows, so a malformed one can cost the
-            // token its narrowing but must not be able to widen it.
-            channel_scope: claims
-                .chan
-                .as_deref()
-                .and_then(|value| Uuid::parse_str(value).ok()),
-            client_credentials: claims.gty.as_deref() == Some(GRANT_CLIENT_CREDENTIALS),
-            issued_at: claims.iat,
-            task: claims.task,
-            on_behalf_of,
-        }),
-        _ => Err(AuthMcpError::Unauthorized),
+    let parse_id = |id: &str| Uuid::parse_str(id).map_err(|_| AuthMcpError::Unauthorized);
+    let channel_scope = claims.chan.as_deref().map(parse_id).transpose()?;
+    let on_behalf_of = claims.obo.as_deref().map(parse_id).transpose()?;
+    let task = claims.task.as_deref().map(parse_id).transpose()?;
+    if (task.is_some() && channel_scope.is_none()) || (on_behalf_of.is_some() && task.is_none()) {
+        return Err(AuthMcpError::Unauthorized);
     }
+    let binding_id = parse_id(&claims.binding_id)?;
+    let internal = |error: sqlx::Error| {
+        tracing::error!(%error,"MCP execution authorization failed");
+        AuthMcpError::Internal
+    };
+    let binding = crate::domain::bot_execution::host_bindings::authenticate(
+        &state.db,
+        &claims.credential_hash,
+        Some(&claims.host_id),
+        Some(&claims.binding_id),
+    )
+    .await
+    .map_err(internal)?
+    .ok_or(AuthMcpError::Unauthorized)?;
+    if binding.bot_id != claims.sub {
+        return Err(AuthMcpError::Unauthorized);
+    }
+    let mut identity = McpIdentity {
+        binding_id,
+        bot_id,
+        host_id,
+        scopes: scopes.into_iter().map(str::to_string).collect(),
+        channel_scope,
+        client_credentials: claims.gty.as_deref() == Some(GRANT_CLIENT_CREDENTIALS),
+        issued_at: claims.iat,
+        execution: None,
+    };
+    // Observe stale direct clients before refusing an expired execution.
+    observe_mcp_delivery(state, &identity);
+    if let Some(task) = task {
+        let run = ExecutionContext::load(&state.db, bot_id, task, channel_scope, Some(host_id))
+            .await
+            .map_err(internal)?
+            .filter(|run| run.initiator == on_behalf_of)
+            .ok_or(AuthMcpError::Forbidden)?;
+        tracing::debug!(turn=%run.turn_id,session=?run.session_id,profile=?run.profile,execution=%run.execution_id,"MCP execution authorized");
+        identity.execution = Some(run);
+    }
+    Ok(identity)
 }
 
 struct MetadataError {
@@ -3256,60 +3201,7 @@ fn enforce_channel_scope(
     })
 }
 
-/// The approval a destructive call needs, or `None` when it needs none: only
-/// on a human's task (a token with `task` and `obo`) do destructive resources
-/// ask that human first (`domain::mcp_approval`).
-fn approval_binding<'a>(
-    identity: &'a McpIdentity,
-    resource: &'a str,
-    params: &Map<String, Value>,
-) -> Result<Option<crate::domain::mcp_approval::Binding<'a>>, ToolCallFailure> {
-    let destructive =
-        cheers_mcp_server::registry::by_resource(resource).is_some_and(|spec| spec.destructive);
-    let (true, Some(task), Some(approver)) =
-        (destructive, identity.task.as_deref(), identity.on_behalf_of)
-    else {
-        return Ok(None);
-    };
-    let channel_id = params
-        .get("channel_id")
-        .and_then(Value::as_str)
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .ok_or_else(|| ToolCallFailure::Invalid("channel_id is required".into()))?;
-    Ok(Some(crate::domain::mcp_approval::Binding {
-        bot_id: identity.bot_id,
-        channel_id,
-        task,
-        approver,
-        resource,
-        args_hash: crate::domain::mcp_approval::args_hash(params),
-    }))
-}
-
-fn approval_refusal(tool: &str, refusal: crate::domain::mcp_approval::Refusal) -> ToolCallFailure {
-    use crate::domain::mcp_approval::Refusal;
-    let message = match refusal {
-        Refusal::Missing => format!(
-            "{tool} on this task needs the person's approval. Call request_approval with tool \"{tool}\" and these exact arguments as arguments_json, then call {tool} again with the returned approval_id."
-        ),
-        Refusal::NotApproved => {
-            "that approval was not granted; do not retry unless the person asks again".to_string()
-        }
-        Refusal::Mismatch => format!(
-            "that approval_id is not for this exact {tool} call on this task; request a new approval for these arguments"
-        ),
-        Refusal::Used => {
-            "that approval was already used; each approval allows one call".to_string()
-        }
-    };
-    ToolCallFailure::Domain {
-        code: "APPROVAL_REQUIRED".to_string(),
-        message,
-    }
-}
-
-/// `request_approval`: posts the approval card for one destructive call and
-/// waits for the person whose task this is.
+/// Validate the exact target before posting an approval card.
 async fn request_approval(
     state: &AppState,
     identity: &McpIdentity,
@@ -3320,19 +3212,32 @@ async fn request_approval(
     let arguments: Map<String, Value> = text("arguments_json")
         .and_then(|raw| serde_json::from_str(raw).ok())
         .ok_or_else(|| ToolCallFailure::Invalid("arguments_json must be a JSON object".into()))?;
-    let call = build_tool_resource_call(tool, &arguments)
+    let mut call = build_tool_resource_call(tool, &arguments)
         .map_err(|error| ToolCallFailure::Invalid(error.message))?;
     if call.params.get("channel_id") != params.get("channel_id") {
         return Err(ToolCallFailure::Invalid(
             "arguments_json must name the same channel_id".into(),
         ));
     }
-    let Some(binding) = approval_binding(identity, call.resource, &call.params)? else {
+    if !required_scope_for_tool(tool).is_some_and(|scope| identity.scopes.contains(scope)) {
         return Err(ToolCallFailure::Domain {
-            code: "APPROVAL_NOT_NEEDED".to_string(),
-            message: format!(
-                "{tool} needs no approval here: it is not a destructive tool, or this is not a person's task. Call it directly."
-            ),
+            code: "SCOPE_REQUIRED".into(),
+            message: "Missing scope for the requested tool".into(),
+        });
+    }
+    call.params.remove("approval_id");
+    let Some(binding) = crate::domain::bot_execution::authorization::check(
+        &state.db,
+        &identity.principal(),
+        call.resource,
+        &Value::Object(call.params.clone()),
+    )
+    .await
+    .map_err(|(code, message)| ToolCallFailure::Domain { code, message })?
+    else {
+        return Err(ToolCallFailure::Domain {
+            code: "APPROVAL_NOT_NEEDED".into(),
+            message: format!("{tool} does not require approval here."),
         });
     };
     let summary = match text("reason") {
@@ -3368,6 +3273,13 @@ fn describe(params: &Map<String, Value>) -> String {
         .iter()
         .filter(|(key, _)| key.as_str() != "channel_id")
         .map(|(key, value)| match value {
+            Value::String(text) if key == "data_b64" || text.len() > 4096 => {
+                format!(
+                    "{key}: {} bytes, SHA-256 {}",
+                    text.len(),
+                    crate::infra::crypto::sha256_hex(text)
+                )
+            }
             Value::String(text) => format!("{key}: {text}"),
             other => format!("{key}: {other}"),
         })
@@ -3425,7 +3337,7 @@ async fn call_tool(
     name: &str,
     arguments: &Map<String, Value>,
 ) -> Result<Value, ToolCallFailure> {
-    let mut call = build_tool_resource_call(name, arguments)
+    let call = build_tool_resource_call(name, arguments)
         .map_err(|error| ToolCallFailure::Invalid(error.message))?;
     if let Some(refusal) = enforce_channel_scope(identity, call.resource, &call.params) {
         return Err(refusal);
@@ -3433,20 +3345,25 @@ async fn call_tool(
     if call.resource == "bot.status.write" {
         enforce_status_channel(state, identity).await?;
     }
+    if let Some(run) = identity.execution {
+        crate::domain::bot_execution::turns::record_tool_call(
+            &state.db,
+            run.bot_id,
+            run.channel_id,
+            &run.execution_id.to_string(),
+        )
+        .await
+        .map_err(|error| {
+            tracing::error!(%error,"failed to record MCP turn activity");
+            ToolCallFailure::Domain {
+                code: "INTERNAL_ERROR".into(),
+                message: "could not record tool invocation".into(),
+            }
+        })?;
+    }
     if call.resource == "approval.request" {
         return request_approval(state, identity, &call.params).await;
     }
-    // Never forwarded: it is an argument to this gate, not to the resource.
-    let approval_id = call.params.remove("approval_id");
-    if let Some(binding) = approval_binding(identity, call.resource, &call.params)? {
-        let approval_id = approval_id.as_ref().and_then(Value::as_str);
-        if let Err(refusal) =
-            crate::domain::mcp_approval::consume(state, approval_id, &binding).await
-        {
-            return Err(approval_refusal(name, refusal));
-        }
-    }
-    let bot_id = identity.bot_id;
     let frame = json!({
         "type": "resource_req",
         "v": 1,
@@ -3456,7 +3373,7 @@ async fn call_tool(
     });
     let response = crate::gateway::resource_effects::dispatch_with_effects(
         state,
-        identity.principal(bot_id),
+        identity.principal(),
         &frame,
     )
     .await;
@@ -3484,7 +3401,6 @@ async fn read_resource(
     identity: &McpIdentity,
     uri: &str,
 ) -> Result<Value, ResourceReadError> {
-    let bot_id = identity.bot_id;
     if conformance_fixtures_enabled() {
         match uri {
             "test://static-text" => {
@@ -3543,13 +3459,8 @@ async fn read_resource(
         "resource": call.resource,
         "params": call.params
     });
-    let response = resource::dispatch(
-        &state.db,
-        identity.principal(bot_id),
-        &frame,
-        &state.bot_locator,
-    )
-    .await;
+    let response =
+        resource::dispatch(&state.db, identity.principal(), &frame, &state.bot_locator).await;
     if response.get("ok").and_then(Value::as_bool) == Some(true) {
         let data = response.get("data").cloned().unwrap_or(Value::Null);
         return Ok(resource_content(uri, &data));

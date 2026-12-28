@@ -1,3 +1,4 @@
+import type { ChannelSessionInfo } from "@/api/sessionControl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useManagedPanel } from "@/components/ui/managed-panel";
 import { useChannelProfile } from "@/hooks/useChannelProfile";
@@ -20,14 +21,13 @@ export const ATTACHABLE_BOARDS: Record<string, { verb: string; kind: ContextItem
   activity: { verb: "channel.activity.read", kind: "activity" },
 };
 
-export interface SessionOpt {
+export interface SessionOpt extends Partial<Pick<ChannelSessionInfo, "status" | "state">> {
   session_id: string;
   bot_id: string;
   bot_name?: string | null;
   is_primary: boolean;
   cwd?: string | null;
   created_at?: string | null;
-  status?: string;
 }
 
 export function formatScopeLabel(scope: string, sessions: SessionOpt[]): string {
@@ -182,15 +182,7 @@ export function useViewBoardState({
       const res = (await sendResourceReq("channel.sessions.read", {
         channel_id: cid,
       })) as {
-        sessions?: Array<{
-          session_id: string;
-          bot_id: string;
-          bot_name?: string | null;
-          is_primary?: boolean;
-          created_at?: string | null;
-          status?: string;
-          workspace?: { cwd?: string | null };
-        }>;
+        sessions?: ChannelSessionInfo[];
       };
       if (cidRef.current !== cid) return;
       setSessions(
@@ -202,6 +194,7 @@ export function useViewBoardState({
           cwd: s.workspace?.cwd ?? null,
           created_at: s.created_at ?? null,
           status: s.status,
+          state: s.state,
         }))
       );
     } catch {

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions SET response=response || jsonb_build_object('status','completed'),updated_at=clock_timestamp()\n         WHERE interaction_id=(SELECT min(interaction_id) FROM interactions\n           WHERE bot_id=$1 AND data_connection_id=$2 AND kind='elicitation'\n             AND request->>'mode'='url' AND request->>'elicitation_id'=$3 HAVING count(*)=1)\n           AND state='resolved' AND response->>'status'='accept'\n         RETURNING external_request_id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "df7e7f1269602a249a47d9add28d14abf6896710eab1234c444ee3637493edaa"
+}

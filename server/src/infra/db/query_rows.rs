@@ -119,6 +119,9 @@ pub(crate) struct FleetAgentRow {
 
 #[derive(Debug, Clone)]
 pub(crate) struct TraceRow {
+    pub(crate) turn_id: Option<String>,
+    pub(crate) session_id: Option<String>,
+    pub(crate) execution_id: Option<String>,
     pub(crate) id: String,
     pub(crate) msg_id: String,
     pub(crate) channel_id: String,
@@ -143,6 +146,8 @@ pub(crate) struct TraceRow {
 
 #[derive(Debug, Clone)]
 pub(crate) struct PermissionRow {
+    pub(crate) data_connection_id: Option<String>,
+    pub(crate) msg_type: String,
     pub(crate) msg_id: String,
     pub(crate) channel_id: String,
     pub(crate) sender_id: String,

@@ -101,10 +101,10 @@ pub async fn methods(db: &PgPool, user_id: &str) -> Result<TwoFactorMethods, App
     .await?
     .ok_or(AppError::NotFound)?;
     Ok(TwoFactorMethods {
-        totp: row.totp_enabled.clone(),
-        passkey: row.has_passkey.clone().unwrap_or(false),
-        email: row.email_armed.clone().unwrap_or(false),
-        password: row.password_armed.clone().unwrap_or(false),
+        totp: row.totp_enabled,
+        passkey: row.has_passkey.unwrap_or(false),
+        email: row.email_armed.unwrap_or(false),
+        password: row.password_armed.unwrap_or(false),
     })
 }
 
@@ -123,15 +123,15 @@ pub async fn status(db: &PgPool, user_id: &str) -> Result<TwoFactorStatus, AppEr
     .await?
     .ok_or(AppError::NotFound)?;
     let methods = TwoFactorMethods {
-        totp: row.totp_enabled.clone(),
-        passkey: row.has_passkey.clone().unwrap_or(false),
-        email: row.email_armed.clone().unwrap_or(false),
-        password: row.password_armed.clone().unwrap_or(false),
+        totp: row.totp_enabled,
+        passkey: row.has_passkey.unwrap_or(false),
+        email: row.email_armed.unwrap_or(false),
+        password: row.password_armed.unwrap_or(false),
     };
     Ok(TwoFactorStatus {
         enabled: methods.any(),
         methods,
-        verified_at: row.totp_verified_at.clone(),
+        verified_at: row.totp_verified_at,
     })
 }
 
@@ -291,12 +291,12 @@ pub async fn set_password_factor(
             ).fetch_optional(db)
         .await?
         .ok_or(AppError::NotFound)?;
-        if !row.has_password.clone().unwrap_or(false) {
+        if !row.has_password.unwrap_or(false) {
             return Err(AppError::BadRequest(
                 "set a password before using it for two-step verification".into(),
             ));
         }
-        if !row.has_other_primary.clone().unwrap_or(false) {
+        if !row.has_other_primary.unwrap_or(false) {
             return Err(AppError::BadRequest(
                 "add a passkey or link a sign-in provider first: a password cannot be both sign-in steps"
                     .into(),
@@ -577,7 +577,7 @@ pub async fn verify_login(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    let totp_enrolled: bool = row.totp_enabled.clone();
+    let totp_enrolled: bool = row.totp_enabled;
     if totp_enrolled {
         let encrypted: Option<String> = row.totp_secret_encrypted.clone();
         let encrypted =

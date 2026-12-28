@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bot_runs SET started_at=clock_timestamp(),updated_at=clock_timestamp()\n         WHERE execution_id=$1 AND bot_id=$2 AND channel_id=$3 AND started_at IS NULL\n           AND status='accepted' AND terminal_committed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "717aa62e76d14a45c710c8aa3b7d3d31856cf8f1c08ab1b2fa12d85a7f192a87"
+}

@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactions SET state=$2,response=$3,resolved_at=clock_timestamp(),updated_at=clock_timestamp()\n         WHERE msg_id=$1 AND state='pending' AND (NOT $4 OR expires_at<=clock_timestamp())\n         RETURNING msg_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "msg_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "interaction_state",
+            "kind": {
+              "Enum": [
+                "pending",
+                "resolved",
+                "cancelled",
+                "expired"
+              ]
+            }
+          }
+        },
+        "Jsonb",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f36f22e4f6a6cdc7fa49093a54a9b61debb666fa9498d8767f2b0cf09f569f5a"
+}

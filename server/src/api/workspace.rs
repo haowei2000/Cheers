@@ -605,7 +605,7 @@ pub async fn list_workspace_bots(
                    AND bhb.revoked_at IS NULL
              LEFT JOIN hosts uh
                     ON uh.host_id = bhb.host_id
-                   AND uh.status = 'active'
+                   AND NOT uh.is_disabled
                    AND uh.revoked_at IS NULL
              WHERE m.channel_id = $1 AND m.member_type = 'bot'
              ORDER BY b.username", channel_id.to_string())
@@ -809,7 +809,7 @@ async fn caller_channel_role(state: &AppState, channel_id: Uuid, user_id: &str) 
     .await
     .ok()
     .flatten()
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string())
 }
 

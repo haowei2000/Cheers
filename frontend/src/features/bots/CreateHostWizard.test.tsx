@@ -1,3 +1,4 @@
+import { PairingState } from "@/api/hosts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { preferredAgent, type HostPairing } from "@/api/bots";
@@ -16,7 +17,7 @@ const code = "cp_live_48392019";
 
 function renderConnection(overrides: Partial<HostPairing> = {}, failed = false) {
   const pairing: HostPairing = {
-    pairing_code: code, pairing_id: "p", device_name: "Mac", status: "pending",
+    pairing_code: code, pairing_id: "p", device_name: "Mac", status: PairingState.Pending,
     expires_at: new Date(Date.now() + 900_000).toISOString(), ttl_secs: 900,
     bot_id: bot.bot_id, host_id: "new", agent_type: "claude", live_pairings: 1,
     redeem_path: "/hosts/redeem", control_url: "wss://cheers.example.com",

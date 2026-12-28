@@ -158,18 +158,23 @@ function SurfaceHost({
         busy.current = false;
       }
     });
-  }, [surface, host, onRegisterAction]);
+  }, [surface, checks, host, onRegisterAction]);
+
+  const pick = host.requestContextPick;
+  const contextActions = pick && {
+    onContextMenu: (event: React.MouseEvent) => pick(event, { label: surface.id, sourcePath: ["messages"] }),
+    onKeyDown(event: React.KeyboardEvent) {
+      if (event.defaultPrevented || !(event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) return;
+      pick(event, { label: surface.id, sourcePath: ["messages"] });
+    },
+  };
 
   return (
     <section
       aria-label={`Interactive surface ${surface.id}`}
       className="space-y-4"
-      onContextMenu={(event) => {
-        if (!host.requestContextPick) return;
-        event.preventDefault();
-        event.stopPropagation();
-        host.requestContextPick(event, { label: surface.id, sourcePath: ["messages"] });
-      }}
+      tabIndex={pick ? -1 : undefined}
+      {...contextActions}
     >
       {typeof document === "undefined" ? (
         <div data-a2ui-surface={surface.id}>

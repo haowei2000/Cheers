@@ -158,7 +158,6 @@ async fn is_channel_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     Ok(ok)
 }
@@ -180,7 +179,7 @@ pub(crate) async fn ensure_channel_admin(
         channel_id,
         user_id,
     ).fetch_one(&state.db)
-    .await?.ok.clone().unwrap_or(false);
+    .await?.ok.unwrap_or(false);
     if ok {
         Ok(())
     } else {
@@ -272,15 +271,15 @@ pub async fn list_channels(
                     kind: row.kind.clone(),
                     conversation_mode: row.conversation_mode.clone(),
                     purpose: row.purpose.clone(),
-                    auto_assist: row.auto_assist.clone(),
-                    allow_member_invites: row.allow_member_invites.clone(),
-                    allow_bot_adds: row.allow_bot_adds.clone(),
+                    auto_assist: row.auto_assist,
+                    allow_member_invites: row.allow_member_invites,
+                    allow_bot_adds: row.allow_bot_adds,
                     features: row.features.clone().unwrap_or_default(),
-                    unread_count: row.unread_count.clone().unwrap_or_default(),
-                    mention_count: row.mention_count.clone().unwrap_or_default(),
-                    is_member: row.is_member.clone().unwrap_or_default(),
+                    unread_count: row.unread_count.unwrap_or_default(),
+                    mention_count: row.mention_count.unwrap_or_default(),
+                    is_member: row.is_member.unwrap_or_default(),
                     my_role: row.my_role.clone(),
-                    can_manage: row.can_manage.clone().unwrap_or_default(),
+                    can_manage: row.can_manage.unwrap_or_default(),
                 })
             })
             .collect(),
@@ -310,7 +309,6 @@ async fn users_can_dm(db: &sqlx::PgPool, a: &str, b: &str) -> Result<bool, AppEr
     .fetch_one(db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     Ok(ok)
 }
@@ -402,9 +400,9 @@ pub async fn create_dm(
         kind: row.kind.clone(),
         conversation_mode: row.conversation_mode.clone(),
         purpose: row.purpose.clone(),
-        auto_assist: row.auto_assist.clone(),
-        allow_member_invites: row.allow_member_invites.clone(),
-        allow_bot_adds: row.allow_bot_adds.clone(),
+        auto_assist: row.auto_assist,
+        allow_member_invites: row.allow_member_invites,
+        allow_bot_adds: row.allow_bot_adds,
         features: row.features.clone().unwrap_or_default(),
         unread_count: 0,
         mention_count: 0,
@@ -499,11 +497,11 @@ pub async fn list_dms(
                     kind: r.kind.clone(),
                     conversation_mode: r.conversation_mode.clone(),
                     purpose: r.purpose.clone(),
-                    auto_assist: r.auto_assist.clone(),
-                    allow_member_invites: r.allow_member_invites.clone(),
-                    allow_bot_adds: r.allow_bot_adds.clone(),
+                    auto_assist: r.auto_assist,
+                    allow_member_invites: r.allow_member_invites,
+                    allow_bot_adds: r.allow_bot_adds,
                     features: r.features.clone().unwrap_or_default(),
-                    unread_count: r.unread_count.clone().unwrap_or_default(),
+                    unread_count: r.unread_count.unwrap_or_default(),
                     mention_count: 0,
                     is_member: true,
                     my_role: None,
@@ -600,7 +598,7 @@ pub async fn create_channel(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(AppError::NotFound)?;
-        if bot.is_disabled.clone() {
+        if bot.is_disabled {
             return Err(AppError::BadRequest(
                 "disabled bot cannot be invited".into(),
             ));
@@ -822,9 +820,9 @@ pub async fn create_channel(
         kind: row.kind.clone(),
         conversation_mode: row.conversation_mode.clone(),
         purpose: row.purpose.clone(),
-        auto_assist: row.auto_assist.clone(),
-        allow_member_invites: row.allow_member_invites.clone(),
-        allow_bot_adds: row.allow_bot_adds.clone(),
+        auto_assist: row.auto_assist,
+        allow_member_invites: row.allow_member_invites,
+        allow_bot_adds: row.allow_bot_adds,
         features: Vec::new(),
         unread_count: 0,
         mention_count: 0,
@@ -877,15 +875,15 @@ pub async fn get_channel(
         kind: row.kind.clone(),
         conversation_mode: row.conversation_mode.clone(),
         purpose: row.purpose.clone(),
-        auto_assist: row.auto_assist.clone(),
-        allow_member_invites: row.allow_member_invites.clone(),
-        allow_bot_adds: row.allow_bot_adds.clone(),
+        auto_assist: row.auto_assist,
+        allow_member_invites: row.allow_member_invites,
+        allow_bot_adds: row.allow_bot_adds,
         features: row.features.clone().unwrap_or_default(),
         unread_count: 0,
         mention_count: 0,
         is_member: true,
         my_role: row.my_role.clone(),
-        can_manage: row.can_manage.clone().unwrap_or_default(),
+        can_manage: row.can_manage.unwrap_or_default(),
     })))
 }
 
@@ -936,9 +934,9 @@ pub async fn update_channel(
         kind: row.kind.clone(),
         conversation_mode: row.conversation_mode.clone(),
         purpose: row.purpose.clone(),
-        auto_assist: row.auto_assist.clone(),
-        allow_member_invites: row.allow_member_invites.clone(),
-        allow_bot_adds: row.allow_bot_adds.clone(),
+        auto_assist: row.auto_assist,
+        allow_member_invites: row.allow_member_invites,
+        allow_bot_adds: row.allow_bot_adds,
         features: Vec::new(),
         unread_count: 0,
         mention_count: 0,
@@ -1346,7 +1344,7 @@ pub async fn add_channel_member(
         .await?
         .ok_or(AppError::NotFound)?;
         let owner_id: Option<String> = bot.created_by.clone();
-        let disabled: bool = bot.is_disabled.clone();
+        let disabled: bool = bot.is_disabled;
         if disabled {
             return Err(AppError::BadRequest(
                 "disabled bot cannot be invited".into(),
@@ -1461,7 +1459,6 @@ pub async fn add_channel_member(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if already_member {
         return Err(AppError::BadRequest(
@@ -1613,7 +1610,6 @@ pub async fn accept_channel_invite(
     .fetch_one(&mut *tx)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if !still_ws_member {
         tx.commit().await?;
@@ -1693,7 +1689,6 @@ pub async fn join_channel(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if !ws_member {
         return Err(AppError::Forbidden(
@@ -1787,7 +1782,7 @@ pub async fn accept_bot_channel_invite(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    if row.is_disabled.clone() {
+    if row.is_disabled {
         return Err(AppError::BadRequest("disabled bot cannot be added".into()));
     }
     let role: String = row.role.clone();
@@ -1851,7 +1846,7 @@ pub async fn accept_bot_channel_invite(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(AppError::NotFound)?;
-    if locked.is_disabled.clone() {
+    if locked.is_disabled {
         return Err(AppError::BadRequest("disabled bot cannot be added".into()));
     }
     let locked_signature = (

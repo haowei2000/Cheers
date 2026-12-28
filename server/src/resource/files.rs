@@ -76,7 +76,7 @@ pub async fn handle_list(db: &PgPool, principal: &Principal, params: &Value) -> 
                 "content_type": r.content_type.clone(),
                 "size_bytes": r.size_bytes.clone(),
                 "status": Some(r.status.clone()),
-                "created_at": Some(r.created_at.clone()),
+                "created_at": Some(r.created_at),
             })
         })
         .collect();
@@ -178,7 +178,7 @@ pub async fn handle_read(db: &PgPool, principal: &Principal, params: &Value) -> 
 
     let filename: Option<String> = row.original_filename.clone();
     let content_type: Option<String> = row.content_type.clone();
-    let size_bytes: Option<i32> = row.size_bytes.clone();
+    let size_bytes: Option<i32> = row.size_bytes;
     let object_key: Option<String> = row.object_key.clone();
     let storage_bucket: Option<String> = row.storage_bucket.clone();
     let summary: Option<String> = row.summary_3lines.clone();

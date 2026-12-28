@@ -58,7 +58,7 @@ async fn authorize(
          JOIN hosts uh ON uh.host_id = bhb.host_id
          WHERE bhb.bot_id = $1
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-           AND uh.status = 'active' AND uh.revoked_at IS NULL",
+           AND NOT uh.is_disabled AND uh.revoked_at IS NULL",
         bot.to_string()
     )
     .fetch_optional(&state.db)

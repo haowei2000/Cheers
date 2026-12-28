@@ -172,7 +172,7 @@ async fn consume_challenge(state: &AppState, id: &str) -> Result<String, AppErro
     )
     .fetch_optional(&state.db)
     .await?
-    .and_then(|r| Some(r.nonce_hash.clone()))
+    .map(|r| r.nonce_hash)
     .ok_or_else(|| {
         AppError::Unauthorized(
             "Apple authentication challenge is invalid, expired, or already used".into(),
@@ -604,8 +604,8 @@ pub async fn status(
         &claims.sub,
     ).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
     Ok(Json(json!({
-        "apple_linked": row.apple_linked.clone().unwrap_or(false),
-        "has_password": row.has_password.clone().unwrap_or(false),
+        "apple_linked": row.apple_linked.unwrap_or(false),
+        "has_password": row.has_password.unwrap_or(false),
     })))
 }
 
@@ -623,7 +623,7 @@ pub async fn unlink(
             &claims.sub,
         ).fetch_optional(&state.db)
     .await?
-    .and_then(|r| r.ok.clone())
+    .and_then(|r| r.ok)
     .unwrap_or(false);
     if !has_alternative {
         return Err(AppError::Conflict(

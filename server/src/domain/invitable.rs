@@ -130,7 +130,7 @@ async fn search_users(
                 display_name: row.display_name.clone(),
                 avatar_url: row.avatar_url.clone(),
                 is_online: None,
-                already_member: row.already_member.clone().unwrap_or(false),
+                already_member: row.already_member.unwrap_or(false),
                 requires_workspace_acceptance: workspace_status != "active",
                 workspace_status: Some(workspace_status),
             }
@@ -205,7 +205,7 @@ async fn search_bots(
             display_name: row.display_name.clone(),
             avatar_url: row.avatar_url.clone(),
             is_online: Some(is_online),
-            already_member: row.already_member.clone().unwrap_or(false),
+            already_member: row.already_member.unwrap_or(false),
             workspace_status: None,
             requires_workspace_acceptance: false,
         });

@@ -453,12 +453,11 @@ async fn handle_client_frame(
                     {
                         // A revoke may have committed before the new binding
                         // existed. Postbind liveness closes that missed-kick race.
-                        match session_valid_until(&state.db, &session.claims).await {
-                            Ok(Some(valid_until)) => {
-                                session.valid_until = valid_until;
-                                return ClientOutcome::Renewed(session);
-                            }
-                            Ok(None) | Err(_) => {}
+                        if let Ok(Some(valid_until)) =
+                            session_valid_until(&state.db, &session.claims).await
+                        {
+                            session.valid_until = valid_until;
+                            return ClientOutcome::Renewed(session);
                         }
                     }
                     "session revoked or connection closing".to_string()

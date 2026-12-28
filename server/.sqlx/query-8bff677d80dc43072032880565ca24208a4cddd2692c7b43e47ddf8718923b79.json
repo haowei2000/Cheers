@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO agent_sessions (\n            session_id, bot_id, provider, provider_account_id, provider_agent_id,\n            provider_session_key, provider_session_id, current_scope_type, current_scope_id,\n            status, metadata, last_used_at, created_at, updated_at, state, state_updated_at\n        ) VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9, $11::jsonb, $10, $10, $10, $12, $10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "session_scope_type",
+            "kind": {
+              "Enum": [
+                "channel",
+                "task",
+                "workspace",
+                "user",
+                "global"
+              ]
+            }
+          }
+        },
+        "Varchar",
+        {
+          "Custom": {
+            "name": "runtime_session_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "busy",
+                "idle",
+                "paused",
+                "terminated",
+                "revoked",
+                "expired",
+                "error"
+              ]
+            }
+          }
+        },
+        "Timestamptz",
+        "Jsonb",
+        {
+          "Custom": {
+            "name": "activity_state",
+            "kind": {
+              "Enum": [
+                "unknown",
+                "idle",
+                "running",
+                "requires_action"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8bff677d80dc43072032880565ca24208a4cddd2692c7b43e47ddf8718923b79"
+}

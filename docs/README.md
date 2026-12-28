@@ -1,40 +1,22 @@
-# Cheers Documentation Hub
+# Cheers documentation
 
-> **Language**: English | [中文](README.zh-CN.md)
+English · [中文](README.zh-CN.md) · [Browse by topic](INDEX.md) · [Project home](../README.md)
 
-Welcome to the top-level documentation directory. The active documentation is grouped by audience and lifecycle. Use the indexes below to jump directly.
+## Quick entry
 
-## Quick Entry
+| I want to… | Start here | Next |
+|---|---|---|
+| Understand the product | [Project overview](PROJECT_OVERVIEW.md) | [Roadmap](ROADMAP.md) · [Client capabilities](product/CAPABILITIES.md) |
+| Use or deploy Cheers | [Help by role](help/README.md) | [Deployment](help/deployment.md) · [Operations](ops/README.md) |
+| Change a feature | [Glossary](product/GLOSSARY.md) · [Decisions](arch/decisions/README.md) | [Owners and contracts](arch/README.md#contracts) · [Developer guides](developer/README.md) |
+| Design a client flow | [Navigation](arch/CLIENT_NAV_IA.md) | [Design system](../design-system/README.md) · [Mobile interactions](../design-system/mobile/INTERACTIONS.md) |
+| Verify or ship a change | [Acceptance cases](testing/README.md) | [GitHub workflow](developer/TRACEABILITY.md#github-workflow) · [Releases](release/notes/README.md) |
+| Contribute or report a problem | [Contributing](community/CONTRIBUTING.md) | [Private security reporting](governance/SECURITY.md) |
 
-- [Main Documentation Index](INDEX.md)
-- [Help and Operations Documentation](help/README.md)
-- [Architecture Index](arch/ARCHITECTURE_OVERVIEW.md)
-- [Security and Conduct Policies](governance/SECURITY.md)
-- [Community and Contribution Guides](community/CONTRIBUTING.md)
-- [Release Notes](release/notes/README.md)
-- [Developer Traceability (draft)](developer/TRACEABILITY.md) — how features, bugs, E2E cases, and plans connect
+## Which source answers the question?
 
-## Formal Reference (current state)
+- **Released behavior.** Check the target version, its code, [user documentation](help/README.md) and release evidence.
+- **Approved behavior.** Read the relevant decision and the [owning definition](arch/README.md#layers). Record any gap against the affected build.
+- **Work in progress.** Track delivery in GitHub. [Proposals and archives](INDEX.md#history) explain earlier choices.
 
-These describe how Cheers works today. When they conflict with a planning doc, these win.
-
-- [Project Overview](PROJECT_OVERVIEW.md) / [中文](PROJECT_OVERVIEW.zh-CN.md)
-- [Product Roadmap](ROADMAP.md) / [中文](ROADMAP.zh-CN.md)
-- Help and operations user docs: [`help`](help/)
-- Architecture and protocol docs: [`arch`](arch/)
-- Developer notes: [`developer`](developer/)
-- Governance and compliance: [`governance`](governance/)
-- Operations notes: [`ops`](ops/)
-- Release notes and release runbooks: [`release`](release/)
-- Bug records: [`bugs`](bugs/)
-- Point-in-time records: [`archive`](archive/)
-
-## Draft & Planning Documents
-
-Working documents — plans, proposals, and point-in-time records. Each carries a status banner at the top; they are **not** the current-state reference.
-
-- 🛠 Planning — [Engineering execution roadmap](arch/ROADMAP.md), [Data flow & refactor plan](arch/DATA_FLOW_AND_REFACTOR_PLAN.md), [Gateway refactor plan](arch/REFACTOR_PLAN.md)
-- 📝 Draft / Proposal — [Research scenario](arch/RESEARCH_SCENARIO.md), [Frontend-next Figma notes](design/frontend-next/main-chat-full-base.figma-notes.md)
-- 🗄 Historical — [M1 demo runbook](archive/DEMO_M1.md), [M1 security review](archive/SECURITY_REVIEW_M1.md), [dated notes](archive/README.md)
-
-See the [full documentation index](INDEX.md) for the complete list.
+For example, trace [Session replies](arch/decisions/README.md#d-043) through the [mobile rule](../design-system/mobile/INTERACTIONS.md#mobile-rules) and [dispatch checks](testing/README.md#session-reply).

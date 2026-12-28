@@ -59,7 +59,10 @@ impl Task {
         task_acceptance::claim(
             db,
             self.bot,
-            self.connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: self.connection,
+                host_id: None,
+            },
             self.task,
             self.placeholder,
             self.channel,
@@ -131,7 +134,10 @@ async fn a_new_control_connection_cannot_reuse_even_the_original_execution_id(db
         let decision = task_acceptance::claim(
             &db,
             task.bot,
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             task.task,
             task.placeholder,
             task.channel,
@@ -159,7 +165,10 @@ async fn every_identity_component_and_the_run_record_are_required(db: PgPool) {
         let decision = task_acceptance::claim(
             &db,
             bot,
-            task.connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: task.connection,
+                host_id: None,
+            },
             id,
             message,
             channel,
@@ -296,7 +305,10 @@ async fn commit_failure_never_returns_a_grant_or_leaves_a_partial_claim(db: PgPo
     assert!(task_acceptance::claim(
         &db,
         task.bot,
-        task.connection,
+        server::gateway::task_acceptance::ControlConnection {
+            id: task.connection,
+            host_id: None
+        },
         task.task,
         task.placeholder,
         task.channel,

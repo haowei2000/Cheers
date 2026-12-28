@@ -1,3 +1,4 @@
+import type { BindingState } from "./hosts";
 import { apiJson } from "./client";
 import type { PermissionContentData } from "@/types";
 
@@ -47,7 +48,7 @@ export interface FleetResponse {
   bots: FleetBot[];
 }
 
-export interface FleetHost {
+export interface FleetHost extends BindingState {
   host_id: string;
   bot_id: string;
   bot_name: string;
@@ -55,7 +56,6 @@ export interface FleetHost {
   device_name: string;
   agent_type: string;
   credential_prefix: string;
-  status: "pending" | "active" | "standby";
   online: boolean;
   connector_version?: string | null;
   last_seen_at?: string | null;

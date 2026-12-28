@@ -655,6 +655,14 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             put(api::session_control::set_session_workspace),
         )
         .route(
+            "/api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/binding",
+            put(api::session_control::rebind).delete(api::session_control::unbind),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/priority",
+            put(api::session_control::set_priority),
+        )
+        .route(
             "/api/v1/channels/:channel_id/bots/:bot_id/sessions/:session_id/primary",
             post(api::session_control::set_primary_session),
         )
@@ -732,6 +740,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
             get(api::bots::list_bots).post(api::bots::create_bot),
         )
         .route(
+            "/api/v1/bots/:bot_id/turns/:turn_id",
+            get(api::bots::get_turn),
+        )
+        .route(
             "/api/v1/bots/:bot_id/status",
             get(api::bots::get_bot_status),
         )
@@ -771,7 +783,7 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route("/api/v1/me/hosts", get(api::hosts::list_my_hosts))
         .route(
             "/api/v1/me/hosts/:host_id",
-            delete(api::hosts::delete_my_host),
+            delete(api::hosts::delete_my_host).patch(api::hosts::set_host_availability),
         )
         .route(
             "/api/v1/me/hosts/:host_id/bindings",
@@ -780,6 +792,10 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/bots/:bot_id/hosts",
             get(api::hosts::list_hosts).post(api::pairing::create_host),
+        )
+        .route(
+            "/api/v1/bots/:bot_id/hosts/:host_id/disable",
+            post(api::hosts::disable_binding),
         )
         .route(
             "/api/v1/bots/:bot_id/hosts/:host_id/activate",

@@ -113,8 +113,8 @@ msg_id，并说明流式附卡。Agent 必须声明 HTTP MCP 支持，使用现�
 
 当前闭环：MCP 发现 → Desk 写入 → 当前回复附卡 → Workbench A2UI → 结构化用户
 请求 → 现有 ACP prompt → 按版本更新 Desk。桌面打开也经过同一个 dispatcher。
-全局 URI、远程桌面操作任务/回执、实时 A2UI wire transport、Canvas 嵌入、非 Desk inline 适配器和 SwiftUI/Compose
-原生 renderer 尚未实现。cheers:desk 仍隐含当前频道；消息卡片显示有界 Desk 预览，
+已支持的服务限定链接见[资源标识](#resource-identity)。远程操作、实时 A2UI 传输和额外渲染器的支持情况需按具体路径核实。
+`cheers:desk/…` 相对于来源频道解析。消息卡片显示有界 Desk 预览，
 完整视图继续由 Workbench 承载。
 
 协议参考：[A2UI 1.0](https://a2ui.org/)。
@@ -130,7 +130,11 @@ iframe 允许脚本和表单事件，不授予同源访问。CSP 继续禁止外
 运行时通过 pnpm 本地包依赖安装并解析 React peer dependencies，开发和 Docker
 构建使用同一安装链路。
 
+<a name="resource-identity"></a>
+
 ## 全局身份、跨设备草稿及远程执行
+
+[支持的类型](../../packages/cheers-interactive-core/src/global_uri.rs) · [Gateway 解析与权限检查](../../server/src/api/resources.rs) · [资源引用与 Prompt](../design/RESOURCE_CONTEXT.md)
 
 `desk_write`、`desk_read` 返回 `uri`：优先把原值用于回复和附卡。
 格式为 `cheers:resource/<服务 UUID>/desk/<资源 UUID>`，不依赖当前频道或路径。

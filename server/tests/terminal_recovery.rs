@@ -168,7 +168,10 @@ impl Turn {
         let grant = server::gateway::task_acceptance::claim(
             db,
             turn.bot,
-            Uuid::new_v4(),
+            server::gateway::task_acceptance::ControlConnection {
+                id: Uuid::new_v4(),
+                host_id: None,
+            },
             turn.task_id,
             turn.placeholder,
             turn.channel,

@@ -1,63 +1,38 @@
-# Cheers Documentation Index
+# Cheers documentation index
 
-> **Language**: English | [中文](INDEX.zh-CN.md)
+English · [中文](INDEX.zh-CN.md) · [Choose by task](README.md)
 
-This is the consolidated documentation entrypoint for the repository.
+## User and operations documentation
 
-## User and Operations Documentation
+- [Daily use](help/普通用户使用说明.md) · [Administration](help/系统管理说明书.md) · [All manuals](help/README.md)
+- [Deploy from source, Compose or Helm](help/deployment.md) · [Compose guide](help/docker-compose-deploy.md) · [RustFS](help/RustFS对象存储部署说明.md)
+- [Connect a local Agent](help/本地Bot配置指南.md) · [Agent Bridge integration](help/AgentBridge接入指南.md) · [Interactive resources](help/INTERACTIVE_RESOURCES.md)
+- [Troubleshooting](help/技术排查Q&A.md) · [Operations](ops/README.md) · [Known issues and fixes](bugs/README.md)
 
-- [Help Index](help/README.md)
-- [User Manual](help/使用说明书.md)
-- [Installation Guide](help/安装部署说明.md)
-- [Daily User Guide](help/普通用户使用说明.md)
-- [System Admin Guide](help/系统管理说明书.md)
-- [Agent Bridge Guide](help/AgentBridge接入指南.md)
-- [Troubleshooting Q&A](help/技术排查Q&A.md)
-- [RustFS Deployment](help/RustFS对象存储部署说明.md)
+## Product and clients
 
-## Architecture and Protocol Documentation
+- [Project overview](PROJECT_OVERVIEW.md) · [Roadmap](ROADMAP.md) · [Comparison](COMPARISON.md)
+- [Capability matrix](product/CAPABILITIES.md) · [Glossary](product/GLOSSARY.md) · [Execution objects](product/GLOSSARY.md#execution)
+- [Navigation](arch/CLIENT_NAV_IA.md#destinations) · [Native client strategy](arch/MOBILE_CLIENT_STRATEGY.md) · [Interaction cases](../design-system/mobile/INTERACTIONS.md)
+- [Design system](../design-system/README.md) · [Item contract](../design-system/item-contract.json) · [Resources in prompts](design/RESOURCE_CONTEXT.md)
 
-- [Architecture Overview](arch/ARCHITECTURE_OVERVIEW.md)
-- [Gateway code structure](arch/GATEWAY_CODE_ARCH.md)
-- [Wire protocol](arch/WIRE_PROTOCOL.md)
-- [Message content format](arch/MESSAGE_CONTENT_FORMAT.md)
-- [Task delivery flow](arch/TASK_DELIVERY.md)
-- [ACP connection model](arch/ACP_CONNECTION_MODEL.md)
-- [ACP integration](arch/ACP_INTEGRATION.md)
-- [Agent Bridge resource model](arch/AGENT_BRIDGE_RESOURCE.md)
-- [ACP connector `config.toml` reference](arch/CONNECTOR_TOML_CONFIG.md)
-- [Bot config layering](arch/BOT_CONFIG_LAYERING.md)
-- [Bot permission model](arch/BOT_PERMISSION.md)
-- [Built-in agents](arch/BUILTIN_AGENT.md)
-- [File storage](arch/FILE_STORAGE.md)
-- [Security and deployment notes](arch/SECURITY.md)
-- [Decentralized mesh](arch/DECENTRALIZED_MESH.md)
-- [Context and environment notes](arch/context-and-environment.md)
-- [E2EE notes](arch/E2EE_NOTES.md)
+## Architecture and protocol documentation
 
-## Planning and Draft Documents
+- [Decision register](arch/decisions/README.md) · [Architecture overview](arch/ARCHITECTURE_OVERVIEW.md) · [Layers and owners](arch/README.md#layers)
+- [Contract index](arch/README.md#contracts) · [Bot execution](arch/BOT_EXECUTION.md) · [Session routing](arch/SESSION_MODEL.md)
+- [Gateway, transport, storage, permissions and integration references](arch/README.md#reference)
 
-> These are working documents, not the current-state reference. Each carries a status banner at the top.
+## Development and releases
 
-- 🛠 **Planning** — [Engineering execution roadmap](arch/ROADMAP.md)
-- 🛠 **Planning** — [Data flow & refactor plan](arch/DATA_FLOW_AND_REFACTOR_PLAN.md)
-- 🛠 **Planning** — [Gateway refactor plan](arch/REFACTOR_PLAN.md)
-- 📝 **Draft / Proposal** — [Research scenario ("research-lab")](arch/RESEARCH_SCENARIO.md)
-- 📝 **Draft / Proposal** — [Frontend-next Figma notes](design/frontend-next/main-chat-full-base.figma-notes.md)
-- 🗄 **Historical** — [M1 demo runbook](archive/DEMO_M1.md)
-- 🗄 **Historical** — [M1 security review](archive/SECURITY_REVIEW_M1.md)
+- [Developer guides](developer/README.md) · [Agent instructions](../AGENTS.md) · [Contributing](community/CONTRIBUTING.md) · [Security reports](governance/SECURITY.md)
+- [Acceptance cases](testing/README.md) · [GitHub workflow](developer/TRACEABILITY.md#github-workflow) · [Impact checks](help/CI_CD_TOOL.md)
+- [Release notes](release/notes/README.md) · [iOS submission](release/IOS_APP_STORE_SUBMISSION.md)
 
-## Product Roadmap and Releases
+<a name="history"></a>
 
-- [Product Roadmap](ROADMAP.md) / [中文](ROADMAP.zh-CN.md)
-- [Project Overview](PROJECT_OVERVIEW.md) / [中文](PROJECT_OVERVIEW.zh-CN.md)
-- [Competitive Comparison](COMPARISON.md) — Cheers vs. other AI-collaboration projects
-- [Release notes](release/notes/README.md)
-- [iOS App Store submission](release/IOS_APP_STORE_SUBMISSION.md)
-- [Bug records](bugs/README.md)
-- [Developer traceability (draft)](developer/TRACEABILITY.md)
+## Planning and historical documents
 
-## Historical Documentation
+- [Engineering plans and proposals](arch/README.md#plans) · [Figma working notes](design/frontend-next/main-chat-full-base.figma-notes.md)
+- [Early mobile design](arch/MOBILE_APP_DESIGN.md) · [Legacy installation notes](help/安装部署说明.md) · [Archive](archive/README.md)
 
-- Legacy planning/design notes were archived and removed so the active documentation stays compact.
-- For historical deep dives, use repository history and tags.
+Use the version and scope on each record when interpreting a past design.

@@ -1,0 +1,66 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT msg_id AS \"msg_id!\",channel_id AS \"channel_id!\",bot_id AS \"sender_id!\",channel_seq,\n         content AS \"content!\",card AS \"content_data?\",data_connection_id,msg_type AS \"msg_type!\"\n         FROM interaction_cards\n         WHERE external_request_id=$1 AND msg_type=$2 AND ($3::varchar IS NULL OR channel_id=$3) AND NOT is_deleted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "msg_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "sender_id!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "channel_seq",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "content!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "content_data?",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 6,
+        "name": "data_connection_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "msg_type!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Varchar"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "aa83802504272c50e075e2787fdc7ced76eb57aa7c09e5f3d514c5d2a5179399"
+}

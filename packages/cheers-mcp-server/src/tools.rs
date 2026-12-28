@@ -23,19 +23,26 @@ pub fn definitions() -> Vec<Value> {
     registry::catalog()
         .iter()
         .filter_map(|spec| {
-            spec.tool
-                .filter(|tool| tool.discoverable)
-                .map(|tool| definition(&tool))
+            spec.tool.filter(|tool| tool.discoverable).map(|tool| {
+                definition(
+                    &tool,
+                    spec.permission()
+                        .is_some_and(registry::BotPermission::supports_approval),
+                )
+            })
         })
         .collect()
 }
 
-fn definition(tool: &ToolBinding) -> Value {
-    let properties: Map<String, Value> = tool
+fn definition(tool: &ToolBinding, approval: bool) -> Value {
+    let mut properties: Map<String, Value> = tool
         .params
         .iter()
         .map(|param| (param.tool.to_string(), schema_for(param.kind)))
         .collect();
+    if approval {
+        properties.insert("approval_id".into(), schema_for(ParamKind::String));
+    }
     let required: Vec<&str> = tool
         .params
         .iter()
@@ -84,6 +91,14 @@ pub fn build_resource_call(
     for param in tool.params {
         if let Some(value) = take(args, param)? {
             params.insert(param.resource.to_string(), value);
+        }
+    }
+    if spec
+        .permission()
+        .is_some_and(registry::BotPermission::supports_approval)
+    {
+        if let Some(id) = args.get("approval_id") {
+            params.insert("approval_id".into(), id.clone());
         }
     }
     for (key, value) in tool.constants {

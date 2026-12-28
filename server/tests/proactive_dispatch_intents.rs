@@ -310,7 +310,10 @@ async fn cancellation_after_send_commit_leaves_a_real_proactive_source_and_recov
     let grant = server::gateway::task_acceptance::claim(
         &db,
         fixture.target,
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         task["task_id"].as_str().unwrap().parse().unwrap(),
         task["placeholder_msg_id"]
             .as_str()
@@ -358,7 +361,6 @@ async fn raw_resource_commit_is_recoverable_and_keeps_session_handoff_and_replay
         fixture.target,
         &fixture.target.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/later"),
         &[],
     )
@@ -404,7 +406,10 @@ async fn raw_resource_commit_is_recoverable_and_keeps_session_handoff_and_replay
     let grant = server::gateway::task_acceptance::claim(
         &db,
         fixture.target,
-        Uuid::new_v4(),
+        server::gateway::task_acceptance::ControlConnection {
+            id: Uuid::new_v4(),
+            host_id: None,
+        },
         first["task_id"].as_str().unwrap().parse().unwrap(),
         first["placeholder_msg_id"]
             .as_str()
@@ -420,6 +425,30 @@ async fn raw_resource_commit_is_recoverable_and_keeps_session_handoff_and_replay
         grant.status,
         cheers_bridge_protocol::TaskAcceptanceStatus::Rejected
     ));
+}
+
+#[sqlx::test]
+async fn ambiguous_legacy_chains_do_not_choose_a_parent_or_restart_dispatch(db: PgPool) {
+    for producer in [Producer::Send, Producer::Resource] {
+        let fixture = Fixture::seed(&db).await;
+        for _ in 0..2 {
+            let root = Uuid::new_v4();
+            let chain = task_chains::start_chain(&db, fixture.channel, root, root)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content,is_partial,chain_id) VALUES($1,$2,$3,'bot','',TRUE,$4)")
+                .bind(root.to_string()).bind(fixture.channel.to_string()).bind(fixture.author.to_string())
+                .bind(chain.to_string()).execute(&db).await.unwrap();
+        }
+        fixture.post(&db, producer).await.unwrap();
+        assert!(fixture.source(&db).await["chain_id"].is_null());
+        let children: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_runs WHERE channel_id=$1")
+            .bind(fixture.channel.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(children, 0, "{producer:?} must not infer the latest chain");
+    }
 }
 
 #[sqlx::test]

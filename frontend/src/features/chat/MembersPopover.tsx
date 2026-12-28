@@ -1,4 +1,3 @@
-import { Button as UiButton } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import { AtSign, MessageCircle, Settings, UserRound, Users } from "@/components/icons/actions/action-icons";
 import { BotIcon } from "@/components/icons";

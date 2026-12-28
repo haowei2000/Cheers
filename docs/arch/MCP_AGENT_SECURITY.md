@@ -1,10 +1,9 @@
 # MCP Agent 侧拓扑与权限边界
 
-> 配套：[ACP_INTEGRATION](./ACP_INTEGRATION.md) · [AGENT_BRIDGE_RESOURCE](./AGENT_BRIDGE_RESOURCE.md) · [BOT_PERMISSION](./BOT_PERMISSION.md)
+**历史记录。** 以下内容描述早期 stdio sidecar、Connector 注入凭据和 Grant 的设想。接入 Gateway 的 `POST /mcp` 请查看 [HTTP MCP 授权与频道隔离](MCP_AUTH_ISOLATION.md)、[OAuth 工具范围与待评审差异](MCP_HTTP_OAUTH_TOOL_SCOPE.md)和 [Bot 执行授权](BOT_EXECUTION.zh-CN.md#权限与审批)。
 
-> ⚠️ SUPERSEDED（§1–§2）：stdio sidecar 拓扑已被原生 HTTP MCP（`POST /mcp`）取代，当前认证与隔离设计见 [MCP_AUTH_ISOLATION](./MCP_AUTH_ISOLATION.md)。
-
-本文描述 `cheers-mcp-server` 的运行拓扑，以及"权限边界在 connector 层"这一核心设计原则。
+<details>
+<summary>查看此前的进程拓扑与权限边界</summary>
 
 ---
 
@@ -116,3 +115,5 @@
 | `transport.ts` | HTTP loopback 通信层（`HttpLoopbackTransport`），把 `ResourceRequest` POST 给 connector |
 | `client.ts` | 类型化 API 包装，每个方法对应一个 gateway resource，处理 `channel_id` 默认值 |
 | `tools.ts` | MCP 工具注册，参数 schema（zod）+ description，LLM 可调用的最终接口 |
+
+</details>

@@ -1,3 +1,4 @@
+import { useFocusOnOpen } from "@/hooks/useFocusOnOpen";
 import { useEffect, useState } from "react";
 import { Pencil } from "@/components/icons/actions/action-icons";
 import { cn } from "@/lib/cn";
@@ -46,6 +47,7 @@ export function InlineEditableText({
   const [uncontrolledEditing, setUncontrolledEditing] = useState(false);
   const isEditing = controlledEditing ?? uncontrolledEditing;
   const [draft, setDraft] = useState(value);
+  const editorRef = useFocusOnOpen<HTMLTextAreaElement>(isEditing);
 
   useEffect(() => {
     if (!isEditing) setDraft(value);
@@ -75,7 +77,7 @@ export function InlineEditableText({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={rows}
-          autoFocus
+          ref={editorRef}
           disabled={saving || disabled}
           maxLength={maxLength}
           placeholder={placeholder}

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { connectPairedHost, prepareLocalHost, startLocalHost, type PairingProgress } from "./localHostConnection";
 import { invokeDesktop } from "@/lib/desktop";
-import { createHost, listConnectorHosts, redeemHostPairing, revokeConnectorHost } from "@/api/bots";
+import { cancelHostPairing, createHost, listConnectorHosts, redeemHostPairing, revokeConnectorHost } from "@/api/bots";
 
 vi.mock("@/lib/desktop", () => ({ invokeDesktop: vi.fn() }));
-vi.mock("@/api/bots", () => ({ createHost: vi.fn(), listConnectorHosts: vi.fn(), redeemHostPairing: vi.fn(), revokeConnectorHost: vi.fn() }));
+vi.mock("@/api/bots", () => ({ cancelHostPairing: vi.fn(), createHost: vi.fn(), listConnectorHosts: vi.fn(), redeemHostPairing: vi.fn(), revokeConnectorHost: vi.fn() }));
 
 describe("local host connection", () => {
   beforeEach(() => {
@@ -71,6 +71,14 @@ describe("local host connection", () => {
     vi.mocked(listConnectorHosts).mockResolvedValue([{ host_id: "new-host", online: true, status: "active" }] as never);
     await startLocalHost(host);
     expect(createHost).toHaveBeenCalledTimes(1);
+  });
+
+  it("only cancels the code if the redemption response is lost", async () => {
+    vi.mocked(redeemHostPairing).mockRejectedValueOnce(new Error("network error"));
+    vi.mocked(cancelHostPairing).mockRejectedValueOnce(new Error("already redeemed"));
+    await expect(prepareLocalHost("bot", "codex", "/project")).rejects.toThrow("network error");
+    expect(cancelHostPairing).toHaveBeenCalledWith("bot", "new-host");
+    expect(revokeConnectorHost).not.toHaveBeenCalled();
   });
 
   it("revokes an allocated host if saving its configuration fails", async () => {

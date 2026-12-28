@@ -1,3 +1,5 @@
+import { copyDropTarget } from "@/components/ui/drop-target";
+import { useFocusOnOpen } from "@/hooks/useFocusOnOpen";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import {
@@ -119,15 +121,6 @@ const STATUS_OPTIONS = [
   { value: "archived", label: "Archived", leading: <CircleDot className="h-3.5 w-3.5 text-content-muted" /> },
 ];
 
-const STEP_KIND_OPTIONS = [
-  { value: "note", label: "Note", leading: <Layers className="h-3.5 w-3.5 text-content-muted" /> },
-  { value: "message", label: "Message", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
-  { value: "artifact", label: "Artifact", leading: <FileText className="h-3.5 w-3.5 text-content-muted" /> },
-  { value: "trace", label: "Trace", leading: <GitBranch className="h-3.5 w-3.5 text-content-muted" /> },
-  { value: "discussion", label: "Discussion", leading: <MessageSquare className="h-3.5 w-3.5 text-content-muted" /> },
-  { value: "session", label: "Session", leading: <Sparkles className="h-3.5 w-3.5 text-content-muted" /> },
-];
-
 type ModalTarget =
   | { kind: "stack"; id: string }
   | { kind: "link"; id: string }
@@ -215,6 +208,7 @@ export function ActivityStackTopology({
   const [modal, setModal] = useState<ModalTarget>(null);
   const [stackTab, setStackTab] = useState<"content" | "overview" | "steps" | "meta">("content");
   const [contentEditing, setContentEditing] = useState(false);
+  const contentRef = useFocusOnOpen<HTMLTextAreaElement>(contentEditing);
   const [contentDraft, setContentDraft] = useState("");
   const [relatedQuery, setRelatedQuery] = useState("");
   const [relatedDropActive, setRelatedDropActive] = useState(false);
@@ -231,7 +225,6 @@ export function ActivityStackTopology({
   const [newStackParentId, setNewStackParentId] = useState("");
   const [creatingChildOf, setCreatingChildOf] = useState<string | null>(null);
 
-  const [stepKind, setStepKind] = useState("note");
   const [stepTarget, setStepTarget] = useState("");
   const [stepTitle, setStepTitle] = useState("");
 
@@ -815,7 +808,7 @@ export function ActivityStackTopology({
                     value={contentDraft}
                     onChange={(e) => setContentDraft(e.target.value)}
                     rows={10}
-                    autoFocus
+                    ref={contentRef}
                     disabled={busy}
                     placeholder="Write Markdown content…"
                     aria-label="Stack content"
@@ -1225,10 +1218,10 @@ export function ActivityStackTopology({
                 if (prefix === "discussion" && rest) {
                   return { node_kind: "discussion", target_id: trimmed, title_override: stepTitle.trim() || `discussion:${rest.slice(0, 8)}` };
                 }
-                return { node_kind: stepKind, target_id: trimmed, title_override: stepTitle.trim() || trimmed };
+                return { node_kind: "note", target_id: trimmed, title_override: stepTitle.trim() || trimmed };
               }
               return {
-                node_kind: stepKind,
+                node_kind: "note",
                 target_id: trimmed || `item-${Date.now()}`,
                 title_override: stepTitle.trim() || (trimmed || undefined),
               };
@@ -1265,22 +1258,11 @@ export function ActivityStackTopology({
                   "space-y-3 rounded-sm transition-colors",
                   relatedDropActive && "bg-selected/15 p-2 ring-1 ring-inset ring-accent-400/60",
                 )}
-                onDragOver={(e) => {
-                  if (!hasCheersDragData(e.dataTransfer)) return;
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "copy";
-                  if (!relatedDropActive) setRelatedDropActive(true);
-                }}
-                onDragLeave={(e) => {
-                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-                  setRelatedDropActive(false);
-                }}
-                onDrop={(e) => {
-                  if (!hasCheersDragData(e.dataTransfer)) return;
-                  e.preventDefault();
-                  setRelatedDropActive(false);
-                  void attachDropped(e.dataTransfer);
-                }}
+                {...copyDropTarget("Related resources", hasCheersDragData, setRelatedDropActive, (data) => {
+                  if (!hasCheersDragData(data)) return false;
+                  void attachDropped(data);
+                  return true;
+                })}
               >
                 <SearchInput
                   controlSize="compact"

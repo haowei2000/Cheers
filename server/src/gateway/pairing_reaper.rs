@@ -1,6 +1,6 @@
 //! Periodic reaper for spent/expired host pairing codes.
 //!
-//! The per-bot / per-owner caps in `api::pairing` count only **live** codes
+//! The per-bot / per-owner caps in `domain::bot_execution::pairing` count only **live** codes
 //! (`redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()`), so a paired,
 //! revoked, or expired row stops counting but is otherwise never deleted — the
 //! table would grow without bound under repeated mint→redeem cycles. This sweep
@@ -19,35 +19,10 @@ use sqlx::PgPool;
 /// is redeemed, revoked, or past its TTL; the retention grace keeps a
 /// just-finished code around briefly for inspection before it is reaped.
 async fn reap_once(db: &PgPool, retention_secs: i64) {
-    // Pending hosts contain no credential and are useful only while
-    // their bound pairing code is live. Delete them first; the FK cascades the matching
-    // code and prevents abandoned device rows from accumulating.
-    let pending = sqlx::query!(
-        "DELETE FROM hosts h
-         USING host_pairing_codes e
-         WHERE e.host_id = h.host_id
-           AND h.status = 'pending'
-           AND (e.redeemed_at IS NOT NULL OR e.revoked OR e.expires_at < NOW())
-           AND e.created_at < NOW() - make_interval(secs => $1)",
-        retention_secs as f64
-    )
-    .execute(db)
-    .await;
-    if let Err(e) = pending {
-        tracing::warn!(error = %e, "pending host reaper failed");
-        return;
-    }
-    let res = sqlx::query!(
-        "DELETE FROM host_pairing_codes
-         WHERE (redeemed_at IS NOT NULL OR revoked OR expires_at < NOW())
-           AND created_at < NOW() - make_interval(secs => $1)",
-        retention_secs as f64,
-    )
-    .execute(db)
-    .await;
+    let res = crate::domain::bot_execution::pairing::reap(db, retention_secs).await;
     match res {
-        Ok(r) if r.rows_affected() > 0 => {
-            tracing::info!(deleted = r.rows_affected(), "reaped spent pairing codes");
+        Ok(deleted) if deleted > 0 => {
+            tracing::info!(deleted, "reaped spent pairing codes");
         }
         Ok(_) => {}
         Err(e) => tracing::warn!(error = %e, "pairing code reaper failed"),

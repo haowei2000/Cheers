@@ -5,6 +5,7 @@
 /// - 实施 R1-R4 硬规则（ACP_CONNECTION_MODEL §8）
 /// - delta 盖 seq，fan-out 给浏览器
 /// - done 写库更新占位，fan-out 终态帧
+use crate::domain::bot_execution::turns::{self, Activity};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
@@ -548,13 +549,14 @@ pub async fn handle_delta(
 
     // 复制所需字段后立即释放 DashMap 分片读锁——不得跨 .await 持有守卫，否则并发写者
     // （register / claim_finalize / remove）会在 DB 往返期间被同步阻塞其 worker 线程。
-    let (session_id, last_touched_ms, entry_bot_id, entry_channel_id, ownership_verified) = {
+    let (session_id, task_id, last_touched_ms, entry_bot_id, entry_channel_id, ownership_verified) = {
         let entry = registry
             .entries
             .get(&msg_id)
             .ok_or("stream not registered")?;
         (
             entry.session_id,
+            entry.task_id,
             entry.last_touched_ms.clone(),
             entry.bot_id,
             entry.channel_id,
@@ -563,6 +565,37 @@ pub async fn handle_delta(
     };
     if entry_bot_id != bot_id {
         return Err("ownership check failed: msg_id not owned by this bot");
+    }
+
+    if !turns::matches_id(
+        frame,
+        "session_id",
+        session_id.map(|id| id.to_string()).as_deref(),
+    ) || !turns::matches_id(frame, "task_id", Some(&task_id.to_string()))
+        || !turns::matches_id(frame, "channel_id", Some(&entry_channel_id.to_string()))
+    {
+        return Err("delta identity mismatch");
+    }
+    // Only the immutable registered tuple can take the fast path. Explicit
+    // execution claims must always be checked against the durable grant.
+    let mono = mono_millis();
+    let verified_at = ownership_verified.load(Ordering::Acquire);
+    let channel_id = entry_channel_id;
+    if verified_at == 0
+        || mono.saturating_sub(verified_at) >= OWNERSHIP_RECHECK_MS
+        || !frame["execution"].is_null()
+        || !frame["execution_id"].is_null()
+        || !frame["turn_id"].is_null()
+    {
+        let turn = turns::activity(db, bot_id, channel_id, frame, Activity::Delta)
+            .await?
+            .ok_or("missing turn")?;
+        if turn.task_id != task_id.to_string()
+            || turn.session_id != session_id.map(|id| id.to_string())
+        {
+            return Err("stream identity mismatch");
+        }
+        ownership_verified.store(mono, Ordering::Release);
     }
 
     // touch 去抖：首个 delta 立即置 busy；窗口内的后续 delta 跳过 session 行 UPDATE，
@@ -574,28 +607,8 @@ pub async fn handle_delta(
             .compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed)
             .is_ok();
 
-    // R1 所有权校验与（偶发的）session touch 并发执行——两者互不依赖，省去一次串行往返。
-    // 窗口内已校验的流跳过 PG 查询，直接使用注册时的 channel_id。
-    let mono = mono_millis();
-    let verified_at = ownership_verified.load(Ordering::Acquire);
-    let verified = verified_at != 0 && mono.saturating_sub(verified_at) < OWNERSHIP_RECHECK_MS;
-    let (owner, _) = tokio::join!(
-        async {
-            if verified {
-                Ok(entry_channel_id)
-            } else {
-                verify_ownership(db, bot_id, msg_id).await
-            }
-        },
-        async {
-            if should_touch {
-                mark_session_alive(db, bot_id, provider_account_id, frame, session_id).await;
-            }
-        }
-    );
-    let channel_id = owner?;
-    if !verified && channel_id == entry_channel_id {
-        ownership_verified.store(mono, Ordering::Release);
+    if should_touch {
+        mark_session_alive(db, bot_id, provider_account_id, frame, session_id).await;
     }
 
     // R4: finalize 守卫——.await 后重新读取（done 已 remove entry 视同 gone）。
@@ -625,6 +638,8 @@ pub async fn handle_delta(
             "sender_id": bot_id,
             "sender_type": "bot",
             "delta": delta,
+            "session_id":session_id,
+            "task_id":task_id,
         }),
     );
     fanout.broadcast_channel(channel_id, wire).await;
@@ -814,8 +829,18 @@ pub async fn handle_done(
             .transpose()
     };
     let session_id = stored_id("session_id")?;
+    if run
+        .session_id
+        .as_ref()
+        .is_some_and(|id| session_id.map(|s| s.to_string()).as_ref() != Some(id))
+    {
+        return Err(TerminalError::rejected(
+            "TERMINAL_FORBIDDEN",
+            "placeholder session does not match turn",
+        ));
+    }
     let task_claim_id = stored_id("task_claim_id")?;
-    let claim_update = task_results::complete(&mut tx, &request, bot_id, task_claim_id).await?;
+    let completion = task_results::complete(&mut tx, &request, bot_id, task_claim_id).await?;
     let content_data = match message.content_data {
         Some(data) => Some(crate::resource::messages::finalize_card_metadata(
             data,
@@ -825,6 +850,10 @@ pub async fn handle_done(
         None => None,
     };
     if let Some(mut finalized) = content_data {
+        if let Some(data) = finalized.as_object_mut() {
+            data.insert("turn_id".into(), json!(run.bot_run_id));
+            data.insert("execution_id".into(), json!(request.execution.execution_id));
+        }
         // Attachments the connector produced but could not deliver, so the
         // message shows them as missing rather than silently omitting them.
         if let (false, Some(object)) = (attachment_errors.is_empty(), finalized.as_object_mut()) {
@@ -919,6 +948,10 @@ pub async fn handle_done(
         guard.remove();
     }
 
+    for card in completion.cancelled {
+        super::approval_sweeper::publish_terminal(db, fanout.as_ref(), card).await;
+    }
+
     let channel_id = details
         .channel_id
         .parse()
@@ -967,7 +1000,7 @@ pub async fn handle_done(
         }),
     );
     fanout.broadcast_channel(channel_id, wire).await;
-    if let Some(update) = claim_update {
+    if let Some(update) = completion.claim_update {
         super::resource_effects::publish_claim_update(fanout.as_ref(), &update).await;
     }
 
@@ -1163,23 +1196,30 @@ pub async fn handle_send(
     {
         params["idempotency_key"] = json!(format!("bridge.send:{client_id}"));
     }
-    let created =
-        crate::resource::messages::handle_create(db, &Principal::bot(bot_id), &params, bot_locator)
-            .await
-            .map_err(|(code, detail)| {
-                tracing::warn!(%bot_id, %code, %detail, "bot message command rejected");
-                match code.as_str() {
-                    "INTERNAL_ERROR" => "db error",
-                    "NOT_MEMBER" | "PERMISSION_DENIED" => {
-                        "bot is not allowed to write to the target channel"
-                    }
-                    "MEMBER_NOT_FOUND" => "invalid mention",
-                    "E_IDEMPOTENCY_KEY_REUSED" => {
-                        "client_msg_id was reused for a different message"
-                    }
-                    _ => "invalid message",
+    let principal = Principal::bot(bot_id);
+    crate::domain::bot_execution::authorization::enforce(
+        db,
+        &principal,
+        "channel.messages.create",
+        &params,
+        None,
+    )
+    .await
+    .map_err(|_| "bot is not allowed to write to the target channel")?;
+    let created = crate::resource::messages::handle_create(db, &principal, &params, bot_locator)
+        .await
+        .map_err(|(code, detail)| {
+            tracing::warn!(%bot_id, %code, %detail, "bot message command rejected");
+            match code.as_str() {
+                "INTERNAL_ERROR" => "db error",
+                "NOT_MEMBER" | "PERMISSION_DENIED" => {
+                    "bot is not allowed to write to the target channel"
                 }
-            })?;
+                "MEMBER_NOT_FOUND" => "invalid mention",
+                "E_IDEMPOTENCY_KEY_REUSED" => "client_msg_id was reused for a different message",
+                _ => "invalid message",
+            }
+        })?;
     let msg_id = created
         .get("msg_id")
         .and_then(Value::as_str)
@@ -1350,36 +1390,6 @@ async fn mark_session_alive(
             tracing::warn!(bot_id = %bot_id, err = %e, "session touch failed");
         }
     }
-}
-
-// ── R1 所有权校验（以 PG 为准）───────────────────────────────────────────────
-
-/// R1: 校验 msg_id 的占位 owner == bot_id，且占位仍 active（is_partial=true 或内容为空）。
-/// 返回 channel_id（用于后续 fanout）。
-async fn verify_ownership(db: &PgPool, bot_id: Uuid, msg_id: Uuid) -> Result<Uuid, &'static str> {
-    let row = sqlx::query!(
-        "SELECT channel_id, sender_id, is_partial, content
-         FROM messages WHERE msg_id = $1",
-        msg_id.to_string(),
-    )
-    .fetch_optional(db)
-    .await
-    .map_err(crate::gateway::log_db_err(
-        "verify_ownership: select message",
-    ))?
-    .ok_or("message not found")?;
-
-    // owner 必须是当前 bot
-    if row.sender_id != bot_id.to_string() {
-        return Err("ownership check failed: msg_id not owned by this bot");
-    }
-
-    // 占位必须仍 active
-    if !row.is_partial && !row.content.is_empty() {
-        return Err("message already finalized");
-    }
-
-    row.channel_id.parse().map_err(|_| "invalid channel_id")
 }
 
 #[cfg(test)]

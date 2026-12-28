@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::sessions;
+use crate::domain::sessions::{RuntimeSessionStatus, SessionScopeType};
 use crate::errors::AppError;
 
 const CAPABILITY_CLOCK_TOLERANCE_SECS: i64 = 5 * 60;
@@ -33,8 +33,8 @@ pub struct CapabilityDecisionContext {
     pub resource: Option<String>,
     pub request_session_id: Option<String>,
     pub resolved_session_id: Option<String>,
-    pub resolved_session_status: Option<String>,
-    pub resolved_session_scope_type: Option<String>,
+    pub resolved_session_status: Option<RuntimeSessionStatus>,
+    pub resolved_session_scope_type: Option<SessionScopeType>,
     pub resolved_session_scope_id: Option<String>,
     pub session_locator_source: Option<String>,
     pub session_locator_value: Option<String>,
@@ -70,8 +70,8 @@ struct DelegationRecord {
 #[derive(Debug)]
 struct SessionContext {
     session_id: Uuid,
-    status: String,
-    current_scope_type: Option<String>,
+    status: RuntimeSessionStatus,
+    current_scope_type: SessionScopeType,
     current_scope_id: Option<String>,
 }
 
@@ -161,8 +161,8 @@ fn build_decision_context(
         resource: resource.map(ToString::to_string),
         request_session_id: delegation.session_id.clone(),
         resolved_session_id: session_context.map(|ctx| ctx.session_id.to_string()),
-        resolved_session_status: session_context.map(|ctx| ctx.status.clone()),
-        resolved_session_scope_type: session_context.and_then(|ctx| ctx.current_scope_type.clone()),
+        resolved_session_status: session_context.map(|ctx| ctx.status),
+        resolved_session_scope_type: session_context.map(|ctx| ctx.current_scope_type),
         resolved_session_scope_id: session_context.and_then(|ctx| ctx.current_scope_id.clone()),
         session_locator_source: locator.map(SessionLocator::source).map(ToString::to_string),
         session_locator_value: locator.map(|loc| loc.value()),
@@ -406,8 +406,11 @@ fn extract_session_locator(frame: &Value) -> Option<SessionLocator> {
     None
 }
 
-fn is_session_active(status: &str) -> bool {
-    status == sessions::SESSION_STATUS_ACTIVE || status == sessions::SESSION_STATUS_BUSY
+fn is_session_active(status: RuntimeSessionStatus) -> bool {
+    matches!(
+        status,
+        RuntimeSessionStatus::Active | RuntimeSessionStatus::Busy
+    )
 }
 
 async fn resolve_active_session(
@@ -418,17 +421,17 @@ async fn resolve_active_session(
 ) -> Result<SessionContext, CapabilityError> {
     struct SessionRow {
         session_id: String,
-        status: String,
-        current_scope_type: Option<String>,
+        status: RuntimeSessionStatus,
+        current_scope_type: SessionScopeType,
         current_scope_id: Option<String>,
     }
     let row = match locator {
         SessionLocator::SessionId(session_id) => sqlx::query_as!(
             SessionRow,
-            "SELECT session_id, status, current_scope_type, current_scope_id
+            r#"SELECT session_id, status AS "status!: RuntimeSessionStatus", current_scope_type AS "current_scope_type!: SessionScopeType", current_scope_id
              FROM agent_sessions
              WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND session_id = $4
-             LIMIT 1",
+             LIMIT 1"#,
             bot_id.to_string(),
             CAPABILITY_SESSION_PROVIDER,
             provider_account_id,
@@ -436,10 +439,10 @@ async fn resolve_active_session(
         ).fetch_optional(db).await,
         SessionLocator::ProviderSessionKey(provider_session_key) => sqlx::query_as!(
             SessionRow,
-            "SELECT session_id, status, current_scope_type, current_scope_id
+            r#"SELECT session_id, status AS "status!: RuntimeSessionStatus", current_scope_type AS "current_scope_type!: SessionScopeType", current_scope_id
              FROM agent_sessions
              WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND provider_session_key = $4
-             LIMIT 1",
+             LIMIT 1"#,
             bot_id.to_string(),
             CAPABILITY_SESSION_PROVIDER,
             provider_account_id,
@@ -447,11 +450,11 @@ async fn resolve_active_session(
         ).fetch_optional(db).await,
         SessionLocator::ProviderSessionId(provider_session_id) => sqlx::query_as!(
             SessionRow,
-            "SELECT session_id, status, current_scope_type, current_scope_id
+            r#"SELECT session_id, status AS "status!: RuntimeSessionStatus", current_scope_type AS "current_scope_type!: SessionScopeType", current_scope_id
              FROM agent_sessions
              WHERE bot_id = $1 AND provider = $2 AND provider_account_id = $3 AND provider_session_id = $4
              ORDER BY updated_at DESC
-             LIMIT 1",
+             LIMIT 1"#,
             bot_id.to_string(),
             CAPABILITY_SESSION_PROVIDER,
             provider_account_id,
@@ -465,7 +468,7 @@ async fn resolve_active_session(
         .ok_or_else(|| CapabilityError::Denied("session not found".into()))?;
 
     let status = row.status;
-    if !is_session_active(&status) {
+    if !is_session_active(status) {
         return Err(CapabilityError::Denied("session is not active".into()));
     }
 
@@ -542,7 +545,7 @@ fn verify_scope_with_context(
             if session_context.session_id != expected_session_id {
                 return Err(denied_with_context("session scope mismatch", context));
             }
-            if !is_session_active(&session_context.status) {
+            if !is_session_active(session_context.status) {
                 return Err(denied_with_context("session is not active", context));
             }
             Ok(())
@@ -566,7 +569,7 @@ fn verify_scope_with_context(
             let session_context = session_context.ok_or_else(|| {
                 denied_with_context("workspace scope requires session context", context.clone())
             })?;
-            if session_context.current_scope_type.as_deref() != Some(CAPABILITY_SCOPE_WORKSPACE) {
+            if session_context.current_scope_type != SessionScopeType::Workspace {
                 return Err(denied_with_context(
                     "session is not in workspace scope",
                     context,
@@ -806,7 +809,7 @@ async fn consume_nonce_and_bump(
         CapabilityError::Unavailable("db error".into())
     })?;
 
-    let nonce_inserted: bool = row.nonce_inserted.clone().unwrap_or(false);
+    let nonce_inserted: bool = row.nonce_inserted.unwrap_or(false);
     if !nonce_inserted {
         return Err(CapabilityError::Denied("nonce replay detected".into()));
     }
@@ -839,9 +842,14 @@ pub async fn log_capability_reject(
     let resource = resource.or_else(|| context.and_then(|ctx| ctx.resource.as_deref()));
     let request_session_id = context.and_then(|ctx| ctx.request_session_id.as_deref());
     let resolved_session_id = context.and_then(|ctx| ctx.resolved_session_id.as_deref());
-    let resolved_session_status = context.and_then(|ctx| ctx.resolved_session_status.as_deref());
-    let resolved_session_scope_type =
-        context.and_then(|ctx| ctx.resolved_session_scope_type.as_deref());
+    let resolved_session_status = context.and_then(|ctx| {
+        ctx.resolved_session_status
+            .map(RuntimeSessionStatus::as_str)
+    });
+    let resolved_session_scope_type = context.and_then(|ctx| {
+        ctx.resolved_session_scope_type
+            .map(SessionScopeType::as_str)
+    });
     let resolved_session_scope_id =
         context.and_then(|ctx| ctx.resolved_session_scope_id.as_deref());
     let session_locator_source = context.and_then(|ctx| ctx.session_locator_source.as_deref());
@@ -1150,14 +1158,14 @@ mod tests {
 
     fn make_session_context(
         session_id: &str,
-        status: &str,
-        scope_type: Option<&str>,
+        status: RuntimeSessionStatus,
+        scope_type: SessionScopeType,
         scope_id: Option<&str>,
     ) -> SessionContext {
         SessionContext {
             session_id: Uuid::parse_str(session_id).unwrap(),
-            status: status.to_string(),
-            current_scope_type: scope_type.map(str::to_string),
+            status,
+            current_scope_type: scope_type,
             current_scope_id: scope_id.map(str::to_string),
         }
     }
@@ -1243,8 +1251,8 @@ mod tests {
                 locator: Some(SessionLocator::ProviderSessionKey("k-1".to_string())),
                 session_context: Some(make_session_context(
                     &sid,
-                    sessions::SESSION_STATUS_ACTIVE,
-                    Some("channel"),
+                    RuntimeSessionStatus::Active,
+                    SessionScopeType::Channel,
                     Some(&ch),
                 )),
                 expected_err: None,
@@ -1265,8 +1273,8 @@ mod tests {
                 locator: Some(SessionLocator::ProviderSessionKey("k-1".to_string())),
                 session_context: Some(make_session_context(
                     &sid2,
-                    sessions::SESSION_STATUS_ACTIVE,
-                    Some("channel"),
+                    RuntimeSessionStatus::Active,
+                    SessionScopeType::Channel,
                     Some(&ch),
                 )),
                 expected_err: Some("session scope mismatch"),
@@ -1304,8 +1312,8 @@ mod tests {
                 locator: Some(SessionLocator::ProviderSessionKey("k-1".to_string())),
                 session_context: Some(make_session_context(
                     &ws,
-                    sessions::SESSION_STATUS_BUSY,
-                    Some("workspace"),
+                    RuntimeSessionStatus::Busy,
+                    SessionScopeType::Workspace,
                     Some("ws-1"),
                 )),
                 expected_err: None,
@@ -1326,8 +1334,8 @@ mod tests {
                 locator: Some(SessionLocator::ProviderSessionKey("k-1".to_string())),
                 session_context: Some(make_session_context(
                     &ws,
-                    sessions::SESSION_STATUS_BUSY,
-                    Some("workspace"),
+                    RuntimeSessionStatus::Busy,
+                    SessionScopeType::Workspace,
                     Some("ws-2"),
                 )),
                 expected_err: Some("workspace scope mismatch"),

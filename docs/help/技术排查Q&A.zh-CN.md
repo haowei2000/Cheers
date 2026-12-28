@@ -1,150 +1,67 @@
 # Cheers 技术排查 Q&A
 
-> **语言**：中文 | [English](技术排查Q&A.md)
-
-本文面向部署者、管理员和开发者，用于快速定位常见问题。排查前请先确认你正在查看的是当前部署使用的 `.env`，不要直接套用文档示例里的端口、库名、账号或密码。
+[English](技术排查Q&A.md) · 中文 · [部署指南](deployment.zh-CN.md)
 
 ## 一、基础检查
 
+使用 [Compose 模板](../../docker-compose.yml.template)部署时，在目标部署目录运行下列命令，按实际返回的地址与端口检查。通过 Helm 或宿主机进程部署时，使用相应的服务入口和日志。
+
 ```bash
 docker compose ps
-curl http://localhost:8000/health
+docker compose port gateway 8000
+docker compose port frontend 80
 ```
 
-正常情况下：
-
-- `backend`、`frontend`、`postgres`、`redis`、`rustfs` 应处于运行状态。
-- `/health` 返回 `ok`。
-
-Rust 网关没有 Swagger UI —— 不存在 `/docs` 路由。REST 路由定义见 `server/src/router.rs`。
+默认映射下，`curl -fsS http://127.0.0.1:8000/health` 应返回 `ok`。这只确认 HTTP 进程可响应，登录和频道访问需另行验证。接口路径见[路由表](../../server/src/router.rs)。
 
 ## 二、日志位置
 
-Docker 部署：
-
 ```bash
-docker compose logs -f backend
-docker compose logs -f frontend
-docker compose logs -f postgres
+docker compose logs --tail=200 gateway frontend postgres
 ```
 
-后端文件日志默认写入 `data/logs`，常见文件：
-
-- `cheers.log`：通用日志
-- `error.log`：错误日志
+按故障发生时间对照各服务的日志。分享诊断信息前去除凭据、验证码和消息正文。
 
 ## 三、常见问题
 
 ### 3.1 前端打不开
 
-检查：
-
-```bash
-docker compose ps frontend
-curl -I http://localhost
-```
-
-常见原因：
-
-- `FRONTEND_HOST_PORT` 被占用。
-- `frontend` 镜像构建失败。
-- 反向代理没有把 `/api`、`/ws`、`/preview` 转发到对应服务。
+检查前端容器、宿主机端口和反向代理的 API 与 WebSocket 转发。前端默认地址为 `http://localhost`。
 
 ### 3.2 API 或健康检查失败
 
-检查：
-
-```bash
-docker compose logs --tail=200 backend
-docker compose logs --tail=200 postgres
-```
-
-常见原因：
-
-- `.env` 中 `POSTGRES_PASSWORD` 与已初始化的 `data/postgres` 不一致。
-- sqlx 迁移失败（网关启动时自动运行 `server/migrations/` 下的 sqlx 迁移 —— 查看网关日志）。
-- `JWT_SECRET_KEY`、对象存储或文件目录配置缺失。
-
-如果修改过 PostgreSQL 密码但保留了旧的 `data/postgres`，需要使用旧密码启动后再改密，或清理本地开发数据目录重新初始化。
+检查 Gateway 启动日志中的数据库连接、SQLx 迁移、JWT 密钥配置与对象存储访问情况。核对数据库配置与已初始化的 PostgreSQL 卷是否匹配，排障时保留原有数据。
 
 ### 3.3 左侧没有项目
 
-可能原因：
+检查当前工作区范围、搜索条件和成员身份，确认账号已加入目标工作区和频道。需要修改成员时参考[管理员指南](系统管理说明书.zh-CN.md)。
 
-- 没有执行种子数据。
-- 当前用户未加入任何工作空间或项目。
-
-处理：
-
-```bash
-SEED_DATA=1 docker compose up -d backend
-```
-
-或在前端「管理」中创建工作空间和项目，再添加成员。
+<a name="bot-reply"></a>
 
 ### 3.4 @ Bot 没有回复
 
-检查：
-
-- Bot 是否已加入当前项目。
-- @ 的 username 是否完全一致。
-- Agent Bridge Bot 是否有 provider 连接 `/ws/agent-bridge/control` 和 `/ws/agent-bridge/data`。
-- HTTP Bot 对应 AIModel 的 `base_url`、`model_name`、API Key 是否正确。
-
-可查看：
-
-```bash
-docker compose logs -f backend
-curl -H "X-Agent-Bridge-Token: <AGENT_BRIDGE_TOKEN>" \
-  http://localhost:8000/api/v1/agent-bridge/status
-```
+1. 核对频道成员、权限和目标 Bot。显式选择的 Session 必须仍与该频道有效绑定。自动模式下，若该 Bot 在频道中从无绑定历史，[首次派发](../../server/src/domain/bot_execution/sessions.rs)可建立默认会话。已有历史且全部解绑时，需选择或恢复有效关联。
+2. 在 Fleet 分别核对 Bot 开关、Host 连接和对应 Bot 的 Bridge 就绪状态。Host 离线时检查[本机 Connector 配置](本地Bot配置指南.zh-CN.md)。
+3. 消息已受理时，对照[会话路由](../arch/SESSION_MODEL.md#routing)和[实际投递](../arch/TASK_DELIVERY.md)。仅凭消息入库无法确认 Agent 已收到任务。
 
 ### 3.5 文件预览失败
 
-预览是 gateway 内置能力：前端调用 `GET /files/:id/preview`，gateway 通过
-Gotenberg 把 office 文档转成 PDF。先确认普通下载是否正常，再检查 gateway 和
-Gotenberg：
+用有权身份验证下载，再检查 `GET /api/v1/files/:file_id/preview` 的响应。Office 文件需检查 `GOTENBERG_URL`、网络连通性和转换服务日志。普通下载也失败时，核对[对象存储](RustFS对象存储部署说明.zh-CN.md)和文件权限。
 
 ```bash
-curl -I http://localhost:8000/api/v1/files/<file_id>/preview
-docker compose logs --tail=200 gateway
-docker compose logs --tail=200 gotenberg
+docker compose logs --tail=200 gateway gotenberg
 ```
-
-常见原因：
-
-- gateway 无法通过 `GOTENBERG_URL` 访问 Gotenberg。
-- `gotenberg` 服务未启动。
-- 对象存储访问密钥或桶配置错误。
-
-详见 [RustFS对象存储部署说明](RustFS对象存储部署说明.md)。
 
 ## 四、数据库排查
 
-当前默认使用 PostgreSQL。连接信息以 `.env` 中的 `DATABASE_URL` 和 `CONTEXT_DB_URL` 为准。
-
-Docker 内部可先进入 postgres：
+[Gateway](../../server/src/main.rs) 在启动时读取数据库配置并运行 [SQLx 迁移](../../server/migrations/)。核对实际数据库与已应用的版本后再排查表结构。使用随附 PostgreSQL 服务时，可只读查询最近的迁移记录。
 
 ```bash
-docker compose exec postgres psql -U "${POSTGRES_USER:-cheers}" "${POSTGRES_DB:-cheers}"
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT version, success FROM _sqlx_migrations ORDER BY version DESC LIMIT 10"'
 ```
 
-常看表：
-
-- `users`、`workspaces`、`workspace_memberships`
-- `channels`、`channel_memberships`
-- `bot_accounts`
-- `messages`
-- `memory_entries`、`history_pages`
-- `file_records`
+可查阅[文件表](../../server/migrations/0134_rename_file_records_to_files.sql)、[Agent Session](../../server/migrations/0132_rename_redundant_tables.sql) 和 [Interaction](../../server/migrations/0152_interactions.sql) 对应迁移。[Context](../product/GLOSSARY.md#resources) 随消息传递，无独立数据库。
 
 ## 五、升级与回滚
 
-升级后优先确认迁移：
-
-```bash
-docker compose logs --tail=200 backend
-docker compose --profile tools run --rm db-migrate
-```
-
-回滚旧代码前，先按 [安装部署说明](安装部署说明.md) 的数据库回退章节，将主库和 Context Store 降到旧代码认识的 revision。
+涉及结构变化时使用对应版本的[升级核对步骤](../arch/BOT_EXECUTION.zh-CN.md)和[恢复验收依据](../testing/README.zh-CN.md#compatibility)。高风险迁移前验证备份可恢复。需恢复数据时，逐项核对切换后新增的写入。仅回退可执行文件无法撤销数据库迁移。

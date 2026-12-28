@@ -66,8 +66,8 @@ pub async fn handle_transcript(
                 "language": row.language.clone(),
                 "confidence": row.confidence.clone(),
                 "supersedes_segment_id": row.supersedes_segment_id.clone(),
-                "finalized_at": Some(row.finalized_at.clone()),
-                "created_at": Some(row.created_at.clone()),
+                "finalized_at": Some(row.finalized_at),
+                "created_at": Some(row.created_at),
             })
         })
         .collect();

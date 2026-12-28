@@ -18,8 +18,9 @@
 
 - 优先以英文 `.md` 文件作为默认公开入口。
 - `.zh-CN.md` 文件作为中文镜像。
-- 涉及实现细节时，先以当前代码和用户/运维文档为准进行核实。
-- 历史设计笔记可能描述的是规划中的功能；存疑时，以 README、`docs/help/` 和当前代码为权威。
+- 先按 [AGENTS 指引](AGENTS.zh-CN.md)核对[决策清单](docs/arch/decisions/README.md)和[契约责任](docs/arch/README.zh-CN.md#contracts)。已交付行为以目标版本代码和[使用文档](docs/help/README.zh-CN.md)为依据。
+- 授权需结合[执行身份、委托人和资源规则](docs/arch/BOT_EXECUTION.zh-CN.md#权限与审批)。[Context](docs/design/RESOURCE_CONTEXT.md) 是补充 Prompt，引用本身不授予访问权。修改会话回复时核对 [D-043](docs/testing/README.zh-CN.md#session-reply)。
+- 包括热修复在内的工作 PR 均进入 `develop`。[分支检查](.github/workflows/main-source-gate.yml)只接受从 `develop` 合入 `main` 的 PR。参见[追溯流程](docs/developer/TRACEABILITY.md#zh)。
 - 前端 UI 工作必须遵循 [frontend/DESIGN.zh-CN.md](frontend/DESIGN.zh-CN.md)：优先使用 `frontend/src/components/ui/` 下的共享组件，复制文档里的标准写法，不要发明新样式。
 
 ## 问题优先修复（强制）
@@ -32,9 +33,7 @@
 
 ## 技术栈与测试
 
-平台是**外部智能体优先**的（没有 Python 服务）：**Rust 网关**（`server/`）是唯一后端，
-**React 前端**（`frontend/`）保留，智能体从外部接入（`packages/cheers-mcp-server` 是
-标准桥接）。参见 [docs/arch/ARCHITECTURE_OVERVIEW.md](docs/arch/ARCHITECTURE_OVERVIEW.md)。
+[Rust Gateway](server/) 为 [React Web 客户端](frontend/)和原生客户端提供服务。外部 ACP Agent 通过 [Rust Connector](packages/cheers-acp-connector-rs/) 接入。工具调用使用 Gateway 提供的 [HTTP MCP](docs/arch/MCP_HTTP_OAUTH_TOOL_SCOPE.md)。参见[架构总览](docs/arch/ARCHITECTURE_OVERVIEW.md)。
 
 ```bash
 # 网关单元/构建检查（无需集群）

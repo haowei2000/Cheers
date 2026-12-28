@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_sessions s\n         SET status = $5, state = $6, state_updated_at = $1,\n             closed_at = $1, close_reason = $7, updated_at = $1\n         WHERE s.session_id = $2 AND s.bot_id = $3 AND s.closed_at IS NULL\n           AND EXISTS (SELECT FROM agent_session_bindings b\n                       WHERE b.session_id = s.session_id AND b.bot_id = s.bot_id\n                         AND b.scope_type = 'channel' AND b.scope_id = $4\n                         AND b.detached_at IS NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Text",
+        "Text",
+        "Text",
+        {
+          "Custom": {
+            "name": "runtime_session_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "busy",
+                "idle",
+                "paused",
+                "terminated",
+                "revoked",
+                "expired",
+                "error"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "activity_state",
+            "kind": {
+              "Enum": [
+                "unknown",
+                "idle",
+                "running",
+                "requires_action"
+              ]
+            }
+          }
+        },
+        {
+          "Custom": {
+            "name": "session_close_reason",
+            "kind": {
+              "Enum": [
+                "closed",
+                "revoked",
+                "expired"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d08c312a317fda63eb8c15d17f58439917788324400af667628ce5bedf50a0f"
+}

@@ -1,0 +1,91 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT task_id, bot_id, channel_id, status AS \"status!: RunStatus\", binding_type, session_id,\n                execution_id, execution_connection_id, dispatch_input,task_frame\n         FROM bot_runs WHERE placeholder_msg_id = $1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "task_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "status!: RunStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_run_status",
+            "kind": {
+              "Enum": [
+                "placeholder_created",
+                "pending",
+                "prepared",
+                "accepted",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "binding_type",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "execution_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "execution_connection_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "dispatch_input",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 9,
+        "name": "task_frame",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "aaad7dec8b1bc421cb88318410225d4b8dfc98f26833cb2f4c328909d6a361a1"
+}

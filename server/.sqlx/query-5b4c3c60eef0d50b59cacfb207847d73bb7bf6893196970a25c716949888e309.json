@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_file_uploads SET expires_at=NOW()\n             WHERE bot_id=$1 AND status='pending' AND expires_at>NOW()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b4c3c60eef0d50b59cacfb207847d73bb7bf6893196970a25c716949888e309"
+}

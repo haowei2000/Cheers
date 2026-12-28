@@ -8,7 +8,7 @@ Cheers 有三种运行方式，按目标选择：
 |---|---|---|
 | **1. 源码运行** | 开发调试 | 本机 `cargo run` + `pnpm dev`；依赖服务用 Docker |
 | **2. Docker Compose** | 单机自托管、演示 | 所有服务作为容器运行在一台主机上 |
-| **3. Helm / Kubernetes** | 集群、生产、横向扩展 | 所有服务作为 Kubernetes 工作负载 |
+| **3. Helm / Kubernetes** | Kubernetes 集群，单 Gateway 副本 | 所有服务作为 Kubernetes 工作负载 |
 
 ## 最低硬件要求
 
@@ -33,7 +33,7 @@ Docker Desktop 用户请把虚拟机内存至少设为 4 GB（含 bot 时 6–8 
 - **必需配置：** `DATABASE_URL`、`JWT_PRIVATE_KEY`、`JWT_PUBLIC_KEY`、S3 端点 +
   access/secret key，以及 `ADMIN_PASSWORD`（首次启动时用于创建管理员）。
 - **依赖服务：** PostgreSQL（必需）、S3 兼容对象存储 RustFS（必需）、Gotenberg
-  （可选 —— office→PDF 文档预览）、Redis（可选 —— 仅用于多实例广播；单实例使用进程内状态）。
+  （可选 —— office→PDF 文档预览）、Redis（可选）。当前 Gateway 在进程内维护订阅与 Bot 路由。
 - **Apple 登录由每个 gateway 显式启用。** 官方托管 gateway 配置
   `APPLE_TEAM_ID`、`APPLE_KEY_ID`、`APPLE_CLIENT_ID=app.cheers.ios` 和
   `APPLE_PRIVATE_KEY_P8`。浏览器与 macOS OAuth 还需要
@@ -112,8 +112,7 @@ preflight 请求，并比较生产脚本与仓库版本的 SHA-256。摘要不�
 cp docker-compose.yml.template docker-compose.yml
 cp .env.example .env
 
-# 1) 启动依赖服务（发布到 localhost）。若需要 office 预览 / 多实例广播，
-#    也可加上 `gotenberg redis`。
+# 1) 仅用于独立安装。已有共享服务时跳过此步。
 docker compose up -d postgres rustfs
 
 # 2) 为“主机访问”修改 .env。默认值使用容器主机名（postgres、rustfs）；
@@ -132,9 +131,13 @@ cd frontend && pnpm install && pnpm dev       # → http://localhost:5173
 ```
 
 Vite 开发服务器会把 `/api` 和 `/ws` 代理到 `http://127.0.0.1:8000` 的网关
-（显式使用 IPv4，避免 `localhost` 被解析为 `::1`）。Redis 与 Gotenberg 均为可选 ——
-最简运行可保持 `REDIS_URL` 默认、不设 `GOTENBERG_URL`
-（未设置时 office→PDF 预览自动关闭）。
+（显式使用 IPv4，避免 `localhost` 被解析为 `::1`）。
+
+最简运行时，从宿主机环境和对应的 `.env` 中移除 `GOTENBERG_URL`。
+需要 Office 预览时，[Gateway](../../server/src/main.rs) 必须能访问转换服务。
+[Compose 模板](../../docker-compose.yml.template)中的 `http://gotenberg:3000` 是容器网络地址。
+若在宿主机上运行 Gateway，请把转换服务映射到回环地址的空闲端口，并让 `GOTENBERG_URL` 指向该地址。
+单实例 Gateway 可不启用 Redis。
 
 ---
 
@@ -161,7 +164,7 @@ docker compose up -d
 
 ## 方式 3 —— Helm / Kubernetes
 
-适合集群、生产与横向扩展（多副本网关 + Redis 广播）。
+[Chart](../../deploy/helm/cheers/README.md) 当前只运行一个 Gateway 副本，采用 Recreate 升级，需要预留短暂维护窗口。订阅和 Connector 会话保存在进程内，单独启用 Redis 无法跨副本路由。详见[副本数限制](../../deploy/helm/cheers/values.schema.json)。
 
 ```bash
 # 本地 kind 集群：先创建集群（配置文件把 NodePort 30080 映射到 localhost:30080），

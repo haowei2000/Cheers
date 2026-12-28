@@ -1,3 +1,4 @@
+import { BotHostBindingStatus, HostLifecycle } from "@/api/hosts";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
@@ -5,7 +6,6 @@ import {
   Ban,
   Check,
   ChevronRight,
-  Clock3,
   Laptop,
   PauseCircle,
   Wifi,
@@ -53,13 +53,13 @@ export type HostItemData = HostLifecycleItem & {
 };
 
 export function hostIndicator(item: HostLifecycleItem) {
-  if (item.revoked_at)
+  if (item.revoked_at || item.lifecycle === HostLifecycle.Revoked)
     return { label: "Revoked", Icon: Ban, tone: "text-content-muted" };
-  if (item.status === "pending")
-    return { label: "Pairing", Icon: Clock3, tone: "text-warning-400" };
+  if (item.lifecycle === HostLifecycle.Disabled || item.status === BotHostBindingStatus.Disabled)
+    return { label: hostStatusLabel(item), Icon: PauseCircle, tone: "text-warning-400" };
   if (item.online)
     return { label: "Online", Icon: Wifi, tone: "text-success-400" };
-  if (item.status === "standby")
+  if (item.status === BotHostBindingStatus.Standby)
     return { label: "Standby", Icon: PauseCircle, tone: "text-content-muted" };
   return { label: "Offline", Icon: WifiOff, tone: "text-content-muted" };
 }
@@ -76,7 +76,7 @@ export function HostItem({
   const navigate = useNavigate();
   const location = useLocation();
   const { Icon, label, tone } = hostIndicator(item);
-  const deviceName = hostDisplayName(item.device_name, item.host_id, item.status === "pending");
+  const deviceName = hostDisplayName(item.device_name, item.host_id);
   const needsSignIn =
     !item.revoked_at && mcpStateTone(item.mcp_connection_state) === "warning";
   return (
@@ -178,12 +178,12 @@ export function HostDetailPanel({
     };
   }, [item.bot_id, item.host_id, revision]);
   const host = { ...item, ...details };
-  const pending = host.status === "pending";
-  const deviceName = hostDisplayName(host.device_name, host.host_id, pending);
+  const disabled = host.lifecycle === HostLifecycle.Disabled || host.status === BotHostBindingStatus.Disabled;
+  const deviceName = hostDisplayName(host.device_name, host.host_id);
   const statusBadgeTone =
     host.revoked_at
       ? "neutral"
-      : host.status === "pending"
+      : disabled
         ? "warning"
         : host.online
           ? "success"
@@ -275,7 +275,7 @@ export function HostDetailPanel({
           />}
         </div>}
 
-        {view === "connection" && !pending && <div className="space-y-3">
+        {view === "connection" && !disabled && <div className="space-y-3">
           <MetaRow label="Agent sign-in"><Badge tone={mcpBadgeTone} indicator>{mcpStateLabel(host.mcp_connection_state)}</Badge></MetaRow>
           {tokenRefreshStatus != null && <MetaRow label="Token refresh"><Badge
             tone={tokenRefreshStatus ? "success" : "warning"}
@@ -286,7 +286,7 @@ export function HostDetailPanel({
             {details.mcp_delivery.mode === "acp" ? "Via ACP" : details.mcp_delivery.mode === "gateway" ? "Gateway" : "Direct"}
           </Badge></Tip></MetaRow>}
         </div>}
-        {view === "connection" && pending && <Banner severity="info">Pair this device to see sign-in and connection details.</Banner>}
+        {view === "connection" && disabled && <Banner severity="info">{host.lifecycle === HostLifecycle.Disabled ? "Enable the device to reconnect its bots." : "Activate this binding to reconnect the bot."}</Banner>}
 
         {view === "connection" && <SettingsCardSection title="Device & credentials">
           <div className="space-y-3">
@@ -312,7 +312,7 @@ export function HostDetailPanel({
           </div>
         </SettingsCardSection>}
 
-        {view === "connection" && !pending && <SettingsCardSection
+        {view === "connection" && !disabled && <SettingsCardSection
           title="Connection"
           actions={
             <ActionButton
@@ -344,7 +344,7 @@ export function HostDetailPanel({
             )}
         </SettingsCardSection>}
 
-        {view === "connection" && !pending && !host.revoked_at && (
+        {view === "connection" && !disabled && !host.revoked_at && (
             <McpCheckSection
               botId={host.bot_id}
               hostId={host.host_id}

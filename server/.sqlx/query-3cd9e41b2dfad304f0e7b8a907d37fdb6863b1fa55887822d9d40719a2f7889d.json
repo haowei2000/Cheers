@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE bot_runs SET terminal_client_msg_id=$2,terminal_fingerprint=$3,\n         terminal_committed_at=clock_timestamp(),status=$4,last_event_type=$5,updated_at=clock_timestamp(),\n         stop_reason=COALESCE($6,stop_reason),error_message=$7\n         WHERE placeholder_msg_id=$1 RETURNING bot_run_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_run_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Varchar",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "bot_run_status",
+            "kind": {
+              "Enum": [
+                "placeholder_created",
+                "pending",
+                "prepared",
+                "accepted",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        },
+        "Varchar",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3cd9e41b2dfad304f0e7b8a907d37fdb6863b1fa55887822d9d40719a2f7889d"
+}

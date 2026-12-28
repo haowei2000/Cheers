@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsSection } from "@/components/ui/settings-card";
 import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
 import { Avatar } from "@/components/ui/avatar";
-import { EntityItem, OperationsItem } from "@/components/ui/item";
+import { EntityItem } from "@/components/ui/item";
 import { IconButton } from "@/components/ui/icon-button";
 import { controlIconClasses } from "@/components/ui/control-size";
 import {

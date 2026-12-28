@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status AS \"status!: BotHostBindingStatus\" FROM bot_host_bindings\n         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status!: BotHostBindingStatus",
+        "type_info": {
+          "Custom": {
+            "name": "bot_host_binding_status",
+            "kind": {
+              "Enum": [
+                "active",
+                "standby",
+                "disabled"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "22586ca2be6aaf152384b40e442a5768ede5e03ba39994212d1e0f72b0e96b96"
+}

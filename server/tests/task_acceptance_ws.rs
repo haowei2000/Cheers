@@ -6,6 +6,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
+use server::domain::sessions::{self, RuntimeSessionStatus};
 use sqlx::PgPool;
 use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 use uuid::Uuid;
@@ -144,7 +145,7 @@ impl Fixture {
             .execute(db).await.unwrap();
         sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'bot','member')")
             .bind(self.channel.to_string()).bind(id.to_string()).execute(db).await.unwrap();
-        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) SELECT $1,created_by,'Receipt fixture','active',$3 FROM bots WHERE bot_id = $2")
+        sqlx::query("INSERT INTO hosts(host_id,owner_user_id,device_name,credential_hash) SELECT $1,created_by,'Receipt fixture',$3 FROM bots WHERE bot_id = $2")
             .bind(host.to_string()).bind(id.to_string())
             .bind(server::infra::crypto::hash_host_credential(&credential))
             .execute(db).await.unwrap();
@@ -156,6 +157,25 @@ impl Fixture {
             host,
             credential,
         }
+    }
+
+    async fn subscribe(&self) -> Socket {
+        let (mut socket, _) =
+            connect_async(format!("{}/ws", self.base.replacen("http:", "ws:", 1)))
+                .await
+                .unwrap();
+        send(&mut socket, json!({"type":"auth","token":self.token})).await;
+        next_type(&mut socket, "auth_ok").await;
+        send(
+            &mut socket,
+            json!({"type":"subscribe","channel_id":self.channel}),
+        )
+        .await;
+        assert_eq!(
+            next_type(&mut socket, "subscribed").await["channel_id"],
+            self.channel.to_string()
+        );
+        socket
     }
 
     async fn socket(&self, bot: &Bot, stream: &str) -> Socket {
@@ -1059,9 +1079,7 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .as_str()
         .expect("HTTP dispatch binds a primary session");
     // A newer task could now own this session. An old receipt must be ACK-only.
-    sqlx::query("UPDATE agent_sessions SET status='busy' WHERE session_id=$1")
-        .bind(session)
-        .execute(&db)
+    sessions::touch_session(&db, session.parse().unwrap())
         .await
         .unwrap();
     sqlx::query("DELETE FROM channel_memberships WHERE channel_id=$1 AND member_id=$2")
@@ -1071,13 +1089,17 @@ async fn first_terminal_result_rechecks_role_but_replay_does_not_touch_a_new_bus
         .await
         .unwrap();
     assert_eq!(terminal_ack(&mut bridge.data, &result).await["ok"], true);
-    let status: String =
+    let status: RuntimeSessionStatus =
         sqlx::query_scalar("SELECT status FROM agent_sessions WHERE session_id=$1")
             .bind(session)
             .fetch_one(&db)
             .await
             .unwrap();
-    assert_eq!(status, "busy", "receipt replay must not idle a newer turn");
+    assert_eq!(
+        status,
+        RuntimeSessionStatus::Busy,
+        "receipt replay must not idle a newer turn"
+    );
 }
 
 #[sqlx::test]
@@ -1263,7 +1285,6 @@ async fn committed_parent_and_pending_child_recover_together_after_a_real_gatewa
         child.id,
         &child.id.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/later-child"),
         &[],
     )
@@ -1843,7 +1864,6 @@ async fn an_approved_claim_recovers_after_process_loss_with_its_original_private
         fixture.bot.id,
         &fixture.bot.id.to_string(),
         &fixture.channel.to_string(),
-        "other",
         Some("/later-primary"),
         &[],
     )
@@ -2219,6 +2239,14 @@ impl Fixture {
     /// `client_credentials` for this fixture's channel, optionally bound to a
     /// task execution.
     async fn mint(&self, execution: Option<Uuid>) -> (StatusCode, Value) {
+        self.mint_scoped(
+            execution,
+            "cheers:read cheers:messages:write cheers:workspace:write",
+        )
+        .await
+    }
+
+    async fn mint_scoped(&self, execution: Option<Uuid>, scope: &str) -> (StatusCode, Value) {
         let metadata: Value = self
             .client
             .get(format!(
@@ -2234,7 +2262,7 @@ impl Fixture {
         let mut form = json!({
             "grant_type":"client_credentials","client_id":self.bot.host,
             "client_secret":self.bot.credential,"resource":metadata["resource"],
-            "scope":"cheers:read cheers:messages:write cheers:workspace:write","cheers_channel":self.channel,
+            "scope":scope,"cheers_channel":self.channel,
         });
         if let Some(execution) = execution {
             form["cheers_execution"] = json!(execution);
@@ -2285,6 +2313,396 @@ impl Fixture {
     }
 }
 
+async fn dispatch_second_session(fixture: &Fixture, db: &PgPool, control: &mut Socket) -> Value {
+    let second = sessions::create_channel_session(
+        db,
+        fixture.bot.id,
+        &fixture.bot.id.to_string(),
+        &fixture.channel.to_string(),
+        Some("/second"),
+        &[],
+    )
+    .await
+    .unwrap();
+    fixture.post(&format!("/channels/{}/messages", fixture.channel),
+        json!({"content":"Independent turn","mention_ids":[fixture.bot.id],"session_id":second.session_id})).await;
+    let task = next_type(control, "task").await;
+    assert_eq!(task["session_id"], second.session_id.to_string());
+    task
+}
+
+#[sqlx::test]
+async fn parallel_sessions_keep_turns_tools_approvals_and_tokens_separate(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let a = fixture.dispatch(&mut bridge.control).await;
+    let b = dispatch_second_session(&fixture, &db, &mut bridge.control).await;
+    assert_ne!(a["session_id"], b["session_id"]);
+    assert_eq!(a["channel_id"], b["channel_id"]);
+    let (ea, eb) = (Uuid::new_v4(), Uuid::new_v4());
+    assert_eq!(ledger(&db, &a).await["turn_state"], "queued");
+    accept(&mut bridge.control, acceptance(&a, ea), "granted").await;
+    accept(&mut bridge.control, acceptance(&b, ea), "rejected").await;
+    accept(&mut bridge.control, acceptance(&b, eb), "granted").await;
+    let (_, ta) = fixture.mint(Some(ea)).await;
+    let (_, tb) = fixture.mint(Some(eb)).await;
+    let ta = ta["access_token"].as_str().unwrap();
+    let tb = tb["access_token"].as_str().unwrap();
+    let row = ledger(&db, &a).await;
+    assert_ne!(row["bot_run_id"], row["task_id"]);
+    assert_eq!(row["origin"], "user");
+    assert_eq!(row["initiator_user_id"], fixture.user.to_string());
+    assert_eq!(row["host_id"], fixture.bot.host.to_string());
+    assert_eq!(row["turn_state"], "accepted");
+    assert!(row["started_at"].is_null() && row["terminal_committed_at"].is_null());
+    let mut crossed = stream_delta(&a, 1);
+    crossed["session_id"] = b["session_id"].clone();
+    assert_eq!(delta_errors(&mut bridge.data, vec![crossed]).await.len(), 1);
+    assert_eq!(ledger(&db, &a).await["turn_state"], "accepted");
+    assert!(delta_errors(
+        &mut bridge.data,
+        vec![stream_delta(&b, 1), stream_delta(&a, 1)]
+    )
+    .await
+    .is_empty());
+    let trace = |t: &Value, e: Uuid| {
+        json!({"v":1,"type":"trace","phase":"tool_call","stream":"acp",
+        "msg_id":t["placeholder_msg_id"],"channel_id":t["channel_id"],"task_id":t["task_id"],
+        "execution_id":e,"run_id":"provider-session","status":"running","title":"read",
+        "data":{"tool_call_id":"same-local-id"}})
+    };
+    send(&mut bridge.data, trace(&a, eb)).await;
+    send(&mut bridge.data, trace(&b, eb)).await;
+    // Current Bridge traces and permission requests also work without
+    // an explicit execution ID, anchored by the immutable placeholder.
+    let mut legacy = trace(&a, ea);
+    legacy.as_object_mut().unwrap().remove("execution_id");
+    send(&mut bridge.data, legacy).await;
+    let card = |t: &Value, e: Uuid| {
+        json!({"v":1,"type":"permission_request","client_msg_id":Uuid::new_v4(),
+        "request_id":Uuid::new_v4(),"channel_id":t["channel_id"],"msg_id":t["placeholder_msg_id"],
+        "task_id":t["task_id"],"execution_id":e,"title":"Read","body":"Allow read?","options":[]})
+    };
+    send(&mut bridge.data, card(&b, ea)).await;
+    assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], false);
+    for (task, execution) in [(&a, ea), (&b, eb)] {
+        let run = ledger(&db, task).await;
+        assert_eq!(run["turn_state"], "running");
+        assert!(run["started_at"].is_string());
+        let turn_id = run["bot_run_id"].as_str().unwrap();
+        let turn: Value = fixture
+            .client
+            .get(format!(
+                "{}/api/v1/bots/{}/turns/{turn_id}",
+                fixture.base, fixture.bot.id
+            ))
+            .bearer_auth(&fixture.token)
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(turn["state"], "running");
+        assert_eq!(turn["session_id"], task["session_id"]);
+        assert_eq!(turn["execution_id"], execution.to_string());
+        let mut valid = card(task, execution);
+        if execution == ea {
+            valid.as_object_mut().unwrap().remove("execution_id");
+        }
+        send(&mut bridge.data, valid).await;
+        let ack = next_type(&mut bridge.data, "send_ack").await;
+        assert_eq!(ack["ok"], true, "{ack}");
+        let data: Value = sqlx::query_scalar(
+            "SELECT content_data FROM messages WHERE msg_id=$1 AND turn_id=$2 AND session_id=$3",
+        )
+        .bind(ack["message_id"].as_str().unwrap())
+        .bind(turn_id)
+        .bind(task["session_id"].as_str().unwrap())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(data["execution_id"], execution.to_string());
+        let traces = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let rows = server::domain::trace::list_for_message(
+                    &db,
+                    &fixture.channel.to_string(),
+                    task["placeholder_msg_id"].as_str().unwrap(),
+                    20,
+                )
+                .await
+                .unwrap();
+                if rows.iter().any(|r| r["phase"] == "tool_call") {
+                    break rows;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let tools: Vec<_> = traces
+            .iter()
+            .filter(|r| r["phase"] == "tool_call")
+            .collect();
+        assert_eq!(tools.len(), 1, "{traces:?}");
+        assert_eq!(tools[0]["execution_id"], execution.to_string());
+        assert_eq!(tools[0]["turn_id"], turn_id);
+        assert_eq!(tools[0]["session_id"], task["session_id"]);
+        assert_eq!(tools[0]["run_id"], "provider-session");
+    }
+    let mut viewer = fixture.subscribe().await;
+    let done = terminal(&b, eb, Uuid::new_v4(), "result B");
+    let mut wrong = done.clone();
+    wrong["session_id"] = a["session_id"].clone();
+    assert_terminal_rejection(
+        &terminal_ack(&mut bridge.data, &wrong).await,
+        "TERMINAL_FORBIDDEN",
+        false,
+    );
+    assert_eq!(terminal_ack(&mut bridge.data, &done).await["ok"], true);
+    let state: String =
+        sqlx::query_scalar("SELECT state::text FROM interactions WHERE execution_id=$1")
+            .bind(eb.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(state, "cancelled");
+    let cancelled = next_type(&mut viewer, "message").await;
+    let card = &cancelled["data"]["content_data"];
+    assert_eq!(card["execution_id"], eb.to_string());
+    assert_eq!(card["interaction_state"], "cancelled");
+    assert_eq!(card["resolved_reason"], "turn_ended");
+    let receipt = ledger(&db, &b).await;
+    assert_eq!(receipt["turn_state"], "completed");
+    assert_eq!(terminal_ack(&mut bridge.data, &done).await["ok"], true);
+    assert_eq!(ledger(&db, &b).await, receipt);
+    assert_eq!(fixture.tools_list_status(tb).await, StatusCode::FORBIDDEN);
+    assert_eq!(fixture.tools_list_status(ta).await, StatusCode::OK);
+    let mut late = trace(&b, eb);
+    late["phase"] = json!("prompt_finished");
+    late["message"] = json!("end_turn");
+    assert!(delta_errors(&mut bridge.data, vec![late]).await.is_empty());
+    let after = ledger(&db, &b).await;
+    assert_eq!(after["stop_reason"], "end_turn");
+    assert_eq!(
+        after["terminal_committed_at"],
+        receipt["terminal_committed_at"]
+    );
+    assert_eq!(
+        terminal_ack(
+            &mut bridge.data,
+            &terminal(&a, ea, Uuid::new_v4(), "result A")
+        )
+        .await["ok"],
+        true
+    );
+    for (task, execution, text) in [(&a, ea, "result A"), (&b, eb, "result B")] {
+        let content: String = sqlx::query_scalar(
+            "SELECT m.content FROM messages m JOIN bot_runs r ON r.bot_run_id=m.turn_id
+            AND r.session_id=m.session_id WHERE m.msg_id=$1 AND r.execution_id=$2",
+        )
+        .bind(task["placeholder_msg_id"].as_str().unwrap())
+        .bind(execution.to_string())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(content, text);
+    }
+}
+
+#[sqlx::test]
+async fn switching_hosts_cannot_transfer_an_accepted_turn_token(db: PgPool) {
+    let mut f = Fixture::start(&db).await;
+    let mut bridge = f.bridge(true).await;
+    let task = f.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    assert!(f.mint(Some(execution)).await.0.is_success());
+    let original = f.bot.host;
+    let code = f
+        .post(
+            &format!("/bots/{}/hosts", f.bot.id),
+            json!({"agent_type":"codex"}),
+        )
+        .await;
+    let paired = f
+        .post(
+            "/hosts/redeem",
+            json!({"pairing_code":code["pairing_code"]}),
+        )
+        .await;
+    f.bot.host = paired["host_id"].as_str().unwrap().parse().unwrap();
+    f.bot.credential = paired["credential"].as_str().unwrap().to_owned();
+    assert!(f.mint(None).await.0.is_success());
+    let (status, error) = f.mint(Some(execution)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert_eq!(error["error"], "invalid_grant");
+    assert_eq!(ledger(&db, &task).await["host_id"], original.to_string());
+}
+
+#[sqlx::test]
+async fn turn_profile_follows_the_exact_mcp_parent_to_child(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let child = fixture.seed_bot(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let mut control = fixture.socket(&child, "control").await;
+    let _data = fixture.socket(&child, "data").await;
+    ready(&mut control, true).await;
+    fixture
+        .post(
+            &format!("/channels/{}/messages", fixture.channel),
+            json!({
+                "content":"handoff","mention_ids":[fixture.bot.id],
+                "turn_profile":"custom","turn_permissions":{"messages.write":"allow"}
+            }),
+        )
+        .await;
+    let parent = next_type(&mut bridge.control, "task").await;
+    let execution = Uuid::new_v4();
+    accept(
+        &mut bridge.control,
+        acceptance(&parent, execution),
+        "granted",
+    )
+    .await;
+    let (_, issued) = fixture.mint(Some(execution)).await;
+    assert_eq!(issued["scope"], "cheers:messages:write");
+    let token = issued["access_token"].as_str().unwrap();
+    assert_eq!(fixture.tools_list_status(token).await, StatusCode::OK);
+    let sibling = dispatch_second_session(&fixture, &db, &mut bridge.control).await;
+    assert_ne!(sibling["session_id"], parent["session_id"]);
+    let posted=fixture.tool(token,"post_message",json!({
+        "channel_id":fixture.channel,"text":"child","mention_ids":[child.id],"idempotency_key":"child-policy"
+    })).await;
+    assert_eq!(posted["isError"], false, "{posted}");
+    let task = next_type(&mut control, "task").await;
+    let row = ledger(&db, &task).await;
+    assert_eq!(row["profile"], "custom");
+    assert_eq!(row["initiator_user_id"], fixture.user.to_string());
+    assert_eq!(row["chain_id"], ledger(&db, &parent).await["chain_id"]);
+    assert_eq!(row["permissions"]["files.read"], "deny");
+    assert_eq!(row["permissions"]["messages.write"], "allow");
+}
+
+#[sqlx::test]
+async fn turn_profiles_isolate_consecutive_prompts_in_one_session(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let path = format!("/channels/{}/messages", fixture.channel);
+    let send_turn = |profile: &str| json!({"content":"test turn policy","mention_ids":[fixture.bot.id],"turn_profile":profile});
+    fixture.post(&path, send_turn("read_only")).await;
+    let a = next_type(&mut bridge.control, "task").await;
+    let ea = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&a, ea), "granted").await;
+    let row = ledger(&db, &a).await;
+    assert_eq!(row["profile"], "read_only");
+    assert_eq!(row["permissions"]["files.write"], "deny");
+    let (_, ta) = fixture.mint(Some(ea)).await;
+    assert_eq!(ta["scope"], "cheers:read");
+    let old = ta["access_token"].as_str().unwrap();
+    let list: Value = fixture
+        .client
+        .post(format!("{}/mcp", fixture.base))
+        .bearer_auth(old)
+        .header("MCP-Protocol-Version", "2026-07-28")
+        .header("Mcp-Method", "tools/list")
+        .header("Accept", "application/json, text/event-stream")
+        .json(
+            &json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{
+              "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+              "io.modelcontextprotocol/clientCapabilities":{}
+            }}}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list["result"]["ttlMs"], 0, "{list}");
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(tools.iter().any(|t| t["name"] == "artifact_read"));
+    assert!(!tools
+        .iter()
+        .any(|t| t["name"] == "artifact_create" || t["name"] == "request_approval"));
+    let denied = fixture.post_message_with(old, "cannot-write").await;
+    assert!(
+        result_text(&denied).starts_with("[SCOPE_REQUIRED]"),
+        "{denied}"
+    );
+    let (_, none) = fixture.mint_scoped(Some(ea), "cheers:messages:write").await;
+    assert_eq!(none["error"], "invalid_scope");
+    let ack = terminal_ack(
+        &mut bridge.data,
+        &terminal(&a, ea, Uuid::new_v4(), "reply remains available"),
+    )
+    .await;
+    assert_eq!(ack["ok"], true, "{ack}");
+
+    fixture.policy("files.write", "deny").await;
+    fixture.post(&path, send_turn("edit")).await;
+    let b = next_type(&mut bridge.control, "task").await;
+    assert_eq!(a["session_id"], b["session_id"]);
+    let eb = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&b, eb), "granted").await;
+    assert_eq!(fixture.tools_list_status(old).await, StatusCode::FORBIDDEN);
+    fixture.policy("files.write", "allow").await;
+    let (_, tb) = fixture.mint(Some(eb)).await;
+    assert!(
+        tb["scope"]
+            .as_str()
+            .unwrap()
+            .contains("cheers:messages:write"),
+        "{tb}"
+    );
+    let token = tb["access_token"].as_str().unwrap();
+    assert_eq!(ledger(&db, &b).await["permissions"]["files.write"], "deny");
+    assert_eq!(
+        fixture.post_message_with(token, "can-write").await["isError"],
+        false
+    );
+    fixture.policy("messages.write", "deny").await;
+    let denied = fixture.post_message_with(token, "revoked").await;
+    assert!(
+        result_text(&denied).starts_with("[PERMISSION_DENIED]"),
+        "{denied}"
+    );
+    let (_, fresh) = fixture.mint(Some(eb)).await;
+    assert!(!fresh["scope"]
+        .as_str()
+        .unwrap()
+        .contains("cheers:messages:write"));
+    let ack = terminal_ack(&mut bridge.data, &terminal(&b, eb, Uuid::new_v4(), "done")).await;
+    assert_eq!(ack["ok"], true, "{ack}");
+
+    let mut custom = send_turn("custom");
+    custom["turn_permissions"] = json!({"channel.read":"allow"});
+    fixture.post(&path, custom).await;
+    let c = next_type(&mut bridge.control, "task").await;
+    let ec = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&c, ec), "granted").await;
+    let (_, tc) = fixture.mint(Some(ec)).await;
+    assert_eq!(tc["scope"], "cheers:read");
+    let denied = fixture
+        .tool(
+            tc["access_token"].as_str().unwrap(),
+            "desk_read",
+            json!({"channel_id":fixture.channel,"path":"notes/private.md"}),
+        )
+        .await;
+    assert!(
+        result_text(&denied).starts_with("[PERMISSION_DENIED]"),
+        "{denied}"
+    );
+    assert_eq!(
+        fixture.tools_list_status(token).await,
+        StatusCode::FORBIDDEN
+    );
+}
+
 #[sqlx::test]
 async fn a_task_bound_mcp_token_works_only_while_its_execution_runs(db: PgPool) {
     let fixture = Fixture::start(&db).await;
@@ -2332,7 +2750,7 @@ async fn a_task_bound_mcp_token_works_only_while_its_execution_runs(db: PgPool) 
 }
 
 #[sqlx::test]
-async fn a_read_only_senders_task_cannot_write_through_mcp_until_the_owner_opts_out(db: PgPool) {
+async fn a_read_only_senders_task_cannot_be_widened_or_lose_its_delegation(db: PgPool) {
     let fixture = Fixture::start(&db).await;
     let mut bridge = fixture.bridge(true).await;
     let task = fixture.dispatch(&mut bridge.control).await;
@@ -2356,16 +2774,17 @@ async fn a_read_only_senders_task_cannot_write_through_mcp_until_the_owner_opts_
         .await;
     assert_eq!(narrowed["isError"], true, "{narrowed}");
     let text = narrowed["content"][0]["text"].as_str().unwrap();
-    assert!(text.starts_with("[PERMISSION_DENIED]"), "{text}");
+    assert_eq!(token["scope"], "cheers:read");
+    assert!(text.starts_with("[SCOPE_REQUIRED]"), "{text}");
 
-    // A channel-only token acts with the bot's own role.
+    // The host cannot substitute a channel-only token for a user grant.
     let (_, plain) = fixture.mint(None).await;
     let own_role = fixture
         .post_message_with(plain["access_token"].as_str().unwrap(), "narrow-2")
         .await;
-    assert_eq!(own_role["isError"], false, "{own_role}");
+    assert_eq!(own_role["isError"], true, "{own_role}");
 
-    // The owner opts this bot out; tokens minted from now on are not narrowed.
+    // Owners cannot opt out of mandatory narrowing.
     let response = fixture
         .client
         .put(format!(
@@ -2377,15 +2796,47 @@ async fn a_read_only_senders_task_cannot_write_through_mcp_until_the_owner_opts_
         .send()
         .await
         .unwrap();
-    assert!(response.status().is_success(), "{}", response.status());
-    let (_, token) = fixture.mint(Some(execution)).await;
-    let opted_out = fixture
-        .post_message_with(token["access_token"].as_str().unwrap(), "narrow-3")
-        .await;
-    assert_eq!(opted_out["isError"], false, "{opted_out}");
+    assert!(response.status().is_client_error());
+    let token = token["access_token"].as_str().unwrap();
+    sqlx::query("UPDATE bot_runs SET initiator_user_id=NULL WHERE execution_id=$1")
+        .bind(execution.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        fixture.tools_list_status(token).await,
+        StatusCode::FORBIDDEN
+    );
+    let (status, body) = fixture.mint(Some(execution)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "invalid_grant");
+    let posted: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM messages WHERE content='narrowed?'")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(posted, 0);
 }
 
 impl Fixture {
+    async fn policy(&self, permission: &str, effect: &str) -> Value {
+        let response = self
+            .client
+            .put(format!(
+                "{}/api/v1/bots/{}/mcp-policy",
+                self.base, self.bot.id
+            ))
+            .bearer_auth(&self.token)
+            .json(&json!({"permission":permission,"effect":effect}))
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let result: Value = response.json().await.unwrap();
+        assert!(status.is_success(), "{status} {result}");
+        assert_eq!(result["permissions"][permission], effect);
+        result
+    }
+
     async fn tool(&self, token: &str, name: &str, arguments: Value) -> Value {
         let response = self
             .client
@@ -2412,68 +2863,44 @@ fn result_text(result: &Value) -> String {
         .to_string()
 }
 
-#[sqlx::test]
-async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool) {
-    let fixture = Fixture::start(&db).await;
-    let mut bridge = fixture.bridge(true).await;
-    let task = fixture.dispatch(&mut bridge.control).await;
-    let execution = Uuid::new_v4();
-    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
-    let (_, token) = fixture.mint(Some(execution)).await;
-    let token = token["access_token"].as_str().unwrap().to_string();
-    let channel = fixture.channel.to_string();
-    // The bot's own channel role needs workspace write, like the human's.
-    sqlx::query("UPDATE channel_memberships SET role='admin' WHERE channel_id=$1 AND member_id=$2")
-        .bind(&channel)
-        .bind(fixture.bot.id.to_string())
-        .execute(&db)
-        .await
-        .unwrap();
+async fn approve_call(
+    fixture: &Fixture,
+    db: &PgPool,
+    token: &str,
+    tool: &str,
+    args: &Value,
+) -> String {
+    answer_call(fixture, db, token, tool, args, true).await
+}
 
-    let written = fixture
-        .tool(
-            &token,
-            "desk_write",
-            json!({"channel_id":channel,"path":"notes/old.md","content":"x"}),
-        )
-        .await;
-    assert_eq!(written["isError"], false, "{written}");
-
-    let rm = json!({"channel_id":channel,"path":"notes/old.md"});
-    let refused = fixture.tool(&token, "desk_rm", rm.clone()).await;
-    assert_eq!(refused["isError"], true, "{refused}");
-    assert!(
-        result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
-        "{refused}"
-    );
-
+async fn answer_call(
+    fixture: &Fixture,
+    db: &PgPool,
+    token: &str,
+    tool: &str,
+    args: &Value,
+    allow: bool,
+) -> String {
     // request_approval waits for the person; answer the card it posts.
-    let asked = {
-        let fixture = &fixture;
-        let token = token.clone();
-        let rm = rm.clone();
-        let channel = channel.clone();
-        async move {
-            fixture
-                .tool(
-                    &token,
-                    "request_approval",
-                    json!({"channel_id":channel,
-                    "tool":"desk_rm","arguments_json":rm.to_string(),"reason":"cleanup"}),
-                )
-                .await
-        }
-    };
+    let channel = fixture.channel.to_string();
+    let asked = fixture.tool(
+        token,
+        "request_approval",
+        json!({
+            "channel_id":channel, "tool":tool, "arguments_json":args.to_string(),
+            "reason":"Confirm this operation",
+        }),
+    );
     let answer = async {
         let approval_id: String = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 let found: Option<String> = sqlx::query_scalar(
                     "SELECT content_data->>'request_id' FROM messages
                      WHERE channel_id=$1 AND msg_type='permission'
-                       AND content_data->>'kind'='mcp_approval'",
+                       AND content_data->>'kind'='mcp_approval' AND content_data->>'resolved'='false'",
                 )
                 .bind(&channel)
-                .fetch_optional(&db)
+                .fetch_optional(db)
                 .await
                 .unwrap();
                 if let Some(found) = found {
@@ -2484,19 +2911,233 @@ async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool)
         })
         .await
         .expect("request_approval posts a card");
-        fixture
+        let option = if allow { "allow_once" } else { "reject_once" };
+        let result = fixture
             .post(
                 &format!("/channels/{channel}/permissions/{approval_id}/resolve"),
-                json!({"option_id":"allow_once"}),
+                json!({"option_id":option}),
             )
             .await;
+        assert!(result["delivery_state"].is_null());
     };
     let (asked, ()) = tokio::join!(asked, answer);
     assert_eq!(asked["isError"], false, "{asked}");
     let approved = &asked["structuredContent"];
-    assert_eq!(approved["decision"], "approved", "{asked}");
-    let approval_id = approved["approval_id"].as_str().unwrap();
+    assert_eq!(
+        approved["decision"],
+        if allow { "approved" } else { "denied" },
+        "{asked}"
+    );
+    approved["approval_id"].as_str().unwrap().to_string()
+}
 
+#[sqlx::test]
+#[ignore = "needs object storage: set INTEGRATION_S3_ENDPOINT"]
+async fn bridge_images_use_the_exact_delegated_grant(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let task_id = task["task_id"].as_str().unwrap();
+    let upload = |id: &str| {
+        json!({
+            "type":"file_upload","v":1,"client_file_id":format!("{id}:0123456789abcdef"),
+            "channel_id":fixture.channel,"filename":"task.png","content_type":"image/png",
+            "data_b64":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        })
+    };
+    send(&mut bridge.data, upload(&Uuid::new_v4().to_string())).await;
+    let refused = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(refused["code"], "PERMISSION_DENIED", "{refused}");
+    send(&mut bridge.data, upload(task_id)).await;
+    let stored = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(stored["ok"], true, "{stored}");
+    fixture.policy("files.write", "deny").await;
+    send(&mut bridge.data, upload(task_id)).await;
+    let refused = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(refused["code"], "PERMISSION_DENIED", "{refused}");
+    fixture.policy("files.write", "allow").await;
+    sqlx::query(
+        "UPDATE channel_memberships SET role='readonly' WHERE channel_id=$1 AND member_id=$2",
+    )
+    .bind(fixture.channel.to_string())
+    .bind(fixture.user.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    send(&mut bridge.data, upload(task_id)).await;
+    let refused = next_type(&mut bridge.data, "file_upload_ack").await;
+    assert_eq!(refused["code"], "PERMISSION_DENIED", "{refused}");
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM files WHERE channel_id=$1")
+        .bind(fixture.channel.to_string())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test]
+async fn bot_resource_policy_applies_to_running_tasks_and_bridge_sends(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let (_, plain) = fixture.mint(None).await;
+    let policy = fixture.policy("messages.write", "deny").await;
+    assert_eq!(policy["defaults"]["files.delete"], "ask");
+    assert_eq!(policy["defaults"]["files.write"], "allow");
+    let denied = fixture
+        .post_message_with(plain["access_token"].as_str().unwrap(), "blocked")
+        .await;
+    assert!(
+        result_text(&denied).starts_with("[PERMISSION_DENIED]"),
+        "{denied}"
+    );
+    send(
+        &mut bridge.data,
+        json!({
+            "type":"send","v":1,"client_msg_id":"blocked",
+            "channel_id":fixture.channel,"content":"bridge blocked"
+        }),
+    )
+    .await;
+    let ack = next_type(&mut bridge.data, "send_ack").await;
+    assert_eq!(ack["ok"], false, "{ack}");
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let (_, token) = fixture.mint(Some(execution)).await;
+    let token = token["access_token"].as_str().unwrap();
+    let policy = fixture.policy("files.write", "ask").await;
+    assert_eq!(policy["permissions"]["messages.write"], "deny");
+    let args = json!({"channel_id":fixture.channel,"path":"notes/new.md","content":"permitted"});
+    let refused = fixture.tool(token, "desk_write", args.clone()).await;
+    assert!(
+        result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
+        "{refused}"
+    );
+    let ask_to_post = json!({
+        "channel_id":fixture.channel, "tool":"post_message",
+        "arguments_json":json!({"channel_id":fixture.channel,"text":"blocked"}).to_string()
+    });
+    let forbidden = fixture
+        .tool(token, "request_approval", ask_to_post.clone())
+        .await;
+    assert!(
+        result_text(&forbidden).starts_with("[SCOPE_REQUIRED]"),
+        "{forbidden}"
+    );
+
+    // The approval tool's own scope cannot replace the target's scope.
+    fixture.policy("messages.write", "ask").await;
+    let (_, limited) = fixture
+        .mint_scoped(Some(execution), "cheers:read cheers:workspace:write")
+        .await;
+    let forbidden = fixture
+        .tool(
+            limited["access_token"].as_str().unwrap(),
+            "request_approval",
+            ask_to_post,
+        )
+        .await;
+    assert!(
+        result_text(&forbidden).starts_with("[SCOPE_REQUIRED]"),
+        "{forbidden}"
+    );
+    let side_effects: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM messages WHERE content IN ('narrowed?','bridge blocked') OR msg_type='permission'"
+    ).fetch_one(&db).await.unwrap();
+    assert_eq!(side_effects, 0);
+    let approval_id = approve_call(&fixture, &db, token, "desk_write", &args).await;
+    let mut approved = args;
+    approved["approval_id"] = json!(approval_id);
+    let written = fixture.tool(token, "desk_write", approved).await;
+    assert_eq!(written["isError"], false, "{written}");
+    fixture.policy("files.read", "deny").await;
+    let read = fixture
+        .tool(
+            token,
+            "desk_read",
+            json!({"channel_id":fixture.channel,"path":"notes/new.md"}),
+        )
+        .await;
+    assert!(
+        result_text(&read).starts_with("[PERMISSION_DENIED]"),
+        "{read}"
+    );
+    let locator = fixture
+        .tool(
+            token,
+            "read_locator",
+            json!({"channel_id":fixture.channel,"uri":"cheers:desk/notes/new.md"}),
+        )
+        .await;
+    assert!(
+        result_text(&locator).starts_with("[PERMISSION_DENIED]"),
+        "{locator}"
+    );
+}
+
+#[sqlx::test]
+async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let channel = fixture.channel.to_string();
+    // Both roles must permit destructive actions at admission and at use.
+    sqlx::query("UPDATE channel_memberships SET role='admin' WHERE channel_id=$1 AND member_id=$2")
+        .bind(&channel)
+        .bind(fixture.bot.id.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let (_, token) = fixture.mint(Some(execution)).await;
+    let token = token["access_token"].as_str().unwrap().to_string();
+    let written = fixture
+        .tool(
+            &token,
+            "desk_write",
+            json!({"channel_id":channel,"path":"notes/old.md","content":"x"}),
+        )
+        .await;
+    assert_eq!(written["isError"], false, "{written}");
+
+    assert_eq!(ledger(&db, &task).await["turn_state"], "running");
+    let rm = json!({"channel_id":channel,"path":"notes/old.md"});
+    let refused = fixture.tool(&token, "desk_rm", rm.clone()).await;
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(
+        result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
+        "{refused}"
+    );
+
+    for allow in [false, true] {
+        let id = answer_call(&fixture, &db, &token, "desk_rm", &rm, allow).await;
+        if allow {
+            sqlx::query("UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1")
+                .bind(&id).execute(&db).await.unwrap();
+        }
+        // A forged chat projection cannot grant permission.
+        sqlx::query("UPDATE messages SET content_data=content_data || jsonb_build_object('chosen_kind','allow_once') WHERE content_data->>'request_id'=$1")
+            .bind(&id).execute(&db).await.unwrap();
+        let mut attempt = rm.clone();
+        attempt["approval_id"] = json!(id);
+        let refused = fixture.tool(&token, "desk_rm", attempt).await;
+        assert!(
+            result_text(&refused).starts_with("[APPROVAL_REQUIRED]"),
+            "{refused}"
+        );
+    }
+    let approval_id = approve_call(&fixture, &db, &token, "desk_rm", &rm).await;
+
+    // A changed chat projection cannot change what was approved.
+    sqlx::query("UPDATE messages SET content_data='{}' WHERE content_data->>'request_id'=$1")
+        .bind(&approval_id)
+        .execute(&db)
+        .await
+        .unwrap();
     // Different arguments are not what was approved.
     let other = fixture
         .tool(
@@ -2512,6 +3153,82 @@ async fn a_destructive_call_on_a_persons_task_runs_once_per_approval(db: PgPool)
 
     let mut approved_rm = rm.clone();
     approved_rm["approval_id"] = json!(approval_id);
+    // A second session for the very same bot, channel, user and arguments
+    // must not be able to consume the first execution's grant.
+    let second = dispatch_second_session(&fixture, &db, &mut bridge.control).await;
+    let other_execution = Uuid::new_v4();
+    accept(
+        &mut bridge.control,
+        acceptance(&second, other_execution),
+        "granted",
+    )
+    .await;
+    let (_, other_token) = fixture.mint(Some(other_execution)).await;
+    let crossed = fixture
+        .tool(
+            other_token["access_token"].as_str().unwrap(),
+            "desk_rm",
+            approved_rm.clone(),
+        )
+        .await;
+    assert!(
+        result_text(&crossed).starts_with("[APPROVAL_REQUIRED]"),
+        "{crossed}"
+    );
+    // A decision cannot replace any live authorization check. Restore each
+    // grant independently and verify that the exact card remains usable.
+    fixture.policy("files.delete", "deny").await;
+    let blocked = fixture.tool(&token, "desk_rm", approved_rm.clone()).await;
+    assert!(
+        result_text(&blocked).starts_with("[PERMISSION_DENIED]"),
+        "{blocked}"
+    );
+    fixture.policy("files.delete", "allow").await;
+    for member in [fixture.user, fixture.bot.id] {
+        let original: String = sqlx::query_scalar(
+            "SELECT role FROM channel_memberships WHERE channel_id=$1 AND member_id=$2",
+        )
+        .bind(&channel)
+        .bind(member.to_string())
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE channel_memberships SET role='member' WHERE channel_id=$1 AND member_id=$2",
+        )
+        .bind(&channel)
+        .bind(member.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+        let blocked = fixture.tool(&token, "desk_rm", approved_rm.clone()).await;
+        assert!(
+            result_text(&blocked).starts_with("[PERMISSION_DENIED]"),
+            "{blocked}"
+        );
+        sqlx::query("UPDATE channel_memberships SET role=$3 WHERE channel_id=$1 AND member_id=$2")
+            .bind(&channel)
+            .bind(member.to_string())
+            .bind(original)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let intact = fixture.tool(&token, "desk_read", rm.clone()).await;
+    assert_eq!(intact["isError"], false, "{intact}");
+    let (status, limited) = fixture.mint_scoped(Some(execution), "cheers:read").await;
+    assert!(status.is_success());
+    let refused = fixture
+        .tool(
+            limited["access_token"].as_str().unwrap(),
+            "desk_rm",
+            approved_rm.clone(),
+        )
+        .await;
+    assert!(
+        result_text(&refused).starts_with("[SCOPE_REQUIRED]"),
+        "{refused}"
+    );
     let removed = fixture.tool(&token, "desk_rm", approved_rm.clone()).await;
     assert_eq!(removed["isError"], false, "{removed}");
 
@@ -2608,34 +3325,126 @@ async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: Pg
             .unwrap();
         response["hosts"].as_array().unwrap().clone()
     };
+    let observe = |code: &Value| {
+        f.client
+            .get(&url)
+            .query(&[("pairing_id", code["pairing_id"].as_str().unwrap())])
+            .bearer_auth(&f.token)
+            .send()
+    };
+    let redeem = |code: &Value| {
+        f.client
+            .post(format!("{}/api/v1/hosts/redeem", f.base))
+            .json(&json!({"pairing_code":code["pairing_code"]}))
+            .send()
+    };
     let abandoned = create().await;
     let id = abandoned["host_id"].as_str().unwrap().parse().unwrap();
     assert!(cancel(id).send().await.unwrap().status().is_success());
-    let rejected = f
-        .client
-        .post(format!("{}/api/v1/hosts/redeem", f.base))
-        .json(&json!({"pairing_code":abandoned["pairing_code"]}))
-        .send()
+    assert_eq!(redeem(&abandoned).await.unwrap().status(), 400);
+    assert_eq!(
+        observe(&abandoned)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "revoked"
+    );
+    let expired = create().await;
+    sqlx::query("UPDATE host_pairing_codes SET expires_at = NOW() WHERE code_id = $1")
+        .bind(expired["pairing_id"].as_str().unwrap())
+        .execute(&db)
         .await
         .unwrap();
-    assert_eq!(rejected.status(), 400);
+    assert_eq!(redeem(&expired).await.unwrap().status(), 400);
+    assert_eq!(
+        observe(&expired)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "expired"
+    );
 
     let pending = create().await;
     let before = list().await;
-    assert_eq!(before.len(), 2);
-    assert!(before
-        .iter()
-        .any(|h| h["host_id"] == f.bot.host.to_string() && h["online"] == true));
-    assert!(before.iter().any(|h| h["host_id"] == pending["host_id"]
-        && h["status"] == "pending"
-        && h["online"] == false));
+    assert_eq!(before.len(), 1);
+    assert_eq!(before[0]["host_id"], f.bot.host.to_string());
+    assert_eq!(before[0]["online"], true);
+    assert_eq!(
+        observe(&pending)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "pending"
+    );
+    let counts: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM hosts WHERE owner_user_id = $1),
+                (SELECT count(*) FROM bot_host_bindings WHERE bot_id = $2),
+                (SELECT count(*) FROM host_pairing_codes WHERE bot_id = $2 AND host_id IS NULL)",
+    )
+    .bind(f.user.to_string())
+    .bind(f.bot.id.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(counts, (1, 1, 3));
 
-    let redeemed = f
-        .post(
-            "/hosts/redeem",
-            json!({"pairing_code":pending["pairing_code"]}),
-        )
-        .await;
+    // Fail after creating the host and demoting its predecessor. The entire
+    // transaction must roll back, including the claim on the code.
+    let set_binding = |binding: String| {
+        let db = db.clone();
+        let code = pending["pairing_id"].as_str().unwrap().to_owned();
+        async move {
+            sqlx::query(
+                "UPDATE host_pairing_codes SET reserved_binding_id = $1 WHERE code_id = $2",
+            )
+            .bind(binding)
+            .bind(code)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    };
+    set_binding(before[0]["binding_id"].as_str().unwrap().to_owned()).await;
+    assert!(!redeem(&pending).await.unwrap().status().is_success());
+    let rolled_back: Value = observe(&pending).await.unwrap().json().await.unwrap();
+    assert_eq!(rolled_back["pairing_state"], "pending");
+    assert_eq!(rolled_back["hosts"][0]["online"], true);
+    assert!(
+        !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM hosts WHERE host_id = $1)")
+            .bind(pending["host_id"].as_str().unwrap())
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    );
+    set_binding(pending["binding_id"].as_str().unwrap().to_owned()).await;
+
+    let (a, b) = tokio::join!(redeem(&pending), redeem(&pending));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let (ok, rejected) = if a.status().is_success() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(rejected.status(), 400);
+    let redeemed: Value = ok.error_for_status().unwrap().json().await.unwrap();
+    assert_eq!(redeemed["host_id"], pending["host_id"]);
+    assert_eq!(redeemed["binding_id"], pending["binding_id"]);
+    assert_eq!(
+        observe(&pending)
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap()["pairing_state"],
+        "redeemed"
+    );
+    assert_eq!(list().await.len(), 2);
     let new = Bot {
         id: f.bot.id,
         host: pending["host_id"].as_str().unwrap().parse().unwrap(),
@@ -2643,7 +3452,11 @@ async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: Pg
     };
     assert_eq!(cancel(new.host).send().await.unwrap().status(), 409);
     let _control = f.socket(&new, "control").await;
-    assert!(list().await.iter().all(|h| h["online"] == false));
+    let partial = list().await;
+    assert!(partial.iter().all(|h| h["online"] == false));
+    assert!(partial.iter().any(|h| h["host_id"] == pending["host_id"]
+        && h["connection_state"] == "online"
+        && h["lifecycle"] == "active"));
     let _data = f.socket(&new, "data").await;
     let after = list().await;
     assert!(after
@@ -2652,6 +3465,90 @@ async fn pairing_tracks_the_new_host_and_cancel_cannot_revoke_a_live_host(db: Pg
     assert!(after.iter().any(|h| h["host_id"] == f.bot.host.to_string()
         && h["status"] == "standby"
         && h["online"] == false));
+}
+
+#[sqlx::test]
+async fn host_binding_switch_and_rotation_preserve_the_device_identity(db: PgPool) {
+    let f = Fixture::start(&db).await;
+    let bot = f.bot.id;
+    let preview: Value = f
+        .client
+        .get(format!(
+            "{}/api/v1/bots/{bot}/connector-config?agent_type=codex",
+            f.base
+        ))
+        .bearer_auth(&f.token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let code = f
+        .post(&format!("/bots/{bot}/hosts"), json!({"agent_type":"codex"}))
+        .await;
+    let paired = f
+        .post(
+            "/hosts/redeem",
+            json!({"pairing_code":code["pairing_code"]}),
+        )
+        .await;
+    assert_eq!(paired["account_id"], preview["account_id"]);
+    assert_eq!(paired["credential_file"], preview["credential_file"]);
+    assert!(paired["config_toml"]
+        .as_str()
+        .unwrap()
+        .contains(paired["binding_id"].as_str().unwrap()));
+
+    // Rebinding must reuse the original binding and demote the paired device.
+    let original = f.bot.host;
+    let rebind = format!("/me/hosts/{original}/bindings");
+    let binding = f.post(&rebind, json!({"bot_id":bot})).await;
+    let again = f.post(&rebind, json!({"bot_id":bot})).await;
+    assert_eq!(binding["binding_id"], again["binding_id"]);
+    assert_eq!(binding["status"], "active");
+    let standby: bool = sqlx::query_scalar(
+        "SELECT status = 'standby' FROM bot_host_bindings WHERE binding_id = $1",
+    )
+    .bind(paired["binding_id"].as_str().unwrap())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(standby);
+    let _before = f.bridge(true).await;
+
+    let rotated = f
+        .post(
+            &format!("/bots/{bot}/hosts/{original}/credential"),
+            json!({}),
+        )
+        .await;
+    let url = format!(
+        "{}/ws/agent-bridge/control",
+        f.base.replacen("http:", "ws:", 1)
+    );
+    let (mut rejected, _) = connect_async(url).await.unwrap();
+    send(
+        &mut rejected,
+        json!({"type":"auth","token":f.bot.credential}),
+    )
+    .await;
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(5), rejected.next())
+            .await
+            .unwrap(),
+        Some(Ok(Message::Close(_)))
+    ));
+    let updated = Bot {
+        id: bot,
+        host: original,
+        credential: rotated["credential"].as_str().unwrap().to_owned(),
+    };
+    let mut control = f.socket(&updated, "control").await;
+    let _data = f.socket(&updated, "data").await;
+    assert_no_task_before_pong(&mut control).await;
 }
 
 #[sqlx::test]
@@ -2832,11 +3729,49 @@ async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: Pg
         .await
         .unwrap();
     assert_identity(&rotated);
-    sqlx::query("UPDATE bot_host_bindings SET status = 'standby' WHERE binding_id=$1")
-        .bind(&binding)
-        .execute(&db)
+    let main_binding: String =
+        sqlx::query_scalar("SELECT binding_id FROM bot_host_bindings WHERE bot_id = $1")
+            .bind(f.bot.id.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    let mut main = Vec::new();
+    for stream in ["control", "data"] {
+        let (mut socket, _) = connect_async(format!(
+            "{ws}/ws/agent-bridge/{stream}?binding_id={main_binding}"
+        ))
         .await
         .unwrap();
+        send(&mut socket, json!({"type":"auth","token":f.bot.credential})).await;
+        assert_eq!(
+            next_type(&mut socket, "hello").await["bot_id"],
+            f.bot.id.to_string()
+        );
+        main.push(socket);
+    }
+    let disabled = f
+        .post(
+            &format!("/bots/{}/hosts/{}/disable", sibling.id, f.bot.host),
+            json!({}),
+        )
+        .await;
+    assert_eq!(disabled["status"], "disabled");
+    assert_no_task_before_pong(&mut main[0]).await;
+    assert_no_task_before_pong(&mut main[1]).await;
+    let listed: Value = f
+        .client
+        .get(format!("{}/api/v1/bots/{}/hosts", f.base, sibling.id))
+        .bearer_auth(&f.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["hosts"][0]["status"], "disabled");
+    assert_eq!(listed["hosts"][0]["online"], false);
+    assert_eq!(listed["hosts"][0]["connection_state"], "online");
+    assert_eq!(listed["hosts"][0]["lifecycle"], "active");
     refresh["refresh_token"] = rotated["refresh_token"].clone();
     let rejected: Value = f
         .client
@@ -2859,4 +3794,396 @@ async fn shared_host_selects_one_bot_across_both_streams_and_oauth_grants(db: Pg
             .status(),
         StatusCode::UNAUTHORIZED
     );
+
+    let reactivated = f
+        .post(
+            &format!("/bots/{}/hosts/{}/activate", sibling.id, f.bot.host),
+            json!({}),
+        )
+        .await;
+    assert_eq!(reactivated["status"], "active");
+    assert_no_task_before_pong(&mut main[0]).await;
+    // A standby route must also reject the grant even with a valid host credential.
+    sqlx::query("UPDATE bot_host_bindings SET status = 'standby' WHERE binding_id=$1")
+        .bind(&binding)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        f.client
+            .post(&token_url)
+            .json(&client_grant)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let set_disabled = |disabled: bool| {
+        f.client
+            .patch(format!("{}/api/v1/me/hosts/{}", f.base, f.bot.host))
+            .bearer_auth(&f.token)
+            .json(&json!({"is_disabled":disabled}))
+            .send()
+    };
+    let rejected_socket = || async {
+        let (mut socket, _) = connect_async(format!(
+            "{ws}/ws/agent-bridge/control?binding_id={main_binding}"
+        ))
+        .await
+        .unwrap();
+        send(&mut socket, json!({"type":"auth","token":f.bot.credential})).await;
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(5), socket.next())
+                .await
+                .unwrap(),
+            Some(Ok(Message::Close(_)))
+        ));
+    };
+    set_disabled(true)
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    rejected_socket().await;
+    set_disabled(false)
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let _restored = f.bridge(true).await;
+    f.client
+        .delete(format!(
+            "{}/api/v1/bots/{}/hosts/{}",
+            f.base, f.bot.id, f.bot.host
+        ))
+        .bearer_auth(&f.token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    rejected_socket().await;
+    assert_eq!(set_disabled(false).await.unwrap().status(), 404);
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT credential_hash IS NULL AND revoked_at IS NOT NULL FROM hosts WHERE host_id=$1"
+    )
+    .bind(f.bot.host.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap());
+}
+
+#[sqlx::test]
+async fn turn_ending_between_activity_and_card_insert_leaves_no_pending_card(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    // Block sequence allocation until the Bridge has accepted the activity.
+    // Model the recovery transaction winning the run lock before insertion.
+    let mut tx = db.begin().await.unwrap();
+    let seq: i64 =
+        sqlx::query_scalar("SELECT next_seq FROM channels WHERE channel_id=$1 FOR NO KEY UPDATE")
+            .bind(fixture.channel.to_string())
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(ledger(&db, &task).await["started_at"].is_null());
+    let id = Uuid::new_v4();
+    send(&mut bridge.data, json!({"v":1,"type":"permission_request","client_msg_id":Uuid::new_v4(),
+        "request_id":id,"channel_id":task["channel_id"],"msg_id":task["placeholder_msg_id"],
+        "execution_id":execution,"task_id":task["task_id"],"title":"Read","body":"Allow read?","options":[]})).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while ledger(&db, &task).await["started_at"].is_null() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE bot_runs SET status='failed',last_event_type='reclaimed' WHERE execution_id=$1",
+    )
+    .bind(execution.to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], false);
+    let after: (i64, bool, bool) = sqlx::query_as(
+        "SELECT next_seq, EXISTS(SELECT FROM messages WHERE content_data->>'request_id'=$2),
+         EXISTS(SELECT FROM interactions WHERE external_request_id=$2) FROM channels WHERE channel_id=$1")
+        .bind(fixture.channel.to_string()).bind(id.to_string()).fetch_one(&db).await.unwrap();
+    assert_eq!(after, (seq, false, false));
+}
+
+#[sqlx::test]
+async fn interactions_have_one_winner_and_never_follow_a_new_connection(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let frame = |id: Uuid| {
+        json!({"v":1,"type":"permission_request","client_msg_id":Uuid::new_v4(),
+        "request_id":id,"channel_id":task["channel_id"],"msg_id":task["placeholder_msg_id"],
+        "execution_id":execution,"task_id":task["task_id"],"title":"Read","body":"Allow read?",
+        "options":[{"optionId":"opaque-id","kind":"allow_once","name":"Allow"},{"optionId":"no","kind":"reject_once","name":"Reject"}]})
+    };
+    let resolve = |rid: Uuid, option: &str| {
+        fixture
+            .client
+            .post(format!(
+                "{}/api/v1/channels/{}/permissions/{rid}/resolve",
+                fixture.base, fixture.channel
+            ))
+            .bearer_auth(&fixture.token)
+            .json(&json!({"option_id":option}))
+            .send()
+    };
+    let (rid, expired, offline) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let race = Uuid::new_v4();
+    for id in [rid, expired, offline, race] {
+        send(&mut bridge.data, frame(id)).await;
+        let ack = next_type(&mut bridge.data, "send_ack").await;
+        assert_eq!(ack["ok"], true, "{ack}");
+    }
+    let (a, b) = tokio::join!(resolve(rid, "opaque-id"), resolve(rid, "no"));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let (won, lost, option) = if a.status().is_success() {
+        (a, b, "opaque-id")
+    } else {
+        (b, a, "no")
+    };
+    assert_eq!(lost.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        won.json::<Value>().await.unwrap()["delivery_state"],
+        "delivered"
+    );
+    let response = next_type(&mut bridge.control, "permission_resolution").await;
+    assert_eq!(response["option_id"], option);
+    let events:Vec<String>=sqlx::query_scalar("SELECT event_type FROM audit_approvals WHERE request_id=$1 AND interaction_id IS NOT NULL ORDER BY event_type")
+        .bind(rid.to_string()).fetch_all(&db).await.unwrap();
+    assert_eq!(events, ["delivery_delivered", "requested", "resolved"]);
+    let mut viewer = fixture.subscribe().await;
+    sqlx::query(
+        "UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1",
+    )
+    .bind(expired.to_string())
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        resolve(expired, "opaque-id").await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let expired_state: String =
+        sqlx::query_scalar("SELECT state::text FROM interactions WHERE external_request_id=$1")
+            .bind(expired.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(expired_state, "expired");
+    let live_trace = next_type(&mut viewer, "bot_trace").await;
+    assert_eq!(live_trace["data"]["request_id"], expired.to_string());
+    let live_card = next_type(&mut viewer, "message").await;
+    let stored: Value =
+        sqlx::query_scalar("SELECT card FROM interaction_cards WHERE external_request_id=$1")
+            .bind(expired.to_string())
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(live_card["data"]["content_data"], stored);
+    assert_eq!(stored["resolved_kind"], "expired");
+    assert_eq!(
+        resolve(expired, "opaque-id").await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
+    let traces: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM message_traces WHERE request_id=$1 AND decision='expired'",
+    )
+    .bind(expired.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(traces, 1);
+    // Race a Bridge timeout against an HTTP decision, then drain the data
+    // stream through a ping before inspecting the resulting audit.
+    let timeout = async {
+        send(
+            &mut bridge.data,
+            json!({"v":1,"type":"permission_cancel","request_id":race,"reason":"timeout"}),
+        )
+        .await;
+        send(&mut bridge.data, json!({"type":"ping"})).await;
+        next_type(&mut bridge.data, "pong").await;
+    };
+    let ((), response) = tokio::join!(timeout, resolve(race, "opaque-id"));
+    let events:Vec<String>=sqlx::query_scalar("SELECT event_type FROM audit_approvals WHERE request_id=$1 AND event_type IN ('timeout','resolved')")
+        .bind(race.to_string()).fetch_all(&db).await.unwrap();
+    match response.unwrap().status() {
+        StatusCode::CONFLICT => assert_eq!(events, ["timeout"]),
+        StatusCode::OK => assert_eq!(events, ["resolved"]),
+        status => panic!("unexpected resolution status {status}"),
+    }
+    let mut replacement = fixture.bridge(true).await;
+    let failed = resolve(offline, "no")
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(failed["delivery_state"], "failed", "{failed}");
+    let card:Value=sqlx::query_scalar("SELECT m.content_data FROM messages m JOIN interactions i USING(msg_id) WHERE external_request_id=$1")
+        .bind(offline.to_string()).fetch_one(&db).await.unwrap();
+    assert_eq!(card["delivery_state"], "failed");
+    assert_eq!(card["chosen_kind"], "reject_once");
+    send(&mut replacement.data, frame(offline)).await;
+    assert_eq!(
+        next_type(&mut replacement.data, "send_ack").await["ok"],
+        false
+    );
+}
+
+#[sqlx::test]
+async fn interactive_forms_forward_answers_without_persisting_them(db: PgPool) {
+    let fixture = Fixture::start(&db).await;
+    let mut bridge = fixture.bridge(true).await;
+    let task = fixture.dispatch(&mut bridge.control).await;
+    let execution = Uuid::new_v4();
+    accept(&mut bridge.control, acceptance(&task, execution), "granted").await;
+    let request = Uuid::new_v4();
+    let mut form = json!({"v":1,"type":"elicitation_request","client_msg_id":Uuid::new_v4(),
+        "request_id":request,"channel_id":task["channel_id"],"msg_id":task["placeholder_msg_id"],
+        "execution_id":execution,"task_id":task["task_id"],
+        "params":{"mode":"form","message":"Choose a label","requestedSchema":{"type":"object","properties":{"label":{"type":"string"}}}}});
+    send(&mut bridge.data, form.clone()).await;
+    let ack = next_type(&mut bridge.data, "send_ack").await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    let result = fixture
+        .post(
+            &format!(
+                "/channels/{}/elicitations/{request}/resolve",
+                fixture.channel
+            ),
+            json!({"action":"accept","content":{"label":"private-answer"}}),
+        )
+        .await;
+    assert_eq!(result["delivery_state"], "delivered");
+    let reply = next_type(&mut bridge.control, "elicitation_resolution").await;
+    assert_eq!(reply["content"]["label"], "private-answer");
+    let saved:bool=sqlx::query_scalar("SELECT concat(i.response,m.content_data,a.detail) LIKE '%private-answer%' FROM interactions i JOIN messages m USING(msg_id) JOIN audit_approvals a USING(interaction_id) WHERE i.external_request_id=$1 AND a.event_type='resolved'")
+        .bind(request.to_string()).fetch_one(&db).await.unwrap();
+    assert!(!saved);
+    let url = Uuid::new_v4();
+    let mut link = form.clone();
+    link["client_msg_id"] = json!(Uuid::new_v4());
+    link["request_id"] = json!(url);
+    link["params"] = json!({"mode":"url","message":"Continue","url":"https://example.test/continue","elicitationId":"external"});
+    send(&mut bridge.data, link).await;
+    assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], true);
+    fixture
+        .post(
+            &format!("/channels/{}/elicitations/{url}/resolve", fixture.channel),
+            json!({"action":"accept"}),
+        )
+        .await;
+    next_type(&mut bridge.control, "elicitation_resolution").await;
+    send(
+        &mut bridge.data,
+        json!({"v":1,"type":"elicitation_complete","elicitation_id":"external"}),
+    )
+    .await;
+    send(&mut bridge.data, json!({"type":"ping"})).await;
+    next_type(&mut bridge.data, "pong").await;
+    let status: String = sqlx::query_scalar(
+        "SELECT card->>'status' FROM interaction_cards WHERE external_request_id=$1",
+    )
+    .bind(url.to_string())
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(status, "completed");
+    let mut late_form = form.clone();
+    let auth = Uuid::new_v4();
+    form["type"] = json!("auth_required");
+    form["client_msg_id"] = json!(Uuid::new_v4());
+    form["request_id"] = json!(auth);
+    form["methods"] = json!([{"method_id":"device","name":"Device"}]);
+    form["method_id"] = json!("device");
+    send(&mut bridge.data, form.clone()).await;
+    let ack = next_type(&mut bridge.data, "send_ack").await;
+    assert_eq!(ack["ok"], true, "{ack}");
+    let result = fixture
+        .post(
+            &format!("/channels/{}/auth-required/{auth}/ack", fixture.channel),
+            json!({"action":"retry","method_id":"device"}),
+        )
+        .await;
+    assert_eq!(result["delivery_state"], "delivered");
+    let reply = next_type(&mut bridge.control, "auth_acknowledged").await;
+    assert_eq!(reply["method_id"], "device");
+
+    // Both non-permission endpoints publish the stored expiry even though
+    // the HTTP response is a conflict. No submitted value reaches the card.
+    for (frame, route, action, answer) in [
+        (
+            &mut late_form,
+            "elicitations",
+            "resolve",
+            json!({"action":"accept","content":{"label":"late-private-answer"}}),
+        ),
+        (
+            &mut form,
+            "auth-required",
+            "ack",
+            json!({"action":"retry","method_id":"device"}),
+        ),
+    ] {
+        let id = Uuid::new_v4();
+        frame["request_id"] = json!(id);
+        frame["client_msg_id"] = json!(Uuid::new_v4());
+        send(&mut bridge.data, frame.clone()).await;
+        assert_eq!(next_type(&mut bridge.data, "send_ack").await["ok"], true);
+        let mut viewer = fixture.subscribe().await;
+        sqlx::query("UPDATE interactions SET expires_at=now()-interval '1 second' WHERE external_request_id=$1")
+            .bind(id.to_string()).execute(&db).await.unwrap();
+        let response = fixture
+            .client
+            .post(format!(
+                "{}/api/v1/channels/{}/{route}/{id}/{action}",
+                fixture.base, fixture.channel
+            ))
+            .bearer_auth(&fixture.token)
+            .json(&answer)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let wire = next_type(&mut viewer, "message").await;
+        let card = &wire["data"]["content_data"];
+        assert_eq!(card["request_id"], id.to_string());
+        assert_eq!(card["interaction_state"], "expired");
+        assert!(!card.to_string().contains("late-private-answer"));
+    }
+}
+
+#[cfg(unix)]
+#[path = "support/connector_recovery.rs"]
+mod connector_recovery;
+
+#[cfg(unix)]
+#[sqlx::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3"]
+async fn connector_crash_after_acceptance_never_reexecutes(db: PgPool) {
+    connector_recovery::after_acceptance(&db).await;
+}
+
+#[cfg(unix)]
+#[sqlx::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3"]
+async fn connector_crash_replays_only_unacknowledged_results_in_scope(db: PgPool) {
+    connector_recovery::terminal_recovery(&db).await;
 }

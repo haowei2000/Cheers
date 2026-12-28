@@ -2,24 +2,12 @@
 
 > **Language**: English | [中文](AGENTS.zh-CN.md)
 
-Project-specific instructions for coding agents working on Cheers.
+## Start with the affected contract
 
-This is the English default edition prepared for the open-source documentation set. The full Chinese version is preserved next to this file for readers who prefer Chinese or need the original historical wording.
-
-## Key Topics
-
-- Project overview and stack
-- Branch strategy
-- Architecture overview
-- Setup, build, and test commands
-- Coding and testing conventions
-
-## Current Guidance
-
-- Prefer the English `.md` file as the default public entry point.
-- Use the `.zh-CN.md` file as the Chinese mirror.
-- For implementation details, verify against the current code and the user/operations documentation first.
-- Historical design notes may describe planned features; when in doubt, treat README, `docs/help/`, and the current code as authoritative.
+- Check shipped behavior against the code, README and `docs/help/`. For design intent, look up the relevant [decision ID](docs/arch/decisions/README.md) and [owning definition](docs/arch/README.md#contracts). Surface conflicts with historical proposals.
+- For product changes read the [capability matrix](docs/product/CAPABILITIES.md) and [glossary](docs/product/GLOSSARY.md). Native UI work also follows the [mobile contract](design-system/mobile/INTERACTIONS.md). Execution changes start in [Bot Execution](docs/arch/BOT_EXECUTION.md).
+- Reuse existing implementations and case IDs. Coordinate overlapping edits. Have a human decide changes to business meaning, authorization or breaking contracts. Preserve approved baselines when reporting drift.
+- Check the [affected cases](docs/testing/README.md). Record outcomes, skips and [issue references](docs/developer/TRACEABILITY.md#github-workflow) in the PR. Use English public entry points and keep Chinese mirrors aligned.
 
 ## Frontend UI Inheritance Standard (Mandatory)
 
@@ -67,7 +55,7 @@ are explicit and must use registered tokens.
 - When behavior contracts disagree (for example API and resource responses, or pagination
   shapes), resolve the root cause in the actual caller/producer path first, then align both
   sides to one explicit shape.
-- Changes must be traceable: state the the root cause, the chosen direction, and why the
+- Changes must be traceable: state the root cause, the chosen direction, and why the
   compatibility shim (if any) is no longer needed.
 
 ## sqlx Migration Discipline (Mandatory)
@@ -113,10 +101,7 @@ Do not reintroduce the old npm connector package or the retired `@haowei0520/acp
 
 ## Stack & Tests
 
-External-agent-first: the **Rust gateway** (`server/`) is the only backend, the
-**React frontend** (`frontend/`) is kept, agents connect externally
-(`packages/cheers-mcp-server` is the standard bridge). See
-[docs/arch/ARCHITECTURE_OVERVIEW.md](docs/arch/ARCHITECTURE_OVERVIEW.md).
+The [Rust Gateway](server/) serves the [React Web client](frontend/) and native apps. The [Rust Connector](packages/cheers-acp-connector-rs/) connects external ACP Agents. The Gateway serves [HTTP MCP](docs/arch/MCP_HTTP_OAUTH_TOOL_SCOPE.md) for tool access. See the [architecture overview](docs/arch/ARCHITECTURE_OVERVIEW.md).
 
 ```bash
 # Gateway unit/build checks

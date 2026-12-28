@@ -1,3 +1,4 @@
+import { RuntimeSessionStatus, SessionRole } from "@/features/bot-execution/sessionActivity";
 import { describe, expect, it } from "vitest";
 import { effectiveModelLabel } from "./ComposerModelPopover";
 import type { BotControlsEntry } from "./sessionControlsCache";
@@ -8,7 +9,7 @@ const data: BotControlsEntry = {
     can_close_session: true, can_set_primary: true, allowed_modes: [],
     config_options: [{ id: "model", name: "Model", type: "select", currentValue: "default", options: [{ value: "default", name: "Default model" }, { value: "fast", name: "Fast model" }] }],
   },
-  sessions: [{ session_id: "pinned", role: "other", is_primary: true, status: "idle", last_used_at: "", session_config: { config_options: { model: "fast" } } }],
+  sessions: [{ session_id: "pinned", role: SessionRole.Other, is_primary: true, status: RuntimeSessionStatus.Idle, last_used_at: "", session_config: { config_options: { model: "fast" } } }],
 };
 
 describe("effective model label", () => {

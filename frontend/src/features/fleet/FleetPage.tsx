@@ -1,3 +1,5 @@
+import { useFocusOnOpen } from "@/hooks/useFocusOnOpen";
+import { isActiveBinding } from "@/api/hosts";
 import { SettingsSection } from "@/components/ui/settings-card";
 import { AsyncContent } from "@/components/ui/async-content";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -135,6 +137,7 @@ export default function FleetPage() {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [sessionsRevision, setSessionsRevision] = useState(0);
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const searchFieldRef = useFocusOnOpen<HTMLInputElement>(sessionSearchOpen);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [sessionFilterOpen, setSessionFilterOpen] = useState(false);
   const [sessionFilter, setSessionFilter] = useState<"all" | "available" | "attached">("all");
@@ -192,15 +195,15 @@ export default function FleetPage() {
   const selectedHost = hosts.find((host) => host.host_id === hostDetail.hostId && host.bot_id === hostDetail.botId);
   const ownedHost = myHosts.find((host) => host.host_id === hostDetail.hostId);
   const hostBindings = hosts.filter((host) => host.host_id === hostDetail.hostId);
-  const activeHostBinding = hostDetail.botId ? selectedHost : hostBindings.find((host) => host.status === "active") ?? hostBindings[0];
+  const activeHostBinding = hostDetail.botId ? selectedHost : hostBindings.find(isActiveBinding) ?? hostBindings[0];
   const hostDetailAvailable = hostDetail.botId ? Boolean(selectedHost) : Boolean(activeHostBinding || ownedHost);
   const hostDetailError = activeHostBinding || ownedHost ? null : hostsError ?? myHostsError ?? loadError;
   const manageableBots = catalog.filter((bot) => bot.can_manage);
   const selectedWorkspaceId = useChatStore((state) => state.selectedWorkspaceId);
   const selectedChannelId = useChatStore((state) => state.selectedChannelId);
   const workspaces = useChatStore((state) => state.workspaces);
-  const activeSessionBindings = hosts.filter((item) => item.status === "active");
-  const activeBindings = hostBindings.filter((item) => item.status === "active");
+  const activeSessionBindings = hosts.filter(isActiveBinding);
+  const activeBindings = hostBindings.filter(isActiveBinding);
   const workspaceReady = Boolean(ownedHost) && activeBindings.length > 0
     && activeBindings.every((item) => item.online && manageableBots.some((bot) => bot.bot_id === item.bot_id));
   const detailOpen = Boolean(route.botId || hostDetail.hostId);
@@ -230,7 +233,7 @@ export default function FleetPage() {
         <ActionButton action="search" context="toolbar" accessibleLabel="Search sessions"
           onClick={() => { setSessionSearchOpen((value) => !value); setSessionFilterOpen(false); }} />
         {sessionSearchOpen && <PopoverPanel placement="down" align="end" className="w-64 p-3">
-          <Input autoFocus value={sessionSearchQuery} onChange={(event) => setSessionSearchQuery(event.target.value)}
+          <Input ref={searchFieldRef} value={sessionSearchQuery} onChange={(event) => setSessionSearchQuery(event.target.value)}
             placeholder="Search sessions" aria-label="Search sessions" controlSize="compact" />
         </PopoverPanel>}
       </div>
@@ -335,8 +338,7 @@ export default function FleetPage() {
   const detailName = section === "bots"
     ? selectedBot?.display_name || selectedBot?.username || "Bot details"
     : hostDetail.hostId
-      ? hostDisplayName(activeHostBinding?.device_name || ownedHost?.device_name, hostDetail.hostId,
-        ownedHost?.status === "pending" || activeHostBinding?.status === "pending")
+      ? hostDisplayName(activeHostBinding?.device_name || ownedHost?.device_name, hostDetail.hostId)
       : "Host details";
 
   return <PageLayout title="Fleet" icon={FleetIcon} description="Personal bot cockpit"

@@ -1,9 +1,9 @@
 //! Host pairing — the shared primitive behind all connector setup
 //! modes (manual / install-script / agent-self-connect).
 //!
-//! Flow: an owner creates a pending host and receives a short-lived,
+//! Flow: an owner reserves installation IDs and receives a short-lived,
 //! single-use pairing code. A host redeems it once, anonymously, over TLS, to
-//! activate that host and receive its credential + connector config.
+//! create that host and receive its credential + connector config.
 //! The code and credential plaintexts are never stored. Redeeming a new terminal
 //! makes it the bot's sole active host; older hosts remain
 //! registered as standby and can be reactivated by the owner.
@@ -12,6 +12,7 @@
 //! authenticates by the code itself). Create / config sit behind JWT and
 //! `ensure_bot_owner_or_admin`.
 
+use crate::domain::bot_execution::{hosts::PairingState, pairing};
 use std::collections::HashMap;
 
 use axum::{
@@ -30,34 +31,9 @@ use crate::{
     api::middleware::Claims,
     app_state::AppState,
     domain::agent_catalog,
-    domain::connector_config::{
-        self, control_url, data_url, RenderParams, TokenRef, DEFAULT_PUBLIC_BASE,
-    },
+    domain::connector_config::{control_url, data_url, DEFAULT_PUBLIC_BASE},
     errors::AppError,
-    infra::crypto::{
-        generate_host_credential, generate_pairing_code, hash_host_credential, hash_pairing_code,
-    },
 };
-
-/// How long a freshly minted code stays redeemable (15 minutes). Short by
-/// design: the code is an ownerless bearer secret, so TTL + single-use + its
-/// scope being exactly one pending host are what bound it.
-const PAIRING_TTL_SECS: f64 = 900.0;
-
-/// Per-bot live (un-redeemed, un-revoked, un-expired) code cap. One code per
-/// target host is the norm; this stops an accidental mint loop hoarding codes.
-const MAX_LIVE_PAIRINGS_PER_BOT: i64 = 5;
-
-/// Per-owner global live-code cap. With up to 50 bots × 5/bot the per-bot cap
-/// alone allows 250 outstanding secrets; this is the real abuse bound.
-const MAX_LIVE_PAIRINGS_PER_OWNER: i64 = 20;
-
-/// Sidecar path (relative to the connector config dir) the generated config
-/// reads the host credential from. The install script writes the
-/// plaintext here with 0600.
-fn token_file_path(account_id: &str) -> String {
-    format!("secrets/{account_id}.token")
-}
 
 /// Resolve the public WS base the connector should dial, and whether it came
 /// from explicit config (vs. the localhost fallback that may need port-forward).
@@ -66,43 +42,6 @@ fn resolve_public_base(state: &AppState) -> (String, bool) {
         Some(b) if !b.trim().is_empty() => (b.trim().to_string(), true),
         _ => (DEFAULT_PUBLIC_BASE.to_string(), false),
     }
-}
-
-/// Normalize an agent_type input: any well-formed agent id, else generic.
-fn normalize_agent_type(raw: Option<&str>) -> String {
-    raw.map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| is_agent_id(s))
-        .unwrap_or_else(|| agent_catalog::GENERIC_ID.into())
-}
-
-fn validate_agent_type(raw: &str) -> Result<String, AppError> {
-    let value = raw.trim().to_ascii_lowercase();
-    if !is_agent_id(&value) {
-        return Err(AppError::BadRequest(
-            "agent_type must be an ACP agent id (a lowercase letter, then a-z, 0-9, or -)".into(),
-        ));
-    }
-    Ok(value)
-}
-
-/// ACP registry id syntax, which Cheers short names and `generic` also follow.
-fn is_agent_id(s: &str) -> bool {
-    let mut chars = s.chars();
-    matches!(chars.next(), Some('a'..='z'))
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
-/// Renders the connector TOML off the async runtime: registry-derived presets
-/// may make blocking ACP/npm registry fetches.
-async fn render_config_toml(
-    params: RenderParams,
-    binding_id: Option<String>,
-) -> Result<String, AppError> {
-    tokio::task::spawn_blocking(move || {
-        connector_config::render_bound_toml(&params, binding_id.as_deref())
-    })
-    .await
-    .map_err(|e| AppError::Internal(format!("render connector config: {e}")))
 }
 
 #[derive(Deserialize)]
@@ -115,7 +54,7 @@ pub struct CreateHostRequest {
     pub device_name: Option<String>,
 }
 
-/// POST /api/v1/bots/{bot_id}/hosts — create one pending host.
+/// POST /api/v1/bots/{bot_id}/hosts — issue one pairing code.
 /// Owner/admin only. Returns its plaintext pairing code **once**.
 pub async fn create_host(
     State(state): State<AppState>,
@@ -124,111 +63,31 @@ pub async fn create_host(
     Json(body): Json<CreateHostRequest>,
 ) -> Result<Json<Value>, AppError> {
     ensure_recent_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let agent_type = validate_agent_type(&body.agent_type)?;
-
-    let pairing_code = generate_pairing_code();
-    let code_hash = hash_pairing_code(&pairing_code);
-    let pairing_id = Uuid::new_v4().to_string();
-    let host_id = Uuid::new_v4().to_string();
-    let binding_id = Uuid::new_v4().to_string();
-    let device_name = normalize_device_name(
+    let pairing::IssuedPairing {
+        pairing_code,
+        pairing_id,
+        host_id,
+        binding_id,
+        device_name,
+        agent_type,
+        expires_at,
+        live_pairings,
+    } = pairing::issue(
+        &state.db,
+        &bot_id,
+        &claims.sub,
+        &body.agent_type,
         body.device_name.as_deref(),
-        &format!("Pending host {}", &host_id[..8]),
-    )?;
-
-    // Cap check + insert run in one transaction guarded by a per-owner advisory
-    // lock (audit follow-up L1): previously the two COUNT(*)s and the INSERT were
-    // independent autocommit statements, so two interleaved mints could both pass
-    // a sub-cap count and both insert, racing past the caps. The xact lock
-    // serializes a single owner's concurrent mints (the realistic race: double
-    // submit / retry); it's released on commit or on rollback when `tx` drops.
-    let mut tx = state.db.begin().await?;
-    sqlx::Executor::execute(
-        &mut *tx,
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
-            &claims.sub,
-        ),
     )
     .await?;
-
-    let live_for_bot: i64 = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
-         WHERE bot_id = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
-        &bot_id,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if live_for_bot >= MAX_LIVE_PAIRINGS_PER_BOT {
-        return Err(AppError::Forbidden(format!(
-            "too many pending hosts for this bot (max {MAX_LIVE_PAIRINGS_PER_BOT}); revoke one first"
-        )));
-    }
-
-    // Per-owner global cap (uses the partial index ix_enrollment_codes_live).
-    let live_for_owner: i64 = sqlx::query_scalar!(
-        r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
-         WHERE created_by = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
-        &claims.sub,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if live_for_owner >= MAX_LIVE_PAIRINGS_PER_OWNER {
-        return Err(AppError::Forbidden(format!(
-            "too many pending hosts (max {MAX_LIVE_PAIRINGS_PER_OWNER} per user); revoke one first"
-        )));
-    }
-
-    sqlx::query!(
-        "INSERT INTO hosts
-           (host_id, owner_user_id, device_name, status)
-         VALUES ($1, $2, $3, 'pending')
-         ON CONFLICT (host_id) DO NOTHING",
-        &host_id,
-        &claims.sub,
-        &device_name
-    )
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query!(
-        "INSERT INTO bot_host_bindings
-           (binding_id, bot_id, host_id, agent_type, status)
-         VALUES ($1, $2, $3, $4, 'standby')
-         ON CONFLICT (bot_id, host_id) DO NOTHING",
-        &binding_id,
-        &bot_id,
-        &host_id,
-        &agent_type
-    )
-    .execute(&mut *tx)
-    .await?;
-
-    let row = sqlx::query!(
-        "INSERT INTO host_pairing_codes
-            (code_id, bot_id, code_hash, created_by, agent_type, host_id, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, NOW() + make_interval(secs => $7))
-         RETURNING expires_at",
-        &pairing_id,
-        &bot_id,
-        &code_hash,
-        &claims.sub,
-        &agent_type,
-        &host_id,
-        PAIRING_TTL_SECS,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let expires_at: chrono::DateTime<chrono::Utc> = row.expires_at.clone();
-    tx.commit().await?;
 
     crate::domain::bot_management_audit::record(
         &state.db,
-        "host.created",
+        "pairing.issued",
         Some(&bot_id),
-        Some(&host_id),
+        None,
         Some(&claims.sub),
-        json!({ "device_name": device_name, "agent_type": agent_type, "status": "pending" }),
+        json!({ "pairing_id": pairing_id, "agent_type": agent_type, "status": PairingState::Pending }),
     )
     .await;
 
@@ -240,7 +99,7 @@ pub async fn create_host(
         code_prefix = &pairing_code[..pairing_code.len().min(12)],
         %agent_type,
         owner = %claims.sub,
-        "pending host created with pairing code"
+        "pairing code issued"
     );
 
     Ok(Json(json!({
@@ -251,16 +110,16 @@ pub async fn create_host(
         "binding_id": binding_id,
         "device_name": device_name,
         "agent_type": agent_type,
-        "status": "pending",
+        "status": PairingState::Pending,
         "expires_at": expires_at.to_rfc3339(),
-        "ttl_secs": PAIRING_TTL_SECS as i64,
+        "ttl_secs": pairing::PAIRING_TTL_SECS as i64,
         "redeem_path": "/api/v1/hosts/redeem",
         "control_url": format!("{}?binding_id={binding_id}", control_url(&public_base)),
         "reachability": {
             "public_base": public_base,
             "configured": configured,
         },
-        "live_pairings": live_for_bot + 1,
+        "live_pairings": live_pairings,
         "note": "Single-use, expires soon. Pass it to the target host via CHEERS_PAIRING_CODE (never a URL).",
     })))
 }
@@ -272,25 +131,8 @@ pub struct RedeemPairingRequest {
     pub device_name: Option<String>,
 }
 
-fn normalize_device_name(raw: Option<&str>, fallback: &str) -> Result<String, AppError> {
-    let name = raw
-        .map(str::trim)
-        .filter(|v| {
-            !v.is_empty()
-                && !["unnamed terminal", "unnamed", "unknown"]
-                    .contains(&v.to_ascii_lowercase().as_str())
-        })
-        .unwrap_or(fallback);
-    if name.chars().count() > 128 || name.chars().any(char::is_control) {
-        return Err(AppError::BadRequest(
-            "device_name must be 1-128 printable characters".into(),
-        ));
-    }
-    Ok(name.to_string())
-}
-
 /// POST /api/v1/hosts/redeem — PUBLIC. Authenticated by the code itself.
-/// Atomically claims the code (single-use), activates the pending host, and
+/// Atomically claims the code (single-use), creates the host and binding, and
 /// returns its credential + a ready-to-run connector config. Every failure mode (unknown /
 /// expired / already-redeemed / revoked) returns the SAME opaque 400 so it isn't
 /// an existence/状态 oracle.
@@ -310,125 +152,39 @@ pub async fn redeem_host_pairing(
         return Err(AppError::TooManyRequests { retry_after_secs });
     }
 
-    let code = body.pairing_code.trim();
-    let opaque = || AppError::BadRequest("pairing code is invalid or expired".into());
-    if code.is_empty() {
-        limiter.record_failure(&rl_key);
-        return Err(opaque());
-    }
-    let code_hash = hash_pairing_code(code);
-    let credential = generate_host_credential();
-    let credential_hash = hash_host_credential(&credential);
-    let credential_prefix = credential[..credential.len().min(13)].to_string();
-    let mut tx = state.db.begin().await?;
-
-    // Atomic single-redemption: the WHERE clause guarantees exactly one caller
-    // can flip redeemed_at; a replay sees zero rows. Same predicate as the table
-    // comment in migration 0024.
-    let claimed = sqlx::query!(
-        "UPDATE host_pairing_codes SET redeemed_at = NOW()
-         WHERE code_hash = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()
-         RETURNING bot_id, agent_type, host_id, created_by",
-        &code_hash,
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    let Some(row) = claimed else {
-        limiter.record_failure(&rl_key);
-        return Err(opaque());
-    };
-    let bot_id: String = row.bot_id.clone();
-    let host_id: String = row.host_id.clone().ok_or_else(opaque)?;
-    let device_name = normalize_device_name(
-        body.device_name.as_deref(),
-        &format!("Host {}", &host_id[..8]),
-    )?;
-    let created_by: Option<String> = Some(row.created_by.clone());
-    let agent_type = normalize_agent_type(row.agent_type.clone().as_deref());
-
-    // Fetch the bot's name for the TOML account id. If the bot vanished between
-    // claim and here (CASCADE would have deleted the code, so this is rare), the
-    // code is already spent — fail opaque rather than leak.
-    sqlx::Executor::execute(
-        &mut *tx,
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
-            &bot_id,
-        ),
-    )
-    .await?;
-    let bot_row = sqlx::query!("SELECT username FROM bots WHERE bot_id = $1", &bot_id,)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(opaque)?;
-    let username: String = bot_row.username.clone();
-    let account_id = connector_config::sanitize_account_id(&username);
-
-    // Render before committing: if it fails, the transaction rolls back and the
-    // pairing code stays usable instead of being spent without a credential.
     let (public_base, configured) = resolve_public_base(&state);
-    let token_file = token_file_path(&account_id);
-    let binding_id = sqlx::query_scalar!(
-        "SELECT binding_id FROM bot_host_bindings
-         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL FOR UPDATE",
-        &host_id,
-        &bot_id
+    let Some(pairing::RedeemedPairing {
+        bot_id,
+        host_id,
+        binding_id,
+        created_by,
+        device_name,
+        agent_type,
+        account_id,
+        credential,
+        credential_prefix,
+        token_file,
+        config_toml,
+    }) = pairing::redeem(
+        &state.db,
+        &body.pairing_code,
+        body.device_name.as_deref(),
+        &public_base,
     )
-    .fetch_optional(&mut *tx)
     .await?
-    .ok_or_else(opaque)?;
-    let config_toml = render_config_toml(
-        RenderParams {
-            account_id: username,
-            agent_type: agent_type.clone(),
-            public_base: public_base.clone(),
-            token_ref: TokenRef::HostFile(token_file.clone()),
-        },
-        Some(binding_id.clone()),
-    )
-    .await?;
-
-    // Active/passive v1: pairing is an owner-authorized takeover. Preserve
-    // old hosts for audit/reactivation, but only the new one may connect.
-    sqlx::query!(
-        "UPDATE bot_host_bindings SET status = 'standby', updated_at = NOW()
-         WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        &bot_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    let activated = sqlx::query!(
-        "UPDATE hosts
-         SET device_name = $1, credential_hash = $2, credential_prefix = $3,
-             status = 'active', credential_rotated_at = NOW(), updated_at = NOW()
-         WHERE host_id = $4 AND status = 'pending' AND revoked_at IS NULL",
-        &device_name,
-        &credential_hash,
-        &credential_prefix,
-        &host_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    if activated.rows_affected() != 1 {
-        return Err(opaque());
-    }
-    sqlx::query!(
-        "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()
-         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",
-        &host_id,
-        &bot_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    else {
+        limiter.record_failure(&rl_key);
+        return Err(AppError::BadRequest(
+            "pairing code is invalid or expired".into(),
+        ));
+    };
 
     crate::domain::bot_management_audit::record(
         &state.db,
         "host.paired",
         Some(&bot_id),
         Some(&host_id),
-        created_by.as_deref(),
+        Some(&created_by),
         json!({ "device_name": device_name, "agent_type": agent_type }),
     )
     .await;
@@ -488,22 +244,13 @@ pub async fn get_connector_config(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let username: String = row.username.clone();
-    let account_id = connector_config::sanitize_account_id(&username);
-    let agent_type = normalize_agent_type(q.agent_type.as_deref());
-
+    let agent_type = pairing::normalize_agent_type(q.agent_type.as_deref());
     let (public_base, configured) = resolve_public_base(&state);
-    let token_file = token_file_path(&account_id);
-    let config_toml = render_config_toml(
-        RenderParams {
-            account_id: username,
-            agent_type: agent_type.clone(),
-            public_base: public_base.clone(),
-            token_ref: TokenRef::HostFile(token_file.clone()),
-        },
-        None,
-    )
-    .await?;
+    let pairing::ConnectorSetup {
+        account_id,
+        token_file,
+        config_toml,
+    } = pairing::connector_setup(row.username, &agent_type, &public_base, None).await?;
 
     Ok(Json(json!({
         "bot_id": bot_id,
@@ -642,104 +389,6 @@ fn is_known_connector_asset(name: &str) -> bool {
     )
 }
 
-#[cfg(test)]
-mod connector_asset_tests {
-    use super::is_known_connector_asset;
-
-    /// Release proxy exposes only the four Connector targets and signed
-    /// manifests; the retired stdio MCP companion must stay unreachable.
-    #[test]
-    fn allowlist_excludes_retired_mcp_sidecar() {
-        assert!(is_known_connector_asset("cce-acp-connector-darwin-arm64"));
-        assert!(is_known_connector_asset(
-            "cce-acp-connector-windows-amd64.exe"
-        ));
-        assert!(is_known_connector_asset("connector-manifest.json"));
-        assert!(!is_known_connector_asset("cheers-mcp-server-darwin-arm64"));
-    }
-
-    #[cfg(test)]
-    mod version_floor_tests {
-        use crate::api::pairing::{
-            connector_version_below_floor, version_below_floor, MIN_CONNECTOR_VERSION,
-            MIN_WINDOWS_CONNECTOR_VERSION,
-        };
-
-        /// The prod incident (#538): 0.1.36 cannot parse the config schema
-        /// 0.1.37 introduced. Each later rename is the same failure one step on:
-        /// 0.1.40 rejects the `host_credential_*` keys first released in 0.1.41,
-        /// and 0.1.41–0.1.48 reject `permission.auto_allow_cheers_mcp` first
-        /// released in 0.1.49. All must be refused, along with anything
-        /// unparsable.
-        #[test]
-        fn floor_rejects_older_and_malformed_versions() {
-            assert!(connector_version_below_floor("0.1.39"));
-            assert!(connector_version_below_floor("0.1.40"));
-            assert!(connector_version_below_floor("0.1.36"));
-            assert!(connector_version_below_floor("0.1.0"));
-            assert!(connector_version_below_floor("0.1.41"));
-            assert!(connector_version_below_floor("0.1.48"));
-            assert!(connector_version_below_floor("0.1.51"));
-            assert!(connector_version_below_floor("0.1.52"));
-            assert!(connector_version_below_floor("0.1.53"));
-            assert!(connector_version_below_floor("0.1.54"));
-            assert!(connector_version_below_floor("latest"));
-            assert!(connector_version_below_floor(""));
-        }
-
-        #[test]
-        fn floor_accepts_current_and_newer_versions() {
-            assert!(!connector_version_below_floor(MIN_CONNECTOR_VERSION));
-            assert!(!connector_version_below_floor("0.1.55"));
-            assert!(!connector_version_below_floor("0.1.56"));
-            assert!(!connector_version_below_floor("v0.1.55"));
-        }
-
-        #[test]
-        fn windows_install_requires_the_first_windows_release() {
-            assert!(version_below_floor("0.1.63", MIN_WINDOWS_CONNECTOR_VERSION));
-            assert!(!version_below_floor(
-                "0.1.64",
-                MIN_WINDOWS_CONNECTOR_VERSION
-            ));
-        }
-
-        /// Every placeholder the serve-time substitution rewrites must exist in
-        /// the script, and every one in the script must be rewritten. A
-        /// `.replace()` for a token install.sh never mentions is a silent
-        /// no-op; a token the script reads but the handler forgets ships an
-        /// installer that configures itself with a literal sentinel.
-        #[test]
-        fn install_script_placeholders_round_trip() {
-            use crate::api::pairing::{INSTALL_SCRIPT, MIN_CONNECTOR_VERSION};
-
-            // Assignments the handler substitutes. Built without writing the
-            // contiguous token, so this test cannot match its own source.
-            let api_base = concat!("__CHEERS", "_API_BASE__");
-            let floor = concat!("__CHEERS", "_MIN_CONNECTOR_VERSION__");
-
-            for token in [api_base, floor] {
-                assert!(
-                    INSTALL_SCRIPT.contains(token),
-                    "install.sh never uses {token}: the handler's replace() is a no-op"
-                );
-            }
-
-            let served = INSTALL_SCRIPT
-                .replace(api_base, "https://example.test/api/v1")
-                .replace(floor, MIN_CONNECTOR_VERSION);
-
-            // The un-substituted sentinels are split literals, so a served
-            // script must carry no contiguous placeholder at all.
-            assert!(
-                !served.contains(concat!("__CHEERS", "_")),
-                "served install.sh still contains an un-substituted placeholder"
-            );
-            assert!(served.contains(MIN_CONNECTOR_VERSION));
-        }
-    }
-}
-
 static DOWNLOAD_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 
 /// Minimum connector release compatible with this gateway's config and task
@@ -756,12 +405,14 @@ static DOWNLOAD_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLo
 /// - 0.1.52 adds workspace remote_terminal/remote_open policy fields.
 /// - 0.1.54 requires a durable gateway grant before standard task execution.
 /// - 0.1.55 requires execution-scoped terminal results and durable result receipts.
+/// - 0.1.64 adds the `session_list` workspace RPC used by host-session import;
+///   older connectors reject it as `E_UNKNOWN_OP`.
 ///
 /// Bump it with incompatible config or mandatory execution protocol changes;
 /// the download proxy refuses anything below it (#539) so a forgotten
 /// `CHEERS_CONNECTOR_RELEASE_VERSION` bump fails loudly at the server instead
 /// of crash-looping on user machines.
-pub const MIN_CONNECTOR_VERSION: &str = "0.1.55";
+pub const MIN_CONNECTOR_VERSION: &str = "0.1.64";
 const MIN_WINDOWS_CONNECTOR_VERSION: &str = "0.1.64";
 
 /// True when `v` must not be distributed: strictly older than
@@ -861,42 +512,6 @@ pub async fn connector_download(
     }
     resp.body(axum::body::Body::from_stream(upstream.bytes_stream()))
         .map_err(|e| AppError::Internal(format!("stream response: {e}")))
-}
-
-#[cfg(test)]
-#[allow(
-    clippy::items_after_test_module,
-    reason = "normalization tests stay beside pairing redemption; release-discovery handlers follow"
-)]
-mod host_tests {
-    use super::{normalize_device_name, validate_agent_type};
-
-    #[test]
-    fn device_name_is_bounded_and_rejects_controls() {
-        assert_eq!(
-            normalize_device_name(Some("  build host  "), "Host 12345678").unwrap(),
-            "build host"
-        );
-        assert_eq!(
-            normalize_device_name(None, "Host 12345678").unwrap(),
-            "Host 12345678"
-        );
-        assert_eq!(
-            normalize_device_name(Some("Unknown"), "Host 12345678").unwrap(),
-            "Host 12345678"
-        );
-        assert!(normalize_device_name(Some("bad\nname"), "Host 12345678").is_err());
-        assert!(normalize_device_name(Some(&"x".repeat(129)), "Host 12345678").is_err());
-    }
-
-    #[test]
-    fn agent_type_is_required_and_strictly_validated() {
-        assert_eq!(validate_agent_type(" Codex ").unwrap(), "codex");
-        assert_eq!(validate_agent_type("gemini-2").unwrap(), "gemini-2");
-        assert!(validate_agent_type("").is_err());
-        assert!(validate_agent_type("custom agent").is_err());
-        assert!(validate_agent_type("custom_agent").is_err());
-    }
 }
 
 /// Pick `(version, https://github.com/{repo}/releases/download/connector-vX.Y.Z/{asset})`
@@ -1085,4 +700,102 @@ fn build_agent_catalog() -> Vec<Value> {
         "installable": false,
     }));
     out
+}
+
+#[cfg(test)]
+mod connector_asset_tests {
+    use super::is_known_connector_asset;
+
+    /// Release proxy exposes only the four Connector targets and signed
+    /// manifests; the retired stdio MCP companion must stay unreachable.
+    #[test]
+    fn allowlist_excludes_retired_mcp_sidecar() {
+        assert!(is_known_connector_asset("cce-acp-connector-darwin-arm64"));
+        assert!(is_known_connector_asset(
+            "cce-acp-connector-windows-amd64.exe"
+        ));
+        assert!(is_known_connector_asset("connector-manifest.json"));
+        assert!(!is_known_connector_asset("cheers-mcp-server-darwin-arm64"));
+    }
+
+    #[cfg(test)]
+    mod version_floor_tests {
+        use crate::api::pairing::{
+            connector_version_below_floor, version_below_floor, MIN_CONNECTOR_VERSION,
+            MIN_WINDOWS_CONNECTOR_VERSION,
+        };
+
+        /// The prod incident (#538): 0.1.36 cannot parse the config schema
+        /// 0.1.37 introduced. Each later rename is the same failure one step on:
+        /// 0.1.40 rejects the `host_credential_*` keys first released in 0.1.41,
+        /// and 0.1.41–0.1.48 reject `permission.auto_allow_cheers_mcp` first
+        /// released in 0.1.49. All must be refused, along with anything
+        /// unparsable.
+        #[test]
+        fn floor_rejects_older_and_malformed_versions() {
+            assert!(connector_version_below_floor("0.1.39"));
+            assert!(connector_version_below_floor("0.1.40"));
+            assert!(connector_version_below_floor("0.1.36"));
+            assert!(connector_version_below_floor("0.1.0"));
+            assert!(connector_version_below_floor("0.1.41"));
+            assert!(connector_version_below_floor("0.1.48"));
+            assert!(connector_version_below_floor("0.1.51"));
+            assert!(connector_version_below_floor("0.1.52"));
+            assert!(connector_version_below_floor("0.1.53"));
+            assert!(connector_version_below_floor("0.1.54"));
+            assert!(connector_version_below_floor("latest"));
+            assert!(connector_version_below_floor(""));
+        }
+
+        #[test]
+        fn floor_accepts_current_and_newer_versions() {
+            assert!(!connector_version_below_floor(MIN_CONNECTOR_VERSION));
+            assert!(!connector_version_below_floor("0.1.64"));
+            assert!(!connector_version_below_floor("0.1.65"));
+            assert!(!connector_version_below_floor("v0.1.64"));
+        }
+
+        #[test]
+        fn windows_install_requires_the_first_windows_release() {
+            assert!(version_below_floor("0.1.63", MIN_WINDOWS_CONNECTOR_VERSION));
+            assert!(!version_below_floor(
+                "0.1.64",
+                MIN_WINDOWS_CONNECTOR_VERSION
+            ));
+        }
+
+        /// Every placeholder the serve-time substitution rewrites must exist in
+        /// the script, and every one in the script must be rewritten. A
+        /// `.replace()` for a token install.sh never mentions is a silent
+        /// no-op; a token the script reads but the handler forgets ships an
+        /// installer that configures itself with a literal sentinel.
+        #[test]
+        fn install_script_placeholders_round_trip() {
+            use crate::api::pairing::{INSTALL_SCRIPT, MIN_CONNECTOR_VERSION};
+
+            // Assignments the handler substitutes. Built without writing the
+            // contiguous token, so this test cannot match its own source.
+            let api_base = concat!("__CHEERS", "_API_BASE__");
+            let floor = concat!("__CHEERS", "_MIN_CONNECTOR_VERSION__");
+
+            for token in [api_base, floor] {
+                assert!(
+                    INSTALL_SCRIPT.contains(token),
+                    "install.sh never uses {token}: the handler's replace() is a no-op"
+                );
+            }
+
+            let served = INSTALL_SCRIPT
+                .replace(api_base, "https://example.test/api/v1")
+                .replace(floor, MIN_CONNECTOR_VERSION);
+
+            // The un-substituted sentinels are split literals, so a served
+            // script must carry no contiguous placeholder at all.
+            assert!(
+                !served.contains(concat!("__CHEERS", "_")),
+                "served install.sh still contains an un-substituted placeholder"
+            );
+            assert!(served.contains(MIN_CONNECTOR_VERSION));
+        }
+    }
 }

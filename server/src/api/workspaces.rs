@@ -99,7 +99,6 @@ pub(crate) async fn ensure_workspace_admin(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if ok {
         Ok(())
@@ -506,7 +505,7 @@ async fn add_workspace_member_record(
             .await?
             .ok_or(AppError::NotFound)?;
             let owner: Option<String> = bot.created_by.clone();
-            if bot.is_disabled.clone() {
+            if bot.is_disabled {
                 return Err(AppError::BadRequest(
                     "disabled bot cannot be invited".into(),
                 ));

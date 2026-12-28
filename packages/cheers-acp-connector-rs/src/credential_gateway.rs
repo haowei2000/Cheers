@@ -5,11 +5,9 @@
 //! up a renewed one. Codex does not (docs/arch/MCP_AUTH_ISOLATION.md §3.4.4),
 //! so its live sessions keep presenting a token that eventually expires.
 //!
-//! The gateway removes both problems. The Agent is given a loopback URL and a
-//! per-channel local secret that never changes for the life of the Agent
-//! process; each request is forwarded to the Gateway's `/mcp` with the real,
-//! channel-narrowed token swapped in. The local secret is worthless off this
-//! host, and rotation happens here, where the Agent cannot see it.
+//! Each execution gets its own loopback secret. Token renewal stays local
+//! to that execution. A client ignoring updated servers loses access when
+//! the turn ends and cannot borrow its successor's credential.
 //!
 //! It is a pass-through, not an MCP implementation: the body and the MCP
 //! headers are forwarded unchanged, so 2025-06-18, 2025-11-25 and 2026-07-28
@@ -36,7 +34,7 @@ use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tokio::task::AbortHandle;
 
-use crate::mcp_token::McpTokenProvider;
+use crate::mcp_token::{McpTokenProvider, SessionRoute};
 
 /// Matches the Gateway's own cap on `/mcp` bodies (8 MiB attachments after
 /// base64 expansion), so the gateway never accepts what the Gateway refuses.
@@ -67,16 +65,12 @@ struct GatewayState {
     routes: RwLock<Routes>,
 }
 
-/// Local secrets, kept both ways: by channel to hand the same secret out on
-/// every turn, and by digest to resolve an incoming request to its channel.
+/// Each local credential identifies one session on one channel.
 #[derive(Default)]
 struct Routes {
-    secret_by_channel: HashMap<String, String>,
-    channel_by_digest: HashMap<[u8; 32], String>,
-    /// The task execution each channel's current turn runs, when its tokens
-    /// are task-bound. One ACP session per channel runs one prompt at a time,
-    /// so the channel identifies the task.
-    execution_by_channel: HashMap<String, String>,
+    secret_by_session: HashMap<String, String>,
+    session_by_digest: HashMap<[u8; 32], String>,
+    targets: HashMap<String, SessionRoute>,
 }
 
 /// A bound but not yet serving gateway. Binding happens before the Bridge
@@ -126,51 +120,38 @@ impl CredentialGateway {
         Ok(BoundGateway { listener })
     }
 
-    /// Binds `channel_id`'s tokens to the task execution its next turn runs,
-    /// or unbinds them with `None`.
-    pub(crate) async fn bind_execution(&self, channel_id: &str, execution_id: Option<&str>) {
-        let mut routes = self.state.routes.write().await;
-        match execution_id {
-            Some(execution_id) => {
-                routes
-                    .execution_by_channel
-                    .insert(channel_id.to_string(), execution_id.to_string());
-            }
-            None => {
-                routes.execution_by_channel.remove(channel_id);
-            }
-        }
-    }
-
     /// The URL the Agent is given in place of the Gateway's `/mcp`.
     pub(crate) fn local_url(&self) -> &str {
         &self.local_url
     }
 
-    /// The local secret for `channel_id`, stable for the gateway's lifetime so
-    /// an Agent that never re-reads its headers keeps working.
-    pub(crate) async fn secret_for(&self, channel_id: &str) -> String {
-        if let Some(secret) = self
-            .state
-            .routes
-            .read()
-            .await
-            .secret_by_channel
-            .get(channel_id)
-        {
-            return secret.clone();
-        }
+    pub(crate) async fn unbind(&self, id: &str) {
         let mut routes = self.state.routes.write().await;
-        if let Some(secret) = routes.secret_by_channel.get(channel_id) {
+        routes.targets.remove(id);
+        if let Some(secret) = routes.secret_by_session.remove(id) {
+            routes.session_by_digest.remove(&digest(&secret));
+        }
+    }
+
+    /// Issue one local secret per immutable route under the same lock.
+    pub(crate) async fn bind_session(
+        &self,
+        id: &str,
+        channel_id: &str,
+        execution: Option<&str>,
+    ) -> String {
+        let mut routes = self.state.routes.write().await;
+        SessionRoute::bind(&mut routes.targets, id, channel_id, execution);
+        if let Some(secret) = routes.secret_by_session.get(id) {
             return secret.clone();
         }
         let secret = random_secret();
         routes
-            .channel_by_digest
-            .insert(digest(&secret), channel_id.to_string());
+            .session_by_digest
+            .insert(digest(&secret), id.to_owned());
         routes
-            .secret_by_channel
-            .insert(channel_id.to_string(), secret.clone());
+            .secret_by_session
+            .insert(id.to_owned(), secret.clone());
         secret
     }
 }
@@ -282,9 +263,9 @@ impl GatewayState {
     async fn route_for(&self, headers: &HeaderMap) -> Option<(String, Option<String>)> {
         let secret = bearer(headers)?;
         let routes = self.routes.read().await;
-        let channel = routes.channel_by_digest.get(&digest(secret))?.clone();
-        let execution = routes.execution_by_channel.get(&channel).cloned();
-        Some((channel, execution))
+        let id = routes.session_by_digest.get(&digest(secret))?;
+        let target = routes.targets.get(id)?;
+        Some((target.channel_id.clone(), target.execution_id.clone()))
     }
 
     async fn send(
@@ -459,6 +440,7 @@ pub(crate) mod tests {
         pub(crate) authorization: Option<String>,
         pub(crate) protocol: Option<String>,
         pub(crate) method: Option<String>,
+        pub(crate) name: Option<String>,
         pub(crate) origin: Option<String>,
         pub(crate) body: String,
     }
@@ -507,10 +489,11 @@ pub(crate) mod tests {
                                     .and_then(|v| v.to_str().ok())
                                     .map(str::to_string)
                             };
-                            let (authorization, protocol, method, origin_header) = (
+                            let (authorization, protocol, method, name, origin_header) = (
                                 header("authorization"),
                                 header("mcp-protocol-version"),
                                 header("mcp-method"),
+                                header("mcp-name"),
                                 header("origin"),
                             );
                             let body = request.into_body().collect().await.unwrap().to_bytes();
@@ -533,14 +516,19 @@ pub(crate) mod tests {
                                 ));
                             } else if path == "/oauth/token" {
                                 let n = tokens.fetch_add(1, Ordering::SeqCst) + 1;
-                                response = json(format!(
-                                    r#"{{"access_token":"token-{n}","token_type":"Bearer","expires_in":600}}"#
-                                ));
+                                // Fixture IDs use the URL-safe ASCII subset.
+                                let execution = String::from_utf8_lossy(&body)
+                                    .split('&')
+                                    .find_map(|field| field.strip_prefix("cheers_execution="))
+                                    .map(str::to_owned);
+                                let token = execution.unwrap_or_else(|| format!("token-{n}"));
+                                response = json(serde_json::json!({"access_token":token,"token_type":"Bearer","expires_in":600}).to_string());
                             } else if path == "/mcp" {
                                 seen.lock().await.push(Seen {
                                     authorization,
                                     protocol,
                                     method,
+                                    name,
                                     origin: origin_header,
                                     body: String::from_utf8_lossy(&body).to_string(),
                                 });
@@ -620,10 +608,52 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn concurrent_sessions_on_one_channel_have_independent_local_credentials() {
+        let fake = spawn_gateway(false).await;
+        let gateway = gateway_for(&fake).await;
+        let (a, b) = tokio::join!(
+            gateway.bind_session("session-a", "channel", Some("exec-a")),
+            gateway.bind_session("session-b", "channel", Some("exec-b")),
+        );
+        assert_ne!(a, b);
+        let send = |secret: &str| {
+            client()
+                .post(gateway.local_url())
+                .bearer_auth(secret)
+                .header("Content-Type", "application/json")
+                .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+                .send()
+        };
+        assert!(send(&a).await.unwrap().status().is_success());
+        assert_eq!(
+            a,
+            gateway
+                .bind_session("session-a", "channel", Some("exec-c"))
+                .await
+        );
+        assert!(send(&b).await.unwrap().status().is_success());
+        assert!(send(&a).await.unwrap().status().is_success());
+        gateway.unbind("session-a").await;
+        assert_eq!(
+            send(&a).await.unwrap().status(),
+            reqwest::StatusCode::UNAUTHORIZED
+        );
+        let seen = fake.seen.lock().await;
+        assert_eq!(
+            seen.iter()
+                .map(|r| r.authorization.as_deref().unwrap())
+                .collect::<Vec<_>>(),
+            ["Bearer exec-a", "Bearer exec-b", "Bearer exec-a"]
+        );
+    }
+
+    #[tokio::test]
     async fn forwards_with_the_real_token_and_keeps_mcp_headers() {
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        let secret = gateway.secret_for("channel-a").await;
+        let secret = gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
 
         let response = client()
             .post(gateway.local_url())
@@ -655,9 +685,21 @@ pub(crate) mod tests {
     async fn secrets_are_stable_per_channel_and_distinct_across_channels() {
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        let a = gateway.secret_for("channel-a").await;
-        assert_eq!(a, gateway.secret_for("channel-a").await);
-        assert_ne!(a, gateway.secret_for("channel-b").await);
+        let a = gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
+        assert_eq!(
+            a,
+            gateway
+                .bind_session("session-channel-a", "channel-a", None)
+                .await
+        );
+        assert_ne!(
+            a,
+            gateway
+                .bind_session("session-channel-b", "channel-b", None)
+                .await
+        );
         assert_eq!(a.len(), 64);
     }
 
@@ -665,7 +707,9 @@ pub(crate) mod tests {
     async fn refuses_unknown_secrets_without_reaching_the_gateway() {
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        gateway.secret_for("channel-a").await;
+        gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
 
         let missing = client().post(gateway.local_url()).send().await.unwrap();
         let wrong = client()
@@ -685,7 +729,9 @@ pub(crate) mod tests {
     async fn refuses_foreign_origins_and_non_loopback_hosts() {
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        let secret = gateway.secret_for("channel-a").await;
+        let secret = gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
 
         let foreign = client()
             .post(gateway.local_url())
@@ -711,7 +757,9 @@ pub(crate) mod tests {
     async fn answers_get_and_unknown_paths_locally() {
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        let secret = gateway.secret_for("channel-a").await;
+        let secret = gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
 
         let get = client()
             .get(gateway.local_url())
@@ -735,7 +783,9 @@ pub(crate) mod tests {
     async fn re_mints_once_when_the_gateway_rejects_a_cached_token() {
         let fake = spawn_gateway(true).await;
         let gateway = gateway_for(&fake).await;
-        let secret = gateway.secret_for("channel-a").await;
+        let secret = gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
 
         let response = client()
             .post(gateway.local_url())
@@ -795,7 +845,9 @@ pub(crate) mod tests {
     async fn rejects_oversized_bodies() {
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        let secret = gateway.secret_for("channel-a").await;
+        let secret = gateway
+            .bind_session("session-channel-a", "channel-a", None)
+            .await;
 
         let response = client()
             .post(gateway.local_url())
@@ -849,7 +901,9 @@ pub(crate) mod tests {
         let parts: Vec<&str> = command.split_whitespace().collect();
         let fake = spawn_gateway(false).await;
         let gateway = gateway_for(&fake).await;
-        let secret = gateway.secret_for("channel-e2e").await;
+        let secret = gateway
+            .bind_session("session-channel-e2e", "channel-e2e", None)
+            .await;
         let cwd = std::env::temp_dir().join(format!("cheers-e2e-{}", std::process::id()));
         std::fs::create_dir_all(&cwd).unwrap();
 

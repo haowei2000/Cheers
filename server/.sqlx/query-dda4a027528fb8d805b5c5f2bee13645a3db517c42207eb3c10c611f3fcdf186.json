@@ -1,0 +1,85 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bot_run_id, session_id, execution_id, task_id, channel_id, bot_id, initiator_user_id, trigger_msg_id,\n                  turn_state AS \"state!: TurnState\"\n           FROM bot_runs r WHERE placeholder_msg_id=$1\n             AND ($2 OR EXISTS (\n                 SELECT 1 FROM messages m WHERE m.msg_id=r.placeholder_msg_id\n                   AND m.channel_id=r.channel_id AND m.sender_id=r.bot_id AND m.sender_type='bot'\n                   AND m.is_partial AND NOT m.is_deleted AND m.channel_seq IS NULL\n                   AND (m.turn_id IS NULL OR (m.turn_id=r.bot_run_id AND m.session_id=r.session_id))\n             ))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bot_run_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 2,
+        "name": "execution_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "task_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 4,
+        "name": "channel_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "bot_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 6,
+        "name": "initiator_user_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 7,
+        "name": "trigger_msg_id",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 8,
+        "name": "state!: TurnState",
+        "type_info": {
+          "Custom": {
+            "name": "turn_state",
+            "kind": {
+              "Enum": [
+                "queued",
+                "accepted",
+                "running",
+                "completed",
+                "failed",
+                "cancelled"
+              ]
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "dda4a027528fb8d805b5c5f2bee13645a3db517c42207eb3c10c611f3fcdf186"
+}

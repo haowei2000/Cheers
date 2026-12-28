@@ -1,17 +1,26 @@
 # Gateway 代码架构
 
+Rust Gateway 位于 [server/](../../server/)。[架构总览](ARCHITECTURE_OVERVIEW.md)说明运行时边界，[契约索引](README.zh-CN.md#contracts)列出定义方和验证路径。下表按任务定位代码，新增模块无需复制整棵目录树。
+
+| 任务 | 首先查看 | 继续追踪 |
+|---|---|---|
+| 启动、配置与共享状态 | [main.rs](../../server/src/main.rs)、[config.rs](../../server/src/config.rs) | [AppState](../../server/src/app_state.rs)、[迁移](../../server/migrations/)与[基础设施](../../server/src/infra/) |
+| 请求与错误响应 | [路由](../../server/src/router.rs)、[处理器](../../server/src/api/) | [领域逻辑](../../server/src/domain/)与[错误定义](../../server/src/errors.rs) |
+| 发送消息和选择会话 | [消息提交](../../server/src/domain/messages.rs)、[Bot 执行](../../server/src/domain/bot_execution/) | [路由规则](SESSION_MODEL.md#routing)、[派发](../../server/src/gateway/dispatcher.rs)与[执行验收](../testing/README.zh-CN.md#session-reply) |
+| 实时连接和任务投递 | [WebSocket](../../server/src/gateway/ws/)、[实时事件](../../server/src/gateway/realtime/) | [Bridge 帧](../../server/src/gateway/bridge_frames.rs)、[任务受理](../../server/src/gateway/task_acceptance.rs)与[通知](../../server/src/notify/) |
+| 资源访问与工具授权 | [资源操作](../../server/src/resource/)、[HTTP MCP](../../server/src/api/mcp.rs) | [权限检查](../../server/src/domain/bot_execution/authorization.rs)、[MCP 范围](MCP_HTTP_OAUTH_TOOL_SCOPE.md)与[引用到 Prompt 的路径](../design/RESOURCE_CONTEXT.md) |
+
+## 早期目录与协议记录
+
+下文保留 2026 年 6 月的重构背景。旧目录名、独立记忆表、仅按频道角色授权和 Bridge 资源 RPC 均不可作为新接口依据。当前约束见 [Bot 执行模型](BOT_EXECUTION.zh-CN.md)。
+
+<details>
+<summary>展开 R13 时期的目录、分层与数据流</summary>
+
 > 语言：Rust · 框架：axum + tokio + sqlx
 > 本文只讲结构，不讲实现细节。
 > 更新：2026-06-25（R13）—— 目录结构按实际代码树订正（`api/` + `gateway/` + `resource/`，
 > 不再是 `transport/` / `acp_bridge/`）；§4-B delta「不落库」订正。
-
-> ⚠️ **部分内容描述的是已废弃的旧模型** —— 本文出现的死概念包括：
-> `memory_entries` / `MemoryEntry` 分层记忆表、`channel.memory` 与 `channel.memory.update`
-> resource 动词、`Grant` / `trust_level` 细粒度授权（`bot_grants`、`permission::evaluate()`）。
-> 这些在 external-agent-first 下已不再是现行行为。
-> **现行模型一句话**：无独立 memory 概念；文件是唯一基质；Context = 插件策展的文件；
-> agent 一律 pull；授权唯 channel-role。
-> 详见 [context-and-environment.md](context-and-environment.md) 顶部的「⚠️ CURRENT MODEL (2026-06-23)」声明。
 
 ---
 
@@ -309,3 +318,5 @@ DB / S3 / JWT / SMTP
 
 Python Agent Service 对 Rust Backend 来说就是"一个普通的外置 ACP bot"，
 用 botToken 鉴权，走 Agent Bridge 协议，没有任何特权。
+
+</details>

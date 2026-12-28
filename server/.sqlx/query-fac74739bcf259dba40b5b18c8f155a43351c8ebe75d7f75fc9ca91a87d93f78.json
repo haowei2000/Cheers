@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT m.chain_id AS \"chain_id!\"\n               FROM messages m\n               WHERE m.channel_id=$1 AND m.sender_id=$2 AND m.sender_type='bot'\n                 AND m.is_partial AND NOT m.is_deleted AND m.chain_id IS NOT NULL\n                 AND m.turn_id IS NULL\n                 AND NOT EXISTS (SELECT FROM bot_runs r WHERE r.placeholder_msg_id=m.msg_id)\n               LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chain_id!",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fac74739bcf259dba40b5b18c8f155a43351c8ebe75d7f75fc9ca91a87d93f78"
+}

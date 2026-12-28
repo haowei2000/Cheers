@@ -66,8 +66,8 @@ pub struct InviteLinkDto {
 }
 
 fn row_to_dto(r: &crate::infra::db::query_rows::InviteLinkRow) -> InviteLinkDto {
-    let expired: bool = r.expired.clone().unwrap_or(false);
-    let exhausted: bool = r.exhausted.clone().unwrap_or(false);
+    let expired: bool = r.expired.unwrap_or(false);
+    let exhausted: bool = r.exhausted.unwrap_or(false);
     InviteLinkDto {
         link_id: r.link_id.clone(),
         token: r.token.clone(),
@@ -77,8 +77,8 @@ fn row_to_dto(r: &crate::infra::db::query_rows::InviteLinkRow) -> InviteLinkDto 
         created_by: r.created_by_name.clone(),
         created_at: r.created_at.clone(),
         expires_at: r.expires_at.clone(),
-        max_uses: r.max_uses.clone(),
-        use_count: r.use_count.clone(),
+        max_uses: r.max_uses,
+        use_count: r.use_count,
         status: if expired {
             "expired".into()
         } else if exhausted {
@@ -327,8 +327,8 @@ pub async fn preview_invite_link(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let expired: bool = row.expired.clone().unwrap_or(false);
-    let exhausted: bool = row.exhausted.clone().unwrap_or(false);
+    let expired: bool = row.expired.unwrap_or(false);
+    let exhausted: bool = row.exhausted.unwrap_or(false);
     if expired || exhausted {
         return Ok(Json(InviteLinkPreviewDto {
             status: if expired { "expired" } else { "exhausted" }.into(),
@@ -349,7 +349,7 @@ pub async fn preview_invite_link(
         channel_id: row.channel_id.clone(),
         channel_name: row.channel_name.clone(),
         inviter: row.inviter.clone(),
-        member_count: row.member_count.clone(),
+        member_count: row.member_count,
     }))
 }
 
@@ -382,8 +382,8 @@ pub async fn accept_invite_link(
     let workspace_id: String = link.workspace_id.clone();
     let channel_id: Option<String> = link.channel_id.clone();
     let created_by: String = link.created_by.clone();
-    let expired: bool = link.expired.clone().unwrap_or(false);
-    let exhausted: bool = link.exhausted.clone().unwrap_or(false);
+    let expired: bool = link.expired.unwrap_or(false);
+    let exhausted: bool = link.exhausted.unwrap_or(false);
     if expired || exhausted {
         return Err(AppError::BadRequest(
             "this invite link is no longer valid".into(),

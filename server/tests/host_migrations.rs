@@ -133,3 +133,39 @@ async fn backfill_preserves_only_the_original_recipients_receipt(db: PgPool) {
     assert_eq!(items.len(), 1);
     assert!(items[0].read_at.is_none());
 }
+
+#[sqlx::test(migrations = false)]
+async fn upgrade_moves_only_pending_devices_to_pairing_reservations(db: PgPool) {
+    migrate_through(&db, 147).await;
+    sqlx::raw_sql(
+        "INSERT INTO users(user_id, username, password_hash) VALUES ('owner','owner','x');
+         INSERT INTO bots(bot_id,username) VALUES ('bot','bot');
+         INSERT INTO hosts(host_id,owner_user_id,device_name,status,credential_hash) VALUES
+           ('live','owner','live','active','secret'),
+           ('paused','owner','paused','disabled','paused-secret'),
+           ('pending','owner','build mac','pending',NULL);
+         INSERT INTO bot_host_bindings(binding_id,host_id,bot_id,status) VALUES
+           ('a','live','bot','active'), ('b','pending','bot','standby');
+         INSERT INTO host_pairing_codes(code_id,bot_id,code_hash,created_by,host_id,expires_at)
+           VALUES ('code','bot','code-hash','owner','pending',NOW()+interval '1 hour');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    server::infra::db::migrate(&db).await.unwrap();
+    sqlx::raw_sql(include_str!("../migrations/0148_host_lifecycle.sql"))
+        .execute(&db)
+        .await
+        .unwrap();
+    let intact: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM host_pairing_codes WHERE code_id='code' AND host_id IS NULL
+          AND reserved_host_id='pending' AND reserved_binding_id='b' AND device_name='build mac' AND NOT revoked)
+         AND NOT EXISTS(SELECT FROM hosts WHERE host_id='pending')
+         AND NOT EXISTS(SELECT FROM bot_host_bindings WHERE binding_id='b')
+         AND EXISTS(SELECT FROM hosts WHERE host_id='paused' AND is_disabled)
+         AND EXISTS(SELECT FROM hosts JOIN bot_host_bindings USING(host_id) WHERE host_id='live'
+             AND NOT is_disabled AND credential_hash='secret' AND status='active'
+             AND pg_typeof(status)='bot_host_binding_status'::regtype)"
+    ).fetch_one(&db).await.unwrap();
+    assert!(intact);
+}

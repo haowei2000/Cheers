@@ -7,7 +7,6 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { AutoSaveSection, type AutoSaveState } from "@/components/ui/settings-form";
-import toast from "react-hot-toast";
 import { AlertCircle, CircleCheck } from "@/components/icons/actions/action-icons";
 import { useIsAdmin } from "@/stores/authStore";
 import {

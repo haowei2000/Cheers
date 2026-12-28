@@ -250,7 +250,10 @@ impl Fixture {
         task_acceptance::claim(
             db,
             self.bot,
-            connection,
+            server::gateway::task_acceptance::ControlConnection {
+                id: connection,
+                host_id: None,
+            },
             task["task_id"].as_str().unwrap().parse().unwrap(),
             task["placeholder_msg_id"]
                 .as_str()

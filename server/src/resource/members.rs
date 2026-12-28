@@ -64,7 +64,7 @@ pub async fn handle(db: &PgPool, principal: &Principal, params: &Value) -> Resou
                 "status_text": r.status_text.clone(),
                 "status_emoji": r.status_emoji.clone(),
                 "status_updated_at": r.status_updated_at.clone(),
-                "joined_at": Some(r.joined_at.clone()),
+                "joined_at": Some(r.joined_at),
             })
         })
         .collect();

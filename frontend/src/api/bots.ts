@@ -1,5 +1,62 @@
+import type { BindingState, PairingState } from "./hosts";
 import { apiJson } from "./client";
 import type { BotItem } from "@/types";
+
+export enum TurnState {
+  Queued = "queued",
+  Accepted = "accepted",
+  Running = "running",
+  Completed = "completed",
+  Failed = "failed",
+  Cancelled = "cancelled",
+}
+
+export enum TurnOrigin {
+  User = "user",
+  Bot = "bot",
+  Scheduled = "scheduled",
+  Autonomous = "autonomous",
+  System = "system",
+}
+
+export enum TurnProfile {
+  Default = "default",
+  ReadOnly = "read_only",
+  Edit = "edit",
+  Custom = "custom",
+}
+
+export type TurnPermissions = Partial<Record<BotPermission, PermissionEffect>>;
+
+export type TurnPolicy =
+  | { turn_profile?: TurnProfile.Default | TurnProfile.ReadOnly | TurnProfile.Edit; turn_permissions?: never }
+  | { turn_profile: TurnProfile.Custom; turn_permissions: TurnPermissions };
+
+export interface BotTurn {
+  turn_id: string;
+  task_id: string;
+  bot_id: string;
+  channel_id: string;
+  session_id: string | null;
+  execution_id: string | null;
+  host_id: string | null;
+  chain_id: string | null;
+  trigger_msg_id: string;
+  placeholder_msg_id: string;
+  initiator_user_id: string | null;
+  origin: TurnOrigin;
+  profile: TurnProfile;
+  permissions: TurnPermissions;
+  state: TurnState;
+  accepted_at: string | null;
+  started_at: string | null;
+  terminal_committed_at: string | null;
+  stop_reason: string | null;
+}
+
+export function getBotTurn(botId: string, turnId: string): Promise<BotTurn> {
+  return apiJson<BotTurn>(`/bots/${encodeURIComponent(botId)}/turns/${encodeURIComponent(turnId)}`);
+}
 
 export async function listBots(): Promise<BotItem[]> {
   return apiJson<BotItem[]>("/bots");
@@ -142,13 +199,12 @@ export interface McpDeliveryReport {
   reason: string;
 }
 
-export interface ConnectorHost {
+export interface ConnectorHost extends BindingState {
   host_id: string;
   binding_id?: string;
   device_name: string;
   agent_type: string;
   credential_prefix: string;
-  status: "pending" | "active" | "standby";
   online: boolean;
   connector_version?: string | null;
   capabilities?: Record<string, unknown> | null;
@@ -175,6 +231,13 @@ export interface ConnectorHost {
     login_hint: string;
     verified_version_range?: string | null;
   };
+}
+
+export async function observeHostPairing(pairing: HostPairing) {
+  const params = new URLSearchParams({ pairing_id: pairing.pairing_id });
+  return apiJson<{ hosts: ConnectorHost[]; pairing_state: PairingState | null }>(
+    `/bots/${pairing.bot_id}/hosts?${params}`
+  );
 }
 
 export async function listConnectorHosts(botId: string): Promise<ConnectorHost[]> {
@@ -271,7 +334,7 @@ export interface HostPairing {
   binding_id?: string;
   device_name: string;
   agent_type: string;
-  status: "pending";
+  status: PairingState.Pending;
   expires_at: string;
   ttl_secs: number;
   redeem_path: string;
@@ -663,20 +726,42 @@ export async function updateBotSocialPolicy(
   });
 }
 
-/** Whether the bot's MCP calls on a person's task are limited to that person's
- *  channel role (docs/arch/MCP_AUTH_ISOLATION.md §5). On by default. */
+export enum BotPermission {
+  ChannelRead = "channel.read",
+  ChannelWrite = "channel.write",
+  MessagesWrite = "messages.write",
+  FilesRead = "files.read",
+  FilesWrite = "files.write",
+  FilesDelete = "files.delete",
+  WorkspaceRead = "workspace.read",
+  MembershipWrite = "membership.write",
+  ProfileWrite = "profile.write",
+}
+
+export enum PermissionEffect {
+  Allow = "allow",
+  Ask = "ask",
+  Deny = "deny",
+}
+
 export interface BotMcpPolicy {
   bot_id: string;
-  narrow_to_sender: boolean;
+  permissions: Partial<Record<BotPermission, PermissionEffect>>;
+  defaults: Record<BotPermission, PermissionEffect>;
+  approvable: BotPermission[];
 }
 
 export async function getBotMcpPolicy(botId: string): Promise<BotMcpPolicy> {
   return apiJson<BotMcpPolicy>(`/bots/${botId}/mcp-policy`);
 }
 
-export async function updateBotMcpPolicy(botId: string, narrowToSender: boolean): Promise<BotMcpPolicy> {
+export async function updateBotMcpPolicy(
+  botId: string,
+  permission: BotPermission,
+  effect: PermissionEffect,
+): Promise<BotMcpPolicy> {
   return apiJson<BotMcpPolicy>(`/bots/${botId}/mcp-policy`, {
     method: "PUT",
-    body: JSON.stringify({ narrow_to_sender: narrowToSender }),
+    body: JSON.stringify({ permission, effect }),
   });
 }

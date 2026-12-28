@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_session_bindings\n         SET priority=COALESCE($4,priority), detached_at=CASE WHEN $5 THEN NOW() END, updated_at=NOW()\n         WHERE session_id=$1 AND bot_id=$2 AND scope_type='channel' AND scope_id=$3\n           AND (detached_at IS NOT NULL)=$6 RETURNING binding_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "binding_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9b49e8349e87591bebbf39b32b6a40a8c5ddb192fde582cb54fba925d5695b37"
+}

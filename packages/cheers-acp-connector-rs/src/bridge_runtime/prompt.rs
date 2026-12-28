@@ -497,26 +497,9 @@ pub(super) fn mcp_server_supported(
 /// Prefix every Cheers-owned MCP server name carries.
 pub(super) const CHEERS_MCP_SERVER_PREFIX: &str = "cheers";
 
-/// The MCP server name this bot uses for one channel.
-///
-/// One name per channel, rather than a single "cheers" for the whole daemon.
-/// An Agent that keys its MCP clients by server name — a common and entirely
-/// reasonable implementation — would otherwise hand every concurrent session
-/// the same client, so the last `session/new` to arrive would re-scope the
-/// connection out from under turns already in flight. Distinct names make that
-/// collision impossible rather than merely unlikely, which is what lets later
-/// per-channel credentials be safe to put on this connection at all.
-///
-/// The full channel id is used, not a prefix of it: a truncated id trades a
-/// certainty for a birthday-problem chance of two of a bot's channels sharing a
-/// name, and sharing a name is exactly the failure being designed out. Dashes
-/// go because some Agents render the name into tool identifiers.
-pub(super) fn cheers_mcp_server_name(channel_id: &str) -> String {
-    let channel: String = channel_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
-    format!("{CHEERS_MCP_SERVER_PREFIX}-{channel}")
+/// Agents can cache clients by name. Give each session its own stable name.
+pub(super) fn cheers_mcp_server_name(route_id: &str) -> String {
+    format!("{CHEERS_MCP_SERVER_PREFIX}-{}", route_id.replace('-', ""))
 }
 
 /// Whether a name belongs to the Cheers-owned namespace, and so may not be
@@ -528,7 +511,7 @@ pub(super) fn is_cheers_mcp_server_name(name: &str) -> bool {
             .is_some_and(|rest| rest.starts_with('-'))
 }
 
-/// Build the authoritative Cheers MCP entry for one channel.
+/// Build the authoritative Cheers MCP entry for one session.
 ///
 /// `bearer` is either the local secret for the connector's loopback credential
 /// gateway (with `mcp_url` its local URL; see [`crate::credential_gateway`]) or a
@@ -536,10 +519,10 @@ pub(super) fn is_cheers_mcp_server_name(name: &str) -> bool {
 /// session (see [`crate::mcp_token`]). Either way the Agent only has to speak
 /// HTTP MCP — it needs no OAuth client of its own, no Client ID Metadata
 /// Document, and no consent round-trip.
-pub(super) fn native_cheers_mcp_server(channel_id: &str, mcp_url: &str, bearer: &str) -> Value {
+pub(super) fn native_cheers_mcp_server(route_id: &str, mcp_url: &str, bearer: &str) -> Value {
     json!({
         "type": "http",
-        "name": cheers_mcp_server_name(channel_id),
+        "name": cheers_mcp_server_name(route_id),
         "url": mcp_url,
         "headers": [{ "name": "Authorization", "value": format!("Bearer {bearer}") }]
     })

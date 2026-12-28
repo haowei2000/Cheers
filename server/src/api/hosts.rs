@@ -4,7 +4,7 @@
 //! concrete connector host with its own revocable, rotatable bearer secret.
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Extension, Json,
 };
 use serde_json::{json, Value};
@@ -17,9 +17,12 @@ use crate::{
         middleware::Claims,
     },
     app_state::AppState,
-    domain::mcp_check,
+    domain::bot_execution::{
+        host_bindings,
+        hosts::{self, BotHostBindingStatus, ConnectionState, HostActor, HostLifecycle},
+        mcp_check, pairing,
+    },
     errors::AppError,
-    infra::crypto::{generate_host_credential, hash_host_credential},
 };
 
 /// GET /api/v1/me/hosts — List the authenticated user's own hosts (`hosts`)
@@ -29,12 +32,11 @@ pub async fn list_my_hosts(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<Value>, AppError> {
     let host_rows = sqlx::query!(
-        "SELECT host_id, device_name, credential_prefix, status, connector_version,
+        "SELECT host_id, device_name, credential_prefix, is_disabled, disconnected_at, connector_version,
                 capabilities, allowed_roots, last_seen_at, connected_at,
                 created_at, updated_at, revoked_at
          FROM hosts
          WHERE owner_user_id = $1
-           AND NOT (status = 'pending' AND revoked_at IS NOT NULL)
          ORDER BY created_at DESC",
         &claims.sub
     )
@@ -42,7 +44,7 @@ pub async fn list_my_hosts(
     .await?;
 
     let binding_rows = sqlx::query!(
-        "SELECT b.binding_id, b.bot_id, b.host_id, b.agent_type, b.status,
+        "SELECT b.binding_id, b.bot_id, b.host_id, b.agent_type, b.status AS \"status!: BotHostBindingStatus\",
                 b.root_scope, b.created_at, b.updated_at,
                 ba.username, ba.display_name, ba.avatar_url
          FROM bot_host_bindings b
@@ -64,7 +66,7 @@ pub async fn list_my_hosts(
         let bot_id: String = row.bot_id;
         let binding_id: String = row.binding_id;
         let agent_type: String = row.agent_type;
-        let status: String = row.status;
+        let status = row.status;
         let root_scope: Option<Value> = row.root_scope;
         let username: String = row.username;
         let display_name: Option<String> = row.display_name;
@@ -82,13 +84,18 @@ pub async fn list_my_hosts(
         }));
     }
 
+    let connected = state.bot_locator.connected_hosts();
     let hosts: Vec<Value> = host_rows
         .into_iter()
         .map(|row| {
             let host_id: String = row.host_id;
             let device_name: String = row.device_name;
             let credential_prefix: Option<String> = row.credential_prefix;
-            let status: String = row.status;
+            let status = HostLifecycle::derive(row.is_disabled, row.revoked_at.is_some());
+            let connection_state = ConnectionState::derive(
+                Uuid::parse_str(&host_id).is_ok_and(|id| connected.contains(&id)),
+                row.last_seen_at.is_some(),
+            );
             let connector_version: Option<String> = row.connector_version;
             let capabilities: Option<Value> = row.capabilities;
             let allowed_roots: Value = row.allowed_roots;
@@ -104,6 +111,10 @@ pub async fn list_my_hosts(
                 "device_name": device_name,
                 "credential_prefix": credential_prefix,
                 "status": status,
+                "lifecycle": status,
+                "is_disabled": row.is_disabled,
+                "connection_state": connection_state,
+                "disconnected_at": row.disconnected_at,
                 "connector_version": connector_version,
                 "capabilities": capabilities,
                 "allowed_roots": allowed_roots,
@@ -128,38 +139,7 @@ pub async fn delete_my_host(
     Extension(claims): Extension<Claims>,
     Path(host_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let mut tx = state.db.begin().await?;
-    let owner_user_id: String = sqlx::query_scalar!(
-        "SELECT owner_user_id FROM hosts WHERE host_id = $1 FOR UPDATE",
-        &host_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    if !crate::api::bots::is_admin(&claims) && owner_user_id != claims.sub {
-        return Err(AppError::Forbidden("host belongs to another user".into()));
-    }
-    let active_bot_ids: Vec<String> = sqlx::query_scalar!(
-        "SELECT bot_id FROM bot_host_bindings
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        &host_id
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    // Historical sessions survive device deletion without a dangling host reference.
-    sqlx::query!(
-        "UPDATE agent_sessions SET host_id = NULL WHERE host_id = $1",
-        &host_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    let deleted = sqlx::query!("DELETE FROM hosts WHERE host_id = $1", &host_id)
-        .execute(&mut *tx)
-        .await?;
-    if deleted.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    tx.commit().await?;
+    let active_bot_ids = hosts::delete_owned(&state.db, host_actor(&claims), &host_id).await?;
     for bot_id in &active_bot_ids {
         kick_bot(&state, bot_id);
     }
@@ -184,27 +164,11 @@ pub struct RebindHostBotRequest {
     pub root_scope: Option<Value>,
 }
 
-async fn ensure_host_owner_or_admin(
-    state: &AppState,
-    claims: &Claims,
-    host_id: &str,
-) -> Result<(), AppError> {
-    if crate::api::bots::is_admin(claims) {
-        return Ok(());
+fn host_actor(claims: &Claims) -> HostActor<'_> {
+    HostActor {
+        user_id: &claims.sub,
+        is_admin: crate::api::bots::is_admin(claims),
     }
-    let owner_user_id: Option<String> = sqlx::query_scalar!(
-        "SELECT owner_user_id FROM hosts WHERE host_id = $1",
-        host_id
-    )
-    .fetch_optional(&state.db)
-    .await?;
-    let Some(owner_user_id) = owner_user_id else {
-        return Err(AppError::NotFound);
-    };
-    if owner_user_id != claims.sub {
-        return Err(AppError::Forbidden("host belongs to another user".into()));
-    }
-    Ok(())
 }
 
 /// Bind or promote a bot on the caller's host. Demotes its other active binding to
@@ -219,73 +183,16 @@ pub async fn rebind_host_bot(
     if bot_id.is_empty() {
         return Err(AppError::BadRequest("bot_id is required".into()));
     }
-    if body.root_scope.is_some() {
-        return Err(AppError::BadRequest(
-            "root_scope narrowing is not yet enforced".into(),
-        ));
-    }
     ensure_recent_bot_owner_or_admin(&state, &claims, bot_id).await?;
-    let admin = crate::api::bots::is_admin(&claims);
-
-    let mut tx = state.db.begin().await?;
-    sqlx::Executor::execute(
-        &mut *tx,
-        sqlx::query!("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)", bot_id),
-    )
-    .await?;
-
-    let host_row = sqlx::query!(
-        "SELECT owner_user_id, status, revoked_at, credential_hash
-         FROM hosts
-         WHERE host_id = $1
-         FOR UPDATE",
-        &host_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(AppError::NotFound)?;
-
-    let owner_user_id: String = host_row.owner_user_id;
-    let host_status: String = host_row.status;
-    let revoked_at: Option<chrono::DateTime<chrono::Utc>> = host_row.revoked_at;
-    let credential_hash: Option<String> = host_row.credential_hash;
-    if !admin && owner_user_id != claims.sub {
-        return Err(AppError::Forbidden("host belongs to another user".into()));
-    }
-    if revoked_at.is_some() || host_status != "active" || credential_hash.is_none() {
-        return Err(AppError::BadRequest(
-            "host must be active and paired before binding a bot".into(),
-        ));
-    }
-
-    sqlx::query!(
-        "UPDATE bot_host_bindings
-         SET status = 'standby', updated_at = NOW()
-         WHERE bot_id = $1 AND host_id <> $2 AND status = 'active' AND revoked_at IS NULL",
+    let row = host_bindings::rebind(
+        &state.db,
+        host_actor(&claims),
         bot_id,
-        &host_id
+        &host_id,
+        body.agent_type.as_deref(),
+        body.root_scope.as_ref(),
     )
-    .execute(&mut *tx)
     .await?;
-
-    let agent_type = body
-        .agent_type
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-    let binding_id = Uuid::new_v4().to_string();
-    let row = sqlx::query!("INSERT INTO bot_host_bindings (binding_id, bot_id, host_id, agent_type, status, root_scope)
-         VALUES ($1, $2, $3, COALESCE($4, 'generic'), 'active', $5)
-         ON CONFLICT (bot_id, host_id) DO UPDATE SET
-             status = 'active',
-             revoked_at = NULL,
-             agent_type = COALESCE($4, bot_host_bindings.agent_type),
-             root_scope = COALESCE($5, bot_host_bindings.root_scope),
-             updated_at = NOW()
-         RETURNING binding_id, agent_type, status, root_scope", &binding_id, bot_id, &host_id, agent_type, body.root_scope.clone())
-    .fetch_one(&mut *tx)
-    .await?;
-    tx.commit().await?;
 
     kick_bot(&state, bot_id);
     crate::domain::bot_management_audit::record(
@@ -298,44 +205,39 @@ pub async fn rebind_host_bot(
     )
     .await;
 
-    let returned_binding_id: String = row.binding_id;
-    let returned_agent_type: String = row.agent_type;
-    let returned_status: String = row.status;
-    let returned_root_scope: Option<Value> = row.root_scope;
     Ok(Json(json!({
-        "binding_id": returned_binding_id,
+        "binding_id": row.binding_id,
         "bot_id": bot_id,
         "host_id": host_id,
-        "agent_type": returned_agent_type,
-        "status": returned_status,
-        "root_scope": returned_root_scope,
+        "agent_type": row.agent_type,
+        "status": row.status,
+        "root_scope": row.root_scope,
     })))
 }
 
-pub(super) fn host_is_online(
-    live: Option<Uuid>,
-    host_id: &str,
-    status: &str,
-    revoked: bool,
-) -> bool {
-    !revoked && status == "active" && live.is_some_and(|id| Uuid::parse_str(host_id) == Ok(id))
+#[derive(serde::Deserialize)]
+pub struct HostListQuery {
+    pairing_id: Option<String>,
 }
 
 pub async fn list_hosts(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Path(bot_id): Path<String>,
+    Query(query): Query<HostListQuery>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
     let bot_uuid = Uuid::parse_str(&bot_id).map_err(|_| AppError::NotFound)?;
-    // A revoked pending host never held a credential and is not a runtime
-    // location — it is an abandoned pairing attempt, kept only until the reaper
-    // clears it with its code (up to a day). Listing it as a device is noise, and
-    // replacing a code in the setup wizard leaves one behind every time. The
-    // management audit log keeps the trail.
+    // Observe the code first: once redeemed, the following list sees the
+    // committed host and binding. A pending observation can be overtaken by a host.
+    let pairing_state = if let Some(code_id) = query.pairing_id {
+        pairing::observe(&state.db, &bot_id, &code_id).await?
+    } else {
+        None
+    };
     let rows = sqlx::query!(
         "SELECT h.host_id, bhb.binding_id, h.device_name, bhb.agent_type, h.credential_prefix,
-                CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
+                bhb.status AS \"status!: BotHostBindingStatus\", h.is_disabled, h.revoked_at AS host_revoked_at, h.disconnected_at,
                 h.connector_version, h.capabilities, h.last_seen_at, h.connected_at,
                 h.credential_rotated_at, h.created_at, h.updated_at,
                 COALESCE(bhb.revoked_at, h.revoked_at) AS revoked_at,
@@ -345,7 +247,6 @@ pub async fn list_hosts(
          FROM hosts h
          JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
          WHERE bhb.bot_id = $1
-           AND NOT (h.status = 'pending' AND COALESCE(bhb.revoked_at, h.revoked_at) IS NOT NULL)
          ORDER BY h.created_at DESC",
         &bot_id
     )
@@ -353,13 +254,14 @@ pub async fn list_hosts(
     .await?;
 
     let online_host = state.bot_locator.online_host(bot_uuid).await;
+    let connected = state.bot_locator.connected_hosts();
     let mut hosts = Vec::with_capacity(rows.len());
     for row in rows {
         let host_id: String = row.host_id;
         let device_name: String = row.device_name;
         let agent_type: String = row.agent_type;
         let credential_prefix: Option<String> = row.credential_prefix;
-        let status: String = row.status;
+        let status = row.status;
         let connector_version: Option<String> = row.connector_version;
         let capabilities: Option<Value> = row.capabilities;
         let last_seen_at: Option<chrono::DateTime<chrono::Utc>> = row.last_seen_at;
@@ -380,7 +282,15 @@ pub async fn list_hosts(
             .as_ref()
             .and_then(|caps| caps.get("mcp_delivery"))
             .cloned();
+        let lifecycle = HostLifecycle::derive(row.is_disabled, row.host_revoked_at.is_some());
+        let connection_state = ConnectionState::derive(
+            Uuid::parse_str(&host_id).is_ok_and(|id| connected.contains(&id)),
+            last_seen_at.is_some(),
+        );
         hosts.push(json!({
+            "lifecycle": lifecycle,
+            "connection_state": connection_state,
+            "disconnected_at": row.disconnected_at,
             "host_id": host_id,
             "binding_id": row.binding_id,
             "device_name": device_name,
@@ -388,7 +298,7 @@ pub async fn list_hosts(
             "agent_profile": crate::domain::agent_catalog::profile(&agent_type),
             "credential_prefix": credential_prefix.unwrap_or_default(),
             "status": status,
-            "online": host_is_online(online_host, &host_id, &status, revoked_at.is_some()),
+            "online": host_bindings::is_online(online_host, &host_id, status, revoked_at.is_some() || row.is_disabled),
             "connector_version": connector_version,
             "capabilities": capabilities,
             "last_seen_at": last_seen_at,
@@ -410,10 +320,12 @@ pub async fn list_hosts(
             "mcp_header_refresh_at": mcp_header_refresh_at,
         }));
     }
-    Ok(Json(json!({ "bot_id": bot_id, "hosts": hosts })))
+    Ok(Json(
+        json!({ "bot_id": bot_id, "hosts": hosts, "pairing_state": pairing_state }),
+    ))
 }
 
-/// The three-layer Cheers MCP check for one host (see `domain::mcp_check`).
+/// The three-layer Cheers MCP check for one host (see `domain::bot_execution::mcp_check`).
 pub async fn check_host_mcp(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -422,7 +334,7 @@ pub async fn check_host_mcp(
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
     let bot_uuid = Uuid::parse_str(&bot_id).map_err(|_| AppError::NotFound)?;
     let row = sqlx::query!(
-        "SELECT CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\",
+        "SELECT bhb.status AS \"status!: BotHostBindingStatus\", h.is_disabled,
                 COALESCE(bhb.revoked_at, h.revoked_at) AS revoked_at,
                 bhb.agent_type, h.connector_version, h.last_seen_at,
                 h.mcp_connection_state, h.mcp_token_issued_at, h.mcp_connected_at,
@@ -438,14 +350,14 @@ pub async fn check_host_mcp(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let status: String = row.status;
+    let status = row.status;
     let revoked_at: Option<chrono::DateTime<chrono::Utc>> = row.revoked_at;
     let revoked = revoked_at.is_some();
-    let online = host_is_online(
+    let online = host_bindings::is_online(
         state.bot_locator.online_host(bot_uuid).await,
         &host_id,
-        &status,
-        revoked,
+        status,
+        revoked || row.is_disabled,
     );
     let agent_type: String = row.agent_type;
     let host = mcp_check::HostEvidence {
@@ -467,7 +379,11 @@ pub async fn check_host_mcp(
         mcp_client_version: row.mcp_client_version,
         mcp_rejected_at: row.mcp_rejected_at,
         mcp_rejection: row.mcp_rejection,
-        status,
+        status: if row.is_disabled {
+            BotHostBindingStatus::Disabled
+        } else {
+            status
+        },
     };
     let resource_url = state.config.mcp_resource_url();
     let gateway = mcp_check::GatewayEvidence {
@@ -486,20 +402,7 @@ pub async fn list_host_repositories(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let active: bool = sqlx::query_scalar!(
-        "SELECT EXISTS(
-            SELECT 1 FROM hosts h
-            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-            WHERE h.host_id = $1 AND bhb.bot_id = $2
-              AND h.status = 'active' AND h.revoked_at IS NULL
-              AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-        ) AS \"exists!\"",
-        &host_id,
-        &bot_id
-    )
-    .fetch_one(&state.db)
-    .await?;
-    if !active {
+    if !host_bindings::is_active(&state.db, &bot_id, &host_id).await? {
         return Err(AppError::BadRequest(
             "repository discovery requires the Bot's active Host".into(),
         ));
@@ -510,54 +413,69 @@ pub async fn list_host_repositories(
     ))
 }
 
+#[derive(serde::Deserialize)]
+pub struct HostAvailability {
+    is_disabled: bool,
+}
+
+/// A reversible device-wide switch. Preserve each bot's chosen binding.
+pub async fn set_host_availability(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path(host_id): Path<String>,
+    Json(body): Json<HostAvailability>,
+) -> Result<Json<Value>, AppError> {
+    crate::domain::auth_sessions::require_recent_auth(&state.db, &claims.sub, &claims.sid).await?;
+    let affected =
+        hosts::set_disabled(&state.db, host_actor(&claims), &host_id, body.is_disabled).await?;
+    for bot_id in affected {
+        kick_bot(&state, &bot_id);
+    }
+    let lifecycle = HostLifecycle::derive(body.is_disabled, false);
+    crate::domain::bot_management_audit::record(
+        &state.db,
+        "host.availability_changed",
+        None,
+        Some(&host_id),
+        Some(&claims.sub),
+        json!({"lifecycle": lifecycle}),
+    )
+    .await;
+    Ok(Json(json!({"host_id": host_id, "lifecycle": lifecycle})))
+}
+
+/// Disabling a route cannot invalidate a sibling bot's device credential.
+pub async fn disable_binding(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((bot_id, host_id)): Path<(String, String)>,
+) -> Result<Json<Value>, AppError> {
+    ensure_recent_bot_owner_or_admin(&state, &claims, &bot_id).await?;
+    let previous = host_bindings::disable(&state.db, &bot_id, &host_id).await?;
+    if previous == BotHostBindingStatus::Active {
+        kick_bot(&state, &bot_id);
+    }
+    crate::domain::bot_management_audit::record(
+        &state.db,
+        "host.binding_disabled",
+        Some(&bot_id),
+        Some(&host_id),
+        Some(&claims.sub),
+        json!({"previous_status": previous}),
+    )
+    .await;
+    Ok(Json(
+        json!({"bot_id": bot_id, "host_id": host_id, "status": BotHostBindingStatus::Disabled}),
+    ))
+}
+
 pub async fn activate_host(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_recent_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let mut tx = state.db.begin().await?;
-    sqlx::Executor::execute(
-        &mut *tx,
-        sqlx::query!(
-            "SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
-            &bot_id,
-        ),
-    )
-    .await?;
-    let exists: bool = sqlx::query_scalar!(
-        "SELECT EXISTS(
-            SELECT 1 FROM hosts h
-            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-            WHERE h.host_id = $1 AND bhb.bot_id = $2
-              AND h.revoked_at IS NULL AND bhb.revoked_at IS NULL
-              AND bhb.status IN ('active', 'standby')
-              AND h.credential_hash IS NOT NULL
-        ) AS \"exists!\"",
-        &host_id,
-        &bot_id
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if !exists {
-        return Err(AppError::NotFound);
-    }
-    sqlx::query!(
-        "UPDATE bot_host_bindings SET status = 'standby', updated_at = NOW()
-         WHERE bot_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        &bot_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query!(
-        "UPDATE bot_host_bindings SET status = 'active', updated_at = NOW()
-         WHERE host_id = $1 AND bot_id = $2 AND revoked_at IS NULL",
-        &host_id,
-        &bot_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    host_bindings::activate(&state.db, &bot_id, &host_id).await?;
     kick_bot(&state, &bot_id);
     crate::domain::bot_management_audit::record(
         &state.db,
@@ -570,7 +488,7 @@ pub async fn activate_host(
     .await;
     tracing::info!(%bot_id, %host_id, owner = %claims.sub, "connector host activated");
     Ok(Json(
-        json!({"bot_id": bot_id, "host_id": host_id, "status": "active"}),
+        json!({"bot_id": bot_id, "host_id": host_id, "status": BotHostBindingStatus::Active}),
     ))
 }
 
@@ -580,41 +498,11 @@ pub async fn rotate_host_credential(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_recent_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    ensure_host_owner_or_admin(&state, &claims, &host_id).await?;
-    let active_bot_ids: Vec<String> = sqlx::query_scalar!(
-        "SELECT bot_id FROM bot_host_bindings
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        &host_id
-    )
-    .fetch_all(&state.db)
-    .await?;
-    let credential = generate_host_credential();
-    let hash = hash_host_credential(&credential);
-    let prefix = credential[..credential.len().min(13)].to_string();
-    let status: Option<String> = sqlx::query_scalar!(
-        "UPDATE hosts h
-         SET credential_hash = $1, credential_prefix = $2,
-             credential_rotated_at = NOW(), updated_at = NOW(),
-             mcp_connection_state = 'unconfigured', mcp_state_updated_at = NOW(),
-             mcp_connected_at = NULL, mcp_last_seen_at = NULL,
-             mcp_token_issued_at = NULL, mcp_protocol_version = NULL,
-             mcp_client_name = NULL, mcp_client_version = NULL,
-             mcp_rejected_at = NULL, mcp_rejection = NULL
-         FROM bot_host_bindings bhb
-         WHERE h.host_id = $3 AND bhb.host_id = h.host_id AND bhb.bot_id = $4
-           AND h.revoked_at IS NULL AND bhb.revoked_at IS NULL
-           AND bhb.status IN ('active', 'standby') AND h.credential_hash IS NOT NULL
-         RETURNING bhb.status",
-        &hash,
-        &prefix,
-        &host_id,
-        &bot_id
-    )
-    .fetch_optional(&state.db)
-    .await?;
-    let Some(_status) = status else {
-        return Err(AppError::NotFound);
-    };
+    let hosts::RotatedCredential {
+        credential,
+        prefix,
+        active_bot_ids,
+    } = hosts::rotate_credential(&state.db, host_actor(&claims), &bot_id, &host_id).await?;
     for affected_bot_id in active_bot_ids {
         kick_bot(&state, &affected_bot_id);
     }
@@ -643,20 +531,7 @@ pub async fn reconnect_host(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let active: bool = sqlx::query_scalar!(
-        "SELECT EXISTS(
-            SELECT 1 FROM hosts h
-            JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-            WHERE h.host_id = $1 AND bhb.bot_id = $2
-              AND h.status = 'active' AND h.revoked_at IS NULL
-              AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-        ) AS \"exists!\"",
-        &host_id,
-        &bot_id
-    )
-    .fetch_one(&state.db)
-    .await?;
-    if !active {
+    if !host_bindings::is_active(&state.db, &bot_id, &host_id).await? {
         return Err(AppError::BadRequest(
             "only the active host can be reconnected".into(),
         ));
@@ -684,7 +559,20 @@ pub async fn cancel_pairing(
     Extension(claims): Extension<Claims>,
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    revoke(state, claims, bot_id, host_id, Revocation::PendingOnly).await
+    ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
+    let code_id = pairing::cancel(&state.db, host_actor(&claims), &bot_id, &host_id).await?;
+    crate::domain::bot_management_audit::record(
+        &state.db,
+        "pairing.cancelled",
+        Some(&bot_id),
+        None,
+        Some(&claims.sub),
+        json!({"pairing_id": code_id}),
+    )
+    .await;
+    Ok(Json(
+        json!({"bot_id": bot_id, "host_id": host_id, "revoked": true}),
+    ))
 }
 
 pub async fn revoke_host(
@@ -692,81 +580,11 @@ pub async fn revoke_host(
     Extension(claims): Extension<Claims>,
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
-    revoke(state, claims, bot_id, host_id, Revocation::Host).await
-}
-
-enum Revocation {
-    PendingOnly,
-    Host,
-}
-
-async fn revoke(
-    state: AppState,
-    claims: Claims,
-    bot_id: String,
-    host_id: String,
-    scope: Revocation,
-) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    ensure_host_owner_or_admin(&state, &claims, &host_id).await?;
-    let mut tx = state.db.begin().await?;
-    // Lock in redemption order (code before host). A concurrent redeem either
-    // sees a cancelled code or commits first, making cancellation a conflict.
-    sqlx::query!(
-        "UPDATE host_pairing_codes SET revoked = TRUE
-             WHERE host_id = $1 AND bot_id = $2
-               AND redeemed_at IS NULL AND NOT revoked",
-        &host_id,
-        &bot_id,
-    )
-    .execute(&mut *tx)
-    .await?;
-    let previous_status: Option<String> = sqlx::query_scalar!(
-        "SELECT CASE WHEN h.status = 'pending' THEN 'pending' ELSE bhb.status END AS \"status!\"
-         FROM hosts h
-         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         WHERE h.host_id = $1 AND bhb.bot_id = $2
-         FOR UPDATE OF h, bhb",
-        &host_id,
-        &bot_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(previous_status) = previous_status else {
-        return Err(AppError::NotFound);
-    };
-    if matches!(scope, Revocation::PendingOnly) && previous_status != "pending" {
-        return Err(AppError::Conflict(
-            "Device already paired. Refresh its status.".into(),
-        ));
-    }
-    let active_bot_ids: Vec<String> = sqlx::query_scalar!(
-        "SELECT bot_id FROM bot_host_bindings
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL",
-        &host_id
-    )
-    .fetch_all(&mut *tx)
-    .await?;
-    sqlx::query!(
-        "UPDATE bot_host_bindings
-         SET revoked_at = COALESCE(revoked_at, NOW()), status = 'disabled', updated_at = NOW()
-         WHERE host_id = $1 AND revoked_at IS NULL",
-        &host_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    let next_host_status = status_after_revoke(&previous_status);
-    sqlx::query!(
-        "UPDATE hosts
-         SET revoked_at = COALESCE(revoked_at, NOW()), status = $2,
-             mcp_connection_state = 'revoked', mcp_state_updated_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1",
-        &host_id,
-        next_host_status
-    )
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
+    let hosts::Revocation {
+        previous_status,
+        active_bot_ids,
+    } = hosts::revoke(&state.db, host_actor(&claims), &bot_id, &host_id).await?;
     for affected_bot_id in active_bot_ids {
         kick_bot(&state, &affected_bot_id);
     }
@@ -791,44 +609,7 @@ pub async fn delete_host_record(
     Path((bot_id, host_id)): Path<(String, String)>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    ensure_host_owner_or_admin(&state, &claims, &host_id).await?;
-    let mut tx = state.db.begin().await?;
-
-    let revoked_at: Option<Option<chrono::DateTime<chrono::Utc>>> = sqlx::query_scalar!(
-        "SELECT COALESCE(bhb.revoked_at, h.revoked_at)
-         FROM hosts h
-         JOIN bot_host_bindings bhb ON bhb.host_id = h.host_id
-         WHERE h.host_id = $1 AND bhb.bot_id = $2
-         FOR UPDATE OF h, bhb",
-        &host_id,
-        &bot_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-
-    match revoked_at {
-        None => return Err(AppError::NotFound),
-        Some(None) => {
-            return Err(AppError::BadRequest(
-                "revoke the host before deleting its record".into(),
-            ));
-        }
-        Some(Some(_)) => {}
-    }
-
-    sqlx::query!(
-        "DELETE FROM bot_host_bindings
-         WHERE host_id = $1 AND bot_id = $2",
-        &host_id,
-        &bot_id
-    )
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query!("DELETE FROM hosts WHERE host_id = $1", &host_id)
-        .execute(&mut *tx)
-        .await?;
-
-    tx.commit().await?;
+    hosts::delete_revoked(&state.db, host_actor(&claims), &bot_id, &host_id).await?;
     crate::domain::bot_management_audit::record(
         &state.db,
         "host.deleted",
@@ -852,30 +633,9 @@ pub async fn delete_host_record(
         "deleted": true
     })))
 }
-/// A revoked pending Host stays pending until `pairing_reaper` removes
-/// it with its revoked code. Credentialed Hosts become disabled.
-fn status_after_revoke(previous_status: &str) -> &'static str {
-    if previous_status == "pending" {
-        "pending"
-    } else {
-        "disabled"
-    }
-}
 
 fn kick_bot(state: &AppState, bot_id: &str) {
     if let Ok(id) = Uuid::parse_str(bot_id) {
         state.bot_registry.kick(id);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::status_after_revoke;
-
-    #[test]
-    fn pending_revoke_remains_reapable() {
-        assert_eq!(status_after_revoke("pending"), "pending");
-        assert_eq!(status_after_revoke("active"), "disabled");
-        assert_eq!(status_after_revoke("standby"), "disabled");
     }
 }

@@ -1,16 +1,10 @@
-#[derive(Debug)]
-struct ElicitationRow {
-    msg_id: String,
-    channel_id: String,
-    channel_seq: Option<i64>,
-    content: String,
-    content_data: Option<serde_json::Value>,
-}
+use crate::domain::bot_execution::interactions::{self, InteractionKind};
 /// Agent Bridge WebSocket 处理器。
 ///
 /// 两个端点：
 ///   /ws/agent-bridge/control  —— 生命周期、task 派发
 ///   /ws/agent-bridge/data     —— delta/done/workspace_res 等数据帧
+use crate::domain::bot_execution::turns::{self, Activity};
 use axum::{
     extract::{
         ws::{Message, WebSocket},
@@ -26,7 +20,11 @@ use uuid::Uuid;
 
 use crate::{
     app_state::AppState,
-    domain::{acp_capability, channel_seq, sessions},
+    domain::{
+        acp_capability,
+        bot_execution::{host_bindings, hosts},
+        channel_seq, sessions,
+    },
     errors::AppError,
     gateway::{
         realtime::frame::WireFrame,
@@ -73,6 +71,7 @@ struct BotInfo {
     bot_id: Uuid,
     host_id: Uuid,
     binding_id: Uuid,
+    credential_hash: String,
     provider_account_id: String,
     username: String,
     display_name: Option<String>,
@@ -158,6 +157,11 @@ async fn handle_control(
         state
             .bot_registry
             .bind_control(bot.bot_id, bot.host_id, connection_id, task_tx);
+    if !still_authorized(&state, &bot).await {
+        cleanup_control_connection(&state, bot.bot_id, connection_id);
+        close(&mut socket, CLOSE_AUTH_FAIL, "host authorization changed").await;
+        return;
+    }
 
     // ── 3. 发 hello 帧（membership snapshot）─────────────────────────────
     let memberships = load_memberships(&state.db, bot.bot_id).await;
@@ -299,6 +303,7 @@ async fn handle_control(
 
     let superseded = reason == "superseded";
     cleanup_control_connection(&state, bot.bot_id, connection_id);
+    record_disconnect(&state, bot.host_id).await;
     tracing::info!(bot_id = %bot.bot_id, host_id = %bot.host_id, reason, "control disconnected");
     crate::domain::bot_events::record_bg(
         &state.db,
@@ -315,6 +320,20 @@ async fn handle_control(
     }
 }
 
+// A revoke can commit between authentication and registration. Recheck
+// before hello so the new connection cannot miss the registry kick.
+async fn still_authorized(state: &AppState, bot: &BotInfo) -> bool {
+    matches!(host_bindings::authenticate(
+        &state.db, &bot.credential_hash, Some(&bot.host_id.to_string()), Some(&bot.binding_id.to_string())
+    ).await, Ok(Some(row)) if row.bot_id == bot.bot_id.to_string())
+}
+
+async fn record_disconnect(state: &AppState, host_id: Uuid) {
+    if !state.bot_locator.connected_hosts().contains(&host_id) {
+        let _ = hosts::record_disconnect(&state.db, host_id).await;
+    }
+}
+
 /// How stale `last_seen_at` may get while a connector is healthy.
 ///
 /// It used to be written on every inbound control frame. That is bounded by the
@@ -326,13 +345,7 @@ async fn handle_control(
 const LAST_SEEN_WRITE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 async fn touch_host(state: &AppState, bot: &BotInfo) {
-    let _ = sqlx::query!(
-        "UPDATE hosts SET last_seen_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND revoked_at IS NULL",
-        bot.host_id.to_string()
-    )
-    .execute(&state.db)
-    .await;
+    let _ = hosts::touch(&state.db, bot.host_id).await;
 }
 
 async fn handle_control_frame(
@@ -388,7 +401,10 @@ async fn handle_control_frame(
                 match task_acceptance::claim(
                     &state.db,
                     bot_id,
-                    connection_id,
+                    task_acceptance::ControlConnection {
+                        id: connection_id,
+                        host_id: Some(bot.host_id),
+                    },
                     task,
                     placeholder,
                     channel,
@@ -655,13 +671,22 @@ async fn handle_runtime_session_control_ack(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string);
-    let status = session
-        .get("status")
-        .or_else(|| frame.get("status"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(sessions::SESSION_STATUS_ACTIVE);
+    let status = match session.get("status").or_else(|| frame.get("status")) {
+        None | Some(Value::Null) => sessions::RuntimeSessionStatus::Active,
+        Some(Value::String(raw)) if raw.trim().is_empty() => sessions::RuntimeSessionStatus::Active,
+        Some(value) => {
+            let raw = value.as_str().ok_or_else(|| {
+                crate::errors::AppError::BadRequest(
+                    "runtime session status must be a string".into(),
+                )
+            })?;
+            sessions::RuntimeSessionStatus::try_from(raw.trim()).map_err(|_| {
+                crate::errors::AppError::BadRequest(format!(
+                    "invalid runtime session status: {raw}"
+                ))
+            })?
+        }
+    };
     let metadata = Some(json!({
         "runtime_session_control_ack": {
             "request_id": frame.get("request_id").cloned().unwrap_or(Value::Null),
@@ -738,6 +763,11 @@ async fn handle_data(
     state
         .bot_registry
         .bind_data(bot.bot_id, bot.host_id, connection_id, res_tx);
+    if !still_authorized(&state, &bot).await {
+        state.bot_registry.unbind_data(bot.bot_id, connection_id);
+        close(&mut socket, CLOSE_AUTH_FAIL, "host authorization changed").await;
+        return;
+    }
 
     // ── 3. 发 hello 帧 ──────────────────────────────────────────────────
     // last_event_seq: 最后一次事件的 seq（重连重放用，暂返回 0）
@@ -825,7 +855,7 @@ async fn handle_data(
                                     continue;
                                 }
                             }
-                            handle_data_frame(&frame, &state, &bot, &mut socket).await;
+                            handle_data_frame(&frame, &state, &bot, connection_id, &mut socket).await;
                         } else {
                             malformed += 1;
                             tracing::warn!(bot_id = %bot.bot_id, malformed, "malformed data frame (ignored)");
@@ -886,6 +916,7 @@ async fn handle_data(
     // conn 守护：重连后旧 data socket 的迟到 cleanup 不会打掉新绑定（也就不会
     // 把实际在线的 bot 广播成离线）。
     state.bot_registry.unbind_data(bot.bot_id, connection_id);
+    record_disconnect(&state, bot.host_id).await;
     crate::gateway::presence::broadcast_bot_presence(&state, bot.bot_id).await;
 }
 
@@ -1192,8 +1223,8 @@ async fn log_capability_denial(
             scope_id = ctx.delegation_scope_id.as_deref().unwrap_or("none"),
             request_session_id = ctx.request_session_id.as_deref().unwrap_or("none"),
             resolved_session_id = ctx.resolved_session_id.as_deref().unwrap_or("none"),
-            resolved_session_status = ctx.resolved_session_status.as_deref().unwrap_or("none"),
-            resolved_scope_type = ctx.resolved_session_scope_type.as_deref().unwrap_or("none"),
+            resolved_session_status = ctx.resolved_session_status.map(sessions::RuntimeSessionStatus::as_str).unwrap_or("none"),
+            resolved_scope_type = ctx.resolved_session_scope_type.map(sessions::SessionScopeType::as_str).unwrap_or("none"),
             resolved_scope_id = ctx.resolved_session_scope_id.as_deref().unwrap_or("none"),
             session_locator_source = ctx.session_locator_source.as_deref().unwrap_or("missing"),
             session_locator_value = ctx.session_locator_value.as_deref().unwrap_or("none"),
@@ -1216,7 +1247,13 @@ async fn log_capability_denial(
 /// execution and always answer with terminal_ack; the retired reply alias is
 /// explicitly rejected. The shared schema and golden fixtures pin the canonical
 /// producer shapes (see bridge_frames::tests::to_gateway_fixtures_parse_typed).
-async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socket: &mut WebSocket) {
+async fn handle_data_frame(
+    frame: &Value,
+    state: &AppState,
+    bot: &BotInfo,
+    connection_id: Uuid,
+    socket: &mut WebSocket,
+) {
     let ftype = frame.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
     match ftype {
@@ -1393,7 +1430,7 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
         // ── 审批请求（转发给频道内用户）─────────────────────────────────────
         "permission_request" => {
             let client_msg_id = client_msg_id(frame);
-            match handle_permission_request_frame(frame, state, bot).await {
+            match handle_permission_request_frame(frame, state, bot, connection_id).await {
                 Ok(message_id) => {
                     if let Some(client_msg_id) = client_msg_id {
                         let _ =
@@ -1417,11 +1454,11 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
         }
         // ── 审批终态（超时/取消，连接器本地裁决后通知，避免卡片永久 pending）──
         "permission_cancel" => {
-            handle_permission_cancel_frame(frame, state, bot).await;
+            handle_permission_cancel_frame(frame, state, bot, connection_id).await;
         }
         "elicitation_request" => {
             let client_msg_id = client_msg_id(frame);
-            match handle_elicitation_request_frame(frame, state, bot).await {
+            match handle_elicitation_request_frame(frame, state, bot, connection_id).await {
                 Ok(message_id) => {
                     if let Some(client_msg_id) = client_msg_id {
                         let _ =
@@ -1441,15 +1478,15 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
             }
         }
         "elicitation_cancel" => {
-            handle_elicitation_terminal_frame(frame, state, bot, false).await;
+            handle_elicitation_terminal_frame(frame, state, bot, connection_id, false).await;
         }
         "elicitation_complete" => {
-            handle_elicitation_terminal_frame(frame, state, bot, true).await;
+            handle_elicitation_terminal_frame(frame, state, bot, connection_id, true).await;
         }
         // ── ACP agent auth expired / failed — channel card for human re-login ─
         "auth_required" => {
             let client_msg_id = client_msg_id(frame);
-            match handle_auth_required_frame(frame, state, bot).await {
+            match handle_auth_required_frame(frame, state, bot, connection_id).await {
                 Ok(message_id) => {
                     if let Some(client_msg_id) = client_msg_id {
                         let _ =
@@ -1471,7 +1508,7 @@ async fn handle_data_frame(frame: &Value, state: &AppState, bot: &BotInfo, socke
             }
         }
         "auth_cancel" => {
-            handle_auth_cancel_frame(frame, state, bot).await;
+            handle_auth_cancel_frame(frame, state, bot, connection_id).await;
         }
         "session_update" => {
             if let Err(e) =
@@ -1553,6 +1590,21 @@ async fn handle_file_upload_frame(frame: &Value, state: &AppState, bot: &BotInfo
     let Some(client_file_id) = client_file_id else {
         return file_upload_ack_err(None, "INVALID_FRAME", "client_file_id required");
     };
+    let Some(channel) = frame.get("channel_id").and_then(Value::as_str) else {
+        return file_upload_ack_err(Some(client_file_id), "INVALID_FRAME", "channel_id required");
+    };
+    let principal = match crate::domain::bot_execution::authorization::upload_principal(
+        &state.db,
+        bot.bot_id,
+        bot.host_id,
+        channel,
+        client_file_id,
+    )
+    .await
+    {
+        Ok(principal) => principal,
+        Err((code, message)) => return file_upload_ack_err(Some(client_file_id), &code, &message),
+    };
     let req = json!({
         "type": "resource_req",
         "v": 1,
@@ -1566,12 +1618,7 @@ async fn handle_file_upload_frame(frame: &Value, state: &AppState, bot: &BotInfo
             "idempotency_key": format!("file_upload:{client_file_id}"),
         },
     });
-    let res = crate::gateway::resource_effects::dispatch_with_effects(
-        state,
-        crate::resource::Principal::bot(bot.bot_id),
-        &req,
-    )
-    .await;
+    let res = crate::gateway::resource_effects::dispatch_with_effects(state, principal, &req).await;
     if res.get("ok").and_then(Value::as_bool) == Some(true) {
         return file_upload_ack_ok(client_file_id, res.get("data").unwrap_or(&Value::Null));
     }
@@ -1723,6 +1770,12 @@ async fn handle_trace_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
         return;
     }
 
+    let Ok(Some(turn)) =
+        turns::activity(&state.db, bot.bot_id, channel_id, frame, Activity::Trace).await
+    else {
+        return;
+    };
+
     // Build the public event once. The same canonical id is persisted and sent
     // live, so REST replay and WebSocket delivery deduplicate even for phases
     // (plan/prompt) that have no tool_call_id or request_id.
@@ -1730,7 +1783,10 @@ async fn handle_trace_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
         "msg_id": msg_id,
         "channel_id": channel_id,
         "bot_id": bot.bot_id,
-        "task_id": frame.get("task_id").and_then(Value::as_str),
+        "task_id": turn.task_id,
+        "turn_id": turn.turn_id,
+        "session_id": turn.session_id,
+        "execution_id": turn.execution_id,
         "run_id": frame.get("run_id").and_then(Value::as_str),
         "stream": frame.get("stream").and_then(Value::as_str),
         "producer_seq": frame.get("seq").and_then(Value::as_u64),
@@ -1768,10 +1824,7 @@ async fn handle_trace_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
                 msg_id: mid.to_string(),
                 channel_id: channel_id.to_string(),
                 bot_id: Some(bot.bot_id.to_string()),
-                task_id: frame
-                    .get("task_id")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                task_id: Some(turn.task_id),
                 run_id: frame
                     .get("run_id")
                     .and_then(Value::as_str)
@@ -1834,7 +1887,24 @@ pub(crate) async fn allowed_seers(
     channel_id: Uuid,
     event_class: &str,
 ) -> Vec<Uuid> {
-    let online = state.fanout.online_users(channel_id);
+    channel_seers(
+        &state.db,
+        state.fanout.as_ref(),
+        bot_id,
+        channel_id,
+        event_class,
+    )
+    .await
+}
+
+pub(crate) async fn channel_seers(
+    db: &PgPool,
+    fanout: &dyn crate::gateway::realtime::fanout::Fanout,
+    bot_id: Uuid,
+    channel_id: Uuid,
+    event_class: &str,
+) -> Vec<Uuid> {
+    let online = fanout.online_users(channel_id);
     if online.is_empty() {
         return Vec::new();
     }
@@ -1842,7 +1912,7 @@ pub(crate) async fn allowed_seers(
     let bot_id = bot_id.to_string();
     let channel_id = channel_id.to_string();
     let members = match crate::domain::bot_event_policy::live_seers(
-        &state.db,
+        db,
         &bot_id,
         &channel_id,
         &online_ids,
@@ -1863,7 +1933,7 @@ pub(crate) async fn allowed_seers(
                 &channel_id,
                 &online_ids,
             )
-            .fetch_all(&state.db)
+            .fetch_all(db)
             .await
             {
                 Ok(admins) => admins,
@@ -2088,6 +2158,7 @@ async fn handle_permission_request_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
 ) -> Result<Uuid, &'static str> {
     let channel_id: Uuid = frame
         .get("channel_id")
@@ -2112,7 +2183,15 @@ async fn handle_permission_request_frame(
     } else {
         format!("{title}\n\n{body}")
     };
-    let content_data = json!({
+    let turn = turns::activity(
+        &state.db,
+        bot.bot_id,
+        channel_id,
+        frame,
+        Activity::Interaction,
+    )
+    .await?;
+    let mut content_data = json!({
         "kind": "agent_bridge_permission_request",
         "request_id": frame.get("request_id").cloned().unwrap_or(Value::Null),
         "task_id": frame.get("task_id").cloned().unwrap_or(Value::Null),
@@ -2127,6 +2206,9 @@ async fn handle_permission_request_frame(
         "resolved": false,
         "bot_owner_id": bot.owner_id.clone(),
     });
+    if let Some(turn) = &turn {
+        turn.stamp(&mut content_data);
+    }
     let content_data_for_db = content_data.to_string();
 
     let mut tx = state
@@ -2143,20 +2225,31 @@ async fn handle_permission_request_frame(
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-             is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'permission', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         channel_id.to_string(),
         bot.bot_id.to_string(),
         &content,
         &content_data_for_db,
         channel_seq,
+        turn.as_ref().map(|t|t.turn_id.as_str()),
+        turn.as_ref().and_then(|t|t.session_id.as_deref()),
     )
     .execute(&mut *tx)
     .await
     .map_err(crate::gateway::log_db_err(
         "permission_request: insert message",
     ))?;
+    content_data = interactions::open(
+        &mut tx,
+        msg_id,
+        InteractionKind::Permission,
+        Some(connection_id),
+        state.runtime_settings.values().approval_card_ttl_secs,
+    )
+    .await
+    .map_err(crate::gateway::log_db_err("open ACP interaction"))?;
     tx.commit()
         .await
         .map_err(crate::gateway::log_db_err("permission_request: commit tx"))?;
@@ -2190,34 +2283,6 @@ async fn handle_permission_request_frame(
                 reject_option_id,
             },
         );
-    }
-
-    // Audit the request itself so `approval_audit` holds the full
-    // requested → resolved/timeout chain in one place (resolve and timeout are
-    // already audited; this closes the gap at card creation). Best-effort: an
-    // audit-write failure must not block the user-visible card.
-    if let Err(err) = crate::domain::approval::record_audit(
-        &state.db,
-        crate::domain::approval::AuditEvent {
-            event_type: "requested",
-            bot_id: Some(bot.bot_id),
-            channel_id,
-            request_id: frame
-                .get("request_id")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            msg_id: Some(msg_id),
-            detail: Some(json!({
-                "title": title,
-                "body": body,
-                "tool": tool,
-            })),
-            ..Default::default()
-        },
-    )
-    .await
-    {
-        tracing::warn!(%channel_id, error = %err, "permission_request: audit write failed");
     }
 
     // Mirror the request into the durable trace timeline as an approval event,
@@ -2393,6 +2458,7 @@ async fn handle_elicitation_request_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
 ) -> Result<Uuid, &'static str> {
     let channel_id: Uuid = frame
         .get("channel_id")
@@ -2484,7 +2550,15 @@ async fn handle_elicitation_request_frame(
 
     let msg_id = Uuid::new_v4();
     let request_id = frame.get("request_id").cloned().unwrap_or(Value::Null);
-    let content_data = json!({
+    let turn = turns::activity(
+        &state.db,
+        bot.bot_id,
+        channel_id,
+        frame,
+        Activity::Interaction,
+    )
+    .await?;
+    let mut content_data = json!({
         "kind": "agent_bridge_elicitation",
         "interaction_kind": interaction_kind,
         "host_id": bot.host_id,
@@ -2504,6 +2578,9 @@ async fn handle_elicitation_request_frame(
         "params": params,
         "resolved": false,
     });
+    if let Some(turn) = &turn {
+        turn.stamp(&mut content_data);
+    }
     let mut tx = state
         .db
         .begin()
@@ -2518,18 +2595,29 @@ async fn handle_elicitation_request_frame(
     sqlx::query!(
         "INSERT INTO messages
          (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-          is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'elicitation', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+          is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'elicitation', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         channel_id.to_string(),
         bot.bot_id.to_string(),
         message,
         content_data.to_string(),
         channel_seq,
+        turn.as_ref().map(|t|t.turn_id.as_str()),
+        turn.as_ref().and_then(|t|t.session_id.as_deref()),
     )
     .execute(&mut *tx)
     .await
     .map_err(crate::gateway::log_db_err("elicitation: insert"))?;
+    content_data = interactions::open(
+        &mut tx,
+        msg_id,
+        InteractionKind::Elicitation,
+        Some(connection_id),
+        state.runtime_settings.values().approval_card_ttl_secs,
+    )
+    .await
+    .map_err(crate::gateway::log_db_err("open ACP interaction"))?;
     tx.commit()
         .await
         .map_err(crate::gateway::log_db_err("elicitation: commit"))?;
@@ -2573,58 +2661,53 @@ async fn handle_elicitation_terminal_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
     completed: bool,
 ) {
-    let (field, value) = if completed {
-        (
-            "elicitation_id",
-            frame.get("elicitation_id").and_then(Value::as_str),
-        )
+    let request_id = if completed {
+        let Some(id) = frame.get("elicitation_id").and_then(Value::as_str) else {
+            return;
+        };
+        let Ok(Some(rid)) =
+            interactions::complete_url(&state.db, bot.bot_id, connection_id, id).await
+        else {
+            return;
+        };
+        rid
     } else {
-        (
-            "request_id",
-            frame.get("request_id").and_then(Value::as_str),
-        )
+        let Some(id) = frame.get("request_id").and_then(Value::as_str) else {
+            return;
+        };
+        id.to_owned()
     };
-    let Some(value) = value else {
+    let Ok(Some(pending)) = crate::domain::approval::find_pending_by_request_id_of_type(
+        &state.db,
+        &request_id,
+        "elicitation",
+    )
+    .await
+    else {
         return;
     };
-    let row = if completed {
-        sqlx::query_as!(ElicitationRow,
-            "UPDATE messages SET content_data = content_data || jsonb_build_object('resolved', true, 'status', 'completed')
-             WHERE sender_id = $1 AND msg_type = 'elicitation'
-               AND content_data ->> 'elicitation_id' = $2
-               AND content_data ->> 'status' = 'accept'
-             RETURNING msg_id, channel_id, channel_seq, content, content_data",
-            bot.bot_id.to_string(),
-            value,
-        ).fetch_optional(&state.db)
-        .await
+    if pending.bot_id != bot.bot_id || pending.data_connection_id != Some(connection_id) {
+        return;
+    }
+    if completed {
+        let wire = bot_card_frame(
+            pending.channel_id,
+            pending.msg_id,
+            pending.channel_seq,
+            pending.bot_id,
+            &pending.content,
+            "elicitation",
+            pending.content_data,
+        );
+        state
+            .fanout
+            .broadcast_channel(pending.channel_id, wire)
+            .await;
     } else {
-        sqlx::query_as!(ElicitationRow,
-            "UPDATE messages SET content_data = content_data || jsonb_build_object('resolved', true, 'status', 'cancelled')
-             WHERE sender_id = $1 AND msg_type = 'elicitation' AND content_data ->> $2 = $3
-               AND COALESCE((content_data ->> 'resolved')::boolean, false) = false
-             RETURNING msg_id, channel_id, channel_seq, content, content_data",
-            bot.bot_id.to_string(),
-            field,
-            value,
-        ).fetch_optional(&state.db)
-        .await
-    };
-    if let Ok(Some(row)) = row {
-        if let Ok(channel_id) = row.channel_id.parse::<Uuid>() {
-            state.fanout.broadcast_channel(channel_id, WireFrame::channel(channel_id, "message", json!({
-                "v": MESSAGE_SCHEMA_VERSION,
-                "msg_id": row.msg_id,
-                "channel_id": channel_id,
-                "channel_seq": row.channel_seq.unwrap_or_default(),
-                "sender_type":"bot", "sender_id":bot.bot_id,
-                "content":row.content,
-                "msg_type":"elicitation", "is_partial":false, "file_ids":[], "mentions":[], "files":[],
-                "content_data":row.content_data.unwrap_or(Value::Null),
-            }))).await;
-        }
+        crate::gateway::approval_sweeper::finalize_expired(state, &pending, "cancelled").await;
     }
 }
 
@@ -2633,6 +2716,7 @@ async fn handle_auth_required_frame(
     frame: &Value,
     state: &AppState,
     bot: &BotInfo,
+    connection_id: Uuid,
 ) -> Result<Uuid, &'static str> {
     let channel_id: Uuid = frame
         .get("channel_id")
@@ -2690,7 +2774,15 @@ async fn handle_auth_required_frame(
         format!("{name}\n\n{description}")
     };
     let msg_id = Uuid::new_v4();
-    let content_data = json!({
+    let turn = turns::activity(
+        &state.db,
+        bot.bot_id,
+        channel_id,
+        frame,
+        Activity::Interaction,
+    )
+    .await?;
+    let mut content_data = json!({
         "kind": "agent_bridge_auth_required",
         "request_id": frame.get("request_id").cloned().unwrap_or(Value::Null),
         "task_id": frame.get("task_id").cloned().unwrap_or(Value::Null),
@@ -2708,6 +2800,9 @@ async fn handle_auth_required_frame(
         "resolved": false,
         "bot_owner_id": bot.owner_id.clone(),
     });
+    if let Some(turn) = &turn {
+        turn.stamp(&mut content_data);
+    }
     let content_data_for_db = content_data.to_string();
 
     let mut tx = state
@@ -2724,18 +2819,29 @@ async fn handle_auth_required_frame(
     sqlx::query!(
         "INSERT INTO messages
             (msg_id, channel_id, sender_type, sender_id, content, msg_type,
-             is_partial, content_data, file_ids, channel_seq)
-         VALUES ($1, $2, 'bot', $3, $4, 'auth_required', FALSE, $5::text::jsonb, '[]'::jsonb, $6)",
+             is_partial, content_data, file_ids, channel_seq,turn_id,session_id)
+         VALUES ($1, $2, 'bot', $3, $4, 'auth_required', FALSE, $5::text::jsonb, '[]'::jsonb, $6,$7,$8)",
         msg_id.to_string(),
         channel_id.to_string(),
         bot.bot_id.to_string(),
         &content,
         &content_data_for_db,
         channel_seq,
+        turn.as_ref().map(|t|t.turn_id.as_str()),
+        turn.as_ref().and_then(|t|t.session_id.as_deref()),
     )
     .execute(&mut *tx)
     .await
     .map_err(crate::gateway::log_db_err("auth_required: insert message"))?;
+    content_data = interactions::open(
+        &mut tx,
+        msg_id,
+        InteractionKind::Confirmation,
+        Some(connection_id),
+        state.runtime_settings.values().approval_card_ttl_secs,
+    )
+    .await
+    .map_err(crate::gateway::log_db_err("open ACP interaction"))?;
     tx.commit()
         .await
         .map_err(crate::gateway::log_db_err("auth_required: commit tx"))?;
@@ -2779,7 +2885,12 @@ async fn handle_auth_required_frame(
     Ok(msg_id)
 }
 
-async fn handle_auth_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
+async fn handle_auth_cancel_frame(
+    frame: &Value,
+    state: &AppState,
+    bot: &BotInfo,
+    connection_id: Uuid,
+) {
     let Some(request_id) = frame.get("request_id").and_then(Value::as_str) else {
         return;
     };
@@ -2802,6 +2913,7 @@ async fn handle_auth_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo
         }
     };
     if pending.bot_id != bot.bot_id
+        || pending.data_connection_id != Some(connection_id)
         || pending
             .content_data
             .get("resolved")
@@ -2810,47 +2922,18 @@ async fn handle_auth_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo
     {
         return;
     }
-    let now = chrono::Utc::now().to_rfc3339();
-    let patch = json!({
-        "resolved": true,
-        "resolved_kind": reason,
-        "resolved_at": now,
-        "chosen_action": "cancel",
-    });
-    if let Ok(true) = crate::domain::approval::patch_content_data_if_unresolved(
-        &state.db,
-        pending.msg_id,
-        patch.clone(),
-    )
-    .await
-    {
-        let mut content_data = pending.content_data.clone();
-        if let (Value::Object(target), Value::Object(src)) = (&mut content_data, &patch) {
-            for (k, v) in src {
-                target.insert(k.clone(), v.clone());
-            }
-        }
-        let wire = bot_card_frame(
-            pending.channel_id,
-            pending.msg_id,
-            pending.channel_seq,
-            pending.bot_id,
-            &pending.content,
-            "auth_required",
-            content_data,
-        );
-        state
-            .fanout
-            .broadcast_channel(pending.channel_id, wire)
-            .await;
-        tracing::info!(request_id, reason, "auth_required card finalized");
-    }
+    crate::gateway::approval_sweeper::finalize_expired(state, &pending, reason).await;
 }
 
 /// Finalize a still-pending approval card after the connector reported the ACP
 /// request reached a terminal state locally (timeout / cancel) with no human
 /// decision. Idempotent: skips cards already resolved by a human.
-async fn handle_permission_cancel_frame(frame: &Value, state: &AppState, bot: &BotInfo) {
+async fn handle_permission_cancel_frame(
+    frame: &Value,
+    state: &AppState,
+    bot: &BotInfo,
+    connection_id: Uuid,
+) {
     let Some(request_id) = frame.get("request_id").and_then(Value::as_str) else {
         return;
     };
@@ -2870,6 +2953,7 @@ async fn handle_permission_cancel_frame(frame: &Value, state: &AppState, bot: &B
         };
     // Only this bot's own requests; and skip if a human already resolved it.
     if pending.bot_id != bot.bot_id
+        || pending.data_connection_id != Some(connection_id)
         || pending
             .content_data
             .get("resolved")
@@ -3169,19 +3253,14 @@ async fn resolve_host(
 ) -> Result<BotInfo, AuthFailure> {
     let credential_hash = hash_host_credential(credential);
 
-    let Some(row) =
-        crate::domain::host_bindings::authenticate(db, &credential_hash, None, binding_id)
-            .await
-            .map_err(|_| AuthFailure::InvalidToken)?
+    let Some(row) = host_bindings::authenticate(db, &credential_hash, None, binding_id)
+        .await
+        .map_err(|_| AuthFailure::InvalidToken)?
     else {
         // Preserve the distinct unavailable close for a known disabled device.
-        let known = sqlx::query_scalar!(
-            r#"SELECT EXISTS(SELECT FROM hosts WHERE credential_hash = $1) AS "known!""#,
-            &credential_hash
-        )
-        .fetch_one(db)
-        .await
-        .unwrap_or(false);
+        let known = host_bindings::known_credential(db, &credential_hash)
+            .await
+            .unwrap_or(false);
         return Err(if known {
             AuthFailure::BotUnavailable
         } else {
@@ -3194,24 +3273,16 @@ async fn resolve_host(
     let connector_version = connector
         .and_then(|value| value.get("version"))
         .and_then(Value::as_str);
-    let touched = sqlx::query!(
-        "UPDATE hosts
-         SET connector_version = COALESCE($2, connector_version),
-             last_seen_at = NOW(), connected_at = NOW(), updated_at = NOW()
-         WHERE host_id = $1 AND status = 'active' AND revoked_at IS NULL
-           AND credential_hash = $3 AND EXISTS (
-               SELECT FROM bot_host_bindings bhb WHERE bhb.host_id = hosts.host_id
-               AND bhb.binding_id = $4 AND bhb.status = 'active' AND bhb.revoked_at IS NULL
-           )",
-        host_id.to_string(),
-        connector_version,
+    let connected = host_bindings::record_connection(
+        db,
+        host_id,
+        &row.binding_id,
         &credential_hash,
-        &row.binding_id
+        connector_version,
     )
-    .execute(db)
     .await
     .map_err(|_| AuthFailure::InvalidToken)?;
-    if touched.rows_affected() == 0 {
+    if !connected {
         return Err(AuthFailure::BotUnavailable);
     }
     let provider_account_id = resolve_bot_provider_account_id(binding_config.as_ref())
@@ -3226,6 +3297,7 @@ async fn resolve_host(
     Ok(BotInfo {
         bot_id,
         host_id,
+        credential_hash,
         binding_id: row
             .binding_id
             .parse()

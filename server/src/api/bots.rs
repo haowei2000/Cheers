@@ -13,6 +13,7 @@ use crate::{
     app_state::AppState,
     domain::{
         auth_sessions,
+        bot_execution::authorization,
         messages::{self, CreateMessageParams},
         two_factor,
     },
@@ -164,7 +165,6 @@ async fn ensure_bot_visible(
     .fetch_one(&state.db)
     .await?
     .ok
-    .clone()
     .unwrap_or(false);
     if visible {
         Ok(())
@@ -244,7 +244,7 @@ pub async fn list_bots(
             "is_online": is_online,
             "status_text": r.status_text.clone(),
             "status_emoji": r.status_emoji.clone(),
-            "status_updated_at": r.status_updated_at.clone()
+            "status_updated_at": r.status_updated_at
                 .map(|t| t.to_rfc3339()),
             "status_auto_update": r.status_auto_update.clone(),
             "status_update_interval_minutes": r.status_update_interval_minutes.clone(),
@@ -443,6 +443,18 @@ fn normalize_binding_config(
     Ok(Some(Value::Object(merged)))
 }
 
+pub async fn get_turn(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((bot_id, turn_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<crate::domain::bot_execution::turns::Turn>, AppError> {
+    ensure_bot_owner_or_admin(&state, &claims, &bot_id.to_string()).await?;
+    crate::domain::bot_execution::turns::get(&state.db, bot_id, turn_id)
+        .await?
+        .map(Json)
+        .ok_or(AppError::NotFound)
+}
+
 pub async fn get_bot_status(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
@@ -459,7 +471,7 @@ pub async fn get_bot_status(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let is_disabled: bool = row.is_disabled.clone();
+    let is_disabled: bool = row.is_disabled;
 
     // bridge_connected is the LIVE truth from the connection registry (a control
     // + data WS are bound right now), distinct from the persisted `status` flag.
@@ -474,15 +486,7 @@ pub async fn get_bot_status(
     let owner = row.created_by.clone();
     let is_owner_or_admin = is_admin(&claims) || owner.as_deref() == Some(claims.sub.as_str());
     let live_codes: Option<i64> = if is_owner_or_admin {
-        Some(
-            sqlx::query_scalar!(
-                r#"SELECT COUNT(*) AS "value!" FROM host_pairing_codes
-                 WHERE bot_id = $1 AND redeemed_at IS NULL AND NOT revoked AND expires_at > NOW()"#,
-                &bot_id,
-            )
-            .fetch_one(&state.db)
-            .await?,
-        )
+        Some(crate::domain::bot_execution::pairing::live_count(&state.db, &bot_id).await?)
     } else {
         None
     };
@@ -530,7 +534,7 @@ pub async fn get_bot_status(
         "update_available": update_available,
         "status_text": row.status_text.clone(),
         "status_emoji": row.status_emoji.clone(),
-        "status_updated_at": row.status_updated_at.clone()
+        "status_updated_at": row.status_updated_at
             .map(|t| t.to_rfc3339()),
     })))
 }
@@ -969,7 +973,7 @@ pub async fn bot_self_status(
          FROM hosts uh
          JOIN bot_host_bindings bhb ON bhb.host_id = uh.host_id
          WHERE uh.credential_hash = $1 AND bhb.bot_id = $2
-           AND uh.status = 'active' AND uh.revoked_at IS NULL
+           AND NOT uh.is_disabled AND uh.revoked_at IS NULL
            AND bhb.status = 'active' AND bhb.revoked_at IS NULL",
         &token_hash,
         &bot_id
@@ -981,6 +985,17 @@ pub async fn bot_self_status(
             "invalid host credential for this bot".into(),
         ));
     }
+
+    let id = Uuid::parse_str(&bot_id).map_err(|_| AppError::NotFound)?;
+    authorization::enforce(
+        &state.db,
+        &crate::resource::Principal::bot(id),
+        "bot.status.write",
+        &Value::Null,
+        None,
+    )
+    .await
+    .map_err(|(_, msg)| AppError::Forbidden(msg))?;
 
     // Rate-limit per bot (audit item 2): min 5s between writes, so a runaway
     // connector can't fan a `member_updated` broadcast storm. Keyed by bot_id and
@@ -1131,7 +1146,7 @@ pub async fn broadcast_bot_member_update(state: &AppState, bot_id: &str) {
         "status_text": row.status_text.clone(),
         "status_emoji": row.status_emoji.clone(),
         // RFC3339 so the hovercard can render "updated x ago" (audit item 5).
-        "status_updated_at": row.status_updated_at.clone()
+        "status_updated_at": row.status_updated_at
             .map(|t| t.to_rfc3339()),
     });
 
@@ -1229,7 +1244,7 @@ pub async fn refresh_bot_status(
     .await
     .ok()
     .flatten()
-    .and_then(|r| Some(r.role.clone()))
+    .map(|r| r.role)
     .unwrap_or_else(|| "member".to_string());
     let may_prompt = crate::domain::acp_policy::allows(
         &state.db,
@@ -1351,53 +1366,25 @@ pub async fn update_bot_social_policy(
     })))
 }
 
-#[derive(Deserialize)]
-pub struct UpdateBotMcpPolicyRequest {
-    pub narrow_to_sender: bool,
-}
-
-/// Whether this bot's MCP calls on a human's task narrow to bot ∩ that
-/// human's channel role (docs/arch/MCP_AUTH_ISOLATION.md §5). On by default.
 pub async fn get_bot_mcp_policy(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Path(bot_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let narrow = sqlx::query_scalar!(
-        "SELECT mcp_narrow_to_sender FROM bots WHERE bot_id = $1",
-        &bot_id,
-    )
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    Ok(Json(
-        json!({ "bot_id": bot_id, "narrow_to_sender": narrow }),
-    ))
+    authorization::policy(&state.db, &bot_id).await.map(Json)
 }
 
-/// The owner's opt-out, for automation that read-only members must be able to
-/// drive. Applies to tokens minted from now on; a running task keeps its own.
 pub async fn update_bot_mcp_policy(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,
     Path(bot_id): Path<String>,
-    Json(body): Json<UpdateBotMcpPolicyRequest>,
+    Json(body): Json<authorization::PolicyChange>,
 ) -> Result<Json<Value>, AppError> {
     ensure_bot_owner_or_admin(&state, &claims, &bot_id).await?;
-    let updated = sqlx::query!(
-        "UPDATE bots SET mcp_narrow_to_sender = $1 WHERE bot_id = $2",
-        body.narrow_to_sender,
-        &bot_id,
-    )
-    .execute(&state.db)
-    .await?;
-    if updated.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(Json(
-        json!({ "bot_id": bot_id, "narrow_to_sender": body.narrow_to_sender }),
-    ))
+    authorization::update(&state.db, &bot_id, body)
+        .await
+        .map(Json)
 }
 
 /// Parse a strict semver triple "major.minor.patch"; tolerates a leading `v`.

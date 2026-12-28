@@ -27,7 +27,7 @@ pub const MAX_BOT_REPLY_DEPTH: i32 = 5;
 #[derive(Clone, Copy)]
 enum ChildSource {
     Execution { task_id: Uuid, execution_id: Uuid },
-    Message,
+    Message(Option<Uuid>),
 }
 
 /// Admit execution-owned Done mentions in the parent's finalize/receipt
@@ -76,6 +76,7 @@ pub(crate) async fn enqueue_message_children(
     msg_id: Uuid,
     seq: i64,
     author_bot_id: Uuid,
+    execution_id: Option<Uuid>,
     mentions: &[Mention],
     ready_targets: &[Uuid],
     admission_key: Option<&str>,
@@ -87,9 +88,42 @@ pub(crate) async fn enqueue_message_children(
     }) {
         return Ok(0);
     }
-    let chain =
-        crate::domain::task_chains::chain_of_active_bot_task_tx(tx, channel_id, author_bot_id)
-            .await?;
+    // Two sessions of this bot can run concurrently in the same channel.
+    // Only the authenticated execution identifies the originating chain.
+    let chain = if let Some(execution) = execution_id {
+        sqlx::query_scalar!(
+            "SELECT chain_id FROM bot_runs WHERE execution_id=$1 AND bot_id=$2 AND channel_id=$3
+            AND status='accepted' AND terminal_committed_at IS NULL",
+            execution.to_string(),
+            author_bot_id.to_string(),
+            channel_id.to_string()
+        )
+        .fetch_one(&mut **tx)
+        .await?
+    } else {
+        // Pre-ledger placeholders have no execution identity. Preserve only
+        // their cancellation and cascade limits, never a user or permission
+        // snapshot. A cancelled chain must reach the status check below.
+        let legacy = sqlx::query_scalar!(
+            r#"SELECT DISTINCT m.chain_id AS "chain_id!"
+               FROM messages m
+               WHERE m.channel_id=$1 AND m.sender_id=$2 AND m.sender_type='bot'
+                 AND m.is_partial AND NOT m.is_deleted AND m.chain_id IS NOT NULL
+                 AND m.turn_id IS NULL
+                 AND NOT EXISTS (SELECT FROM bot_runs r WHERE r.placeholder_msg_id=m.msg_id)
+               LIMIT 2"#,
+            channel_id.to_string(),
+            author_bot_id.to_string(),
+        )
+        .fetch_all(&mut **tx)
+        .await?;
+        match legacy.as_slice() {
+            [] => None,
+            [chain] => Some(chain.clone()),
+            // Keep the post, but do not guess a parent or restart a cascade.
+            _ => return Ok(0),
+        }
+    };
     if let Some(chain) = &chain {
         sqlx::query!(
             "UPDATE messages SET chain_id=$2 WHERE msg_id=$1 AND chain_id IS NULL",
@@ -108,7 +142,7 @@ pub(crate) async fn enqueue_message_children(
         author_bot_id,
         mentions,
         chain.as_deref(),
-        ChildSource::Message,
+        ChildSource::Message(execution_id),
         ready_targets,
         admission_key,
     )
@@ -167,7 +201,7 @@ async fn enqueue_children(
         {
             return Err(AppError::Conflict("parent result execution changed".into()));
         }
-        ChildSource::Message if source.task_id.is_some() => {
+        ChildSource::Message(_) if source.task_id.is_some() => {
             return Err(AppError::Conflict(
                 "proactive source belongs to a task".into(),
             ));
@@ -290,7 +324,7 @@ async fn enqueue_children(
             if effective_chain.is_none() {
                 let root_task_id = match source_proof {
                     ChildSource::Execution { task_id, .. } => task_id,
-                    ChildSource::Message => parent_msg_id,
+                    ChildSource::Message(_) => parent_msg_id,
                 };
                 let chain = crate::domain::task_chains::start_chain_tx(
                     tx,
@@ -370,7 +404,7 @@ async fn enqueue_children(
                     )
                     .await?;
                 }
-                ChildSource::Message => {
+                ChildSource::Message(execution_id) => {
                     dispatch_intents::enqueue_bot_message(
                         tx,
                         BotMessageIntent {
@@ -380,6 +414,7 @@ async fn enqueue_children(
                             trigger_message: trigger_message.clone(),
                             file_ids: file_ids.clone(),
                         },
+                        execution_id,
                     )
                     .await?;
                 }
