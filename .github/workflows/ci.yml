@@ -208,7 +208,9 @@ jobs:
         run: cargo clippy --all-targets --features integration || true
 
   browser-e2e:
-    name: Browser E2E (v2 recovery and Agent delivery)
+    # Required by develop branch protection; keep this status name stable.
+    # The suite also covers v2 recovery and authenticated local Agent delivery.
+    name: Browser E2E (Personal channels)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
