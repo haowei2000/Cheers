@@ -128,6 +128,6 @@ CHEERS_SUBMISSION_BROWSERS=chromium,firefox,webkit \
 
 The default is Chromium. All requested engines must be installed; missing browsers
 fail rather than skip. CI requests all three on Linux. Local Chromium and WebKit
-checks passed (25 scenarios each). Local Firefox could not start its profile, so
-Firefox application behavior remains unverified until a successful run. WebKit
+checks passed (25 scenarios each). Linux CI also passed all 25 Firefox scenarios. Local macOS Firefox could not
+start its profile; macOS Firefox remains unverified. WebKit
 coverage does not establish Safari or Tauri WebView acceptance.

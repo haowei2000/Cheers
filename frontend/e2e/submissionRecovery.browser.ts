@@ -17,8 +17,9 @@ test("real tabs coordinate one slot and recover the same intent after the owning
   // Another channel remains independent while the first lock is held.
   await other.evaluate(() => window.submissionHarness.coreSend({ ...window.submissionHarness.scope, channel: "independent" }));
   await expect.poll(() => other.evaluate(() => window.submissionHarness.status().hints)).toBeGreaterThan(0);
-  await page.close(); // Browser releases its Web Lock; IndexedDB retains the committed transaction.
-  expect(await other.evaluate(async () => { try { await window.submissionHarness.coreSend(undefined, "Edited"); } catch (e) { return (e as Error).message; } })).toContain("original send");
+  await page.close(); // Lock release can follow the page-close acknowledgement.
+  await expect.poll(() => other.evaluate(async () => (await navigator.locks.query()).held?.length)).toBe(0);
+  expect(await other.evaluate(async () => { try { await window.submissionHarness.coreSend(undefined, "Edited"); } catch (e) { return (e as Error).message; } })).toContain("before sending an edited draft");
   const recovered = await other.evaluate(async () => (await window.submissionHarness.coreRecover())?.pending);
   expect(recovered?.id).toBe(saved?.id); expect(recovered?.request).toBe(saved?.request);
   expect(await other.evaluate(() => window.submissionHarness.status())).toMatchObject({ posts: 1, lookups: 1 }); // Only the independent channel POST.

@@ -22,4 +22,4 @@ AI_CONSENT_REQUIRED 错误通过类型化 ai_disclosures 保留原有用户审�
 
 [浏览器实现与验证](../../../../../frontend/src/lib/submissions/README.md)包括 IndexedDB、Web Locks、无内容广播提示、身份隔离、回执/消息对账及恢复 UI。频道 Composer、转发、桌面 QuickPanel、资源动作统一走 v2；频道进入/重连恢复原请求，保留后续文本与 Context，授权及策略变化需显式审查。账号删除清理原账号本地分区，失败提示不把已完成的服务端删除误报为失败，也不退出后续登录。无 v1 POST 回退。
 
-真实 Chromium 与 WebKit 各通过 25 个拦截 HTTP 场景，覆盖持久化、跨标签页、UI、各发送入口与窄屏。[真实浏览器集成夹具](../../../../../frontend/e2e/README.md)另行验证真实 Gateway 到已认证脚本 Agent 的投递、丢失提交响应后的刷新恢复及同 ID 重放只产生一个 Turn。CI 在 Linux 请求三个引擎；本机 Firefox 无法打开 profile。Safari/Tauri、成功运行 Firefox 及外部模型验收仍待完成。
+真实 Chromium 与 WebKit 各通过 25 个拦截 HTTP 场景，覆盖持久化、跨标签页、UI、各发送入口与窄屏。[真实浏览器集成夹具](../../../../../frontend/e2e/README.md)另行验证真实 Gateway 到已认证脚本 Agent 的投递、丢失提交响应后的刷新恢复及同 ID 重放只产生一个 Turn。CI 在 Linux 请求三个引擎，首轮 Linux 运行已通过全部 25 个 Firefox 场景；本机 macOS Firefox 无法打开 profile。Safari/Tauri、macOS Firefox 及外部模型验收仍待完成。
