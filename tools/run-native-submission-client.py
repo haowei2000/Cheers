@@ -23,9 +23,6 @@ def main():
         args += [f"-Pandroid.testInstrumentationRunnerArguments.cheers.{key}={value}" for key, value in config.items()]
         # Forward normal build/test output without echoing credential-bearing argv.
         result = subprocess.run(args, check=False)
-        images = ROOT / "apps/android/app/build/reports/native-screenshots"
-        images.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["adb", "pull", "/sdcard/Android/data/com.cheers.android/files/Pictures/.", str(images)], check=False)
         return result.returncode
     if platform != "ios":
         raise ValueError("native platform must be android or ios")

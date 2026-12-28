@@ -148,7 +148,7 @@ jobs:
       - name: Install Android compile SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
       - name: Build app and run unit tests
-        run: gradle --no-daemon -p apps/android :app:assembleDebug :app:testDebugUnitTest
+        run: gradle --no-daemon -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
       - name: Run existing protocol tests
         run: gradle --no-daemon -p apps/android/protocol-tests test
       - name: Enable emulator acceleration
@@ -172,5 +172,5 @@ jobs:
           path: |
             apps/android/app/build/reports/androidTests/
             apps/android/app/build/outputs/androidTest-results/
-            apps/android/app/build/reports/native-screenshots/
+            apps/android/app/build/outputs/connected_android_test_additional_output/
           if-no-files-found: ignore

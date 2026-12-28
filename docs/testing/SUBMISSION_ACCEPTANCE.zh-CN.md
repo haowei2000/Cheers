@@ -44,3 +44,5 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 - `d340a65f` 的原生真实 Gateway 主机夹具、代理单元测试和 Android instrumentation APK 在本机编译通过；代理单元测试、严格 Clippy、Swift 语法/工程检查和 CI 依赖图检查通过。新增模拟器集成等待 CI。
 
 维护者明确暂缓 iPhone/Android 真机和真实 Provider 验收。#949/#951 保持打开，直到各自未验证条件有证据。脚本 ACP、脚本协议 Agent、模拟器和编译均不能代替真实 Provider 或真机证据。#950 还要求经过评审的 PR 合并，单个 Schema 任务通过不足以关闭。
+
+`d340a65f` 的 [Android 模拟器 CI](https://github.com/haowei2000/Cheers/actions/runs/52266297423/job/161632059921) 已通过全部四个 UI 用例，以及真实 Gateway 的一次 POST/回执/完成 Turn/执行核对。初次截图保存在应用私有外部目录，Gradle 卸载测试应用后无法再提取；现改用 [Gradle 附加测试输出目录](https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci#collect-the-results)，截图归档仍需下一轮确认。iOS Intel 的有效回执解码失败已复现，仍未进入模拟器。

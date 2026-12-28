@@ -1,5 +1,7 @@
 import Foundation
 import CheersSubmissionCore
+import CheersContracts
+import SwiftProtobuf
 
 final class State: @unchecked Sendable {
     let lock = NSLock()
@@ -73,7 +75,36 @@ func checks() async throws {
                       session:URLSession(configuration:config),accountId:"account-a",submissionOutbox:outbox)
     let channel="00000000-0000-4000-8000-000000000001"
     stage("lost-response recovery")
-    let result=try await api.sendMessage(channelId:channel,SendMessageRequest(content:"Saved message"))
+    let result: MessageDto
+    do {
+        result = try await api.sendMessage(channelId:channel,SendMessageRequest(content:"Saved message"))
+    } catch {
+        // Only this synthetic URLProtocol fixture uses these diagnostics.
+        if let pending = try await api.pendingSubmission(channelId: channel) {
+            let raw = try await api.lookup(pending)
+            FileHandle.standardError.write(Data("synthetic lookup bytes (start=\(raw.startIndex), count=\(raw.count)): \(String(decoding: raw, as: UTF8.self))\n".utf8))
+            var options = SwiftProtobuf.JSONDecodingOptions(); options.ignoreUnknownFields = true
+            do {
+                _ = try CheersChatV2SubmissionReceipt(jsonUTF8Data: raw, options: options)
+                FileHandle.standardError.write(Data("direct receipt decoding succeeded\n".utf8))
+            } catch {
+                FileHandle.standardError.write(Data("direct receipt decoding failed: \(error)\n".utf8))
+            }
+            for mode in ["owned-bytes", "string"] {
+                do {
+                    if mode == "owned-bytes" {
+                        _ = try CheersChatV2SubmissionReceipt(jsonUTF8Bytes: Array(raw), options: options)
+                    } else {
+                        _ = try CheersChatV2SubmissionReceipt(jsonString: String(decoding: raw, as: UTF8.self), options: options)
+                    }
+                    FileHandle.standardError.write(Data("\(mode) receipt decoding succeeded\n".utf8))
+                } catch {
+                    FileHandle.standardError.write(Data("\(mode) receipt decoding failed: \(error)\n".utf8))
+                }
+            }
+        }
+        throw error
+    }
     precondition(result.msgId=="00000000-0000-4000-8000-000000000002")
     precondition(result.contextBundle?.items.first?.displayLabel == "Plan" && result.contextBundle?.prompt == "Extra background")
     let paths=Stub.state.update{$0.paths}

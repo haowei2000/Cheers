@@ -2,7 +2,6 @@ package com.cheers.android
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.os.Environment
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -158,7 +157,10 @@ class SubmissionRecoveryUiTest {
         ui.onAllNodesWithText("Check send").fetchSemanticsNodes().isNotEmpty()
     }
     private fun capture(name: String) {
-        val folder = requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES))
+        // Gradle collects this directory before uninstalling the test app.
+        val supplied = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+        val folder = supplied?.let(::File) ?: File(context.externalMediaDirs.first(), "additional_test_output")
+        check(folder.isDirectory || folder.mkdirs())
         File(folder, "$name.png").outputStream().use { output ->
             check(ui.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, output))
         }
