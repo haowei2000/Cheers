@@ -1,0 +1,20 @@
+{
+  "name": "@cheers/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "python3 tools/contracts.py generate",
+    "check": "python3 tools/contracts.py check",
+    "test": "node --test typescript/*.test.mjs",
+    "typecheck": "tsc --noEmit --project tsconfig.json"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "2.10.2"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@bufbuild/protoc-gen-es": "2.10.2",
+    "typescript": "5.9.3"
+  }
+}

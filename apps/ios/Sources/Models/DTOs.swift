@@ -1812,6 +1812,11 @@ struct ListMessagesResponse: Decodable {
     let meta: ListMessagesMeta?
 }
 
+struct ForwardMessageContent: Codable {
+    let sourceChannelId: String
+    let messageIds: [String]
+}
+
 struct SendMessageRequest: Encodable {
     let content: String
     var msgType: String? = nil
@@ -1823,8 +1828,11 @@ struct SendMessageRequest: Encodable {
     var mentionNames: [String]? = nil
     var sessionId: String? = nil
     var contextBundle: ResourceContextBundle? = nil
+    var forward: ForwardMessageContent? = nil
+    var localDraftText: String? = nil
 
     enum CodingKeys: String, CodingKey {
+        case forward
         case content
         case msgType = "msg_type"
         case replyToMsgId = "reply_to_msg_id"
@@ -1842,6 +1850,8 @@ struct ResourceContextItem: Codable, Identifiable, Hashable {
     let params: [String: JSONValue]
     let label: String
     let kind: String
+    /// Keep a selected message's Int64 address out of the legacy JSONValue Double.
+    var messageSeq: Int64? = nil
 }
 
 // One channel-scoped identity for documents and delivered attachments.
@@ -1903,13 +1913,45 @@ func isChannelArtifactReference(_ uri: String) -> Bool {
 struct ResourceContextWireItem: Codable, Hashable {
     let verb: String
     let params: [String: JSONValue]
-    let label: String
-    let kind: String
+    let label: String?
+    let kind: String?
+    var messageSeq: Int64? = nil
+    // messageSeq is local selection state; generated v2 transport owns its encoding.
+    enum CodingKeys: String, CodingKey { case verb, params, label, kind }
+
+    func encodedParamsJSON() throws -> String {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        if let messageSeq {
+            struct MessageRange: Encodable { let channel_id: String; let min_seq: Int64; let max_seq: Int64 }
+            guard verb == "channel.messages.by-seq", let channel = params["channel_id"]?.stringValue else {
+                throw EncodingError.invalidValue(self, .init(codingPath: [], debugDescription: "A message context needs its channel."))
+            }
+            return String(decoding: try encoder.encode(MessageRange(channel_id: channel, min_seq: messageSeq, max_seq: messageSeq)), as: UTF8.self)
+        }
+        return String(decoding: try encoder.encode(params), as: UTF8.self)
+    }
+
+    var displayLabel: String {
+        if let label, !label.isEmpty { return label }
+        switch verb {
+        case "channel.plan.read": return "Plan"
+        case "channel.activity.read": return "Activity"
+        case "channel.sessions.read": return "Sessions"
+        case "channel.usage.read": return "Usage"
+        case "channel.messages", "channel.messages.by-seq": return "Messages"
+        case "channel.files", "channel.files.read": return "Files"
+        case "fs.read": return "Document"
+        default: return "Reference"
+        }
+    }
 }
 
 struct ResourceContextBundle: Codable, Hashable {
     let origin: String
     let items: [ResourceContextWireItem]
+    var prompt: String? = nil
+    var hasContext: Bool { !items.isEmpty || prompt?.isEmpty == false }
+    var referenceCount: Int { items.count + (prompt?.isEmpty == false ? 1 : 0) }
 }
 
 // MARK: - Notifications / invites (server/src/api/notifications.rs)

@@ -22,13 +22,18 @@ COPY packages/cheers-interactive-core/Cargo.toml \
      /app/packages/cheers-interactive-core/Cargo.toml
 COPY packages/cheers-acp-registry/Cargo.toml \
      /app/packages/cheers-acp-registry/Cargo.toml
+COPY packages/cheers-contracts/Cargo.toml \
+     /app/packages/cheers-contracts/Cargo.toml
 RUN mkdir -p src /app/packages/cheers-acp-connector-rs/bridge-protocol/src \
        /app/packages/cheers-mcp-server/src \
        /app/packages/cheers-interactive-core/src \
        /app/packages/cheers-acp-registry/src \
+       /app/packages/cheers-contracts/src /app/packages/cheers-contracts/tools \
     && echo 'fn main() {}' > src/main.rs \
     && : > src/lib.rs \
     && : > /app/packages/cheers-acp-connector-rs/bridge-protocol/src/lib.rs \
+    && : > /app/packages/cheers-contracts/src/lib.rs \
+    && echo 'fn main() {}' > /app/packages/cheers-contracts/tools/generate_rust.rs \
     && echo 'fn main() {}' > /app/packages/cheers-mcp-server/src/main.rs \
     && : > /app/packages/cheers-mcp-server/src/lib.rs \
     && echo 'fn main() {}' > /app/packages/cheers-interactive-core/src/main.rs \
@@ -41,6 +46,9 @@ RUN mkdir -p src /app/packages/cheers-acp-connector-rs/bridge-protocol/src \
        /app/packages/cheers-acp-registry/src
 
 # ── 2) Real build ────────────────────────────────────────────────────────────
+COPY packages/cheers-contracts/src /app/packages/cheers-contracts/src
+COPY packages/cheers-contracts/generated/rust /app/packages/cheers-contracts/generated/rust
+COPY packages/cheers-contracts/tools/generate_rust.rs /app/packages/cheers-contracts/tools/generate_rust.rs
 # Copy the actual sources; only `server` + `cheers-bridge-protocol` recompile
 # (their dependencies are already built and cached in the layer above).
 # sqlx uses offline query data (no DB at build); migrations are embedded via the

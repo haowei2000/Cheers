@@ -8,11 +8,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.material.icons.filled.Folder
 import com.cheers.android.data.api.ChannelArtifact
 import com.cheers.android.data.api.artifactReferences
+import com.cheers.android.ui.components.CheersSendButton
 import com.cheers.android.ui.components.CheersNavigationAction
 import com.cheers.android.ui.components.CheersNavigationButton
 import com.cheers.android.ui.components.CheersItemRow
@@ -46,9 +48,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material3.AlertDialog
+import com.cheers.android.ui.components.CheersContentAction
+import com.cheers.android.ui.components.CheersContentActionButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -67,6 +73,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -259,6 +268,33 @@ fun ChatScreen(
         }
     }
 
+    if (state.consentReview.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { if (!state.sending) vm.cancelConsentReview() },
+            title = { Text("Share this conversation with AI?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Allow the listed providers to receive this conversation for the original send.")
+                    for (notice in state.consentReview) {
+                        Text(notice.botName, style = MaterialTheme.typography.titleSmall)
+                        if (notice.hasProviderName()) Text(notice.providerName)
+                        if (notice.hasDataUse()) Text(notice.dataUse)
+                        Text("Policy: ${notice.policyVersion}")
+                        if (notice.hasPrivacyUrl()) {
+                            val privacy = notice.privacyUrl
+                            Text(buildAnnotatedString {
+                                if (privacy.startsWith("https://")) withLink(LinkAnnotation.Url(privacy)) { append("Privacy policy") }
+                                else append(privacy)
+                            })
+                        }
+                    }
+                }
+            },
+            confirmButton = { CheersContentActionButton(CheersContentAction.Approve, enabled = !state.sending, onClick = vm::approveConsent) },
+            dismissButton = { CheersContentActionButton(CheersContentAction.Cancel, enabled = !state.sending, onClick = vm::cancelConsentReview) },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -325,6 +361,24 @@ fun ChatScreen(
                 }
             }
 
+            if (state.pendingSubmission != null || state.submissionError != null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(
+                        state.submissionError ?: if (state.pendingSubmission?.receipt != null) "Sent. Loading the message…" else "Checking the original send…",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    if (state.pendingSubmission != null) {
+                        Row {
+                            if (state.pendingSubmission?.terminalCode in setOf("SUBMISSION_DELETED", "SUBMISSION_EXPIRED")) {
+                                CheersContentActionButton(CheersContentAction.Dismiss, enabled = !state.sending, onClick = vm::dismissDeletedSubmission)
+                            } else if (state.pendingSubmission?.terminalCode == null) {
+                                CheersContentActionButton(CheersContentAction.Retry, enabled = !state.sending, onClick = vm::retrySubmission)
+                            }
+                        }
+                    }
+                }
+            }
             Composer(
                 draft = draft,
                 sending = state.sending,
@@ -739,29 +793,6 @@ private fun Composer(
 
         Spacer(Modifier.width(10.dp))
 
-        val canSend = enabled && draft.isNotBlank() && !sending
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (canSend) cc.bubbleOwn else cc.sendDisabledBg)
-                .clickable(enabled = canSend, onClick = onSend),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (sending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White,
-                )
-            } else {
-                Icon(
-                    Icons.AutoMirrored.Filled.Send,
-                    contentDescription = "Send",
-                    tint = if (canSend) Color.White else cc.sendDisabledIcon,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        CheersSendButton(enabled = enabled && draft.isNotBlank(), sending = sending, onClick = onSend)
     }
 }

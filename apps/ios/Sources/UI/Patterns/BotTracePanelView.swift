@@ -35,7 +35,7 @@ struct BotTracePanelView: View {
         if durableEvents?.isEmpty == true,
            !isRunning,
            (reportedTraceCount ?? 0) == 0,
-           contextBundle?.items.isEmpty != false
+           contextBundle?.hasContext != true
         {
             EmptyView()
         } else {
@@ -80,7 +80,7 @@ struct BotTracePanelView: View {
     }
 
     private var recordCount: Int {
-        max(reportedTraceCount ?? 0, displayedEvents.count) + (contextBundle?.items.count ?? 0)
+        max(reportedTraceCount ?? 0, displayedEvents.count) + (contextBundle?.referenceCount ?? 0)
     }
 
     private var hasFailure: Bool {
@@ -232,7 +232,7 @@ private struct TraceActivitySheet: View {
     }
 
     private var directGitStatus: (entry: TraceEventDto, presentation: ToolPresentation, result: GitStatusResult)? {
-        guard contextBundle?.items.isEmpty != false,
+        guard contextBundle?.hasContext != true,
               events.count == 1,
               let presentation = events[0].toolPresentation,
               let result = GitStatusResult.parse(presentation)
@@ -255,7 +255,7 @@ private struct TraceActivitySheet: View {
                         Button("Retry", action: retry)
                             .buttonStyle(.borderedProminent)
                     }
-                } else if events.isEmpty, contextBundle?.items.isEmpty != false {
+                } else if events.isEmpty, contextBundle?.hasContext != true {
                     ContentUnavailableView(
                         "No activity recorded",
                         systemImage: "checkmark.circle",
@@ -263,10 +263,13 @@ private struct TraceActivitySheet: View {
                     )
                 } else {
                     List {
+                        if let prompt = contextBundle?.prompt, !prompt.isEmpty {
+                            Section("Context") { Text(prompt).font(Theme.readingFont(for: prompt)) }
+                        }
                         if let items = contextBundle?.items, !items.isEmpty {
                             Section("References") {
                                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                                    Label(item.label, systemImage: "doc.text")
+                                    Label(item.displayLabel, systemImage: "doc.text")
                                         .font(.subheadline)
                                 }
                             }

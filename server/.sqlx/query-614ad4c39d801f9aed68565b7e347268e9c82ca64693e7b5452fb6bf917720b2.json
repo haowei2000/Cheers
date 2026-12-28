@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT member_id FROM message_mentions WHERE msg_id=$1 AND member_type='user' AND member_id<>$2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member_id",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "614ad4c39d801f9aed68565b7e347268e9c82ca64693e7b5452fb6bf917720b2"
+}

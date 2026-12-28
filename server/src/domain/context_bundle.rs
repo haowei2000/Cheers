@@ -112,7 +112,7 @@ const MAX_PARAMS_CHARS: usize = 8000;
 /// live under its own `workspace_read` grant (docs/design/RESOURCE_CONTEXT.md P3);
 /// bots don't produce it. (`workspace.file`, the old inline-snapshot verb, is
 /// deprecated and no longer admitted — only old persisted rows still carry it.)
-fn is_human_verb(verb: &str) -> bool {
+pub(crate) fn is_human_verb(verb: &str) -> bool {
     is_read_verb(verb) || verb == "workspace.read"
 }
 

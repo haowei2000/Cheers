@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import CheersSubmissionCore
 
 struct UserSession: Equatable {
     let userId: String
@@ -58,6 +59,8 @@ final class AppModel {
     /// Offline-first message cache (SwiftData) — instant history on relaunch.
     @ObservationIgnored
     let messageStore = MessageStore()
+    @ObservationIgnored
+    let submissionOutbox = SubmissionOutbox()
 
     @ObservationIgnored
     private var eventListeners: [UUID: (SocketEvent) -> Void] = [:]
@@ -125,6 +128,8 @@ final class AppModel {
         return APIClient(
             baseURL: baseURL,
             token: token,
+            accountId: userId,
+            submissionOutbox: submissionOutbox,
             reauthenticate: { [weak self] rejected in
                 await self?.reauthenticate(rejectedToken: rejected, userId: userId)
             },

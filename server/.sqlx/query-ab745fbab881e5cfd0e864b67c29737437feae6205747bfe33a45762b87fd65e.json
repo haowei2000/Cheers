@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT receipt, deleted_at FROM message_submissions WHERE account_id=$1 AND submission_id=$2 AND channel_id=$3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "receipt",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 1,
+        "name": "deleted_at",
+        "type_info": "Timestamptz"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "ab745fbab881e5cfd0e864b67c29737437feae6205747bfe33a45762b87fd65e"
+}

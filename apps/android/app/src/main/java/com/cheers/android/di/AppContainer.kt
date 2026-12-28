@@ -9,6 +9,9 @@ import com.cheers.android.data.auth.SessionIdentity
 import com.cheers.android.data.auth.SessionRefreshResult
 import com.cheers.android.data.auth.WriteOnceInterceptor
 import com.cheers.android.data.repo.AuthRepository
+import com.cheers.android.data.submissions.MessageSubmissions
+import com.cheers.android.data.submissions.SubmissionOutbox
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -143,4 +146,7 @@ class AppContainer(context: Context) {
     }
 
     val authRepository = AuthRepository(sessionStore, ::api, appScope)
+
+    val submissionOutbox = SubmissionOutbox(File(context.applicationContext.noBackupFilesDir, "message-submissions"))
+    val messageSubmissions = MessageSubmissions(submissionOutbox) { expected -> scopedApi(expected) }
 }

@@ -1,5 +1,10 @@
 package com.cheers.android.ui.components
 
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +15,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Tag
@@ -41,6 +47,7 @@ private val EditorialCornerRadius = 4.dp
 
 enum class CheersContentAction(val title: String) {
     CopyLink("Copy link"), SaveFile("Save file"), LoadMore("Load more"),
+    Send("Send"), Retry("Check send"), Dismiss("Dismiss"), Approve("Allow and retry"), Cancel("Cancel"),
 }
 
 enum class CheersNavigationAction(val title: String) { Back("Back"), Refresh("Refresh"), Artifacts("Artifacts") }
@@ -62,6 +69,17 @@ fun CheersNavigationButton(action: CheersNavigationAction, enabled: Boolean = tr
 fun CheersContentActionButton(action: CheersContentAction, enabled: Boolean = true, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
         Text(action.title, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+/** Shared native send action; Material owns the 48dp touch target and focus. */
+@Composable
+fun CheersSendButton(enabled: Boolean, sending: Boolean, onClick: () -> Unit) {
+    CheersIconButton(onClick = onClick, enabled = enabled && !sending,
+        modifier = Modifier.semantics { contentDescription = if (sending) "Checking send" else CheersContentAction.Send.title }) {
+        if (sending) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null,
+            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -202,6 +220,13 @@ fun CheersItemChip(
 private fun ItemSystemPreview() {
     CheersTheme(darkTheme = true) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CheersSendButton(enabled = true, sending = false, onClick = {})
+            CheersSendButton(enabled = false, sending = true, onClick = {})
+            Column {
+                listOf(CheersContentAction.Retry, CheersContentAction.Dismiss, CheersContentAction.Approve, CheersContentAction.Cancel).forEach {
+                    CheersContentActionButton(it, onClick = {})
+                }
+            }
             PresentationLevel.values().forEach { level ->
                 CheersItemRow(
                     title = "Release channel",

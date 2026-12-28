@@ -79,15 +79,19 @@ class AuthRepository(
             if (current.token != rejectedAccessToken) return SessionRefreshResult.Fresh(current)
             val existing = flight
             if (existing != null && existing.identity == expected &&
-                existing.accessToken == current.token && existing.result.isActive
+                existing.accessToken == current.token
             ) {
-                existing.result
-            } else {
-                // The app scope owns the request: cancelling one caller must not
-                // cancel rotation while another REST/socket caller is awaiting it.
-                scope.async { refresh(current) }.also {
-                    flight = Flight(expected, current.token, it)
-                }
+                if (existing.result.isActive) return@withLock existing.result
+                // Rotation may finish after current() returns the old token.
+                // Its terminal result is still authoritative for that token.
+                // Transient failures remain eligible for a deliberate retry.
+                val completed = existing.result.await()
+                if (completed != SessionRefreshResult.Retryable) return completed
+            }
+            // The app scope owns the request: cancelling one caller must not
+            // cancel rotation while another REST/socket caller is awaiting it.
+            scope.async { refresh(current) }.also {
+                flight = Flight(expected, current.token, it)
             }
         }
         return operation.await()

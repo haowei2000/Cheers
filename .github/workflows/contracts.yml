@@ -1,0 +1,123 @@
+name: Protobuf Contracts
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'buf.yaml'
+      - 'buf.gen.yaml'
+      - 'server/proto/**'
+      - 'server/src/api/messages.rs'
+      - 'server/src/api/v2_messages.rs'
+      - 'packages/cheers-contracts/**'
+      - 'apps/android/**'
+      - '.github/workflows/contracts.yml'
+  push:
+    branches: [develop, main]
+    paths:
+      - 'buf.yaml'
+      - 'buf.gen.yaml'
+      - 'server/proto/**'
+      - 'packages/cheers-contracts/**'
+      - 'apps/android/**'
+      - '.github/workflows/contracts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contracts-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema:
+    name: Schema, compatibility and generation
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: packages/cheers-contracts/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci --ignore-scripts
+        working-directory: packages/cheers-contracts
+      - run: python3 packages/cheers-contracts/tools/contracts.py prepare-protoc
+      - run: python3 packages/cheers-contracts/tools/contracts.py prepare-swift
+      - run: python3 packages/cheers-contracts/tools/contracts.py check
+      - run: python3 packages/cheers-contracts/tools/test_contracts.py
+      - name: Check retained compatibility baseline
+        run: python3 packages/cheers-contracts/tools/contracts.py breaking packages/cheers-contracts/compatibility/initial-v1.binpb
+      - name: Check initial v2 compatibility baseline
+        run: python3 packages/cheers-contracts/tools/contracts.py breaking packages/cheers-contracts/compatibility/initial-v2.binpb
+      - name: Compare with previous contract revision
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA:buf.yaml" 2>/dev/null; then
+            python3 packages/cheers-contracts/tools/contracts.py breaking ".git#ref=$BASE_SHA"
+          else
+            echo 'Initial schema adoption. Legacy admission fixtures and the retained descriptor are checked separately.'
+          fi
+      - run: python3 packages/cheers-contracts/tools/contracts.py test swift
+
+  rust-typescript:
+    name: Rust and TypeScript ProtoJSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: packages/cheers-contracts/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: npm ci --ignore-scripts
+        working-directory: packages/cheers-contracts
+      - run: cargo fmt --manifest-path packages/cheers-contracts/Cargo.toml -- --check
+      - run: python3 packages/cheers-contracts/tools/contracts.py test rust
+      - run: python3 packages/cheers-contracts/tools/contracts.py test typescript
+
+  kotlin:
+    name: Kotlin and Java ProtoJSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: python3 packages/cheers-contracts/tools/contracts.py test kotlin
+
+  android:
+    name: Android build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android compile SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+      - name: Build app and run unit tests
+        run: gradle --no-daemon -p apps/android :app:assembleDebug :app:testDebugUnitTest
+      - name: Run existing protocol tests
+        run: gradle --no-daemon -p apps/android/protocol-tests test

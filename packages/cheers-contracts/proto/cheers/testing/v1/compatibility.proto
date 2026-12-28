@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package cheers.testing.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.cheers.contracts.testing.v1";
+option java_multiple_files = true;
+option swift_prefix = "CheersTestingV1";
+
+// Test-only message. It does not introduce fields into a public API.
+message JsonCompatibilitySample {
+  optional int64 sequence = 1 [json_name = "sequence"];
+  google.protobuf.Timestamp observed_at = 2 [json_name = "observed_at"];
+  CompatibilityState state = 3 [json_name = "state"];
+  optional bool enabled = 4 [json_name = "enabled"];
+  // A deliberately camelCase legacy spelling, as used in Bridge settings.
+  optional string current_value = 5 [json_name = "currentValue"];
+}
+
+// Test-only enum for unknown-value and default-omission checks.
+enum CompatibilityState {
+  COMPATIBILITY_STATE_UNSPECIFIED = 0;
+  COMPATIBILITY_STATE_READY = 1;
+}

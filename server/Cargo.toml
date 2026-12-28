@@ -19,6 +19,7 @@ integration = []
 # Shared Agent Bridge frame types — same crate the connector uses, so frame
 # drift between the two ends is a compile error. Path dep: the gateway docker
 # build uses the repo-root context to include it (see server/Dockerfile).
+cheers-contracts = { path = "../packages/cheers-contracts" }
 cheers-bridge-protocol = { path = "../packages/cheers-acp-connector-rs/bridge-protocol" }
 cheers-mcp-server = { path = "../packages/cheers-mcp-server" }
 cheers-interactive-core = { path = "../packages/cheers-interactive-core" }

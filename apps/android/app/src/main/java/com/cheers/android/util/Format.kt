@@ -7,6 +7,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Formatting helpers that mirror frontend/src/lib/format.ts so the native app
@@ -115,6 +116,10 @@ object Format {
         }
         url = url.trimEnd('/')
         if (!url.endsWith("/api/v1")) url = "$url/api/v1"
-        return "$url/"
+        val parsed = "$url/".toHttpUrlOrNull() ?: error("Invalid server URL")
+        require(parsed.username.isEmpty() && parsed.password.isEmpty() && parsed.query == null && parsed.fragment == null) {
+            "Server URL must not contain credentials, query parameters, or a fragment"
+        }
+        return parsed.toString()
     }
 }

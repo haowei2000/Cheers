@@ -17,6 +17,8 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
+    /// Leave pool capacity for validation while v2 admissions hold transactions.
+    pub submission_admissions: Arc<tokio::sync::Semaphore>,
     pub config: Arc<Config>,
     /// Configured WebAuthn relying party; `None` when Passkeys are disabled.
     pub webauthn: Option<Arc<WebauthnService>>,

@@ -22,3 +22,10 @@ dependencyResolutionManagement {
 
 rootProject.name = "Cheers"
 include(":app")
+
+// Consume the existing pinned JVM contract build without copying generated types.
+includeBuild("../../packages/cheers-contracts/kotlin") {
+    dependencySubstitution {
+        substitute(module("com.cheers:contracts")).using(project(":"))
+    }
+}

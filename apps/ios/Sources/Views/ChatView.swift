@@ -204,7 +204,7 @@ struct TimelineBubble: Hashable {
         guard message.isBot else { return false }
         return message.isPartial == true || !traceEvents.isEmpty
             || (message.traceCount ?? 0) > 0 || message.traceHasFailure == true
-            || message.contextBundle?.items.isEmpty == false
+            || message.contextBundle?.hasContext == true
     }
 }
 
@@ -390,7 +390,9 @@ struct ChatView: View {
 
     private var composerDock: some View {
         VStack(spacing: 0) {
-            if let error = model.errorMessage {
+            if model.pendingSubmission != nil {
+                errorBanner(model.errorMessage ?? model.pendingSubmissionDescription)
+            } else if let error = model.errorMessage {
                 errorBanner(error)
             }
             if let active = model.activeSuggestions {
@@ -777,6 +779,14 @@ struct ChatView: View {
                 .foregroundStyle(Theme.danger)
                 .lineLimit(2)
             Spacer()
+            if let pending = model.pendingSubmission {
+                if ["SUBMISSION_EXPIRED", "SUBMISSION_DELETED"].contains(pending.terminalCode ?? "") {
+                    CheersContentActionButton(action: .dismiss) { Task { await model.dismissTerminalSubmission() } }
+                } else if pending.terminalCode == nil {
+                    CheersContentActionButton(action: .retry) { Task { await model.recoverPendingSubmission() } }
+                        .disabled(model.isSending)
+                }
+            }
             Button {
                 model.errorMessage = nil
             } label: {
@@ -1393,7 +1403,7 @@ private struct ForwardSheet: View {
         errorText = nil
         Task {
             do {
-                _ = try await api.sendMessage(channelId: channel.channelId, SendMessageRequest(content: message.content))
+                _ = try await api.sendMessage(channelId: channel.channelId, SendMessageRequest(content: "", forward: ForwardMessageContent(sourceChannelId: message.channelId, messageIds: [message.msgId])))
                 dismiss()
             } catch {
                 errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
@@ -1426,7 +1436,7 @@ private struct ResourceContextSheet: View {
             items.append(ResourceContextItem(
                 id: "msg:\(seq)", verb: "channel.messages.by-seq",
                 params: ["min_seq": .number(Double(seq)), "max_seq": .number(Double(seq))],
-                label: reply.senderName.map { "Reply to \($0)" } ?? "Message #\(seq)", kind: "message"
+                label: reply.senderName.map { "Reply to \($0)" } ?? "Message #\(seq)", kind: "message", messageSeq: seq
             ))
         }
         return items

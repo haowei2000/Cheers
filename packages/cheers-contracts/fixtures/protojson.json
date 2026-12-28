@@ -1,0 +1,475 @@
+[
+  {
+    "id": "auto-send",
+    "type": "send",
+    "input": {
+      "content": "Hello"
+    },
+    "expected": {
+      "content": "Hello"
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "explicit-reply",
+    "type": "send",
+    "input": {
+      "content": "Continue",
+      "reply_to_msg_id": "11111111-1111-4111-8111-111111111111",
+      "session_id": "22222222-2222-4222-8222-222222222222"
+    },
+    "expected": {
+      "content": "Continue",
+      "reply_to_msg_id": "11111111-1111-4111-8111-111111111111",
+      "session_id": "22222222-2222-4222-8222-222222222222"
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "absent-fields",
+    "type": "send",
+    "input": {},
+    "expected": {},
+    "legacy_accept": true
+  },
+  {
+    "id": "null-optionals",
+    "type": "send",
+    "input": {
+      "session_id": null,
+      "content": null
+    },
+    "expected": {},
+    "legacy_accept": true
+  },
+  {
+    "id": "present-empty-string",
+    "type": "send",
+    "input": {
+      "content": "",
+      "session_id": ""
+    },
+    "expected": {
+      "content": "",
+      "session_id": ""
+    },
+    "legacy_accept": false
+  },
+  {
+    "id": "empty-lists-omitted",
+    "type": "send",
+    "input": {
+      "file_ids": [],
+      "mention_names": []
+    },
+    "expected": {},
+    "legacy_accept": true
+  },
+  {
+    "id": "attachments",
+    "type": "send",
+    "input": {
+      "file_ids": [
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "mention_ids": [
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "mention_names": [
+        "bots"
+      ]
+    },
+    "expected": {
+      "file_ids": [
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "mention_ids": [
+        "22222222-2222-4222-8222-222222222222"
+      ],
+      "mention_names": [
+        "bots"
+      ]
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "custom-policy",
+    "type": "send",
+    "input": {
+      "turn_profile": "custom",
+      "turn_permissions": {
+        "files.read": "allow",
+        "files.write": "deny"
+      }
+    },
+    "expected": {
+      "turn_profile": "custom",
+      "turn_permissions": {
+        "files.read": "allow",
+        "files.write": "deny"
+      }
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "empty-policy-presence",
+    "type": "send",
+    "input": {
+      "turn_permissions": {}
+    },
+    "expected": {
+      "turn_permissions": {}
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "context-text",
+    "type": "send",
+    "input": {
+      "context_bundle": {
+        "text": "Check this",
+        "refs": [
+          {
+            "uri": "cheers:resource/local/file/id"
+          }
+        ]
+      }
+    },
+    "expected": {
+      "context_bundle": {
+        "text": "Check this",
+        "refs": [
+          {
+            "uri": "cheers:resource/local/file/id"
+          }
+        ]
+      }
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "structured-content",
+    "type": "send",
+    "input": {
+      "content_data": {
+        "kind": "test",
+        "value": null
+      }
+    },
+    "expected": {
+      "content_data": {
+        "kind": "test",
+        "value": null
+      }
+    },
+    "legacy_accept": true
+  },
+  {
+    "id": "unknown-request-field",
+    "type": "send",
+    "input": {
+      "invented_field": true
+    },
+    "reject": true,
+    "legacy_accept": true
+  },
+  {
+    "id": "wrong-content-type",
+    "type": "send",
+    "input": {
+      "content": 42
+    },
+    "reject": true,
+    "legacy_accept": false
+  },
+  {
+    "id": "null-list-item",
+    "type": "send",
+    "input": {
+      "file_ids": [
+        null
+      ]
+    },
+    "reject": true,
+    "legacy_accept": false
+  },
+  {
+    "id": "full-int64",
+    "type": "sample",
+    "input": {
+      "sequence": "9223372036854775807"
+    },
+    "expected": {
+      "sequence": "9223372036854775807"
+    }
+  },
+  {
+    "id": "numeric-int64-input",
+    "type": "sample",
+    "input": {
+      "sequence": 42
+    },
+    "expected": {
+      "sequence": "42"
+    }
+  },
+  {
+    "id": "present-zero",
+    "type": "sample",
+    "input": {
+      "sequence": "0",
+      "enabled": false
+    },
+    "expected": {
+      "sequence": "0",
+      "enabled": false
+    }
+  },
+  {
+    "id": "timestamp-offset",
+    "type": "sample",
+    "input": {
+      "observed_at": "2026-12-28T10:00:00+01:00"
+    },
+    "expected": {
+      "observed_at": "2026-12-28T09:00:00Z"
+    }
+  },
+  {
+    "id": "enum-name",
+    "type": "sample",
+    "input": {
+      "state": "COMPATIBILITY_STATE_READY"
+    },
+    "expected": {
+      "state": "COMPATIBILITY_STATE_READY"
+    }
+  },
+  {
+    "id": "unknown-enum-number",
+    "type": "sample",
+    "input": {
+      "state": 99
+    },
+    "expected": {
+      "state": 99
+    }
+  },
+  {
+    "id": "unknown-enum-name",
+    "type": "sample",
+    "input": {
+      "state": "FUTURE"
+    },
+    "reject": true
+  },
+  {
+    "id": "enum-default-omitted",
+    "type": "sample",
+    "input": {
+      "state": "COMPATIBILITY_STATE_UNSPECIFIED"
+    },
+    "expected": {}
+  },
+  {
+    "id": "legacy-camelcase",
+    "type": "sample",
+    "input": {
+      "currentValue": "fast"
+    },
+    "expected": {
+      "currentValue": "fast"
+    }
+  },
+  {
+    "id": "int64-overflow",
+    "type": "sample",
+    "input": {
+      "sequence": "9223372036854775808"
+    },
+    "reject": true
+  },
+  {
+    "id": "v2-text-context-raw-json",
+    "type": "send_v2",
+    "input": {
+      "submission_id": "019b0000-0000-7000-8000-000000000001",
+      "text": {
+        "content": "Hello"
+      },
+      "context_prompt": "Use this note",
+      "context_refs": [
+        {
+          "read": {
+            "verb": "channel.messages.list",
+            "params_json": "{\"limit\":9007199254740993}"
+          }
+        }
+      ]
+    },
+    "expected": {
+      "submission_id": "019b0000-0000-7000-8000-000000000001",
+      "text": {
+        "content": "Hello"
+      },
+      "context_prompt": "Use this note",
+      "context_refs": [
+        {
+          "read": {
+            "verb": "channel.messages.list",
+            "params_json": "{\"limit\":9007199254740993}"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "id": "v2-present-empty-optional",
+    "type": "send_v2",
+    "input": {
+      "submission_id": "019b0000-0000-7000-8000-000000000001",
+      "text": {
+        "content": "Hello"
+      },
+      "context_prompt": ""
+    },
+    "expected": {
+      "submission_id": "019b0000-0000-7000-8000-000000000001",
+      "text": {
+        "content": "Hello"
+      },
+      "context_prompt": ""
+    }
+  },
+  {
+    "id": "v2-body-oneof-conflict",
+    "type": "send_v2",
+    "input": {
+      "text": {
+        "content": "Hello"
+      },
+      "forward": {
+        "source_channel_id": "019b0000-0000-7000-8000-000000000001"
+      }
+    },
+    "reject": true
+  },
+  {
+    "id": "v2-unknown-request-field",
+    "type": "send_v2",
+    "input": {
+      "made_up": true
+    },
+    "reject": true
+  },
+  {
+    "id": "v2-interaction-int64",
+    "type": "send_v2",
+    "input": {
+      "interaction": {
+        "source_version": "9007199254740993",
+        "input_json": "{\"n\":9007199254740993}"
+      }
+    },
+    "expected": {
+      "interaction": {
+        "source_version": "9007199254740993",
+        "input_json": "{\"n\":9007199254740993}"
+      }
+    }
+  },
+  {
+    "id": "v2-receipt",
+    "type": "receipt",
+    "input": {
+      "submission_id": "019b0000-0000-7000-8000-000000000001",
+      "message_id": "019b0000-0000-7000-8000-000000000001",
+      "submission_status": "COMMITTED",
+      "accepted_targets": [
+        {
+          "bot_id": "019b0000-0000-7000-8000-000000000001",
+          "session_id": "019b0000-0000-7000-8000-000000000001",
+          "turn_id": "019b0000-0000-7000-8000-000000000001"
+        }
+      ],
+      "accepted_at": "2026-12-28T12:00:00Z"
+    },
+    "expected": {
+      "submission_id": "019b0000-0000-7000-8000-000000000001",
+      "message_id": "019b0000-0000-7000-8000-000000000001",
+      "submission_status": "COMMITTED",
+      "accepted_targets": [
+        {
+          "bot_id": "019b0000-0000-7000-8000-000000000001",
+          "session_id": "019b0000-0000-7000-8000-000000000001",
+          "turn_id": "019b0000-0000-7000-8000-000000000001"
+        }
+      ],
+      "accepted_at": "2026-12-28T12:00:00Z"
+    }
+  },
+  {
+    "id": "v2-typed-error",
+    "type": "error",
+    "input": {
+      "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "Invalid request",
+        "violations": [
+          {
+            "field": "text.content",
+            "reason": "EMPTY_CONTENT"
+          }
+        ]
+      }
+    },
+    "expected": {
+      "error": {
+        "code": "INVALID_ARGUMENT",
+        "message": "Invalid request",
+        "violations": [
+          {
+            "field": "text.content",
+            "reason": "EMPTY_CONTENT"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "v2-consent-error",
+    "type": "error",
+    "input": {
+      "error": {
+        "code": "AI_CONSENT_REQUIRED",
+        "message": "Review the notice",
+        "ai_disclosures": [
+          {
+            "bot_id": "00000000-0000-4000-8000-000000000001",
+            "bot_name": "Example bot",
+            "provider_name": "Example provider",
+            "privacy_url": "https://example.com/privacy",
+            "data_use": "Process the message",
+            "policy_version": "1"
+          }
+        ]
+      }
+    },
+    "expected": {
+      "error": {
+        "code": "AI_CONSENT_REQUIRED",
+        "message": "Review the notice",
+        "ai_disclosures": [
+          {
+            "bot_id": "00000000-0000-4000-8000-000000000001",
+            "bot_name": "Example bot",
+            "provider_name": "Example provider",
+            "privacy_url": "https://example.com/privacy",
+            "data_use": "Process the message",
+            "policy_version": "1"
+          }
+        ]
+      }
+    }
+  }
+]

@@ -117,6 +117,24 @@ class PlanTests(unittest.TestCase):
     def test_docs_only_change_skips_all_lanes(self):
         self.assertEqual(self.selected("ci", ["docs/help/README.md"]), set())
 
+    def test_protobuf_sources_and_shared_fixtures_select_consumers(self):
+        for path in [
+            "server/proto/cheers/chat/v1/messages.proto",
+            "packages/cheers-contracts/fixtures/protojson.json",
+            "packages/cheers-contracts/generated/rust/cheers.chat.v1.rs",
+            "buf.yaml", "buf.gen.yaml",
+        ]:
+            with self.subTest(path=path):
+                self.assertEqual(self.selected("ci", [path]), {"gateway", "frontend", "ios"})
+
+    def test_android_contract_workflow_covers_shared_inputs(self):
+        # Android has its own workflow until the main CI planner gains an Android lane.
+        workflow = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
+        for pattern in ["apps/android/**", "server/proto/**", "packages/cheers-contracts/**"]:
+            self.assertIn(pattern, workflow)
+        self.assertIn(":app:assembleDebug :app:testDebugUnitTest", workflow)
+        self.assertIn("apps/android/protocol-tests test", workflow)
+
     def test_global_configuration_change_selects_every_lane(self):
         selected = self.selected("ci", [".github/ci-paths.json"])
         self.assertEqual(selected, {"gateway", "frontend", "plugin", "desktop", "ios"})

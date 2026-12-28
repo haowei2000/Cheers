@@ -1,0 +1,9 @@
+/node_modules/
+/target/
+/.cache/
+/.build/
+/.swiftpm/
+/kotlin/.gradle/
+/kotlin/build/
+
+__pycache__/

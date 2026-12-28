@@ -89,6 +89,9 @@
 		CE0000000000000000000706 /* UiPyramidGalleryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000716 /* UiPyramidGalleryView.swift */; };
 		CE0000000000000000000707 /* CheersAuthFormTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000717 /* CheersAuthFormTemplate.swift */; };
 		CE0000000000000000000708 /* CheersSettingsListTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0000000000000000000718 /* CheersSettingsListTemplate.swift */; };
+		CE0000000000000000000803 /* CheersContracts in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000802 /* CheersContracts */; };
+		CE0000000000000000000806 /* CheersSubmissionCore in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000805 /* CheersSubmissionCore */; };
+		CE0000000000000000000809 /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000808; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -203,6 +206,9 @@
 			files = (
 				CE0000000000000000000416 /* LiveKit in Frameworks */,
 				CE0000000000000000000654 /* CheersA2UI in Frameworks */,
+				CE0000000000000000000809 /* SwiftProtobuf in Frameworks */,
+				CE0000000000000000000806 /* CheersSubmissionCore in Frameworks */,
+				CE0000000000000000000803 /* CheersContracts in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -453,6 +459,9 @@
 			packageProductDependencies = (
 				CE0000000000000000000418 /* LiveKit */,
 				CE0000000000000000000653 /* CheersA2UI */,
+				CE0000000000000000000808 /* SwiftProtobuf */,
+				CE0000000000000000000805 /* CheersSubmissionCore */,
+				CE0000000000000000000802 /* CheersContracts */,
 			);
 			productName = Cheers;
 			productReference = CE0000000000000000000402 /* Cheers.app */;
@@ -529,7 +538,10 @@
 			mainGroup = CE0000000000000000000301;
 			packageReferences = (
 				CE0000000000000000000417 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
+				CE0000000000000000000807 /* SwiftProtobuf */,
 				CE0000000000000000000652 /* XCLocalSwiftPackageReference "../../packages/cheers-a2ui-swift" */,
+				CE0000000000000000000804 /* XCLocalSwiftPackageReference "SubmissionCore" */,
+				CE0000000000000000000801 /* XCLocalSwiftPackageReference "../../packages/cheers-contracts" */,
 			);
 			productRefGroup = CE0000000000000000000302 /* Products */;
 			projectDirPath = "";
@@ -896,6 +908,8 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = "../../packages/cheers-a2ui-swift";
 		};
+		CE0000000000000000000801 /* XCLocalSwiftPackageReference "../../packages/cheers-contracts" */ = {isa = XCLocalSwiftPackageReference; relativePath = "../../packages/cheers-contracts"; };
+		CE0000000000000000000804 /* XCLocalSwiftPackageReference "SubmissionCore" */ = {isa = XCLocalSwiftPackageReference; relativePath = "SubmissionCore"; };
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -907,6 +921,7 @@
 				minimumVersion = 2.9.0;
 			};
 		};
+		CE0000000000000000000807 /* SwiftProtobuf */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/apple/swift-protobuf.git"; requirement = {kind = exactVersion; version = 1.33.3; }; };
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -920,6 +935,9 @@
 			package = CE0000000000000000000652 /* XCLocalSwiftPackageReference "../../packages/cheers-a2ui-swift" */;
 			productName = CheersA2UI;
 		};
+		CE0000000000000000000802 /* CheersContracts */ = {isa = XCSwiftPackageProductDependency; package = CE0000000000000000000801; productName = CheersContracts; };
+		CE0000000000000000000805 /* CheersSubmissionCore */ = {isa = XCSwiftPackageProductDependency; package = CE0000000000000000000804; productName = CheersSubmissionCore; };
+		CE0000000000000000000808 /* SwiftProtobuf */ = {isa = XCSwiftPackageProductDependency; package = CE0000000000000000000807; productName = SwiftProtobuf; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = CE0000000000000000000400 /* Project object */;

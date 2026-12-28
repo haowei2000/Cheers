@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO message_submissions(account_id,submission_id,channel_id,request_hash,message_id,receipt,accepted_at) VALUES($1,$2,$3,$4,$5,$6,$7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Bpchar",
+        "Varchar",
+        "Jsonb",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fcca4105fa0551b3b74c2334c154a1a3f223f44bd7e08bfc1e641c5c77ccfaa4"
+}

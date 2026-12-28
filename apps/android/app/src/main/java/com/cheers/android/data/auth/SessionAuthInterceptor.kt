@@ -17,11 +17,14 @@ class SessionAuthInterceptor(
 ) : Interceptor {
     private val base = session.serverUrl.toHttpUrl()
 
+    private val v2Path = base.encodedPath.removeSuffix("v1/") + "v2/"
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val url = request.url
         if (url.scheme != base.scheme || url.host != base.host || url.port != base.port ||
-            !url.encodedPath.startsWith(base.encodedPath)
+            !(url.encodedPath.startsWith(base.encodedPath) ||
+                (base.encodedPath.endsWith("/api/v1/") && url.encodedPath.startsWith(v2Path)))
         ) {
             throw IOException("Request does not belong to the signed-in server")
         }

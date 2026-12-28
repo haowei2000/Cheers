@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package cheers.chat.v2;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "com.cheers.contracts.chat.v2";
+option java_multiple_files = true;
+option swift_prefix = "CheersChatV2";
+
+// First admission requires a UUIDv7 within the agreed server-clock window.
+message SendMessageRequest {
+  string submission_id = 1 [json_name = "submission_id"];
+  oneof body {
+    TextContent text = 2;
+    ForwardContent forward = 3;
+  }
+  optional string session_id = 4 [json_name = "session_id"];
+  optional string reply_to_msg_id = 5 [json_name = "reply_to_msg_id"];
+  repeated string file_ids = 6 [json_name = "file_ids"];
+  repeated string mention_ids = 7 [json_name = "mention_ids"];
+  repeated string mention_names = 8 [json_name = "mention_names"];
+  optional string context_prompt = 9 [json_name = "context_prompt"];
+  repeated ContextReference context_refs = 10 [json_name = "context_refs"];
+  repeated Extension extensions = 11;
+  optional Interaction interaction = 12;
+  optional string turn_profile = 13 [json_name = "turn_profile"];
+  optional TurnPermissions turn_permissions = 14 [json_name = "turn_permissions"];
+}
+message TextContent { string content = 1; }
+message ForwardContent {
+  string source_channel_id = 1 [json_name = "source_channel_id"];
+  optional string source_workspace_id = 2 [json_name = "source_workspace_id"];
+  repeated string message_ids = 3 [json_name = "message_ids"];
+}
+message ContextReference {
+  oneof target {
+    string uri = 1;
+    ReadReference read = 2;
+  }
+  optional string label = 3;
+}
+message ReadReference {
+  string verb = 1;
+  string params_json = 2 [json_name = "params_json"];
+}
+// Raw JSON stays text to avoid conversion through protobuf.Value's double.
+message Extension {
+  string namespace = 1;
+  string schema_version = 2 [json_name = "schema_version"];
+  string payload_json = 3 [json_name = "payload_json"];
+}
+message TurnPermissions { map<string, string> entries = 1; }
+message Interaction {
+  string source_uri = 1 [json_name = "source_uri"];
+  int64 source_version = 2 [json_name = "source_version"];
+  string surface_id = 3 [json_name = "surface_id"];
+  string component_id = 4 [json_name = "component_id"];
+  string action_id = 5 [json_name = "action_id"];
+  string bot_id = 6 [json_name = "bot_id"];
+  string invocation_id = 7 [json_name = "invocation_id"];
+  string input_json = 8 [json_name = "input_json"];
+}
+message AcceptedTarget {
+  string bot_id = 1 [json_name = "bot_id"];
+  string session_id = 2 [json_name = "session_id"];
+  string turn_id = 3 [json_name = "turn_id"];
+}
+message SubmissionReceipt {
+  string submission_id = 1 [json_name = "submission_id"];
+  string message_id = 2 [json_name = "message_id"];
+  string submission_status = 3 [json_name = "submission_status"];
+  repeated AcceptedTarget accepted_targets = 4 [json_name = "accepted_targets"];
+  google.protobuf.Timestamp accepted_at = 5 [json_name = "accepted_at"];
+}
+message FieldViolation {
+  string field = 1;
+  string reason = 2;
+}
+message ApiError {
+  string code = 1;
+  string message = 2;
+  repeated FieldViolation violations = 3;
+  repeated AIDataDisclosure ai_disclosures = 4 [json_name = "ai_disclosures"];
+}
+message ErrorEnvelope { ApiError error = 1; }
+
+// Existing consent review information; this does not authorize sharing.
+message AIDataDisclosure {
+  string bot_id = 1 [json_name = "bot_id"];
+  string bot_name = 2 [json_name = "bot_name"];
+  optional string provider_name = 3 [json_name = "provider_name"];
+  optional string privacy_url = 4 [json_name = "privacy_url"];
+  optional string data_use = 5 [json_name = "data_use"];
+  string policy_version = 6 [json_name = "policy_version"];
+}

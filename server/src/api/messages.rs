@@ -228,6 +228,71 @@ pub struct SendMessageRequest {
     pub content_data: Option<serde_json::Value>,
 }
 
+#[cfg(test)]
+mod protojson_contract_tests {
+    use super::*;
+    use cheers_contracts::{chat::v1::SendMessageRequest as ProtoRequest, protojson};
+
+    #[test]
+    fn generated_requests_preserve_legacy_admission_fields() {
+        let fixtures: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+            "../../../packages/cheers-contracts/fixtures/protojson.json"
+        ))
+        .unwrap();
+        for case in fixtures.iter().filter(|case| case["type"] == "send") {
+            let original = serde_json::from_value::<SendMessageRequest>(case["input"].clone());
+            assert_eq!(
+                original.is_ok(),
+                case["legacy_accept"].as_bool().unwrap(),
+                "{}",
+                case["id"]
+            );
+            if case["reject"].as_bool() == Some(true) || original.is_err() {
+                continue;
+            }
+            let generated: ProtoRequest = protojson::from_value(case["input"].clone()).unwrap();
+            let migrated: SendMessageRequest =
+                serde_json::from_value(protojson::to_value(&generated).unwrap()).unwrap();
+            let original = original.unwrap();
+            assert_eq!(original.content, migrated.content, "{}", case["id"]);
+            assert_eq!(original.reply_to_msg_id, migrated.reply_to_msg_id);
+            assert_eq!(original.session_id, migrated.session_id);
+            assert_eq!(original.file_ids, migrated.file_ids);
+            assert_eq!(original.mention_ids, migrated.mention_ids);
+            assert_eq!(original.mention_names, migrated.mention_names);
+            assert_eq!(original.context_bundle, migrated.context_bundle);
+            assert_eq!(original.content_data, migrated.content_data);
+            assert_eq!(original.turn_profile, migrated.turn_profile);
+            assert_eq!(original.turn_permissions, migrated.turn_permissions);
+        }
+    }
+
+    #[test]
+    fn generated_policy_preserves_domain_validation() {
+        for (profile, policy, accepts) in [
+            (
+                "custom",
+                Some(serde_json::json!({"files.read":"allow"})),
+                true,
+            ),
+            ("custom", None, false),
+            ("default", Some(serde_json::json!({})), false),
+        ] {
+            let mut input = serde_json::json!({"content":"test", "turn_profile":profile});
+            if let Some(policy) = policy {
+                input["turn_permissions"] = policy;
+            }
+            let proto: ProtoRequest = protojson::from_value(input).unwrap();
+            let body: SendMessageRequest =
+                serde_json::from_value(protojson::to_value(&proto).unwrap()).unwrap();
+            assert_eq!(
+                TurnPolicy::new(body.turn_profile, body.turn_permissions).is_ok(),
+                accepts
+            );
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct ForwardRequest {
     source_channel_id: Uuid,
@@ -656,4 +721,19 @@ pub async fn cancel_message(
         msg_id: msg_id.to_string(),
         delivered,
     }))
+}
+
+/// Read the committed projection by the message ID in a v2 receipt.
+pub async fn get_message(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Path((channel_id, msg_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<crate::infra::db::models::MessageDto>, AppError> {
+    let account = claims
+        .sub
+        .parse()
+        .map_err(|_| AppError::Unauthorized("invalid user_id".into()))?;
+    Ok(Json(
+        messages::get_message(&state.db, account, channel_id, msg_id).await?,
+    ))
 }
