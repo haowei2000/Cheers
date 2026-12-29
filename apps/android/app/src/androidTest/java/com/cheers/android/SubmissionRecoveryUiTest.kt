@@ -124,12 +124,15 @@ class SubmissionRecoveryUiTest {
         container = AppContainer(context)
         runBlocking {
             val epoch = container.sessionStore.beginLogin()
-            check(container.sessionStore.saveLoginIfCurrent(epoch, Session(
+            val expected = Session(
                 serverUrl = server.url("/api/v1/").toString(), token = "fixture-access",
                 userId = "viewer", displayName = "Viewer", role = "member", loginName = "viewer",
                 loginEpoch = epoch, refreshToken = "fixture-refresh", accessTokenExpiresAtMillis = Long.MAX_VALUE,
-            )))
-            withTimeout(10_000) { container.sessionState.first { it is SessionState.LoggedIn } }
+            )
+            check(container.sessionStore.saveLoginIfCurrent(epoch, expected))
+            withTimeout(10_000) {
+                container.sessionState.first { (it as? SessionState.LoggedIn)?.session?.identity == expected.identity }
+            }
         }
         mountedContainer = container
     }
@@ -166,8 +169,11 @@ class SubmissionRecoveryUiTest {
         }
     }
     private fun reopenWithFreshOutbox() {
+        val expected = requireNotNull(container.currentSessionOrNull()).identity
         val next = AppContainer(context)
-        runBlocking { withTimeout(10_000) { next.sessionState.first { it is SessionState.LoggedIn } } }
+        runBlocking { withTimeout(10_000) {
+            next.sessionState.first { (it as? SessionState.LoggedIn)?.session?.identity == expected }
+        } }
         ui.runOnIdle {
             owner.viewModelStore.clear(); owner = newOwner()
             container.appScope.cancel(); container = next
@@ -226,12 +232,15 @@ class SubmissionRecoveryUiTest {
         val next = AppContainer(context)
         runBlocking {
             val epoch = next.sessionStore.beginLogin()
-            check(next.sessionStore.saveLoginIfCurrent(epoch, Session(
+            val expected = Session(
                 serverUrl = "$root/api/v1/", token = required("token"), userId = required("user"),
                 displayName = "Native viewer", role = "member", loginName = "native-fixture",
                 loginEpoch = epoch, refreshToken = required("refresh"), accessTokenExpiresAtMillis = Long.MAX_VALUE,
-            )))
-            withTimeout(10_000) { next.sessionState.first { it is SessionState.LoggedIn } }
+            )
+            check(next.sessionStore.saveLoginIfCurrent(epoch, expected))
+            withTimeout(10_000) {
+                next.sessionState.first { (it as? SessionState.LoggedIn)?.session?.identity == expected.identity }
+            }
         }
         container.appScope.cancel(); container = next; mountedContainer = next
         show(target); type("Original"); send(); waitForCheck()

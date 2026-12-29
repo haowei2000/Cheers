@@ -31,6 +31,11 @@ with tempfile.TemporaryDirectory(prefix="cheers-api-check-") as temp:
     files = [IOS / ("Sources/Models/" + name + ".swift") for name in ["DTOs", "Approval", "ToolPresentation", "MessageTree"]]
     files += [IOS / "Sources/Networking/APIClient.swift", helper, CORE / "APIChecks/main.swift"]
     executable = temp / "api-check"
+    # SwiftProtobuf selects well-known JSON types through runtime protocol casts.
+    # A plain archive argument may leave their extension/conformance objects out
+    # of this hand-linked executable (notably Timestamp on Intel Darwin).
+    # SwiftPM links those objects for its own executables; preserve them here too.
     subprocess.run(["swiftc", "-target", platform.machine() + "-apple-macosx13.0", *modules,
-                    *map(str, files), str(library), "-o", str(executable)], check=True)
+                    *map(str, files), "-Xlinker", "-force_load", "-Xlinker", str(library),
+                    "-o", str(executable)], check=True)
     subprocess.run([str(executable)], check=True)

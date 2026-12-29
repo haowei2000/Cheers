@@ -67,6 +67,9 @@ func checks() async throws {
     func stage(_ name: String) {
         FileHandle.standardError.write(Data("iOS API fixture: \(name)\n".utf8))
     }
+    stage("well-known Timestamp JSON conformance")
+    let timestamp = try Google_Protobuf_Timestamp(jsonString: #""2026-12-28T12:00:00Z""#)
+    precondition(timestamp.seconds == 1_798_459_200 && timestamp.nanos == 0)
     let folder=FileManager.default.temporaryDirectory.appendingPathComponent("cheers-ios-api-"+UUID().uuidString)
     defer {try? FileManager.default.removeItem(at:folder)}
     let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[Stub.self]
