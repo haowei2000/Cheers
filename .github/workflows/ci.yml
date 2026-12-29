@@ -557,7 +557,7 @@ jobs:
     # model). macos-14 defaults to Xcode 15.4 / Swift 5.10 and fails on both.
     runs-on: macos-15-intel
     # Cold simulator builds plus phone, tablet and real-Gateway acceptance.
-    timeout-minutes: 60
+    timeout-minutes: 90
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
     defaults:
@@ -635,6 +635,10 @@ jobs:
           echo "iphone_id=$IPHONE_ID" >> "$GITHUB_OUTPUT"
           echo "ipad_id=$IPAD_ID" >> "$GITHUB_OUTPUT"
 
+      - name: Boot iPhone before starting test timeouts
+        run: |
+          xcrun simctl bootstatus "${{ steps.ios-simulator.outputs.iphone_id }}" -b
+
       - name: Test (unit and accessibility UI)
         run: |
           xcodebuild \
@@ -647,7 +651,7 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
-            -maximum-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 300 \
             -skip-testing:CheersUITests/SubmissionGatewayUITests \
             CODE_SIGNING_ALLOWED=NO \
             test-without-building
@@ -655,6 +659,13 @@ jobs:
       # The target declares iPhone + iPad support. Run the accessibility UI
       # bundle on a real iPad simulator so a phone-only layout cannot reach
       # TestFlight merely because the generic simulator build compiled.
+      # Keep only one simulator booted: the hosted Intel runner otherwise keeps
+      # both OS instances alive while XCTest waits for accessibility snapshots.
+      - name: Switch from iPhone to iPad
+        run: |
+          xcrun simctl shutdown "${{ steps.ios-simulator.outputs.iphone_id }}"
+          xcrun simctl bootstatus "${{ steps.ios-simulator.outputs.ipad_id }}" -b
+
       - name: Test iPad accessibility UI
         run: |
           xcodebuild \
@@ -667,11 +678,16 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
-            -maximum-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 300 \
             -only-testing:CheersUITests \
             -skip-testing:CheersUITests/SubmissionGatewayUITests \
             CODE_SIGNING_ALLOWED=NO \
             test-without-building
+
+      - name: Switch from iPad to iPhone for Gateway acceptance
+        run: |
+          xcrun simctl shutdown "${{ steps.ios-simulator.outputs.ipad_id }}"
+          xcrun simctl bootstatus "${{ steps.ios-simulator.outputs.iphone_id }}" -b
 
       - name: Start isolated native-test PostgreSQL
         working-directory: .

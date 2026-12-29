@@ -52,7 +52,7 @@ def main():
             "xcodebuild", "-xctestrun", str(selected), "-destination", "id=" + os.environ["CHEERS_IPHONE_ID"],
             "-resultBundlePath", str(Path(os.environ["RUNNER_TEMP"]) / "cheers-ios-native.xcresult"),
             "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
-            "-maximum-test-execution-time-allowance", "120",
+            "-maximum-test-execution-time-allowance", "300",
             "-only-testing:CheersUITests/SubmissionGatewayUITests", "test-without-building",
         ], check=False).returncode
     finally:
