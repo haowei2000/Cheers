@@ -37,6 +37,23 @@ class IosProcessSampleTests(unittest.TestCase):
                 self.assertEqual(samples.main(), 65)
             lookup.assert_called_once()
 
+    def test_hosted_idle_and_snapshot_timeout_messages_request_stacks(self):
+        # Exact failure messages from run 52517441807 on iOS 18.6. The idle
+        # warning precedes the final snapshot failure by nearly three minutes.
+        transcript = (
+            "App event loop idle notification not received, will attempt to continue.\n"
+            "Failed to get matching snapshot: Timed out while evaluating UI query."
+        )
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, {"RUNNER_TEMP": directory}), \
+                patch.object(sys, "argv", ["sampler", sys.executable, "-c", f"print({transcript!r}); raise SystemExit(65)"]), \
+                patch.object(samples, "simulator_processes", return_value=[]) as lookup:
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(samples.main(), 65)
+            self.assertEqual(output.getvalue(), transcript + "\n")
+            self.assertEqual(lookup.call_count, 2)
+
     def test_repeated_warnings_sample_the_same_process_once(self):
         requests = queue.Queue()
         executable = "/CoreSimulator/Devices/device/Cheers.app/Cheers"

@@ -11,7 +11,8 @@ import time
 
 WARNINGS = (
     "unable to monitor animations", "unable to monitor event loop",
-    "failed to get matching snapshots", "application is not responding",
+    "app event loop idle notification not received",
+    "failed to get matching snapshot", "application is not responding",
     "main thread is unresponsive",
 )
 
