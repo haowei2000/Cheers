@@ -153,9 +153,9 @@ final class SubmissionGatewayUITests: XCTestCase {
         // Cold XCTest startup must finish before the host starts its live Agent
         // and execution deadline. The response releases this case only once the
         // Agent and the channel's existing default route are ready.
-        var readiness = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/client_ready")))
-        readiness.httpMethod = "POST"
-        let (_, readinessResponse) = try await URLSession.shared.data(for: readiness)
+        var readinessRequest = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/client_ready")))
+        readinessRequest.httpMethod = "POST"
+        let (_, readinessResponse) = try await URLSession.shared.data(for: readinessRequest)
         XCTAssertEqual((readinessResponse as? HTTPURLResponse)?.statusCode, 200)
         let app = XCUIApplication()
         app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
