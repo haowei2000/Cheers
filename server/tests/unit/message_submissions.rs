@@ -9,6 +9,77 @@ use crate::{
 };
 use std::sync::Arc;
 
+async fn drop_scratch_database(admin: &PgPool, name: &str) -> anyhow::Result<()> {
+    use anyhow::Context;
+    // Closing a sqlx connection sends Terminate without waiting for PostgreSQL's
+    // backend to exit. Wait for this test's sessions before acquiring DROP's lock.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let connected: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=$1)",
+            )
+            .bind(name)
+            .fetch_one(admin)
+            .await?;
+            if !connected {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .with_context(|| format!("sessions did not disconnect from scratch database {name}"))??;
+    sqlx::query(&format!("DROP DATABASE {name}"))
+        .execute(admin)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn v2_receipt_database_cleanup_waits_for_backend_disconnect() -> anyhow::Result<()> {
+    use sqlx::Connection;
+    let root = std::env::var("DATABASE_URL")?;
+    let admin = PgPool::connect(&root).await?;
+    let name = format!("cheers_feat_session_drain_{}", Uuid::new_v4().simple());
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await?;
+    let mut url = url::Url::parse(&root)?;
+    url.set_path(&name);
+    let mut connection = sqlx::PgConnection::connect(url.as_str()).await?;
+    let cleanup = drop_scratch_database(&admin, &name);
+    tokio::pin!(cleanup);
+    let early = tokio::select! {
+        result = &mut cleanup => Some(result),
+        _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => None,
+    };
+    let finished_early = early.is_some();
+    let drop_started: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE query=$1 AND state='active')",
+    )
+    .bind(format!("DROP DATABASE {name}"))
+    .fetch_one(&mut connection)
+    .await?;
+    connection.close().await?;
+    let result = if let Some(result) = early {
+        // Clean this test's own database even when testing the old, racy path.
+        drop_scratch_database(&admin, &name).await?;
+        result
+    } else {
+        cleanup.await
+    };
+    admin.close().await;
+    assert!(
+        !finished_early,
+        "cleanup must wait while a backend still owns a session"
+    );
+    assert!(
+        !drop_started,
+        "DROP must not start before the owned backend disconnects"
+    );
+    result
+}
+
 #[tokio::test]
 async fn v2_receipt_lifecycle_in_postgres() {
     let mut scratch = None;
@@ -17,10 +88,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
         Err(_) => {
             let root = std::env::var("DATABASE_URL").expect("PostgreSQL test connection required");
             let admin = PgPool::connect(&root).await.unwrap();
-            let name = format!(
-                "cheers_feat_session_submissions_{}",
-                Uuid::new_v4().simple()
-            );
+            let name = format!("cheers_feat_session_subs_{}", Uuid::new_v4().simple());
             sqlx::query(&format!("CREATE DATABASE {name}"))
                 .execute(&admin)
                 .await
@@ -360,10 +428,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
     ));
     db.close().await;
     if let Some((admin, name)) = scratch {
-        sqlx::query(&format!("DROP DATABASE {name}"))
-            .execute(&admin)
-            .await
-            .unwrap();
+        drop_scratch_database(&admin, &name).await.unwrap();
         admin.close().await;
     }
 }
