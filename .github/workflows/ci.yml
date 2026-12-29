@@ -590,10 +590,13 @@ jobs:
       - name: Cache SwiftPM packages
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/cheers-swiftpm
-          key: ios-spm-${{ runner.os }}-${{ steps.xcode.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
+          # Reuse downloads without restoring a resolved workspace/trait graph.
+          path: |
+            ${{ runner.temp }}/cheers-swiftpm/repositories
+            ${{ runner.temp }}/cheers-swiftpm/artifacts
+          key: ios-spm-v2-${{ runner.os }}-${{ steps.xcode.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
           restore-keys: |
-            ios-spm-${{ runner.os }}-${{ steps.xcode.outputs.cache-key }}-
+            ios-spm-v2-${{ runner.os }}-${{ steps.xcode.outputs.cache-key }}-
 
       # Runs first: when ids collide this names the two colliding files in a
       # second, where xcodebuild would instead fail minutes later pointing at
@@ -701,6 +704,12 @@ jobs:
             fi
           done
 
+      - name: Retain the resolved iOS package graph
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/ios-package-locks"
+          cp Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/ios-package-locks/Package.resolved"
+
       - name: Retain iOS native UI evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -709,6 +718,7 @@ jobs:
           path: |
             ${{ runner.temp }}/cheers-ios-*.xcresult
             ${{ runner.temp }}/ios-submission-images/
+            ${{ runner.temp }}/ios-package-locks/
           if-no-files-found: ignore
           retention-days: 7
 

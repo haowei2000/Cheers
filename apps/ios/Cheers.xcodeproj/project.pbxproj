@@ -922,8 +922,8 @@
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/livekit/client-sdk-swift.git";
 			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.9.0;
+				kind = exactVersion;
+				version = 2.15.2;
 			};
 		};
 		CE0000000000000000000807 /* SwiftProtobuf */ = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/apple/swift-protobuf.git"; requirement = {kind = exactVersion; version = 1.33.3; }; };
