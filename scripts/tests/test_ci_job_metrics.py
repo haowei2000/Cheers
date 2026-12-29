@@ -33,6 +33,31 @@ class JobMetricsTests(unittest.TestCase):
         self.assertEqual(reports[0]["execution_seconds"], 120)
         self.assertEqual(reports[0]["stage_seconds"], {"artifacts": 30, "simulator_boot": 30, "tests": 30})
         self.assertEqual(reports[0]["conclusion"], "failure")
+        self.assertEqual(reports[1]["reused_from_attempt"], 1)
+        self.assertIsNone(reports[1]["execution_seconds"])
+        self.assertIsNone(reports[1]["queue_seconds"])
+        self.assertEqual(reports[1]["stage_seconds"], {})
+
+    def test_inherited_result_detection_does_not_depend_on_page_order(self):
+        reports = metrics.analyze([{"jobs": [self.job(2)]}, {"jobs": [self.job()]}])
+        self.assertEqual(reports[0]["reused_from_attempt"], 1)
+        self.assertIsNone(reports[1]["reused_from_attempt"])
+
+    def test_new_execution_in_a_later_attempt_is_measured(self):
+        retry = self.job(2)
+        retry.update(started_at="2026-12-29T00:04:00Z", completed_at="2026-12-29T00:06:00Z")
+        reports = metrics.analyze({"jobs": [self.job(), retry]})
+        self.assertIsNone(reports[1]["reused_from_attempt"])
+        self.assertEqual(reports[1]["execution_seconds"], 120)
+
+    def test_skipped_and_reversed_timestamps_are_not_execution_time(self):
+        job = self.job(2)
+        job.update(conclusion="skipped", started_at="2026-12-29T00:04:00Z")
+        report = metrics.analyze({"jobs": [job]})[0]
+        self.assertIsNone(report["execution_seconds"])
+        self.assertIsNone(report["queue_seconds"])
+        self.assertEqual(report["stage_seconds"], {})
+        self.assertIsNone(metrics.seconds(job["started_at"], job["completed_at"]))
 
     def test_missing_timestamps_are_unknown_and_non_ios_is_excluded(self):
         job = self.job()

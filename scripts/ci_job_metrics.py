@@ -14,8 +14,9 @@ from pathlib import Path
 def seconds(start, end):
     if not start or not end:
         return None
-    return (datetime.fromisoformat(end.replace("Z", "+00:00")) -
-            datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds()
+    duration = (datetime.fromisoformat(end.replace("Z", "+00:00")) -
+                datetime.fromisoformat(start.replace("Z", "+00:00"))).total_seconds()
+    return duration if duration >= 0 else None
 
 
 def stage(name):
@@ -36,37 +37,50 @@ def stage(name):
 def analyze(pages):
     if isinstance(pages, dict):
         pages = [pages]
+    jobs = [job for page in pages for job in page["jobs"] if job["name"].startswith("iOS ")]
+    # GitHub assigns new job IDs to inherited results in a partial rerun, while
+    # retaining the original execution timestamps. Do not count that work twice.
+    first_attempt = {}
+    for job in jobs:
+        key = (job["name"], job.get("started_at"), job.get("completed_at"))
+        attempt = job.get("run_attempt")
+        if (type(attempt) is int and job.get("conclusion") not in (None, "skipped")
+                and seconds(key[1], key[2]) is not None):
+            first_attempt[key] = min(first_attempt.get(key, attempt), attempt)
     reports = []
-    for page in pages:
-        for job in page["jobs"]:
-            if not job["name"].startswith("iOS "):
+    for job in jobs:
+        key = (job["name"], job.get("started_at"), job.get("completed_at"))
+        attempt = job.get("run_attempt")
+        original = first_attempt.get(key)
+        reused = type(attempt) is int and original is not None and original < attempt
+        measured = not reused and job.get("conclusion") != "skipped"
+        totals = {}
+        for step in job.get("steps", []) if measured else []:
+            # Skipped steps often have sentinel timestamps. Never count them
+            # as measured execution or infer acceptance from their duration.
+            if step.get("conclusion") in ("skipped", None):
                 continue
-            totals = {}
-            for step in job.get("steps", []):
-                # Skipped steps often have sentinel timestamps. Never count them
-                # as measured execution or infer acceptance from their duration.
-                if step.get("conclusion") in ("skipped", None):
-                    continue
-                duration = seconds(step.get("started_at"), step.get("completed_at"))
-                if duration is not None:
-                    category = stage(step["name"])
-                    totals[category] = totals.get(category, 0) + duration
-            reports.append({
-                "job": job["name"],
-                "url": job["html_url"],
-                "attempt": job.get("run_attempt"),
-                "status": job.get("status"),
-                "conclusion": job.get("conclusion"),
-                # Null means the API did not provide enough evidence.
-                # Queued jobs can expose a placeholder started_at equal to
-                # creation; this is not evidence that scheduling took zero time.
-                "queue_seconds": (
-                    None if job.get("status") in ("queued", "waiting", "requested", "pending")
-                    else seconds(job.get("created_at"), job.get("started_at"))
-                ),
-                "execution_seconds": seconds(job.get("started_at"), job.get("completed_at")),
-                "stage_seconds": totals,
-            })
+            duration = seconds(step.get("started_at"), step.get("completed_at"))
+            if duration is not None:
+                category = stage(step["name"])
+                totals[category] = totals.get(category, 0) + duration
+        reports.append({
+            "job": job["name"],
+            "url": job["html_url"],
+            "attempt": job.get("run_attempt"),
+            "status": job.get("status"),
+            "conclusion": job.get("conclusion"),
+            "reused_from_attempt": original if reused else None,
+            # Null means the API did not provide enough evidence.
+            # Queued jobs can expose a placeholder started_at equal to
+            # creation; this is not evidence that scheduling took zero time.
+            "queue_seconds": (
+                None if not measured or job.get("status") in ("queued", "waiting", "requested", "pending")
+                else seconds(job.get("created_at"), job.get("started_at"))
+            ),
+            "execution_seconds": seconds(key[1], key[2]) if measured else None,
+            "stage_seconds": totals,
+        })
     return reports
 
 

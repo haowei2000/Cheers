@@ -119,6 +119,7 @@ class PlanTests(unittest.TestCase):
 
     def test_ios_runtime_controls_select_native_acceptance(self):
         for path in ("tools/check-ios-test-summary.py", "scripts/tests/test_ios_test_summary.py",
+                     "scripts/tests/test_ios_process_samples.py",
                      ".github/actions/ios-evidence/action.yml", ".github/actions/ios-toolchain/action.yml"):
             with self.subTest(path=path):
                 self.assertEqual(self.selected("ci", [path]), {"ios"})
