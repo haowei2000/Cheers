@@ -93,6 +93,7 @@ def create(root, family, suite):
         "sdk": sdk, "runtime": runtime["identifier"],
         "runtime_version": runtime["version"], "runtime_build": runtime["buildversion"],
         "device_type": device_type,
+        "architecture": platform.machine(),
     }
     state_file.write_text(json.dumps(state, indent=2) + "\n")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:

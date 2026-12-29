@@ -541,7 +541,7 @@ jobs:
   # consumers depend only on compilation, never on a sibling suite's result.
   ios-checks:
     name: iOS Portable Recovery Checks
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 10
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
@@ -557,7 +557,7 @@ jobs:
 
   ios-compile:
     name: iOS Simulator Compile
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
@@ -582,6 +582,7 @@ jobs:
             -destination "generic/platform=iOS Simulator" \
             -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
+            ARCHS=arm64 \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
       # Only the producer writes download caches. Release compatibility restores
@@ -601,6 +602,7 @@ jobs:
         run: |
           xcodebuild -version > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/toolchain.txt"
           xcrun --sdk iphonesimulator --show-sdk-version > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-sdk.txt"
+          uname -m > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-architecture.txt"
           tar -cf "$RUNNER_TEMP/ios-test-products.tar" -C "$RUNNER_TEMP/cheers-ios-debug/Build" Products
           echo "name=ios-test-products-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
           du -h "$RUNNER_TEMP/ios-test-products.tar"
@@ -620,9 +622,12 @@ jobs:
 
   ios-tests:
     name: iOS ${{ matrix.name }}
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 45
     needs: ios-compile
+    env:
+      # Compile Rust before simulator boot, with bounded memory on 7 GB hosts.
+      CARGO_BUILD_JOBS: 2
     strategy:
       fail-fast: false
       matrix:
@@ -657,6 +662,8 @@ jobs:
           diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/toolchain.txt" "$RUNNER_TEMP/current-xcode.txt"
           xcrun --sdk iphonesimulator --show-sdk-version > "$RUNNER_TEMP/current-simulator-sdk.txt"
           diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-sdk.txt" "$RUNNER_TEMP/current-simulator-sdk.txt"
+          uname -m > "$RUNNER_TEMP/current-simulator-architecture.txt"
+          diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-architecture.txt" "$RUNNER_TEMP/current-simulator-architecture.txt"
       - name: Create owned simulator matching the compiled SDK
         id: simulator
         timeout-minutes: 5
@@ -734,7 +741,7 @@ jobs:
 
   ios-release:
     name: iOS Release Compatibility
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
     needs: changes
     if: >-

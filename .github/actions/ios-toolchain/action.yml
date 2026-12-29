@@ -27,6 +27,10 @@ runs:
         REQUESTED_XCODE: ${{ inputs.xcode }}
       run: |
         set -euo pipefail
+        if [ "$(uname -m)" != arm64 ]; then
+          echo "iOS simulator validation requires an Apple Silicon runner" >&2
+          exit 1
+        fi
         test -n "$REQUESTED_XCODE"
         test -d "/Applications/$REQUESTED_XCODE"
         export DEVELOPER_DIR="/Applications/$REQUESTED_XCODE/Contents/Developer"
@@ -43,7 +47,6 @@ runs:
         path: |
           ${{ runner.temp }}/cheers-swiftpm/repositories
           ${{ runner.temp }}/cheers-swiftpm/artifacts
-        key: ios-spm-v3-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
+        key: ios-spm-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.select.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
         restore-keys: |
-          ios-spm-v3-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-
-          ios-spm-v2-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-
+          ios-spm-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.select.outputs.cache-key }}-

@@ -29,7 +29,7 @@ class NativePostgresTests(unittest.TestCase):
             archive.write_bytes(b"not the pinned binary")
             destination = root / "bin"
             with self.assertRaisesRegex(ValueError, "SHA-256"):
-                native.extract_verified(archive, destination)
+                native.extract_verified(archive, destination, native.binary_spec("x86_64"))
             self.assertFalse(destination.exists())
 
     def test_verified_archive_preserves_executables_and_rejects_traversal(self):
@@ -45,16 +45,49 @@ class NativePostgresTests(unittest.TestCase):
                 archive = root / "fixture.jar"
                 with zipfile.ZipFile(archive, "w") as jar:
                     jar.writestr("postgres-darwin-x86_64.txz", payload.getvalue())
-                with patch.object(native, "SHA256", hashlib.sha256(archive.read_bytes()).hexdigest()):
-                    if name.startswith(".."):
-                        with self.assertRaises(tarfile.FilterError):
-                            native.extract_verified(archive, root / "extracted")
-                        self.assertFalse((root / "escaped").exists())
-                    else:
-                        native.extract_verified(archive, root / "extracted")
-                        binary = root / "extracted/bin/postgres"
-                        self.assertEqual(binary.read_bytes(), b"pg!")
-                        self.assertTrue(binary.stat().st_mode & 0o111)
+                spec = dict(native.binary_spec("x86_64"), sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+                if name.startswith(".."):
+                    with self.assertRaises(tarfile.FilterError):
+                        native.extract_verified(archive, root / "extracted", spec)
+                    self.assertFalse((root / "escaped").exists())
+                else:
+                    native.extract_verified(archive, root / "extracted", spec)
+                    binary = root / "extracted/bin/postgres"
+                    self.assertEqual(binary.read_bytes(), b"pg!")
+                    self.assertTrue(binary.stat().st_mode & 0o111)
+
+    def test_native_archives_have_distinct_verified_members(self):
+        intel = native.binary_spec("x86_64")
+        arm = native.binary_spec("arm64")
+        self.assertIn("darwin-amd64", intel["url"])
+        self.assertIn("darwin-arm64v8", arm["url"])
+        self.assertEqual(arm["member"], "postgres-darwin-arm_64.txz")
+        self.assertNotEqual(intel["sha256"], arm["sha256"])
+        self.assertEqual(len(arm["sha256"]), 64)
+
+    def test_unsupported_architecture_does_not_download(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(native.platform, "machine", return_value="unsupported"), \
+                patch.object(native.urllib.request, "urlopen") as download:
+            with self.assertRaisesRegex(RuntimeError, "Unsupported"):
+                native.start(Path(directory))
+            download.assert_not_called()
+
+    def test_arm_archive_extracts_only_the_arm_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            payload = io.BytesIO()
+            with tarfile.open(fileobj=payload, mode="w:xz") as bundle:
+                member = tarfile.TarInfo("bin/postgres")
+                member.size = 3
+                member.mode = 0o755
+                bundle.addfile(member, io.BytesIO(b"arm"))
+            archive = root / "arm.jar"
+            with zipfile.ZipFile(archive, "w") as jar:
+                jar.writestr("postgres-darwin-arm_64.txz", payload.getvalue())
+            spec = dict(native.binary_spec("arm64"), sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+            native.extract_verified(archive, root / "extracted", spec)
+            self.assertEqual((root / "extracted/bin/postgres").read_bytes(), b"arm")
 
     def test_start_uses_private_data_loopback_and_bounded_commands(self):
         with tempfile.TemporaryDirectory() as directory:

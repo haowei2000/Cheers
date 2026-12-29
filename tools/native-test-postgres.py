@@ -17,12 +17,31 @@ import urllib.request
 import zipfile
 
 VERSION = "16.16.0"
-SHA256 = "551a49cfc9997905b271bc49e06e5e55f2874e1606d8ff88993700520addab30"
-URL = (
-    "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/"
-    f"embedded-postgres-binaries-darwin-amd64/{VERSION}/"
-    f"embedded-postgres-binaries-darwin-amd64-{VERSION}.jar"
-)
+ARCHIVES = {
+    "x86_64": {
+        "artifact": "darwin-amd64",
+        "member": "postgres-darwin-x86_64.txz",
+        "sha256": "551a49cfc9997905b271bc49e06e5e55f2874e1606d8ff88993700520addab30",
+    },
+    "arm64": {
+        "artifact": "darwin-arm64v8",
+        "member": "postgres-darwin-arm_64.txz",
+        "sha256": "f8c8cbd962a25a15e918fe094813a9ad48e6c99e0c9e93a1cf98b986cb840dd7",
+    },
+}
+
+
+def binary_spec(machine):
+    if machine not in ARCHIVES:
+        raise RuntimeError(f"Unsupported native PostgreSQL architecture: {machine}")
+    spec = dict(ARCHIVES[machine])
+    artifact = spec["artifact"]
+    spec["url"] = (
+        "https://repo.maven.apache.org/maven2/io/zonky/test/postgres/"
+        f"embedded-postgres-binaries-{artifact}/{VERSION}/"
+        f"embedded-postgres-binaries-{artifact}-{VERSION}.jar"
+    )
+    return spec
 
 
 def runner_root():
@@ -31,24 +50,26 @@ def runner_root():
     return Path(os.environ["RUNNER_TEMP"]).resolve()
 
 
-def extract_verified(archive, destination):
+def extract_verified(archive, destination, spec):
     with archive.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
-    if digest != SHA256:
+    if digest != spec["sha256"]:
         raise ValueError("PostgreSQL binary archive SHA-256 mismatch")
-    with zipfile.ZipFile(archive) as jar, jar.open("postgres-darwin-x86_64.txz") as payload:
+    with zipfile.ZipFile(archive) as jar, jar.open(spec["member"]) as payload:
         with tarfile.open(fileobj=payload, mode="r|xz") as bundle:
             bundle.extractall(destination, filter="data")
 
 
 def start(root):
+    machine = platform.machine()
+    spec = binary_spec(machine)
     binaries = root / "cheers-native-postgres-bin"
-    archive = root / f"cheers-postgres-{VERSION}.jar"
-    print(f"Downloading pinned PostgreSQL {VERSION} binary archive", flush=True)
-    with urllib.request.urlopen(URL, timeout=30) as response, archive.open("wb") as target:
+    archive = root / f"cheers-postgres-{machine}-{VERSION}.jar"
+    print(f"Downloading pinned PostgreSQL {VERSION} binary archive for {machine}", flush=True)
+    with urllib.request.urlopen(spec["url"], timeout=30) as response, archive.open("wb") as target:
         shutil.copyfileobj(response, target)
     print("Verifying SHA-256 and extracting bundled libraries", flush=True)
-    extract_verified(archive, binaries)
+    extract_verified(archive, binaries, spec)
     bindir = binaries / "bin"
     version = subprocess.check_output([str(bindir / "postgres"), "--version"], text=True, timeout=10).strip()
     if version != "postgres (PostgreSQL) 16.16":
