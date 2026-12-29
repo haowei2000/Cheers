@@ -641,7 +641,7 @@ jobs:
 
       - name: Test (unit and accessibility UI)
         run: |
-          xcodebuild \
+          python3 ../../tools/sample-ios-ui-processes.py xcodebuild \
             -project Cheers.xcodeproj \
             -scheme Cheers \
             -onlyUsePackageVersionsFromResolvedFile \
@@ -668,7 +668,7 @@ jobs:
 
       - name: Test iPad accessibility UI
         run: |
-          xcodebuild \
+          python3 ../../tools/sample-ios-ui-processes.py xcodebuild \
             -project Cheers.xcodeproj \
             -scheme Cheers \
             -onlyUsePackageVersionsFromResolvedFile \
@@ -739,6 +739,7 @@ jobs:
             ${{ runner.temp }}/cheers-ios-*.xcresult
             ${{ runner.temp }}/ios-submission-images/
             ${{ runner.temp }}/ios-package-locks/
+            ${{ runner.temp }}/ios-process-samples/
           if-no-files-found: ignore
           retention-days: 7
 

@@ -75,6 +75,7 @@
         ],
         "ios": [
           "apps/ios/**",
+          "tools/sample-ios-ui-processes.py",
           "design-system/**",
           "shared/view-suffixes.json",
           "scripts/check-design-system.mjs",

@@ -49,6 +49,8 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 `4b3be32b` 的 [iOS CI](https://github.com/haowei2000/Cheers/actions/runs/52439962960/job/162220438076) 通过全部 71 个单元测试和六个 iPhone UI 用例。iPad 授权与重启恢复通过，但迟到回执用例在释放响应时超出单用例 120 秒限制；无障碍自动化还报告应用终止异常。真实 Gateway 步骤被跳过。CI 现先启动并等待模拟器就绪，在各套件之间关闭前一个设备，并将单用例上限设为 300 秒、任务上限设为 90 分钟。业务行为断言不变；iPad 和原生 Gateway 验收仍需成功重跑。
 
+`ded59805` 的 [iPhone 重跑](https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291) 通过编译、全部 71 个单元测试、授权和重启恢复，但在输入后续草稿后卡住。应用日志报告主线程无响应；XCTest 导出的 spindump 只有 `No samples`。延长超时未解决该问题。CI 现额外保留模拟器应用的直接进程采样，以定位阻塞代码；失败行为仍未完成验证。
+
 `d340a65f` 的 [Android 模拟器 CI](https://github.com/haowei2000/Cheers/actions/runs/52266297423/job/161632059921) 已通过全部四个 UI 用例，以及真实 Gateway 的一次 POST/回执/完成 Turn/执行核对。初次截图保存在应用私有外部目录，Gradle 卸载测试应用后无法再提取；现改用 [Gradle 附加测试输出目录](https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci#collect-the-results)，截图归档仍需下一轮确认。iOS Intel 的有效回执解码失败已复现，仍未进入模拟器。
 
 `a1b03e47` 和 `7db62ee5` 连续通过 Android 四个模拟器 UI 用例；前者的[报告和四张截图](https://github.com/haowei2000/Cheers/actions/runs/52431034387/artifacts/18107561069)已归档。`7db62ee5` 的 iOS 模拟器构建、71 个单元测试、三个既有无障碍 UI 用例及提交重启恢复用例通过；授权重试和迟到回执用例发现测试夹具/输入替换问题，修正仍待完整重跑。iPad、原生 iOS → 真实 Gateway、真机和真实 Provider 不计为已通过。独立 Swift 检查需完整链接归档，以保留 Timestamp 的运行时 JSON 协议一致性；这不改变生产解码逻辑。
