@@ -691,13 +691,8 @@ jobs:
 
       - name: Start isolated native-test PostgreSQL
         working-directory: .
-        run: |
-          brew list postgresql@16 >/dev/null 2>&1 || brew install postgresql@16
-          PG_NATIVE_BIN="$(brew --prefix postgresql@16)/bin"
-          PG_NATIVE_PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-          "$PG_NATIVE_BIN/initdb" -D "$RUNNER_TEMP/cheers-native-pg" -A trust
-          "$PG_NATIVE_BIN/pg_ctl" -D "$RUNNER_TEMP/cheers-native-pg" -l "$RUNNER_TEMP/cheers-native-pg.log" -o "-h 127.0.0.1 -p $PG_NATIVE_PORT" -w start
-          echo "DATABASE_URL=postgres://$(whoami)@127.0.0.1:$PG_NATIVE_PORT/postgres" >> "$GITHUB_ENV"
+        timeout-minutes: 5
+        run: python3 tools/native-test-postgres.py start
 
       - name: Native iOS recovery against the real Gateway and local Agent
         working-directory: .
@@ -709,10 +704,8 @@ jobs:
       - name: Stop native-test PostgreSQL
         if: always()
         working-directory: .
-        run: |
-          if [ -f "$RUNNER_TEMP/cheers-native-pg/postmaster.pid" ]; then
-            "$(brew --prefix postgresql@16)/bin/pg_ctl" -D "$RUNNER_TEMP/cheers-native-pg" -m fast -w stop
-          fi
+        timeout-minutes: 2
+        run: python3 tools/native-test-postgres.py stop
 
       - name: Export native UI screenshots
         if: always()

@@ -54,3 +54,5 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 `d340a65f` 的 [Android 模拟器 CI](https://github.com/haowei2000/Cheers/actions/runs/52266297423/job/161632059921) 已通过全部四个 UI 用例，以及真实 Gateway 的一次 POST/回执/完成 Turn/执行核对。初次截图保存在应用私有外部目录，Gradle 卸载测试应用后无法再提取；现改用 [Gradle 附加测试输出目录](https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci#collect-the-results)，截图归档仍需下一轮确认。iOS Intel 的有效回执解码失败已复现，仍未进入模拟器。
 
 `a1b03e47` 和 `7db62ee5` 连续通过 Android 四个模拟器 UI 用例；前者的[报告和四张截图](https://github.com/haowei2000/Cheers/actions/runs/52431034387/artifacts/18107561069)已归档。`7db62ee5` 的 iOS 模拟器构建、71 个单元测试、三个既有无障碍 UI 用例及提交重启恢复用例通过；授权重试和迟到回执用例发现测试夹具/输入替换问题，修正仍待完整重跑。iPad、原生 iOS → 真实 Gateway、真机和真实 Provider 不计为已通过。独立 Swift 检查需完整链接归档，以保留 Timestamp 的运行时 JSON 协议一致性；这不改变生产解码逻辑。
+
+`c8115bfc` 的 iPhone、iPad 测试步骤通过，但原生 Gateway 验收被 Homebrew 源码编译 PostgreSQL 依赖拖延。用户提供的实时日志显示，仅 `libunistring` 就编译了 12 分钟，随后继续编译 ICU。[原生数据库准备脚本](../../tools/native-test-postgres.py)现从 Maven Central 下载固定的 Zonky PostgreSQL 16.16.0 macOS 二进制包，校验 SHA-256，仅在 GitHub macOS CI 启动临时 loopback 数据库。准备步骤上限五分钟，不回退包管理器或源码编译。本机已验证包解压和可执行文件版本，没有另起工作站数据库。托管启动及原生 Gateway 验收仍待验证。
