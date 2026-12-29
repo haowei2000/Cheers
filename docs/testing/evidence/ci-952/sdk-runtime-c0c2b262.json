@@ -1,0 +1,190 @@
+{
+  "run_id": 52529926166,
+  "head_sha": "c0c2b262836b358e588ba4e49df97dd502745375",
+  "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166",
+  "conclusion": "failure",
+  "contracts": {
+    "run_id": 52529926146,
+    "conclusion": "success"
+  },
+  "passed_suites": {
+    "unit": {
+      "passed": 71,
+      "failed": 0,
+      "skipped": 0
+    },
+    "iphone": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    },
+    "ipad": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "runtime": "iOS 26.2 (23C54); SDK 26.2",
+  "unit_owned_simulator": {
+    "id": "22208798-ED42-41AD-A635-B2D49B47D4A0",
+    "name": "cheers-ci-52529926166-1-unit",
+    "run_id": "52529926166",
+    "attempt": "1",
+    "sdk": "26.2",
+    "runtime": "com.apple.CoreSimulator.SimRuntime.iOS-26-2",
+    "runtime_version": "26.2",
+    "runtime_build": "23C54",
+    "device_type": "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro",
+    "cleanup": "deleted"
+  },
+  "gateway": {
+    "job_id": 162528840430,
+    "conclusion": "failure",
+    "accepted_cases": 0,
+    "first_error": "subprocess.TimeoutExpired: Command ('xcrun', 'simctl', 'list', '-j') timed out after 30 seconds",
+    "phase": "initial CoreSimulator discovery; before device creation, PostgreSQL, Rust compilation or XCTest",
+    "secondary_error": "expected one test result summary, found 0; strict gate correctly failed",
+    "artifact_id": 18150525537,
+    "artifact_size_in_bytes": 552
+  },
+  "observed_prior_successful_selection": {
+    "run_id": 52509411856,
+    "job_id": 162457072225,
+    "seconds": 63
+  },
+  "correction": {
+    "initial_inventory_bound_seconds": 180,
+    "preparation_step_bound_seconds": 300,
+    "retained_evidence": [
+      "bootstrap elapsed/failure log",
+      "CoreSimulator inventory"
+    ],
+    "execution_limits": "unchanged; no performance improvement claim",
+    "local_tests": {
+      "run": 81,
+      "passed": 79,
+      "skipped": 2,
+      "failed": 0
+    },
+    "focused_simulator_tests": 10,
+    "hosted_validation": "pending"
+  },
+  "cache_state": "not classified for this record",
+  "reports": [
+    {
+      "job": "iOS Portable Recovery Checks",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162520630760",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 303.0,
+      "execution_seconds": 224.0,
+      "stage_seconds": {
+        "setup_and_other": 16.0,
+        "portable_checks": 205.0
+      }
+    },
+    {
+      "job": "iOS Simulator Compile",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162520630829",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 3.0,
+      "execution_seconds": 824.0,
+      "stage_seconds": {
+        "setup_and_other": 23.0,
+        "compilation": 757.0,
+        "artifacts": 32.0
+      }
+    },
+    {
+      "job": "iOS Release Compatibility",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162520633800",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "reused_from_attempt": null,
+      "queue_seconds": null,
+      "execution_seconds": null,
+      "stage_seconds": {}
+    },
+    {
+      "job": "iOS Unit Tests",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162528840362",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 307.0,
+      "execution_seconds": 659.0,
+      "stage_seconds": {
+        "setup_and_other": 75.0,
+        "artifacts": 47.0,
+        "simulator_boot": 204.0,
+        "tests": 328.0
+      }
+    },
+    {
+      "job": "iOS iPhone UI Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162528840380",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 4.0,
+      "execution_seconds": 1344.0,
+      "stage_seconds": {
+        "setup_and_other": 59.0,
+        "artifacts": 64.0,
+        "simulator_boot": 250.0,
+        "tests": 967.0
+      }
+    },
+    {
+      "job": "iOS iPad UI Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162528840394",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 306.0,
+      "execution_seconds": 1455.0,
+      "stage_seconds": {
+        "setup_and_other": 51.0,
+        "artifacts": 68.0,
+        "simulator_boot": 287.0,
+        "tests": 1040.0
+      }
+    },
+    {
+      "job": "iOS Real Gateway Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162528840430",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reused_from_attempt": null,
+      "queue_seconds": 310.0,
+      "execution_seconds": 85.0,
+      "stage_seconds": {
+        "setup_and_other": 54.0,
+        "artifacts": 27.0
+      }
+    },
+    {
+      "job": "iOS Build",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52529926166/job/162546499260",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reused_from_attempt": null,
+      "queue_seconds": 18.0,
+      "execution_seconds": 5.0,
+      "stage_seconds": {
+        "setup_and_other": 2.0
+      }
+    }
+  ]
+}

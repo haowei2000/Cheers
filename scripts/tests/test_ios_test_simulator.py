@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -71,6 +72,38 @@ class IosSimulatorTests(unittest.TestCase):
             with patch.object(simulator, "read_command") as read, self.assertRaisesRegex(RuntimeError, "already owns"):
                 simulator.create(root, "iPhone", "unit")
             read.assert_not_called()
+
+    def test_cold_core_simulator_can_take_the_observed_63_seconds(self):
+        # A successful selection in run 52509411856 took 63 seconds. Service
+        # activation is initialization work, not an already-warm JSON query.
+        def check_output(command, *, text, timeout):
+            if command == ("xcrun", "simctl", "list", "-j"):
+                if timeout < 63:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                return json.dumps(inventory())
+            if "--show-sdk-version" in command:
+                return "26.2"
+            return CREATED
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.dict(os.environ, {"GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_OUTPUT": str(root / "output")}), \
+                    patch.object(simulator.subprocess, "check_output", side_effect=check_output):
+                simulator.create(root, "iPhone", "gateway")
+            self.assertTrue((root / simulator.STATE_FILE).exists())
+
+    def test_initialization_failure_retains_evidence_and_still_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            error = subprocess.TimeoutExpired("simctl list", 180, output=b"partial inventory")
+            with patch.object(simulator, "read_command", side_effect=error):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    simulator.discover_inventory(root)
+            log = (root / "cheers-ios-simulator-bootstrap.log").read_text()
+            self.assertIn("TimeoutExpired", log)
+            self.assertIn("partial inventory", log)
+            self.assertIn("elapsed", log)
+            self.assertFalse((root / simulator.STATE_FILE).exists())
 
     def test_cleanup_deletes_only_owned_device_and_retains_evidence(self):
         with tempfile.TemporaryDirectory() as directory:

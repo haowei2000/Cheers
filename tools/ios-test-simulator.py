@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import time
 import uuid
 
 
@@ -41,8 +42,33 @@ def select_runtime(inventory, sdk):
     return matches[0]
 
 
-def read_command(*command):
-    return subprocess.check_output(command, text=True, timeout=30).strip()
+def read_command(*command, timeout=30):
+    return subprocess.check_output(command, text=True, timeout=timeout).strip()
+
+
+def discover_inventory(root):
+    # The first simctl query activates CoreSimulatorService and checks mounted
+    # runtimes. Successful hosted selections already took 63s before this tool.
+    log = root / "cheers-ios-simulator-bootstrap.log"
+    log.write_text("Initializing CoreSimulator inventory (bounded at 180 seconds)\n")
+    print("Initializing CoreSimulator inventory (bounded at 180 seconds)", flush=True)
+    began = time.monotonic()
+    try:
+        raw = read_command("xcrun", "simctl", "list", "-j", timeout=180)
+        (root / "cheers-ios-simulator-inventory.json").write_text(raw + "\n")
+        return json.loads(raw)
+    except Exception as error:
+        with log.open("a") as output:
+            output.write(f"{type(error).__name__}: {error}\n")
+            partial = getattr(error, "output", None)
+            if partial:
+                output.write(partial.decode(errors="replace") if isinstance(partial, bytes) else partial)
+        raise
+    finally:
+        elapsed = time.monotonic() - began
+        with log.open("a") as output:
+            output.write(f"Inventory initialization elapsed: {elapsed:.1f}s\n")
+        print(f"CoreSimulator inventory initialization elapsed: {elapsed:.1f}s", flush=True)
 
 
 def create(root, family, suite):
@@ -50,7 +76,7 @@ def create(root, family, suite):
     if state_file.exists():
         raise RuntimeError("This job already owns a simulator; refusing to overwrite its record")
     sdk = read_command("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version")
-    inventory = json.loads(read_command("xcrun", "simctl", "list", "-j"))
+    inventory = discover_inventory(root)
     runtime = select_runtime(inventory, sdk)
     device_type = DEVICE_TYPES[family]
     if not any(item["identifier"] == device_type for item in inventory["devicetypes"]):

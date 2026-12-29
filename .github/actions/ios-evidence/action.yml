@@ -53,6 +53,8 @@ runs:
           ${{ runner.temp }}/ios-process-samples/
           ${{ runner.temp }}/ios-test-summaries/
           ${{ runner.temp }}/cheers-ios-simulator.json
+          ${{ runner.temp }}/cheers-ios-simulator-bootstrap.log
+          ${{ runner.temp }}/cheers-ios-simulator-inventory.json
           ${{ runner.temp }}/cheers-native-pg.log
         if-no-files-found: ignore
         retention-days: 7

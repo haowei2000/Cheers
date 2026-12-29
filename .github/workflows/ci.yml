@@ -659,6 +659,7 @@ jobs:
           diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-sdk.txt" "$RUNNER_TEMP/current-simulator-sdk.txt"
       - name: Create owned simulator matching the compiled SDK
         id: simulator
+        timeout-minutes: 5
         env:
           DEVICE: ${{ matrix.device }}
           SUITE: ${{ matrix.suite }}
