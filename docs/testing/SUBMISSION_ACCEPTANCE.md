@@ -35,7 +35,9 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 [iOS CI](../../.github/workflows/ci.yml) first builds the app/test bundles, then runs the ordinary iPhone/iPad suite, excluding only `SubmissionGatewayUITests`. That class runs separately through the host fixture with `CHEERS_NATIVE_CLIENT=ios`, `CHEERS_IPHONE_ID` and the existing build products under `RUNNER_TEMP/cheers-ios-debug`. The launcher adds the temporary identity to a private copy of the Xcode test plan. Native screenshots and test reports are retained as CI artifacts. A local machine without Xcode cannot execute these cases.
 
-## Recorded baseline and remaining acceptance
+## Historical baseline and remaining acceptance
+
+These are per-build historical observations. Linked issues and CI own the latest results.
 
 - At `f91caea1`, [schema/generation/compatibility and Swift CI](https://github.com/haowei2000/Cheers/actions/runs/52253142712) passed after rerun.
 - At `d6c6e3cd`, [browser E2E and both desktop checks](https://github.com/haowei2000/Cheers/actions/runs/52263576871) passed. All three real-connector recovery cases also passed in that run; the combined Gateway job failed because a separate image-upload case ran outside the storage-configured step. That case has since been assigned to the storage step.
@@ -46,3 +48,5 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 Physical iPhone/Android tests and real-provider acceptance were explicitly deferred by the maintainer. Keep #949/#951 open for their unverified criteria. Do not equate scripted ACP, a scripted protocol peer, a simulator or compilation with real-provider or physical-device evidence. #950 also requires the reviewed PR to merge; a passing schema job alone does not close it.
 
 At `d340a65f`, [Android emulator CI](https://github.com/haowei2000/Cheers/actions/runs/52266297423/job/161632059921) passed all four UI cases and the real-Gateway one-POST/receipt/completed-Turn/execution assertions. Initial screenshots were stored in app-specific external files and disappeared when Gradle uninstalled the app. Capture now uses [Gradle additional test output](https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci#collect-the-results); screenshot archival requires another run. The valid-looking receipt decoding failure reproduced on Intel iOS CI, so simulator execution remains pending.
+
+`a1b03e47` and `7db62ee5` passed all four Android emulator UI cases in consecutive runs; the former retains the [report and four screenshots](https://github.com/haowei2000/Cheers/actions/runs/52431034387/artifacts/18107561069). At `7db62ee5`, the iOS simulator build, 71 unit tests, three existing accessibility UI cases and submission relaunch recovery passed. Consent retry and delayed-receipt cases exposed fixture/input-replacement defects; corrections require a full rerun. iPad, native iOS → real Gateway, physical devices and real providers are not marked passed. The standalone Swift check force-loads its archive to retain Timestamp runtime JSON conformances; production decoding is unchanged.

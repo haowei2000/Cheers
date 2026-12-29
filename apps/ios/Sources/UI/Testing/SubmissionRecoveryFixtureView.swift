@@ -10,6 +10,7 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
     var mode = "delayed"
     var posts: [Data] = []
     var grants = 0
+    var accepted = false
     var held: [SubmissionFixtureProtocol] = []
     var cancelled = Set<ObjectIdentifier>()
     func withLock<T>(_ body: (SubmissionFixtureWire) -> T) -> T {
@@ -39,7 +40,11 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
         }
         if request.httpMethod == "POST", path.contains("/api/v2/") {
             let data = bodyData()
-            let mode = Self.wire.withLock { value in value.posts.append(data); return value.mode }
+            let mode = Self.wire.withLock { value in
+                value.posts.append(data)
+                if value.mode != "consent" { value.accepted = true }
+                return value.mode
+            }
             NotificationCenter.default.post(name: Self.changed, object: nil)
             if mode == "consent" {
                 respond(428, #"{"error":{"code":"AI_CONSENT_REQUIRED","message":"Review sharing","ai_disclosures":[{"bot_id":"00000000-0000-4000-8000-000000000003","bot_name":"Fixture","provider_name":"Local fixture","policy_version":"1"}]}}"#)
@@ -55,9 +60,9 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
             return
         }
         if path.contains("/submissions/") {
-            let mode = Self.wire.withLock { $0.mode }
+            let (mode, accepted) = Self.wire.withLock { ($0.mode, $0.accepted) }
             if mode == "offline" { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) }
-            else if mode == "consent" { respond(404, #"{"error":{"code":"SUBMISSION_UNKNOWN","message":"Unknown"}}"#) }
+            else if !accepted { respond(404, #"{"error":{"code":"SUBMISSION_UNKNOWN","message":"Unknown"}}"#) }
             else { respond(200, receipt(id: request.url!.lastPathComponent)) }
             return
         }
@@ -106,7 +111,12 @@ struct SubmissionRecoveryFixtureView: View {
     init() {
         let environment = ProcessInfo.processInfo.environment
         precondition(UUID(uuidString: environment["CHEERS_SUBMISSION_CHANNEL"] ?? "") != nil)
-        SubmissionFixtureProtocol.wire.withLock { $0.mode = environment["CHEERS_SUBMISSION_MODE"] ?? "delayed" }
+        SubmissionFixtureProtocol.wire.withLock {
+            $0.mode = environment["CHEERS_SUBMISSION_MODE"] ?? "delayed"
+            // Relaunch case represents a server commit surviving client death.
+            // Granting consent within a running process never creates a commit.
+            $0.accepted = $0.mode == "committed"
+        }
         let config = URLSessionConfiguration.ephemeral
         let app: AppModel
         if environment["CHEERS_SUBMISSION_MODE"] == "live" {

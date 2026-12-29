@@ -83,7 +83,12 @@ final class SubmissionRecoveryUITests: XCTestCase {
     }
     @MainActor private func enter(_ text: String, app: XCUIApplication) {
         let field = app.descendants(matching: .any)["message-composer"]
-        field.tap(); field.typeKey("a", modifierFlags: .command); field.typeText(text)
+        field.tap()
+        if let existing = field.value as? String, !existing.isEmpty {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        }
+        field.typeText(text)
+        XCTAssertEqual(field.value as? String, text)
     }
     @MainActor private func send(_ app: XCUIApplication) {
         let button = app.buttons["Send message"]
@@ -156,7 +161,11 @@ final class SubmissionGatewayUITests: XCTestCase {
         let field = app.descendants(matching: .any)["message-composer"]
         XCTAssertTrue(field.waitForExistence(timeout: 15))
         field.tap(); field.typeText("Original")
-        app.buttons["Send message"].tap()
+        let send = app.buttons["Send message"]
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
+        let readiness = await XCTWaiter.fulfillment(of: [enabled], timeout: 10)
+        XCTAssertEqual(readiness, .completed)
+        send.tap()
         XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 15))
         XCTAssertEqual(field.value as? String, "Original")
         var release = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/release_receipt")))
