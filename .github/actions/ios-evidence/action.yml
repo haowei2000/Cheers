@@ -1,0 +1,38 @@
+name: iOS evidence
+description: Export screenshots and retain result bundles, package locks and process samples
+inputs:
+  suite:
+    description: Unique suite name for this job's evidence
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Export screenshots
+      shell: bash
+      run: |
+        status=0
+        for result in "$RUNNER_TEMP"/cheers-ios-*.xcresult; do
+          if [ -d "$result" ]; then
+            xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/ios-submission-images/$(basename "$result")" || status=$?
+          fi
+        done
+        exit "$status"
+    - name: Retain package graph
+      if: always()
+      shell: bash
+      run: |
+        mkdir -p "$RUNNER_TEMP/ios-package-locks"
+        cp apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/ios-package-locks/Package.resolved"
+    - name: Upload evidence
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: ios-submission-ui-results-${{ inputs.suite }}-${{ github.run_attempt }}
+        path: |
+          ${{ runner.temp }}/cheers-ios-*.xcresult
+          ${{ runner.temp }}/ios-submission-images/
+          ${{ runner.temp }}/ios-package-locks/
+          ${{ runner.temp }}/ios-process-samples/
+          ${{ runner.temp }}/cheers-native-pg.log
+        if-no-files-found: ignore
+        retention-days: 7

@@ -1,0 +1,60 @@
+# CI feedback and native acceptance
+
+English · [中文](CI.zh-CN.md) · [D-045](../arch/decisions/README.md#d-045) · [Acceptance evidence](../testing/SUBMISSION_ACCEPTANCE.md)
+
+[#952](https://github.com/haowei2000/Cheers/issues/952) separates feedback from native acceptance without changing the protected check names or making acceptance optional. This implementation needs hosted-run validation before the issue can close.
+
+| Result | Work and dependencies |
+|---|---|
+| Detect Changes | Test and audit CI controls; select affected lanes from `.github/ci-paths.json`. |
+| iOS Portable Recovery Checks | Project sanity, portable Swift submission checks and API checks; starts after selection. |
+| iOS Simulator Compile | Build the app, unit bundle and UI bundle once. Upload `Build/Products` in a tar archive. |
+| iOS Unit Tests | Download the compiled products; run `CheersTests` on iPhone. |
+| iOS iPhone UI Acceptance | Download the products; run all non-Gateway UI cases on iPhone. |
+| iOS iPad UI Acceptance | Download the products; run the same UI cases on iPad. |
+| iOS Real Gateway Acceptance | Download the products; compile the Rust fixture; run native recovery with isolated PostgreSQL and a local scripted Agent. |
+| iOS Release Compatibility | Independently build unsigned device Release and validate metadata/privacy on develop/main pushes and PRs targeting main, as before. |
+| iOS Build | Existing protected status. Requires selection and all selected checks to succeed, including Release where required. Failure, cancellation or an unexpected skip fails this status. An unaffected lane is explicitly reported as unaffected, with no acceptance claim. |
+
+The four test consumers depend only on Simulator Compile. Matrix fail-fast is disabled: a delayed-receipt UI failure does not cancel unit, tablet or Gateway results. Portable checks and Release failures also remain independent of native acceptance. Existing Gateway, browser, frontend, desktop and connector check names remain unchanged. No branch protection changes are needed.
+
+## Selection and shared contracts
+
+All iOS jobs use the existing `ios` lane. It covers `apps/ios`, iOS actions and diagnostic runners, the project checker, design-system inputs, shared contracts/protobuf configuration, and the real Gateway's source, migrations, tests, Cargo configuration, transitive local crates and embedded fixtures. Gateway-only changes therefore also select iOS acceptance. This conservative rule increases macOS work relative to the old incomplete selection; narrow it only with evidence that native coverage remains complete.
+
+`scripts/ci_tool.py audit` discovers local Rust dependencies and embedded inputs from the Gateway manifest and checks iOS selection. It also checks both Protobuf Contracts trigger streams for Android's real-Gateway dependencies. Android changes stay in Protobuf Contracts. Shared schema/fixture changes still select Gateway, Web, iOS and the Rust/TypeScript/Swift/Kotlin contract suites plus Android. The contract workflow retains generation reproducibility, both retained compatibility baselines and comparison against the previous revision.
+
+The standalone Swift ProtoJSON suite and SubmissionCore recovery checks are different contracts; neither replaces the other. The iOS app compile validates its generated Swift consumer too. These overlaps are intentional. This change does not consolidate Protobuf Contracts into CI or remove consumer checks.
+
+## Products, caches and retries
+
+Compilation uploads only `Build/Products`, including the `.xctestrun`, app and test bundles. Tar preserves executable permissions and symlinks; consumers restore it under `cheers-ios-debug/Build` and use `-xctestrun … test-without-building`. No package resolution or app recompilation occurs in those consumers. The native fixture already consumes that same products directory. Every consumer selects the producer's exact Xcode application and compares the Xcode version/build before testing; a missing or changed toolchain fails rather than silently rebuilding.
+
+The artifact name includes the source SHA and producer attempt. Consumers use the producer's output, so a failed-job retry can download products from the earlier successful attempt. Products and suite evidence are retained for seven days. Use GitHub **Re-run failed jobs** (or `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`) to rerun failed consumers and the dependent aggregate while keeping successful compilation and sibling suites. Re-running the entire workflow intentionally rebuilds. After artifact expiration or a runner image/toolchain change, start a complete new run. Validate this retry behavior on hosted CI before claiming time savings.
+
+SwiftPM caches contain repositories and binary downloads only, keyed by Xcode build and package locks. Restoring a partial key can reuse downloads, but does not restore a resolved workspace graph. DerivedData, compiled app products and Rust compilation are not shared across incompatible toolchains. Each compile summary records the exact SwiftPM cache-hit flag; Rust cache restore details remain in the cache step log. Do not equate a SwiftPM download cache hit with a warm app compilation.
+
+Each suite uploads a separate `ios-submission-ui-results-SUITE-ATTEMPT` artifact, including xcresult bundles, exported attachments, package locks and available process samples. Evidence collection runs after failure; export failure does not prevent the subsequent upload. Test failures retain their exit codes. The 300-second per-test allowance is unchanged and is not the performance fix. Real-Gateway Rust compilation has its own step for measurement.
+
+## Measurement and pending evidence
+
+The [baseline run](https://github.com/haowei2000/Cheers/actions/runs/52452951104) at `ded59805d12b2cbcc4a3f9b5ef26233b27acf97f` is one observation, not a median: portable checks 4m21s, simulator compilation 11m59s, phone boot 3m21s, phone unit/UI 20m53s. The [job](https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291) failed after roughly 41 minutes; iPad and native Gateway acceptance were skipped. Queue and artifact overhead are not established by that issue's baseline table.
+
+Export per-job/step timestamps for the baseline and each new run:
+
+```bash
+gh api --paginate --slurp 'repos/haowei2000/Cheers/actions/runs/RUN_ID/jobs?filter=all' > jobs.json
+python3 scripts/ci_job_metrics.py jobs.json > timings.json
+```
+
+The report includes job URL, attempt, conclusion, queue time when timestamps are available, execution time, compilation, portable checks, simulator boot, tests, artifact transfer/export and other setup. Unknown timestamps remain null; skipped tests contribute no execution time and retain their job conclusion. Job creation-to-start time is API-observed scheduling delay; it may include dependency wait and must not be presented as pure runner-capacity delay. Keep raw JSON and cache logs alongside the report. Record artifact bytes from the packaging/upload logs and compare upload plus downloads against avoided compilation. Across concurrent jobs, use the longest dependency path for elapsed feedback; sum job time only when comparing runner cost.
+
+Initial targets for review, excluding scheduling delay: portable feedback within 6 minutes; simulator compile plus unit feedback within 20 minutes; each UI consumer within 15 minutes after products are ready (30 minutes total including compilation/transfer); aggregate product upload plus one consumer's download/restore within 2 minutes. Gateway acceptance is measured separately because its Rust build was not reached in the baseline. Its initial target is 30 minutes after products are ready with a restored Rust cache; establish a cold target from actual measurements. These are hypotheses, not achieved performance or relaxed gates. More concurrent macOS jobs can increase queue time and runner cost.
+
+- [ ] Attach exact before/after run and job links for at least three cold-download and three restored-download runs on comparable runner images/Xcode, labeling SwiftPM and Rust cache state separately. App compilation remains cold in both groups.
+- [ ] Record queue, compilation, boot, test, artifact overhead and end-to-end time; compare medians and ranges with the targets. Do not include skipped acceptance as successful timing evidence.
+- [ ] Rerun a failed acceptance job; link both attempts, verify the producer job ID stayed unchanged, and measure avoided work and net savings after transfers. Confirm bundle relocation on hosted runners.
+- [ ] Confirm protected `iOS Build` fails for acceptance failure and succeeds only with required iPhone/iPad/Gateway evidence.
+- [ ] Resolve the delayed-receipt main-thread hang or retain it explicitly under [#952](https://github.com/haowei2000/Cheers/issues/952) with process samples and failing job links. Sampling added in `c8115bfc` remains enabled for local UI suites; no UI behavior/assertion change is included here.
+
+Review the strict aggregate, suite selection, artifact relocation/toolchain checks, retention/retry behavior and expanded native dependency selection. [#951](https://github.com/haowei2000/Cheers/issues/951) still owns native recovery acceptance; workflow restructuring does not complete its criteria. No protected check or acceptance policy change is proposed.

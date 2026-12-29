@@ -28,14 +28,17 @@ class PlanTests(unittest.TestCase):
         )
         return {name for name, result in plan.items() if result.selected}
 
-    def test_gateway_change_selects_gateway_only(self):
-        self.assertEqual(self.selected("ci", ["server/src/main.rs"]), {"gateway"})
+    def test_gateway_change_selects_gateway_and_native_acceptance(self):
+        self.assertEqual(self.selected("ci", ["server/src/main.rs"]), {"gateway", "ios"})
 
     def test_sqlx_offline_inputs_select_gateway(self):
         for path in ["server/.sqlx/query-example.json", "server/.cargo/config.toml",
                      ".cargo/config.toml", "scripts/sqlx-offline.sh"]:
             with self.subTest(path=path):
-                self.assertEqual(self.selected("ci", [path]), {"gateway"})
+                expected = {"gateway"}
+                if path != "scripts/sqlx-offline.sh":
+                    expected.add("ios")
+                self.assertEqual(self.selected("ci", [path]), expected)
         self.assertEqual(self.selected("cd", [".cargo/config.toml"]), {"gateway"})
 
     def test_bridge_protocol_selects_gateway_and_plugin(self):
@@ -44,14 +47,14 @@ class PlanTests(unittest.TestCase):
                 "ci",
                 ["packages/cheers-acp-connector-rs/bridge-protocol/src/lib.rs"],
             ),
-            {"gateway", "plugin"},
+            {"gateway", "plugin", "ios"},
         )
 
     def test_shared_rust_libraries_select_every_consumer(self):
         for package in ("cheers-interactive-core", "cheers-mcp-server"):
             path = f"packages/{package}/src/lib.rs"
             with self.subTest(package=package):
-                self.assertEqual(self.selected("ci", [path]), {"gateway", "plugin"})
+                self.assertEqual(self.selected("ci", [path]), {"gateway", "plugin", "ios"})
                 self.assertEqual(self.selected("cd", [path]), {"gateway"})
 
     def test_desktop_onboarding_fixture_selects_producer_and_consumers(self):
@@ -72,10 +75,10 @@ class PlanTests(unittest.TestCase):
             "design-system/a2ui-catalog.json": {"gateway", "frontend", "plugin", "ios"},
             "design-system/a2ui-catalog-v2.json": {"gateway", "frontend", "plugin", "ios"},
             "frontend/src/features/chat/workbench/lens/a2ui/example.a2ui.json": {
-                "gateway", "frontend", "plugin"
+                "gateway", "frontend", "plugin", "ios"
             },
-            "fixtures/locator/corpus.json": {"gateway", "plugin"},
-            "shared/cheers-uri-vectors.json": {"gateway", "plugin"},
+            "fixtures/locator/corpus.json": {"gateway", "plugin", "ios"},
+            "shared/cheers-uri-vectors.json": {"gateway", "plugin", "ios"},
         }
         for path, selected in cases.items():
             with self.subTest(path=path):
@@ -102,7 +105,7 @@ class PlanTests(unittest.TestCase):
         )
         self.assertEqual(
             self.selected("ci", ["fixtures/workbench/research-planner.cheers-extension"]),
-            {"gateway", "frontend"},
+            {"gateway", "frontend", "ios"},
         )
         self.assertEqual(
             self.selected("cd", ["extensions/catalog.json"]),
@@ -133,7 +136,7 @@ class PlanTests(unittest.TestCase):
     def test_android_contract_workflow_covers_shared_inputs(self):
         # Android has its own workflow until the main CI planner gains an Android lane.
         workflow = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
-        for pattern in ["apps/android/**", "server/proto/**", "packages/cheers-contracts/**"]:
+        for pattern in ["apps/android/**", "server/**", "packages/cheers-contracts/**"]:
             self.assertIn(pattern, workflow)
         # Task coverage must not depend on argument order or adjacency.
         for task in (":app:assembleDebug", ":app:assembleDebugAndroidTest", ":app:testDebugUnitTest"):
@@ -201,6 +204,42 @@ class MetricsTests(unittest.TestCase):
 class AuditTests(unittest.TestCase):
     def test_repository_workflows_match_the_dependency_map(self):
         self.assertEqual(ci_tool.audit(ci_tool.load_config()), [])
+
+    def test_native_graph_audit_detects_serialization_and_missing_coverage(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        for before, after in (
+            ("needs: ios-compile\n", "needs: [ios-compile, ios-checks]\n"),
+            ("fail-fast: false", "fail-fast: true"),
+            ("suite: ipad\n", "suite: removed\n"),
+            ('test "$TESTS" = success', 'echo "$TESTS"'),
+            ("test-without-building", "build-for-testing"),
+        ):
+            with self.subTest(before=before):
+                self.assertTrue(ci_tool.audit_ios_workflow(text.replace(before, after)))
+
+    def test_native_gate_fails_closed_for_skips_failures_and_cancellations(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        gate = text.split("  ios-build:\n", 1)[1].split("        run: |\n", 1)[1]
+        script = "\n".join(line[10:] for line in gate.splitlines())
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = dict(PLAN="success", SELECTED="true", CHECKS="success", COMPILE="success",
+                            TESTS="success", RELEASE="success", RELEASE_REQUIRED="true",
+                            GITHUB_STEP_SUMMARY=str(Path(directory) / "summary"))
+
+            def succeeds(**updates):
+                result = subprocess.run(["bash", "-e", "-c", script], env=baseline | updates,
+                                        capture_output=True, text=True)
+                return result.returncode == 0
+
+            self.assertTrue(succeeds())
+            self.assertTrue(succeeds(RELEASE="skipped", RELEASE_REQUIRED="false"))
+            self.assertTrue(succeeds(SELECTED="false", CHECKS="skipped", COMPILE="skipped",
+                                     TESTS="skipped", RELEASE="skipped"))
+            for key in ("PLAN", "CHECKS", "COMPILE", "TESTS", "RELEASE"):
+                for value in ("failure", "cancelled", "skipped", ""):
+                    with self.subTest(key=key, value=value):
+                        self.assertFalse(succeeds(**{key: value}))
+            self.assertFalse(succeeds(SELECTED=""))
 
     def test_audit_catches_missing_local_manifest_dependencies(self):
         cases = (

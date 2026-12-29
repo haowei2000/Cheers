@@ -537,83 +537,43 @@ jobs:
       - name: Test desktop shell
         run: cargo test --manifest-path apps/macos/src-tauri/Cargo.toml --locked
 
-  # ─────────────────────────────────────────────
-  # iOS (Swift): project-file sanity + a real compile.
-  #
-  # Added after a broken develop on 2026-07-20: two parallel branches gave
-  # ChatModelStore.swift and WorkbenchSheet.swift the same hand-assigned
-  # pbxproj ids, Xcode silently dropped one, and nothing in CI compiled iOS at
-  # all — the app simply stopped building and no gate noticed.
-  #
-  # Simulator destination + CODE_SIGNING_ALLOWED=NO: this proves the code and
-  # the project file are sound without needing signing certs or a provisioning
-  # profile in CI. Device signing stays a local/release concern.
-  # ─────────────────────────────────────────────
-  ios-build:
-    name: iOS Build
-    # Intel macOS 15 keeps Swift 6/Xcode support while avoiding ARM runner queues.
-    # The sources need Swift 6 (`@retroactive`, and the
-    # SwiftUI MainActor-isolation inference that lets a View hold a @MainActor
-    # model). macos-14 defaults to Xcode 15.4 / Swift 5.10 and fails on both.
+  # Keep the protected iOS Build status as a strict aggregate. Acceptance
+  # consumers depend only on compilation, never on a sibling suite's result.
+  ios-checks:
+    name: iOS Portable Recovery Checks
     runs-on: macos-15-intel
-    # Cold simulator builds plus phone, tablet and real-Gateway acceptance.
-    timeout-minutes: 90
+    timeout-minutes: 10
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
-    defaults:
-      run:
-        working-directory: apps/ios
-
     steps:
       - uses: actions/checkout@v5
-
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: server
-
-      # Select the newest Xcode on the image rather than pinning a version: the
-      # runner default lags well behind what the project is developed against,
-      # and a hard-coded path breaks on the next image bump. The version is
-      # printed so a future toolchain-drift failure is obvious in the log.
-      - name: Select newest Xcode
-        id: xcode
-        run: |
-          sudo xcode-select -s "$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' | sort -V | tail -1)"
-          xcodebuild -version
-          XCODE_CACHE_KEY="$(xcodebuild -version | paste -sd- - | tr ' /' '--')"
-          echo "cache-key=$XCODE_CACHE_KEY" >> "$GITHUB_OUTPUT"
-
-      # Cache package repositories and binary artifacts, not all of DerivedData.
-      # A full DerivedData cache is large and can retain stale SDK/compiler state;
-      # the explicit clone directory is stable across otherwise-ephemeral runners
-      # and is invalidated by both Xcode and Package.resolved.
-      - name: Cache SwiftPM packages
-        uses: actions/cache@v4
-        with:
-          # Reuse downloads without restoring a resolved workspace/trait graph.
-          path: |
-            ${{ runner.temp }}/cheers-swiftpm/repositories
-            ${{ runner.temp }}/cheers-swiftpm/artifacts
-          key: ios-spm-v2-${{ runner.os }}-${{ steps.xcode.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
-          restore-keys: |
-            ios-spm-v2-${{ runner.os }}-${{ steps.xcode.outputs.cache-key }}-
-
-      # Runs first: when ids collide this names the two colliding files in a
-      # second, where xcodebuild would instead fail minutes later pointing at
-      # some unrelated file that referenced the dropped symbol.
+      - uses: ./.github/actions/ios-toolchain
       - name: Check project file
-        run: python3 ../../scripts/check-pbxproj.py
-
+        run: python3 scripts/check-pbxproj.py
       - name: Check durable submission recovery
         run: |
-          swift run --package-path SubmissionCore SubmissionChecks
-          python3 SubmissionCore/tools/check_api.py
+          swift run --package-path apps/ios/SubmissionCore SubmissionChecks
+          python3 apps/ios/SubmissionCore/tools/check_api.py
 
-      # Compile the Debug app and both test bundles once. The following test step
-      # only launches those products instead of asking xcodebuild to plan/build a
-      # second time for the concrete simulator destination.
+  ios-compile:
+    name: iOS Simulator Compile
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    needs: changes
+    if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
+    outputs:
+      xcode: ${{ steps.toolchain.outputs.xcode }}
+      artifact: ${{ steps.products.outputs.name }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/ios-toolchain
+        id: toolchain
+        with:
+          packages: 'true'
+      - name: Check project file
+        run: python3 scripts/check-pbxproj.py
       - name: Build for testing (iOS Simulator, unsigned)
+        working-directory: apps/ios
         run: |
           xcodebuild \
             -project Cheers.xcodeproj \
@@ -624,123 +584,153 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
-
-      - name: Select available iPhone and iPad simulators
-        id: ios-simulator
+      # tar preserves executable bits and bundle symlinks. Transfer Products only;
+      # __TESTROOT__ in xctestrun resolves beside the restored bundles.
+      - name: Package compiled test products
+        id: products
         run: |
-          IPHONE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data=json.load(sys.stdin); print(next(device["udid"] for devices in data["devices"].values() for device in devices if "iPhone" in device.get("deviceTypeIdentifier", "") and device.get("isAvailable", False)))')"
-          IPAD_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data=json.load(sys.stdin); print(next(device["udid"] for devices in data["devices"].values() for device in devices if "iPad" in device.get("deviceTypeIdentifier", "") and device.get("isAvailable", False)))')"
-          test -n "$IPHONE_ID"
-          test -n "$IPAD_ID"
-          echo "iphone_id=$IPHONE_ID" >> "$GITHUB_OUTPUT"
-          echo "ipad_id=$IPAD_ID" >> "$GITHUB_OUTPUT"
+          xcodebuild -version > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/toolchain.txt"
+          tar -cf "$RUNNER_TEMP/ios-test-products.tar" -C "$RUNNER_TEMP/cheers-ios-debug/Build" Products
+          echo "name=ios-test-products-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          du -h "$RUNNER_TEMP/ios-test-products.tar"
+          echo "SwiftPM exact cache hit: ${{ steps.toolchain.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload compiled test products
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.products.outputs.name }}
+          path: ${{ runner.temp }}/ios-test-products.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - uses: ./.github/actions/ios-evidence
+        if: always()
+        with:
+          suite: compile
 
-      - name: Boot iPhone before starting test timeouts
+  ios-tests:
+    name: iOS ${{ matrix.name }}
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    needs: ios-compile
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: unit
+            name: Unit Tests
+            device: iPhone
+          - suite: iphone
+            name: iPhone UI Acceptance
+            device: iPhone
+          - suite: ipad
+            name: iPad UI Acceptance
+            device: iPad
+          - suite: gateway
+            name: Real Gateway Acceptance
+            device: iPhone
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/ios-toolchain
+        with:
+          xcode: ${{ needs.ios-compile.outputs.xcode }}
+      - name: Download compiled test products
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.ios-compile.outputs.artifact }}
+          path: ${{ runner.temp }}
+      - name: Restore products and verify toolchain
         run: |
-          xcrun simctl bootstatus "${{ steps.ios-simulator.outputs.iphone_id }}" -b
-
-      - name: Test (unit and accessibility UI)
+          mkdir -p "$RUNNER_TEMP/cheers-ios-debug/Build"
+          tar -xf "$RUNNER_TEMP/ios-test-products.tar" -C "$RUNNER_TEMP/cheers-ios-debug/Build"
+          xcodebuild -version > "$RUNNER_TEMP/current-xcode.txt"
+          diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/toolchain.txt" "$RUNNER_TEMP/current-xcode.txt"
+      - name: Select simulator
+        id: simulator
+        env:
+          DEVICE: ${{ matrix.device }}
         run: |
-          python3 ../../tools/sample-ios-ui-processes.py xcodebuild \
-            -project Cheers.xcodeproj \
-            -scheme Cheers \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -destination "id=${{ steps.ios-simulator.outputs.iphone_id }}" \
-            -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
-            -resultBundlePath "$RUNNER_TEMP/cheers-ios-phone.xcresult" \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
+          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json, os, sys; data=json.load(sys.stdin); print(next(device["udid"] for devices in data["devices"].values() for device in devices if os.environ["DEVICE"] in device.get("deviceTypeIdentifier", "") and device.get("isAvailable", False)))')"
+          test -n "$DEVICE_ID"
+          echo "id=$DEVICE_ID" >> "$GITHUB_OUTPUT"
+      - name: Boot simulator before starting test timeouts
+        if: matrix.suite != 'gateway'
+        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.id }}" -b
+      - name: Run compiled unit or UI suite
+        if: matrix.suite != 'gateway'
+        env:
+          SUITE: ${{ matrix.suite }}
+          DEVICE_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          plans=("$RUNNER_TEMP"/cheers-ios-debug/Build/Products/*.xctestrun)
+          test "${#plans[@]}" -eq 1
+          if [ "$SUITE" = unit ]; then
+            selection=(-only-testing:CheersTests)
+          else
+            selection=(-only-testing:CheersUITests -skip-testing:CheersUITests/SubmissionGatewayUITests)
+          fi
+          python3 tools/sample-ios-ui-processes.py xcodebuild \
+            -xctestrun "${plans[0]}" \
+            -destination "id=$DEVICE_ID" \
+            -resultBundlePath "$RUNNER_TEMP/cheers-ios-$SUITE.xcresult" \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -maximum-test-execution-time-allowance 300 \
-            -skip-testing:CheersUITests/SubmissionGatewayUITests \
-            CODE_SIGNING_ALLOWED=NO \
+            "${selection[@]}" \
             test-without-building
-
-      # The target declares iPhone + iPad support. Run the accessibility UI
-      # bundle on a real iPad simulator so a phone-only layout cannot reach
-      # TestFlight merely because the generic simulator build compiled.
-      # Keep only one simulator booted: the hosted Intel runner otherwise keeps
-      # both OS instances alive while XCTest waits for accessibility snapshots.
-      - name: Switch from iPhone to iPad
-        run: |
-          xcrun simctl shutdown "${{ steps.ios-simulator.outputs.iphone_id }}"
-          xcrun simctl bootstatus "${{ steps.ios-simulator.outputs.ipad_id }}" -b
-
-      - name: Test iPad accessibility UI
-        run: |
-          python3 ../../tools/sample-ios-ui-processes.py xcodebuild \
-            -project Cheers.xcodeproj \
-            -scheme Cheers \
-            -onlyUsePackageVersionsFromResolvedFile \
-            -destination "id=${{ steps.ios-simulator.outputs.ipad_id }}" \
-            -derivedDataPath "$RUNNER_TEMP/cheers-ios-debug" \
-            -resultBundlePath "$RUNNER_TEMP/cheers-ios-ipad.xcresult" \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
-            -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES \
-            -maximum-test-execution-time-allowance 300 \
-            -only-testing:CheersUITests \
-            -skip-testing:CheersUITests/SubmissionGatewayUITests \
-            CODE_SIGNING_ALLOWED=NO \
-            test-without-building
-
-      - name: Switch from iPad to iPhone for Gateway acceptance
-        run: |
-          xcrun simctl shutdown "${{ steps.ios-simulator.outputs.ipad_id }}"
-          xcrun simctl bootstatus "${{ steps.ios-simulator.outputs.iphone_id }}" -b
-
+      - uses: dtolnay/rust-toolchain@stable
+        if: matrix.suite == 'gateway'
+      - uses: Swatinem/rust-cache@v2
+        if: matrix.suite == 'gateway'
+        with:
+          workspaces: server
       - name: Start isolated native-test PostgreSQL
-        working-directory: .
+        if: matrix.suite == 'gateway'
         timeout-minutes: 5
         run: python3 tools/native-test-postgres.py start
 
+      - name: Compile native Gateway acceptance
+        if: matrix.suite == 'gateway'
+        run: cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e --no-run
+
+      - name: Boot Gateway simulator after Rust compilation
+        if: matrix.suite == 'gateway'
+        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.id }}" -b
+
       - name: Native iOS recovery against the real Gateway and local Agent
-        working-directory: .
+        if: matrix.suite == 'gateway'
         env:
           CHEERS_NATIVE_CLIENT: ios
-          CHEERS_IPHONE_ID: ${{ steps.ios-simulator.outputs.iphone_id }}
+          CHEERS_IPHONE_ID: ${{ steps.simulator.outputs.id }}
         run: cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture
 
       - name: Stop native-test PostgreSQL
-        if: always()
-        working-directory: .
+        if: always() && matrix.suite == 'gateway'
         timeout-minutes: 2
         run: python3 tools/native-test-postgres.py stop
 
-      - name: Export native UI screenshots
+      - uses: ./.github/actions/ios-evidence
         if: always()
-        working-directory: .
-        run: |
-          for result in "$RUNNER_TEMP"/cheers-ios-*.xcresult; do
-            if [ -d "$result" ]; then
-              xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/ios-submission-images/$(basename "$result")"
-            fi
-          done
-
-      - name: Retain the resolved iOS package graph
-        if: always()
-        run: |
-          mkdir -p "$RUNNER_TEMP/ios-package-locks"
-          cp Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/ios-package-locks/Package.resolved"
-
-      - name: Retain iOS native UI evidence
-        if: always()
-        uses: actions/upload-artifact@v7
         with:
-          name: ios-submission-ui-results
-          path: |
-            ${{ runner.temp }}/cheers-ios-*.xcresult
-            ${{ runner.temp }}/ios-submission-images/
-            ${{ runner.temp }}/ios-package-locks/
-            ${{ runner.temp }}/ios-process-samples/
-          if-no-files-found: ignore
-          retention-days: 7
+          suite: ${{ matrix.suite }}
 
+  ios-release:
+    name: iOS Release Compatibility
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    needs: changes
+    if: >-
+      (needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' ||
+      (github.event_name == 'pull_request' && github.base_ref == 'main'))
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/ios-toolchain
+        with:
+          packages: 'true'
       - name: Build (Release device, unsigned)
-        # Feature PRs already verify the app and tests on the Simulator. The
-        # costly device Release build runs after merge to develop/main and on
-        # the develop → main promotion PR, where it is a release gate.
-        if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main')
         run: |
           xcodebuild \
             -project Cheers.xcodeproj \
@@ -754,7 +744,6 @@ jobs:
             build
 
       - name: Validate release metadata and privacy manifest
-        if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main')
         run: |
           APP_INFO="$RUNNER_TEMP/cheers-ios-release/Build/Products/Release-iphoneos/Cheers.app/Info.plist"
           EXPECTED_VERSION="$(python3 ../../scripts/version_control.py show ios)"
@@ -769,3 +758,31 @@ jobs:
           plutil -lint Sources/PrivacyInfo.xcprivacy
           plutil -convert json -o - Sources/PrivacyInfo.xcprivacy \
             | python3 -c 'import json, sys; values={item["NSPrivacyCollectedDataType"] for item in json.load(sys.stdin)["NSPrivacyCollectedDataTypes"]}; required={"NSPrivacyCollectedDataTypePhotosorVideos", "NSPrivacyCollectedDataTypeAudioData", "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeOtherDiagnosticData", "NSPrivacyCollectedDataTypeOtherDataTypes"}; missing=required-values; assert not missing, f"missing privacy declarations: {sorted(missing)}"'
+
+  ios-build:
+    name: iOS Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, ios-checks, ios-compile, ios-tests, ios-release]
+    if: always()
+    steps:
+      - name: Require all affected iOS results
+        env:
+          PLAN: ${{ needs.changes.result }}
+          SELECTED: ${{ needs.changes.outputs.ios }}
+          CHECKS: ${{ needs.ios-checks.result }}
+          COMPILE: ${{ needs.ios-compile.result }}
+          TESTS: ${{ needs.ios-tests.result }}
+          RELEASE: ${{ needs.ios-release.result }}
+          RELEASE_REQUIRED: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
+        run: |
+          test "$PLAN" = success
+          if [ "$SELECTED" = false ]; then
+            echo 'iOS is unaffected; no acceptance result is claimed.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$SELECTED" = true
+          test "$CHECKS" = success
+          test "$COMPILE" = success
+          test "$TESTS" = success
+          if [ "$RELEASE_REQUIRED" = true ]; then test "$RELEASE" = success; fi

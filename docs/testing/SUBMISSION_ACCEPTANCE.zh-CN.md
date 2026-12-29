@@ -47,6 +47,8 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 维护者明确暂缓 iPhone/Android 真机和真实 Provider 验收。#949/#951 保持打开，直到各自未验证条件有证据。脚本 ACP、脚本协议 Agent、模拟器和编译均不能代替真实 Provider 或真机证据。#950 还要求经过评审的 PR 合并，单个 Schema 任务通过不足以关闭。
 
+[#952 的 CI 拆分](../developer/CI.zh-CN.md)定义独立的单元、iPhone、iPad 和真实 Gateway 任务，复用编译产物，以 `iOS Build` 严格汇总。托管运行验证及重跑节省实测仍待完成；迟到回执挂起继续在 #952 跟踪，以下历史结果不变。
+
 `4b3be32b` 的 [iOS CI](https://github.com/haowei2000/Cheers/actions/runs/52439962960/job/162220438076) 通过全部 71 个单元测试和六个 iPhone UI 用例。iPad 授权与重启恢复通过，但迟到回执用例在释放响应时超出单用例 120 秒限制；无障碍自动化还报告应用终止异常。真实 Gateway 步骤被跳过。CI 现先启动并等待模拟器就绪，在各套件之间关闭前一个设备，并将单用例上限设为 300 秒、任务上限设为 90 分钟。业务行为断言不变；iPad 和原生 Gateway 验收仍需成功重跑。
 
 `ded59805` 的 [iPhone 重跑](https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291) 通过编译、全部 71 个单元测试、授权和重启恢复，但在输入后续草稿后卡住。应用日志报告主线程无响应；XCTest 导出的 spindump 只有 `No samples`。延长超时未解决该问题。CI 现额外保留模拟器应用的直接进程采样，以定位阻塞代码；失败行为仍未完成验证。

@@ -83,13 +83,21 @@
           "scripts/check-design-system.mjs",
           "scripts/check-pbxproj.py",
           "packages/cheers-contracts/**",
-          "server/proto/**",
           "buf.yaml",
           "buf.gen.yaml",
           "tools/run-native-submission-client.py",
-          "server/tests/native_submissions_e2e.rs",
-          "server/tests/support/browser_agent.rs",
-          "server/tests/support/gateway.rs"
+          ".github/actions/ios-*/**",
+          ".cargo/config.toml",
+          "packages/cheers-acp-connector-rs/bridge-protocol/**",
+          "packages/cheers-acp-registry/**",
+          "packages/cheers-interactive-core/**",
+          "packages/cheers-mcp-server/**",
+          "fixtures/locator/**",
+          "fixtures/workbench/**",
+          "frontend/src/features/chat/workbench/lens/a2ui/example.a2ui.json",
+          "scripts/bot-execution-0152-preflight.sql",
+          "shared/cheers-uri-vectors.json",
+          "server/**"
         ]
       }
     },

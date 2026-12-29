@@ -1,0 +1,45 @@
+name: iOS toolchain
+description: Select Xcode and optionally restore only SwiftPM downloads
+inputs:
+  xcode:
+    description: Exact Xcode application name from the build producer (empty selects newest)
+    default: ''
+  packages:
+    description: Restore SwiftPM downloads for compilation
+    default: 'false'
+outputs:
+  xcode:
+    value: ${{ steps.select.outputs.xcode }}
+    description: Selected Xcode application name
+  cache-hit:
+    value: ${{ steps.packages.outputs.cache-hit }}
+    description: Whether SwiftPM downloads were restored with an exact key
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode
+      id: select
+      shell: bash
+      env:
+        REQUESTED_XCODE: ${{ inputs.xcode }}
+      run: |
+        set -euo pipefail
+        if [ -z "$REQUESTED_XCODE" ]; then
+          REQUESTED_XCODE="$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' | sort -V | tail -1 | xargs basename)"
+        fi
+        test -d "/Applications/$REQUESTED_XCODE"
+        sudo xcode-select -s "/Applications/$REQUESTED_XCODE"
+        xcodebuild -version
+        echo "xcode=$REQUESTED_XCODE" >> "$GITHUB_OUTPUT"
+        echo "cache-key=$(xcodebuild -version | paste -sd- - | tr ' /' '--')" >> "$GITHUB_OUTPUT"
+    - name: Cache SwiftPM downloads
+      id: packages
+      if: inputs.packages == 'true'
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ runner.temp }}/cheers-swiftpm/repositories
+          ${{ runner.temp }}/cheers-swiftpm/artifacts
+        key: ios-spm-v2-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
+        restore-keys: |
+          ios-spm-v2-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-

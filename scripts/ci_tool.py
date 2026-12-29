@@ -35,6 +35,8 @@ BUILD_MANIFESTS = {
         "packages/cheers-mcp-server/Cargo.toml",
     ),
     "desktop": ("apps/macos/src-tauri/Cargo.toml",),
+    # Native acceptance compiles and runs the real Gateway too.
+    "ios": ("server/Cargo.toml",),
 }
 RUST_LITERAL_INCLUDE = re.compile(r'include_(?:str|bytes)!\(\s*"([^"\n]+)"\s*\)')
 
@@ -314,6 +316,8 @@ def audit(config: dict) -> list[str]:
             token = f"steps.plan.outputs.{lane}"
             if token not in workflow_text:
                 errors.append(f"{workflow}: missing planner output {lane}")
+        if workflow == "ci":
+            errors.extend(audit_ios_workflow(workflow_text))
 
     required_patterns = (
         ("ci", "frontend", "website/**"),
@@ -326,6 +330,54 @@ def audit(config: dict) -> list[str]:
             errors.append(f"{workflow}.{lane}: missing build dependency {pattern}")
 
     errors.extend(audit_build_dependencies(config))
+    # Android's real-Gateway acceptance lives in Protobuf Contracts. Validate
+    # both trigger streams against the same discovered Gateway dependencies.
+    contract_text = (REPO_ROOT / ".github/workflows/contracts.yml").read_text(encoding="utf-8")
+    package_dirs, embedded_files = local_build_inputs(REPO_ROOT, ("server/Cargo.toml",))
+    blocks = re.split(r"^  [a-z_]+:\s*$", contract_text, flags=re.M)
+    event_names = re.findall(r"^  ([a-z_]+):\s*$", contract_text, re.M)
+    event_blocks = dict(zip(event_names, blocks[1:]))
+    for event in ("pull_request", "push"):
+        block = event_blocks.get(event, "")
+        patterns = re.findall(r"^      - '([^']+)'$", block, re.M)
+        for path in [*(f"{directory}/src/__ci_build_input__" for directory in package_dirs), *embedded_files]:
+            if not matches_any(path, patterns):
+                errors.append(f"contracts.{event}: missing native Gateway build input {path}")
+    return errors
+
+
+def audit_ios_workflow(text: str) -> list[str]:
+    """Guard the native job graph and protected status against coverage loss."""
+
+    jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)", text, re.M | re.S))
+    errors = []
+    checks = {
+        "ios-build": (
+            "name: iOS Build\n", "if: always()",
+            "needs: [changes, ios-checks, ios-compile, ios-tests, ios-release]",
+            'test "$PLAN" = success', 'test "$CHECKS" = success',
+            'test "$COMPILE" = success', 'test "$TESTS" = success',
+            'test "$RELEASE" = success',
+        ),
+        "ios-tests": (
+            "needs: ios-compile\n", "fail-fast: false", "suite: unit\n",
+            "suite: iphone\n", "suite: ipad\n", "suite: gateway\n",
+            "actions/download-artifact@", "test-without-building",
+            "-only-testing:CheersTests", "-only-testing:CheersUITests",
+            "-skip-testing:CheersUITests/SubmissionGatewayUITests",
+            "--test native_submissions_e2e -- --ignored --nocapture",
+            "uses: ./.github/actions/ios-evidence\n        if: always()",
+        ),
+        "ios-compile": ("build-for-testing", "actions/upload-artifact@", "if-no-files-found: error"),
+        "ios-checks": ("SubmissionChecks", "SubmissionCore/tools/check_api.py"),
+        "ios-release": ("generic/platform=iOS", "Validate release metadata and privacy manifest"),
+    }
+    for job, tokens in checks.items():
+        for token in tokens:
+            if token not in jobs.get(job, ""):
+                errors.append(f"ci.{job}: missing native CI contract {token}")
+    if "build-for-testing" in jobs.get("ios-tests", ""):
+        errors.append("ci.ios-tests: acceptance retries must reuse compiled test products")
     return errors
 
 
