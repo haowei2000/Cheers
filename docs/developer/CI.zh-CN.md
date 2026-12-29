@@ -30,6 +30,8 @@ Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互
 
 ## 产物、缓存与重跑
 
+Xcode 固定为 `Xcode_26.3.app`。生产者还记录模拟器 SDK 版本，所有消费者逐一核对。`tools/ios-test-simulator.py` 在与该 SDK 版本精确匹配的可用 runtime 上创建任务独占的 iPhone 16 Pro 或 iPad Pro 11-inch (M4)。runtime 缺失或不唯一时直接失败，不回退旧系统，也不下载 runtime。清理先核对运行/重试编号和设备身份，只关闭、删除该设备；保留的 `cheers-ios-simulator.json` 记录 SDK、runtime 版本/构建、型号、身份及清理结果。此操作仅限托管 macOS CI，不修改工作站模拟器。
+
 只传输包含 `.xctestrun`、App 和测试 bundle 的 `Build/Products`。Tar 保留执行权限和符号链接。消费者恢复到 `cheers-ios-debug/Build` 后用 `-xctestrun … test-without-building`，无需再次解析包或编译 App。原生 Gateway 夹具已使用同一目录。消费者选择生产者的准确 Xcode 应用并比较版本/构建号；工具链缺失或变化时失败，不静默重编译。
 
 产物名含源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。全部重跑会重新构建；产物过期或 runner/Xcode 更新后需完整新运行。必须以托管 CI 验证该行为再声称节省时间。
@@ -59,6 +61,8 @@ iOS 用例现在先发送仅夹具使用的就绪请求，再启动 App。主机
 该轮最终仅 Gateway 清理失败。iOS 全部通过（单元 71、手机六、平板六、真实 Gateway 一例，零失败/跳过），`iOS Build` 与独立 Contracts 工作流亦通过。SwiftPM 精确 v3 键及原生 Rust 缓存均成功恢复。模拟器编译 9 分 32 秒；单元执行 4 分 5 秒、手机 12 分 35 秒、平板 9 分 23 秒、原生验收 10 分 48 秒。原生 XCTest 在 252.7 秒后就绪。手机另排队 10 分 3 秒，原生排队 5 分 4 秒；原生模拟器启动耗时 7 分 3 秒。这仅是一轮缓存恢复观测，不代表中位数或启动挂起已修复。托管 UI 正常路径未出现无响应警告，警告触发采样尚待托管挂起场景验证。[完整时间及缓存证据](../testing/evidence/ci-952/restored-d6eab9b6.json)。
 
 推送清理修正后，按整个 PR 相对目标分支选择检查的规则自动触发了 [`138ad932` 的新一轮完整运行](https://github.com/haowei2000/Cheers/actions/runs/52517441807)。Gateway Integration 通过，包含全部 583 个库测试及两个回执用例；Contracts、模拟器编译与 iOS 单元检查亦通过。验收仍失败：手机六例通过五例，授权/重试用例在首次点击输入框后停滞，尚未发送提交 POST；平板运行器在建立连接前被杀掉；真实 Gateway 运行器在 XCTest 就绪前加载 Accessibility 超时。后两项未执行任何业务验收用例。手机内置 spindump 请求不受远端接口支持；直接采样器又漏掉了实际的事件循环未空闲警告及单数 `snapshot` 错误。采样器现已覆盖这些原始文案；日志回放回归修改前失败、修改后通过，并保留输出和退出码 65。本地 Python 测试共运行 71 例，69 例通过，两个原有 Helm 用例跳过；依赖审计通过。此诊断补丁仍待托管验证。阻塞调用及平板被杀原因尚不明确；未修改 UI 行为、断言或超时。[失败详情及耗时](../testing/evidence/ci-952/validation-138ad932.json)。
+
+检查该产物后发现确定的配置缺陷：Xcode 26.3 使用 SDK 26.2 编译，但无版本约束的“第一台设备”选择规则使用了 iOS 18.6，尽管镜像中存在可用的 26.2 runtime。上述独占设备策略修正选择规则并明确记录 runtime，尚不能证明所有挂起的原因。八个聚焦测试覆盖 SDK 匹配不受枚举顺序影响、缺失/不可用 runtime 拒绝、新设备创建、工作站拒绝及身份校验清理，并包含 UUID 大小写。本地 Python 共运行 79 例，77 例通过，两个原有 Helm 用例跳过；依赖审计与 YAML 解析通过。仍需托管验证。此次模拟器覆盖由意外选中的 18.6 改为 SDK 匹配的 26.2；iOS 18 部署目标保留，但 26.2 通过不能证明最低系统版本的 UI 兼容性。旧 18.6 证据单独保留，不混合两种 runtime 的耗时样本。
 
 ## 测量与待补证据
 

@@ -2,8 +2,8 @@ name: iOS toolchain
 description: Select Xcode and optionally restore only SwiftPM downloads
 inputs:
   xcode:
-    description: Exact Xcode application name from the build producer (empty selects newest)
-    default: ''
+    description: Exact Xcode application name; consumers use the build producer's selection
+    default: 'Xcode_26.3.app'
   packages:
     description: Restore SwiftPM downloads for compilation
     default: 'false'
@@ -27,11 +27,11 @@ runs:
         REQUESTED_XCODE: ${{ inputs.xcode }}
       run: |
         set -euo pipefail
-        if [ -z "$REQUESTED_XCODE" ]; then
-          REQUESTED_XCODE="$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' | sort -V | tail -1 | xargs basename)"
-        fi
+        test -n "$REQUESTED_XCODE"
         test -d "/Applications/$REQUESTED_XCODE"
-        sudo xcode-select -s "/Applications/$REQUESTED_XCODE"
+        export DEVELOPER_DIR="/Applications/$REQUESTED_XCODE/Contents/Developer"
+        echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+        sudo xcode-select -s "$DEVELOPER_DIR"
         xcodebuild -version
         echo "xcode=$REQUESTED_XCODE" >> "$GITHUB_OUTPUT"
         echo "cache-key=$(xcodebuild -version | paste -sd- - | tr ' /' '--')" >> "$GITHUB_OUTPUT"

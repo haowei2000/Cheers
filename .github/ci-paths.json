@@ -100,7 +100,9 @@
           "server/**",
           "tools/check-ios-test-summary.py",
           "scripts/tests/test_ios_test_summary.py",
-          "scripts/tests/test_ios_process_samples.py"
+          "scripts/tests/test_ios_process_samples.py",
+          "tools/ios-test-simulator.py",
+          "scripts/tests/test_ios_test_simulator.py"
         ]
       }
     },
