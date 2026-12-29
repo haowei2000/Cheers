@@ -117,6 +117,12 @@ class PlanTests(unittest.TestCase):
             self.selected("ci", ["scripts/check-pbxproj.py"]), {"ios"}
         )
 
+    def test_ios_runtime_controls_select_native_acceptance(self):
+        for path in ("tools/check-ios-test-summary.py", "scripts/tests/test_ios_test_summary.py",
+                     ".github/actions/ios-evidence/action.yml", ".github/actions/ios-toolchain/action.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected("ci", [path]), {"ios"})
+
     def test_docs_only_change_skips_all_lanes(self):
         self.assertEqual(self.selected("ci", ["docs/help/README.md"]), set())
 

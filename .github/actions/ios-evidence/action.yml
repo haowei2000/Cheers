@@ -7,7 +7,25 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Export and verify test summaries
+      if: always()
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/ios-test-summaries"
+        status=0
+        for result in "$RUNNER_TEMP"/cheers-ios-*.xcresult; do
+          if [ -d "$result" ]; then
+            xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/ios-test-summaries/$(basename "$result").json" || status=$?
+          fi
+        done
+        if [ "$SUITE" != compile ]; then
+          python3 tools/check-ios-test-summary.py "$SUITE" "$RUNNER_TEMP/ios-test-summaries" || status=$?
+        fi
+        exit "$status"
     - name: Export screenshots
+      if: always()
       shell: bash
       run: |
         status=0
@@ -33,6 +51,7 @@ runs:
           ${{ runner.temp }}/ios-submission-images/
           ${{ runner.temp }}/ios-package-locks/
           ${{ runner.temp }}/ios-process-samples/
+          ${{ runner.temp }}/ios-test-summaries/
           ${{ runner.temp }}/cheers-native-pg.log
         if-no-files-found: ignore
         retention-days: 7

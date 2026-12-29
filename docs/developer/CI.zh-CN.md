@@ -24,6 +24,8 @@ iOS 沿用 `ios` 路径集合，覆盖原生源码、动作和诊断工具、项
 
 `scripts/ci_tool.py audit` 从 Gateway manifest 发现依赖与嵌入文件，检查 iOS 选择以及 Protobuf Contracts 的 PR、push 两个触发流是否覆盖 Android 的真实 Gateway 依赖。Android 仍在契约工作流执行。共享契约与夹具仍覆盖 Gateway、Web、iOS、Rust/TypeScript/Swift/Kotlin 契约测试及 Android；保留生成可复现性、两个兼容基线和前一修订对比。
 
+Schema/Swift 任务改用与 iOS 相同的 `macos-15-intel`。首轮拆分验证中，旧 ARM 任务在全部 Linux 契约及 Android 套件通过后仍排队；这是一次观测，不是已建立的中位数。检查名称和兼容命令不变。
+
 Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互替代；App 编译还检查生成 Swift 消费者。本次保留这些有意重叠，不合并两个工作流或删除消费者检查。
 
 ## 产物、缓存与重跑
@@ -32,13 +34,15 @@ Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互
 
 产物名含源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。全部重跑会重新构建；产物过期或 runner/Xcode 更新后需完整新运行。必须以托管 CI 验证该行为再声称节省时间。
 
-SwiftPM 缓存只保存仓库和二进制下载，按 Xcode 与包锁定文件分键，不恢复解析工作区。无 DerivedData 缓存，不跨不兼容工具链共享编译产物。编译摘要记录 SwiftPM 精确缓存命中；Rust 缓存信息保留在日志。下载命中不代表 App 增量编译。
+SwiftPM 缓存只保存仓库和二进制下载，按 Xcode 与包锁定文件分键，不恢复解析工作区。无 DerivedData 缓存，不跨不兼容工具链共享编译产物。编译摘要记录 SwiftPM 精确缓存命中；Rust 缓存信息保留在日志。下载命中不代表 App 增量编译。 原生 Gateway 任务启用 [rust-cache 的 `cache-on-failure`](https://github.com/Swatinem/rust-cache#usage)，后续模拟器失败时仍可保留已编译依赖；工作区 crate 按需重编译，不声称重跑完全没有 Rust 编译。
 
-各套件上传独立 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、包锁定文件及可用进程样本。失败后仍收集，截图导出失败不阻止上传；测试退出码保留。每用例 300 秒上限不变，增加超时不是本次性能方案。Rust 夹具编译单列步骤以便计时。
+各套件上传独立 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、包锁定文件及可用进程样本。各消费者在测试后关闭自己的模拟器，失败路径也执行，再收集结果。失败后仍收集，截图导出失败不阻止上传；测试退出码保留。每个测试任务导出 xcresult 顶层汇总，要求零失败、零跳过，并至少保留既有基线：单元 71、手机 UI 六、平板 UI 六、真实 Gateway UI 一。结果缺失、空白或减少均失败；失败时仍上传汇总。复合动作内截图导出也明确在先前步骤失败后运行。每用例 300 秒上限不变，增加超时不是本次性能方案。Rust 夹具编译单列步骤以便计时。
 
 ## 测量与待补证据
 
 `ded59805d12b2cbcc4a3f9b5ef26233b27acf97f` 的[基线](https://github.com/haowei2000/Cheers/actions/runs/52452951104)仅一次观测：Swift 4 分 21 秒、模拟器编译 11 分 59 秒、手机启动 3 分 21 秒、手机单元/UI 20 分 53 秒；约 41 分钟后失败，iPad 与 Gateway 跳过。议题中的表格未建立排队和产物开销基线。
+
+[API 基线记录](../testing/evidence/ci-952/baseline.json)补充：任务创建至启动 4 秒、任务总执行 45 分 13 秒、产物导出/上传 1 分 54 秒。总执行包含约 41 分钟时测试失败后的诊断和清理。任务日志确认 Xcode 26.3（17C529），SwiftPM 精确及前缀缓存均未命中。这是一次下载冷启动观测，不能据此建立冷/热启动中位数。
 
 ```bash
 gh api --paginate --slurp 'repos/haowei2000/Cheers/actions/runs/RUN_ID/jobs?filter=all' > jobs.json

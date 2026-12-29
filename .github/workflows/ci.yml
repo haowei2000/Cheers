@@ -683,6 +683,8 @@ jobs:
         if: matrix.suite == 'gateway'
         with:
           workspaces: server
+          # A later simulator failure must not discard compiled dependencies.
+          cache-on-failure: true
       - name: Start isolated native-test PostgreSQL
         if: matrix.suite == 'gateway'
         timeout-minutes: 5
@@ -707,6 +709,15 @@ jobs:
         if: always() && matrix.suite == 'gateway'
         timeout-minutes: 2
         run: python3 tools/native-test-postgres.py stop
+
+      - name: Shut down the selected simulator
+        if: always() && steps.simulator.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          DEVICE_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          STATE="$(xcrun simctl list devices -j | python3 -c 'import json, os, sys; data=json.load(sys.stdin); print(next(device["state"] for devices in data["devices"].values() for device in devices if device["udid"] == os.environ["DEVICE_ID"]))')"
+          if [ "$STATE" != Shutdown ]; then xcrun simctl shutdown "$DEVICE_ID"; fi
 
       - uses: ./.github/actions/ios-evidence
         if: always()

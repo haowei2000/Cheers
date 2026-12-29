@@ -97,7 +97,9 @@
           "frontend/src/features/chat/workbench/lens/a2ui/example.a2ui.json",
           "scripts/bot-execution-0152-preflight.sql",
           "shared/cheers-uri-vectors.json",
-          "server/**"
+          "server/**",
+          "tools/check-ios-test-summary.py",
+          "scripts/tests/test_ios_test_summary.py"
         ]
       }
     },

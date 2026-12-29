@@ -54,3 +54,13 @@ class JobMetricsTests(unittest.TestCase):
             "Upload compiled test products": "artifacts",
         }.items():
             self.assertEqual(metrics.stage(name), expected)
+
+    def test_queued_job_does_not_report_placeholder_as_zero_queue_time(self):
+        job = self.job()
+        job.update(status="queued", conclusion=None, completed_at=None, steps=[])
+        job["started_at"] = job["created_at"]
+        report = metrics.analyze({"jobs": [job]})[0]
+        self.assertEqual(report["status"], "queued")
+        self.assertIsNone(report["conclusion"])
+        self.assertIsNone(report["queue_seconds"])
+        self.assertIsNone(report["execution_seconds"])

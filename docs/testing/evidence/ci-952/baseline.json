@@ -1,0 +1,30 @@
+{
+  "run_id": 52452951104,
+  "head_sha": "ded59805d12b2cbcc4a3f9b5ef26233b27acf97f",
+  "source": "GitHub Actions REST jobs API, filter=all",
+  "cache_state": "cold SwiftPM downloads: exact and prefix keys both missed; no DerivedData restore",
+  "reports": [
+    {
+      "job": "iOS Build",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "queue_seconds": 4.0,
+      "execution_seconds": 2713.0,
+      "stage_seconds": {
+        "setup_and_other": 145.0,
+        "portable_checks": 261.0,
+        "compilation": 719.0,
+        "simulator_boot": 201.0,
+        "tests": 1253.0,
+        "artifacts": 114.0
+      }
+    }
+  ],
+  "xcode": {
+    "version": "26.3",
+    "build": "17C529"
+  },
+  "cache_evidence": "Completed job log: Cache not found for input keys (exact and restore prefix)"
+}

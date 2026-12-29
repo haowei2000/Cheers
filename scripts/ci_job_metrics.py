@@ -55,9 +55,15 @@ def analyze(pages):
                 "job": job["name"],
                 "url": job["html_url"],
                 "attempt": job.get("run_attempt"),
+                "status": job.get("status"),
                 "conclusion": job.get("conclusion"),
                 # Null means the API did not provide enough evidence.
-                "queue_seconds": seconds(job.get("created_at"), job.get("started_at")),
+                # Queued jobs can expose a placeholder started_at equal to
+                # creation; this is not evidence that scheduling took zero time.
+                "queue_seconds": (
+                    None if job.get("status") in ("queued", "waiting", "requested", "pending")
+                    else seconds(job.get("created_at"), job.get("started_at"))
+                ),
                 "execution_seconds": seconds(job.get("started_at"), job.get("completed_at")),
                 "stage_seconds": totals,
             })
