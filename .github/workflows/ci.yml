@@ -584,6 +584,16 @@ jobs:
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/cheers-swiftpm" \
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
+      # Only the producer writes download caches. Release compatibility restores
+      # them without competing for the same key at job teardown.
+      - name: Save SwiftPM downloads after successful compilation
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+          path: |
+            ${{ runner.temp }}/cheers-swiftpm/repositories
+            ${{ runner.temp }}/cheers-swiftpm/artifacts
       # tar preserves executable bits and bundle symlinks. Transfer Products only;
       # __TESTROOT__ in xctestrun resolves beside the restored bundles.
       - name: Package compiled test products

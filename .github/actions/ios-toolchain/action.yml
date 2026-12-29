@@ -14,6 +14,9 @@ outputs:
   cache-hit:
     value: ${{ steps.packages.outputs.cache-hit }}
     description: Whether SwiftPM downloads were restored with an exact key
+  cache-primary-key:
+    value: ${{ steps.packages.outputs.cache-primary-key }}
+    description: Primary download cache key for the compilation producer to save
 runs:
   using: composite
   steps:
@@ -35,11 +38,12 @@ runs:
     - name: Cache SwiftPM downloads
       id: packages
       if: inputs.packages == 'true'
-      uses: actions/cache@v4
+      uses: actions/cache/restore@v4
       with:
         path: |
           ${{ runner.temp }}/cheers-swiftpm/repositories
           ${{ runner.temp }}/cheers-swiftpm/artifacts
-        key: ios-spm-v2-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
+        key: ios-spm-v3-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
         restore-keys: |
+          ios-spm-v3-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-
           ios-spm-v2-${{ runner.os }}-${{ steps.select.outputs.cache-key }}-

@@ -34,7 +34,7 @@ Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互
 
 产物名含源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。全部重跑会重新构建；产物过期或 runner/Xcode 更新后需完整新运行。必须以托管 CI 验证该行为再声称节省时间。
 
-SwiftPM 缓存只保存仓库和二进制下载，按 Xcode 与包锁定文件分键，不恢复解析工作区。无 DerivedData 缓存，不跨不兼容工具链共享编译产物。编译摘要记录 SwiftPM 精确缓存命中；Rust 缓存信息保留在日志。下载命中不代表 App 增量编译。 原生 Gateway 任务启用 [rust-cache 的 `cache-on-failure`](https://github.com/Swatinem/rust-cache#usage)，后续模拟器失败时仍可保留已编译依赖；工作区 crate 按需重编译，不声称重跑完全没有 Rust 编译。
+SwiftPM 缓存只保存仓库和二进制下载，按 Xcode 与包锁定文件分键，不恢复解析工作区。 拆分后准备动作只恢复缓存，由模拟器编译成功后显式保存一次；Release 兼容任务不写同一缓存。v3 写入命名空间隔离旧 v2 写入者及预留项，仍可回退恢复兼容的 v2 下载。首轮拆分运行 v2 未命中且保存时预留失败，不能据编译成功声称已建立热缓存；后续必须核对保存/恢复日志。无 DerivedData 缓存，不跨不兼容工具链共享编译产物。编译摘要记录 SwiftPM 精确缓存命中；Rust 缓存信息保留在日志。下载命中不代表 App 增量编译。 原生 Gateway 任务启用 [rust-cache 的 `cache-on-failure`](https://github.com/Swatinem/rust-cache#usage)，后续模拟器失败时仍可保留已编译依赖；工作区 crate 按需重编译，不声称重跑完全没有 Rust 编译。
 
 各套件上传独立 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、包锁定文件及可用进程样本。各消费者在测试后关闭自己的模拟器，失败路径也执行，再收集结果。失败后仍收集，截图导出失败不阻止上传；测试退出码保留。每个测试任务导出 xcresult 顶层汇总，要求零失败、零跳过，并至少保留既有基线：单元 71、手机 UI 六、平板 UI 六、真实 Gateway UI 一。结果缺失、空白或减少均失败；失败时仍上传汇总。复合动作内截图导出也明确在先前步骤失败后运行。每用例 300 秒上限不变，增加超时不是本次性能方案。Rust 夹具编译单列步骤以便计时。
 
