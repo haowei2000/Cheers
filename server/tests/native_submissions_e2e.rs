@@ -19,12 +19,53 @@ use std::{
     },
     time::Duration,
 };
-use tokio::process::{Child, Command};
+use tokio::{
+    process::{Child, Command},
+    sync::watch,
+};
 use uuid::Uuid;
 #[path = "support/browser_agent.rs"]
 mod browser_agent;
 #[path = "support/gateway.rs"]
 mod gateway;
+
+/// Separate cold XCTest bootstrap from the live Agent's bounded execution.
+/// Retained watch values make an early readiness signal safe to observe later.
+#[derive(Clone)]
+struct ClientStartup {
+    client_ready: watch::Sender<bool>,
+    fixture_ready: watch::Sender<bool>,
+}
+impl Default for ClientStartup {
+    fn default() -> Self {
+        Self {
+            client_ready: watch::channel(false).0,
+            fixture_ready: watch::channel(false).0,
+        }
+    }
+}
+impl ClientStartup {
+    async fn wait_for_client(&self) {
+        let mut ready = self.client_ready.subscribe();
+        ready
+            .wait_for(|ready| *ready)
+            .await
+            .expect("client startup owner remains alive");
+    }
+
+    async fn announce_client_and_wait_for_fixture(&self) {
+        self.client_ready.send_replace(true);
+        let mut ready = self.fixture_ready.subscribe();
+        ready
+            .wait_for(|ready| *ready)
+            .await
+            .expect("fixture startup owner remains alive");
+    }
+
+    fn release_client(&self) {
+        self.fixture_ready.send_replace(true);
+    }
+}
 
 #[derive(Clone)]
 struct FaultProxy {
@@ -32,9 +73,14 @@ struct FaultProxy {
     http: reqwest::Client,
     release: Arc<AtomicBool>,
     posts: Arc<AtomicUsize>,
+    startup: ClientStartup,
 }
 async fn proxy(State(state): State<FaultProxy>, request: Request) -> Response {
     let path = request.uri().path().to_string();
+    if path == "/__native_test/client_ready" && request.method() == "POST" {
+        state.startup.announce_client_and_wait_for_fixture().await;
+        return Response::new(Body::from("ready"));
+    }
     if path == "/__native_test/release_receipt" && request.method() == "POST" {
         state.release.store(true, Ordering::SeqCst);
         return Response::new(Body::from("released"));
@@ -128,6 +174,7 @@ async fn fault_proxy_forwards_once_and_never_fabricates_receipt_proof() {
         http: reqwest::Client::new(),
         release: Arc::new(AtomicBool::new(false)),
         posts: Arc::new(AtomicUsize::new(0)),
+        startup: ClientStartup::default(),
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
@@ -182,6 +229,20 @@ async fn fault_proxy_forwards_once_and_never_fabricates_receipt_proof() {
     assert_eq!(proof, "proof-from-upstream");
     assert_eq!(calls.lock().unwrap().len(), 2);
     assert_eq!(fault.posts.load(Ordering::SeqCst), 1);
+    // The control handshake waits for fixture setup, never forwards upstream,
+    // and cannot manufacture receipt or dispatch proof.
+    let readiness_client = client.clone();
+    let readiness_url = format!("{address}/__native_test/client_ready");
+    let readiness =
+        tokio::spawn(async move { readiness_client.post(readiness_url).send().await.unwrap() });
+    tokio::time::timeout(Duration::from_secs(5), fault.startup.wait_for_client())
+        .await
+        .unwrap();
+    assert!(!readiness.is_finished());
+    assert_eq!(calls.lock().unwrap().len(), 2);
+    assert_eq!(fault.posts.load(Ordering::SeqCst), 1);
+    fault.startup.release_client();
+    assert_eq!(readiness.await.unwrap().status(), StatusCode::OK);
     forwarding.abort();
     backend.abort();
 }
@@ -219,6 +280,44 @@ async fn native_ui_recovers_a_real_committed_submission() {
             .json(&json!({"workspace_id":workspace["workspace_id"],"name":"Native recovery","type":"private"}))
             .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         let channel=channel["channel_id"].as_str().unwrap();
+        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port=listener.local_addr().unwrap().port();
+        let fault=FaultProxy {base:base.clone(),http: http.clone(),release:Arc::new(AtomicBool::new(false)),posts:Arc::new(AtomicUsize::new(0)),startup:ClientStartup::default()};
+        let app=Router::new().fallback(proxy).with_state(fault.clone());
+        let proxy_task=tokio::spawn(async move {axum::serve(listener,app).await.unwrap()});
+        struct AbortTask(tokio::task::JoinHandle<()>);
+        impl Drop for AbortTask {fn drop(&mut self){self.0.abort();}}
+        let _proxy=AbortTask(proxy_task);
+        let host=if platform=="android" {"10.0.2.2"}else{"127.0.0.1"};
+        let config=json!({"gateway":format!("http://{host}:{port}"),"token":token,"refresh":auth["refresh_token"],"user":account,"channel":channel});
+        let config_path=gateway.log_path().with_file_name("native-client.json");
+        std::fs::write(&config_path,config.to_string()).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&config_path,std::fs::Permissions::from_mode(0o600)).unwrap();
+        let root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let spawn_client = || {
+            let mut command = Command::new("python3");
+            command.arg(root.join("tools/run-native-submission-client.py")).arg(&platform).arg(&config_path)
+                .current_dir(root).stdin(Stdio::null()).kill_on_drop(true);
+            use std::os::unix::process::CommandExt;
+            command.as_std_mut().process_group(0);
+            let child = command.spawn().unwrap();
+            let group = child.id().unwrap();
+            OwnedClient { child, group }
+        };
+        // Android retains its existing start order. iOS first initializes the
+        // cold XCTest runner; no live Agent deadline runs during that phase.
+        let mut early_client = if platform == "ios" { Some(spawn_client()) } else { None };
+        if let Some(client) = early_client.as_mut() {
+            let startup_began = std::time::Instant::now();
+            tokio::time::timeout(Duration::from_secs(480), async {
+                tokio::select! {
+                    _ = fault.startup.wait_for_client() => {},
+                    status = client.child.wait() => panic!("native client exited before XCTest readiness: {status:?}"),
+                }
+            }).await.expect("bounded native XCTest startup");
+            eprintln!("Native iOS XCTest startup readiness: {:.1}s", startup_began.elapsed().as_secs_f64());
+        }
         let agent_name=format!("native-agent-{}",Uuid::new_v4().simple());
         let agent=browser_agent::BrowserAgent::start(db.clone(),base.clone(),login,agent_name.clone());
         let bot=tokio::time::timeout(Duration::from_secs(30),async {
@@ -233,28 +332,8 @@ async fn native_ui_recovers_a_real_committed_submission() {
         }).await.expect("authenticated local Agent ready");
         sqlx::query("UPDATE channels SET default_bot_id=$2,auto_assist=TRUE WHERE channel_id=$1")
             .bind(channel).bind(&bot).execute(&db).await.unwrap();
-        let listener=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port=listener.local_addr().unwrap().port();
-        let fault=FaultProxy {base,http: http.clone(),release:Arc::new(AtomicBool::new(false)),posts:Arc::new(AtomicUsize::new(0))};
-        let app=Router::new().fallback(proxy).with_state(fault.clone());
-        let proxy_task=tokio::spawn(async move {axum::serve(listener,app).await.unwrap()});
-        struct AbortTask(tokio::task::JoinHandle<()>);
-        impl Drop for AbortTask {fn drop(&mut self){self.0.abort();}}
-        let _proxy=AbortTask(proxy_task);
-        let host=if platform=="android" {"10.0.2.2"}else{"127.0.0.1"};
-        let config=json!({"gateway":format!("http://{host}:{port}"),"token":token,"refresh":auth["refresh_token"],"user":account,"channel":channel});
-        let config_path=gateway.log_path().with_file_name("native-client.json");
-        std::fs::write(&config_path,config.to_string()).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&config_path,std::fs::Permissions::from_mode(0o600)).unwrap();
-        let root=Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut command=Command::new("python3");
-        command.arg(root.join("tools/run-native-submission-client.py")).arg(&platform).arg(&config_path)
-            .current_dir(root).stdin(Stdio::null()).kill_on_drop(true);
-        use std::os::unix::process::CommandExt;
-        command.as_std_mut().process_group(0);
-        let child=command.spawn().unwrap();let group=child.id().unwrap();
-        let mut client=OwnedClient{child,group};
+        fault.startup.release_client();
+        let mut client = early_client.unwrap_or_else(spawn_client);
         let status=tokio::time::timeout(Duration::from_secs(480),client.child.wait()).await.expect("bounded native UI acceptance").unwrap();
         assert!(status.success(),"native UI runner must pass");
         drop(client);

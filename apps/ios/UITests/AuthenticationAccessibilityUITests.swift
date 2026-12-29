@@ -150,6 +150,13 @@ final class SubmissionGatewayUITests: XCTestCase {
     @MainActor func testRealGatewayLostResponseAndAgentResult() async throws {
         let environment = ProcessInfo.processInfo.environment
         let root = try XCTUnwrap(environment["CHEERS_NATIVE_GATEWAY"])
+        // Cold XCTest startup must finish before the host starts its live Agent
+        // and execution deadline. The response releases this case only once the
+        // Agent and the channel's existing default route are ready.
+        var readiness = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/client_ready")))
+        readiness.httpMethod = "POST"
+        let (_, readinessResponse) = try await URLSession.shared.data(for: readiness)
+        XCTAssertEqual((readinessResponse as? HTTPURLResponse)?.statusCode, 200)
         let app = XCUIApplication()
         app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         for key in ["GATEWAY", "USER", "TOKEN", "CHANNEL"] {

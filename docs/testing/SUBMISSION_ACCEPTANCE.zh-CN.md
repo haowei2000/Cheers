@@ -49,6 +49,8 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 [#952 的 CI 拆分](../developer/CI.zh-CN.md)定义独立的单元、iPhone、iPad 和真实 Gateway 任务，复用编译产物，以 `iOS Build` 严格汇总。托管运行验证及重跑节省实测仍待完成；迟到回执挂起继续在 #952 跟踪，以下历史结果不变。
 
+`99c4a055` 的[拆分 CI](https://github.com/haowei2000/Cheers/actions/runs/52480638622)使用传输的测试产物通过单元、手机 UI 和平板全部六例。原生 Gateway 验收失败：Agent 的 120 秒帧期限在冷 XCTest 准备期间耗尽，主机 480 秒期限随后在 App 启动时杀死 runner。保留了原始未完成 xcresult，截图导出因缺少 Info.plist 失败。夹具就绪握手现将有界 XCTest 启动与不变的 Agent/用例执行期限分开，Android 顺序不变。此修复及显式执行数量汇总仍需新托管证据，不声称原生 Gateway 已通过或已提速。[CI 测量与评审要点](../developer/CI.zh-CN.md)。
+
 `4b3be32b` 的 [iOS CI](https://github.com/haowei2000/Cheers/actions/runs/52439962960/job/162220438076) 通过全部 71 个单元测试和六个 iPhone UI 用例。iPad 授权与重启恢复通过，但迟到回执用例在释放响应时超出单用例 120 秒限制；无障碍自动化还报告应用终止异常。真实 Gateway 步骤被跳过。CI 现先启动并等待模拟器就绪，在各套件之间关闭前一个设备，并将单用例上限设为 300 秒、任务上限设为 90 分钟。业务行为断言不变；iPad 和原生 Gateway 验收仍需成功重跑。
 
 `ded59805` 的 [iPhone 重跑](https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291) 通过编译、全部 71 个单元测试、授权和重启恢复，但在输入后续草稿后卡住。应用日志报告主线程无响应；XCTest 导出的 spindump 只有 `No samples`。延长超时未解决该问题。CI 现额外保留模拟器应用的直接进程采样，以定位阻塞代码；失败行为仍未完成验证。
