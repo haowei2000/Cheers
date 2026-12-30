@@ -41,15 +41,17 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 | 条件 | 已验证边界 | 剩余证据 |
 |---|---|---|
-| #949 / D-043.5 | macOS 27.0.1 arm64 上两例新增真实 Connector 测试通过：受理前断线，或受理后、终态确认前断线；提升 Primary A 后恢复最初 Auto 受理到 B 的发送。冻结的回执/任务/Turn 保持 B，仅有一次本地 ACP prompt/execution。现有 CI `connector_crash_` 选择器包含两例。 | 新测试托管验证，各端选择/时间线/阅读锚点 UI 结果，以及真实 Provider 验收。 |
+| #949 / D-043.5 | 两例新增真实 Connector 测试在本地及[托管 Gateway 集成](https://github.com/haowei2000/Cheers/actions/runs/52688780553/job/163060445028)通过：受理前断线，或受理后、终态确认前断线；提升 Primary A 后恢复最初 Auto 受理到 B 的发送。冻结的回执/任务/Turn 保持 B，仅有一次本地 ACP prompt/execution。 | 各端选择/时间线/阅读锚点 UI 结果，以及真实 Provider 验收。 |
 | #951 / 迟到回执 | 手机/平板 XCTest 和 Android Compose 在持有原始回执时保留后续文本。 | 真机；该文本证据不涵盖后续选择的非文本输入。 |
 | #951 / 持久恢复 | iOS 终止并重启 App；Android 重建 ViewModel/container/outbox。各自夹具恢复原意图且不新增 POST。 | Android ViewModel 重建不等同进程死亡；真机生命周期验证仍待补齐。 |
 | #951 / 授权 | 各原生受控套件验证取消后不授权/重发，以及成功授权后重试完全相同的原请求。 | 政策/拒绝数据变化后的 UI 重新审查，以及完整身份切换/迟到响应 UI 验证。便携隔离测试不替代这些结果。 |
 | #951 / 真实 Gateway | iOS 候选的真实 Gateway 用例通过。合并版本 `ec363092` 的 [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) 在 API 35 模拟器通过四例 Compose 测试（含真实 Gateway 恢复），零失败/错误/跳过，保留[四张截图及 XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140)。 | 使用已认证本地脚本 Agent，不代表真实外部 Provider。 |
-| #951 / iPhone 真机 | 工作站 USB 层已识别连接的 iPhone。 | 未安装完整 Xcode，`devicectl` 不可用；未执行真机 XCTest 或安装 App，还需设备与开发签名配置。 |
-| #952 / 反馈 | [同镜像数据与 checkpoint/状态延迟](../developer/CI.zh-CN.md#2026-12-30-合并后验证) 区分下载缓存恢复、重新编译及较晚发布的检查状态。 | 冷启动重复样本、一次精确产物缓存命中及未达标的反馈目标仍开放。 |
+| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 已通过 USB 配对并开启开发者模式。Xcode 27.3（27C47）、SDK 27.3 在独立 `app.cheers.ios.acceptance.*` Bundle ID 下完成 App/测试无签名构建。 | 本机钥匙串缺少已有开发证书对应的私钥，签名失败。需导入/创建获授权的签名身份后才能安装；撤销旧证书需维护者决定。未宣称真机测试通过。 |
+| #952 / 反馈 | [同镜像数据与 checkpoint/状态延迟](../developer/CI.zh-CN.md#2026-12-30-合并后验证) 区分下载缓存恢复、重新编译及较晚发布的检查状态；[后续精确产物命中](evidence/ci-952/product-hit-b8f17a34.json) 将生产者耗时从 265 秒降至 32 秒。 | 冷启动重复样本、已通过 checkpoint 的托管重用及未达标的反馈目标仍开放。 |
 
 [本地 Connector 执行证据](evidence/submission-verification-20261230.json) 记录源码哈希、环境及两例通过结果（18.30 秒，零失败/跳过）。仅在现有共享 PostgreSQL 上创建唯一的 `cheers_verify_submission_acceptance_*` 数据库，结束后剩余自有临时库为零，没有修改其他服务或数据。定向编译及 `-D warnings` Clippy 通过。本地 ACP 夹具未调用外部模型或读取现有 Provider 凭据。#949、#951、#952 仍为剩余条件保持开放。
+
+`b8f17a34` 恢复兼容产物后，单元（71）、手机（6）及真实 Gateway（1）套件通过，平板通过五例、失败一例。录屏显示模拟 Cmd+A 后光标仍在 `Original` 前，Delete 未清空，后续值变为 `Later instructionOriginal`，原有空字段和精确后续草稿断言正确失败。后续改为通过 UIKit 可见选择菜单后删除，保留原断言及 300 秒上限。Xcode 27.3 真机编译通过，交互调整仍需运行验证。这与之前的动画超时是不同失败，也不是缓存校验失败。
 
 ## 历史基线与剩余验收
 

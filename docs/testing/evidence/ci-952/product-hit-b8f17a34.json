@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "run_id": 52688780553,
+  "head_revision": "b8f17a34c3f1fe10fc6b9234f6f7bc235cf735fb",
+  "run_url": "https://github.com/haowei2000/Cheers/actions/runs/52688780553",
+  "producer_url": "https://github.com/haowei2000/Cheers/actions/runs/52688780553/job/163060445105",
+  "compiled_input_key": "ios-products-v1-852e0882b57dde959018414ab4df26506ce180e9e3061f555522d4bd4e1b79ea",
+  "exact_product_cache_hit": true,
+  "build_for_testing_step": "skipped after verified exact compatible product restore",
+  "producer_seconds": 32.0,
+  "same_input_fresh_producer_seconds": 265,
+  "same_input_fresh_compilation_step_seconds": 217,
+  "observed_producer_job_reduction_seconds": 233.0,
+  "not_end_to_end_ci_savings": true,
+  "all_four_suites_executed": true,
+  "suites": {
+    "gateway": {
+      "status": "passed",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    "ipad": {
+      "status": "failed",
+      "passed": 5,
+      "failed": 1,
+      "skipped": 0,
+      "failures": [
+        {
+          "failureText": "XCTAssertTrue failed - Clear the composer before replacing its draft; observed: Original",
+          "targetName": "CheersUITests",
+          "testIdentifier": 5,
+          "testIdentifierString": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterDraft()",
+          "testIdentifierURL": "test://com.apple.xcode/Cheers/CheersUITests/SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterDraft",
+          "testName": "testDelayedReceiptPreservesLaterDraft()"
+        }
+      ]
+    },
+    "iphone": {
+      "status": "passed",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    },
+    "unit": {
+      "status": "passed",
+      "passed": 71,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "overall_ci": "failure",
+  "failure_assessment": "iPad synthetic Cmd+A did not select Original; delete left the original text at the beginning. Retained recording shows the insertion point before Original. The strict field-empty and Later instruction assertions failed. Product identity validation and the other suites passed.",
+  "cache_restoration_does_not_imply_acceptance_pass": true,
+  "compile_log_sha256": "7c414b65f398bbf48737611a3120b02d0804437ab6ad2dc2a615d7372e03e014"
+}

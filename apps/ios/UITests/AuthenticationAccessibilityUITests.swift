@@ -89,9 +89,24 @@ final class SubmissionRecoveryUITests: XCTestCase {
         let field = app.descendants(matching: .any)["message-composer"]
         field.tap()
         // A tap can place the caret before the retained pending draft. Select
-        // the whole value instead of assuming backward deletes start at its end.
-        field.typeKey("a", modifierFlags: .command)
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        // through UIKit's visible edit menu: iPad can ignore a synthetic Cmd+A
+        // while leaving the insertion point at the beginning of that draft.
+        let previousValue = field.value as? String ?? ""
+        if !previousValue.isEmpty && previousValue != field.placeholderValue {
+            field.press(forDuration: 1)
+            let selectAll = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@", "Select All")).firstMatch
+            let selectionAction = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label IN %@", ["Select All", "Cut"])).firstMatch
+            XCTAssertTrue(selectionAction.waitForExistence(timeout: 5), "Show native text-selection actions")
+            if selectAll.exists {
+                selectAll.tap()
+            }
+            // If UIKit already selected the entire single-word draft, it offers
+            // Cut instead of Select All. Delete the selection without changing
+            // the device clipboard, then prove the whole field is empty below.
+            field.typeText(XCUIKeyboardKey.delete.rawValue)
+        }
         // An empty UITextField can expose its placeholder as the raw AX value.
         let clearedValue = field.value as? String ?? ""
         XCTAssertTrue(

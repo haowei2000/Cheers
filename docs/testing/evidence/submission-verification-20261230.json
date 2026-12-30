@@ -40,5 +40,12 @@
     "Real external Provider behavior.",
     "Per-client D-043.5 UI selection, timeline and reading-anchor behavior.",
     "Physical-device acceptance."
-  ]
+  ],
+  "hosted_confirmation": {
+    "head_revision": "b8f17a34c3f1fe10fc6b9234f6f7bc235cf735fb",
+    "job_url": "https://github.com/haowei2000/Cheers/actions/runs/52688780553/job/163060445028",
+    "job_conclusion": "success",
+    "both_added_cases_executed_and_passed": true,
+    "overall_workflow": "failure: separate iPad input-selection assertion"
+  }
 }
