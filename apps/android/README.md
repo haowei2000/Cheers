@@ -1,8 +1,7 @@
 # Cheers for Android
 
 Native Android client for the Cheers chat platform — Kotlin, Jetpack Compose,
-Material 3. Chat-first (Telegram-style): conversation list → chat with bubbles
-→ settings, using v2 ProtoJSON message submission, existing `/api/v1` reads, and the `/ws`
+Material 3. See the [iOS comparison and test evidence](PARITY.md). The client uses v2 ProtoJSON message submission, existing `/api/v1` reads, and the `/ws`
 realtime WebSocket.
 
 ## Screens
@@ -10,9 +9,10 @@ realtime WebSocket.
 | Screen | What it does |
 |---|---|
 | Login | Server URL (defaults to `http://10.0.2.2:30080/api/v1` for the emulator + kind dev stack), username/email + password → `POST /auth/login` with `client=android`; native access and refresh credentials persisted with DataStore and Android Keystore encryption |
-| Conversations | Workspace chips (personal "Home" + teams), channels + DMs with deterministic avatars, last-message preview, time stamp, indigo unread badge |
-| Chat | Telegram-style bubbles (own = indigo `#4F46E5`, other = zinc `#27272A`), day chips, sender names colored with the web app's avatar hash, BOT pills, streaming deltas, typing dots, scroll-up pagination, auto-scroll, growing composer |
-| Settings | Profile / server info, sign out (retires the local login and revokes that server session) |
+| Conversations | All, Personal and workspace scopes, channels + DMs with deterministic avatars, last-message preview, time stamp, indigo unread badge |
+| Chat | Neutral grouped bubbles, day chips, sender names colored with the web app's avatar hash, BOT pills, streaming deltas, typing dots, scroll-up pagination, auto-scroll, growing composer |
+| Activity, Fleet, Friends | Review requests, browse hosts and Bots, manage contacts |
+| Settings | Device sessions, profile / server info, sign out (retires the local login and revokes that server session) |
 | Artifacts | One paginated library for authored documents and delivered files; message attachments, resource cards and Cheers links open the same detail; read-only source preview, availability, copy link and authenticated Save file through Android's system picker |
 
 
@@ -168,19 +168,13 @@ explicit AI consent review and terminal deletion/expiry remain visible. There is
 no v1 POST fallback. Low-level transport never replays writes; the submission
 coordinator can deliberately retry the same UUID/payload after receipt lookup.
 
-The current composer still sends text only. Reply/session/context/forward fields
-are mapped by the adapter; their selection UI remains part of the gaps below.
-APK and JVM checks are separate from emulator, TalkBack and physical-device
-recovery acceptance.
+The composer supports reply, mentions, Session targeting, resource context
+and file selection via Android's system picker. It still requires text to send.
+The debug application ID ends in `.debug` so it uses its own private storage.
 
 ## Known gaps
 
-- Password sign-in only; OAuth and two-factor sign-in UI are not implemented.
-- No file upload yet. Existing attachments can be opened through Artifacts and saved with the system file picker.
-- Artifact previews are read-only; interactive HTML/TSX rendering, editing and composer resource-context selection are not yet available on Android.
-
-- Approval (permission) cards render as a system line pointing to the web app.
-- No message long-press actions (delete/reply), no @-mention picker, no
-  slash-command palette.
-- Conversation previews come from a per-channel `?limit=1` probe (the list
-  endpoints don't return last-message snippets).
+- Password sign-in only. OAuth and two-factor sign-in UI are missing.
+- Artifact previews are read-only. Interactive HTML/TSX rendering and editing remain open.
+- Inline approval cards, forwarding, deletion, speech input and slash commands remain incomplete.
+- See [the acceptance matrix](PARITY.md) for per-flow coverage and unverified device behavior.
