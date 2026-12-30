@@ -254,12 +254,20 @@ async fn native_ui_recovers_a_real_committed_submission() {
     assert!(["android", "ios"].contains(&platform.as_str()));
     let root = std::env::var("DATABASE_URL").expect("isolated PostgreSQL connection");
     let admin = PgPool::connect(&root).await.unwrap();
-    let name = format!("cheers_feat_session_native_{}", Uuid::new_v4().simple());
+    let mut url = url::Url::parse(&root).unwrap();
+    let prefix = url.path().trim_start_matches('/');
+    assert!(prefix
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+    let name = format!(
+        "cheers_{:.20}_{}",
+        prefix.trim_start_matches("cheers_"),
+        Uuid::new_v4().simple()
+    );
     sqlx::query(&format!("CREATE DATABASE {name}"))
         .execute(&admin)
         .await
         .unwrap();
-    let mut url = url::Url::parse(&root).unwrap();
     url.set_path(&name);
     let db = PgPool::connect(url.as_str()).await.unwrap();
     let outcome=std::panic::AssertUnwindSafe(async {
@@ -305,19 +313,16 @@ async fn native_ui_recovers_a_real_committed_submission() {
             let group = child.id().unwrap();
             OwnedClient { child, group }
         };
-        // Android retains its existing start order. iOS first initializes the
-        // cold XCTest runner; no live Agent deadline runs during that phase.
-        let mut early_client = if platform == "ios" { Some(spawn_client()) } else { None };
-        if let Some(client) = early_client.as_mut() {
-            let startup_began = std::time::Instant::now();
-            tokio::time::timeout(Duration::from_secs(480), async {
-                tokio::select! {
-                    _ = fault.startup.wait_for_client() => {},
-                    status = client.child.wait() => panic!("native client exited before XCTest readiness: {status:?}"),
-                }
-            }).await.expect("bounded native XCTest startup");
-            eprintln!("Native iOS XCTest startup readiness: {:.1}s", startup_began.elapsed().as_secs_f64());
-        }
+        // Cold installation must not consume the live Agent's idle deadline.
+        let mut client = spawn_client();
+        let startup_began = std::time::Instant::now();
+        tokio::time::timeout(Duration::from_secs(480), async {
+            tokio::select! {
+                _ = fault.startup.wait_for_client() => {},
+                status = client.child.wait() => panic!("native client exited before readiness: {status:?}"),
+            }
+        }).await.expect("bounded native client startup");
+        eprintln!("Native {platform} startup readiness: {:.1}s", startup_began.elapsed().as_secs_f64());
         let agent_name=format!("native-agent-{}",Uuid::new_v4().simple());
         let agent=browser_agent::BrowserAgent::start(db.clone(),base.clone(),login,agent_name.clone());
         let bot=tokio::time::timeout(Duration::from_secs(30),async {
@@ -333,7 +338,6 @@ async fn native_ui_recovers_a_real_committed_submission() {
         sqlx::query("UPDATE channels SET default_bot_id=$2,auto_assist=TRUE WHERE channel_id=$1")
             .bind(channel).bind(&bot).execute(&db).await.unwrap();
         fault.startup.release_client();
-        let mut client = early_client.unwrap_or_else(spawn_client);
         let status=tokio::time::timeout(Duration::from_secs(480),client.child.wait()).await.expect("bounded native UI acceptance").unwrap();
         assert!(status.success(),"native UI runner must pass");
         drop(client);
@@ -352,6 +356,8 @@ async fn native_ui_recovers_a_real_committed_submission() {
         let reply:(String,bool)=sqlx::query_as("SELECT content,is_partial FROM messages WHERE msg_id=$1")
             .bind(agent["placeholder"].as_str().unwrap()).fetch_one(&db).await.unwrap();
         assert_eq!(reply,("Browser Agent result".into(),false));
+        eprintln!("Fixture submission={} message={} turn={} execution={}",
+            receipts[0]["submission_id"], receipts[0]["message_id"], runs[0]["bot_run_id"], agent["execution"]);
         eprintln!("Native {platform} acceptance: one real message, receipt, completed Turn and POST after lost-response recovery");
         drop(gateway);
     }).catch_unwind().await;

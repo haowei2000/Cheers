@@ -11,6 +11,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,10 +21,23 @@ def main():
     config = json.loads(Path(source).read_text())
     if platform == "android":
         args = ["gradle", "--no-daemon", "-p", str(ROOT / "apps/android"), ":app:connectedDebugAndroidTest"]
+        # A USB device cannot reach the emulator-only host alias. Never replace
+        # an existing reverse rule or expose the ephemeral Gateway on the LAN.
+        reverse = os.environ.get("CHEERS_ANDROID_USB") == "1"
+        if reverse:
+            endpoint = urlparse(config["gateway"])
+            if endpoint.hostname != "10.0.2.2" or not endpoint.port:
+                raise ValueError("expected an emulator loopback fixture")
+            port = f"tcp:{endpoint.port}"
+            config["gateway"] = f"http://127.0.0.1:{endpoint.port}"
+            subprocess.run(["adb", "reverse", "--no-rebind", port, port], check=True)
         args += [f"-Pandroid.testInstrumentationRunnerArguments.cheers.{key}={value}" for key, value in config.items()]
         # Forward normal build/test output without echoing credential-bearing argv.
-        result = subprocess.run(args, check=False)
-        return result.returncode
+        try:
+            return subprocess.run(args, check=False).returncode
+        finally:
+            if reverse:
+                subprocess.run(["adb", "reverse", "--remove", port], check=True)
     if platform != "ios":
         raise ValueError("native platform must be android or ios")
     products = Path(os.environ["RUNNER_TEMP"]) / "cheers-ios-debug/Build/Products"
