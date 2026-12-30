@@ -84,9 +84,11 @@ final class SubmissionRecoveryUITests: XCTestCase {
     @MainActor private func enter(_ text: String, app: XCUIApplication) {
         let field = app.descendants(matching: .any)["message-composer"]
         field.tap()
-        if let existing = field.value as? String, !existing.isEmpty {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
-        }
+        // A tap can place the caret before the retained pending draft. Select
+        // the whole value instead of assuming backward deletes start at its end.
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(field.value as? String ?? "", "", "Clear the composer before replacing its draft")
         field.typeText(text)
         XCTAssertEqual(field.value as? String, text)
     }
