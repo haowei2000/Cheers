@@ -1,0 +1,169 @@
+{
+  "schema_version": 1,
+  "base_revision": "8ca67fd71b129e7d9ccd8f40e92d9ff64a6b1fce",
+  "source_state": "Fixture cancellation and navigation fixes identified by source_sha256; base_revision is their parent",
+  "source_sha256": {
+    "apps/ios/Sources/UI/Testing/SubmissionRecoveryFixtureView.swift": "ee03a0a80d4e037154ab5e8ebfe22ab9f56d1800293020c07a45b46522b9c000",
+    "apps/ios/Tests/ReleaseReadinessTests.swift": "80cd5fbe116295208f3003837dc6126571048e8404a8ff3546daa127b403a670",
+    "apps/ios/UITests/AuthenticationAccessibilityUITests.swift": "4906298c1914c9eb7e1e2359cd5fbd54f896938df821b234bd376e1c44d4de3c"
+  },
+  "environment": {
+    "device": "iPhone 17",
+    "ios": "27.2.1 (24B156)",
+    "xcode": "27.3 (27C47)",
+    "sdk": "27.3",
+    "app_bundle_id": "app.cheers.ios.acceptance.Cheers"
+  },
+  "signed_device_build": "passed; both app and UI runner signatures verified",
+  "physical_before_fix": {
+    "selected_cases": 3,
+    "executed_cases": 2,
+    "passed": 0,
+    "failed": 2,
+    "not_executed": 1,
+    "failures": [
+      {
+        "case": "testCancelConsentAndReviewedRetryRetainOriginalBytes",
+        "result": "failed final message visibility and composer-clear assertions; response remained pending"
+      },
+      {
+        "case": "testDelayedReceiptPreservesLaterDraft",
+        "result": "interrupted by device disconnect; test runner connection invalidated"
+      }
+    ]
+  },
+  "local_cancellation_reproduction": {
+    "created_requests": 1000,
+    "new_instances_inheriting_old_cancellation": 998,
+    "result": "reproduced with original actual fixture source"
+  },
+  "portable_regression": {
+    "method": "actual XCTest method and fixture source extracted into a Foundation-only executable with equivalent assertion callbacks; not an XCTest runner result",
+    "request_instances": 1000,
+    "before_fix_assertion_failures": 1996,
+    "after_fix_assertion_failures": 0,
+    "also_checks": "stopped instance cannot emit an additional response"
+  },
+  "physical_after_fix": {
+    "result": "passed",
+    "executed": 4,
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "cases": [
+      {
+        "case": "testSubmissionFixtureCancellationIsScopedToRequestInstance",
+        "result": "passed",
+        "seconds": 0.011
+      },
+      {
+        "case": "testCancelConsentAndReviewedRetryRetainOriginalBytes",
+        "result": "passed",
+        "seconds": 13.227
+      },
+      {
+        "case": "testDelayedReceiptPreservesLaterDraft",
+        "result": "passed",
+        "seconds": 15.865
+      },
+      {
+        "case": "testRelaunchRecoversOriginalSendWithoutAnotherPost",
+        "result": "passed",
+        "seconds": 13.968
+      }
+    ],
+    "layout_checks": [
+      "Native chat navigation bar stays above fixture controls",
+      "Search messages and Channel options buttons are hittable"
+    ],
+    "screenshots": [
+      {
+        "case": "SubmissionRecoveryUITests/testCancelConsentAndReviewedRetryRetainOriginalBytes()",
+        "sha256": "6581f2bd32d6c8ad98db356ea9dadf2679f290da72f27d0092732e2ebd6b7f29"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterDraft()",
+        "sha256": "ff5fec3c11e74fe8997508f896d51ffacd210536fdf04e61bd384c97d55da921"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testRelaunchRecoversOriginalSendWithoutAnotherPost()",
+        "sha256": "0c0c378dccd2355c7770c3dbde5ec9b8555632698e537b50959dfa8eee20a6ae"
+      }
+    ],
+    "runtime_warnings": [
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      }
+    ],
+    "evidence_scope": "Controlled HTTP fixture on physical iPhone; dark appearance at default text size. Not physical real-Gateway, external Provider, light appearance or largest Dynamic Type proof."
+  },
+  "scope": "DEBUG fixture cancellation state only; no production transport behavior, test assertions, or execution timeout weakened",
+  "remaining": [
+    "Hosted iPhone/iPad revalidation",
+    "Physical real-Gateway networking is not yet configured",
+    "Real external Provider acceptance"
+  ],
+  "logs_sha256": {
+    "fixture-regression-before.log": "bd6f9e1ddecee63e496239c599cb594c467266ee9137efc5fbe97840ea8b6e48",
+    "fixture-regression-after.log": "2a894b956d09e98dbfa9ba3f27c6efd1a9aca510973476cbae0c45db815cd4b7",
+    "build-instance-cancellation-2.log": "de971c95f0c15df678c63dbc4ee419f274d1c60d3fb2175afc75395199307c93",
+    "recovery-device-fixed.log": "bf9f5c4bfb577f6e17fb774d75bf61a7f117b1e51b95875e69fa8fc15bbe1434",
+    "recovery-device-navigation.log": "a50cf44097981e28c83b72e90f18e7155174ca1dc052cea6c000612d7ec56502",
+    "build-native-navigation.log": "63fc3f5467c397591aef162ec8938608419fe6c64846cda8f09eb1bc09822dba"
+  },
+  "physical_cancellation_fix_run": {
+    "result": "passed",
+    "executed": 4,
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "cases": [
+      {
+        "case": "testSubmissionFixtureCancellationIsScopedToRequestInstance",
+        "result": "passed",
+        "seconds": 0.006
+      },
+      {
+        "case": "testCancelConsentAndReviewedRetryRetainOriginalBytes",
+        "result": "passed",
+        "seconds": 13.324
+      },
+      {
+        "case": "testDelayedReceiptPreservesLaterDraft",
+        "result": "passed",
+        "seconds": 15.656
+      },
+      {
+        "case": "testRelaunchRecoversOriginalSendWithoutAnotherPost",
+        "result": "passed",
+        "seconds": 13.723
+      }
+    ],
+    "ui_runtime_seconds": 42.703,
+    "screenshots": [
+      {
+        "case": "SubmissionRecoveryUITests/testCancelConsentAndReviewedRetryRetainOriginalBytes()",
+        "sha256": "33d54c111faed621427fedab1a3be7cb5fd707110f1eee22809fcbcbb0c9a8e5"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterDraft()",
+        "sha256": "17889496a8e8f99b85446680145abe69e8485c204537387f412ab8f313368677"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testRelaunchRecoversOriginalSendWithoutAnotherPost()",
+        "sha256": "c3f667d1573c698ac329030ce0ec76e79adcc122c3c086a47e614526eb8db776"
+      }
+    ],
+    "evidence_scope": "Controlled HTTP fixture on physical iPhone; not physical real-Gateway or external Provider proof"
+  },
+  "navigation_change": "Move NavigationStack to fixture root; place test controls inside its content so they cannot displace the native toolbar."
+}

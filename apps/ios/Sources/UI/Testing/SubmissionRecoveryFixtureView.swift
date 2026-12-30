@@ -13,7 +13,6 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
     var grants = 0
     var accepted = false
     var held: [SubmissionFixtureProtocol] = []
-    var cancelled = Set<ObjectIdentifier>()
     func withLock<T>(_ body: (SubmissionFixtureWire) -> T) -> T {
         lock.lock(); defer { lock.unlock() }; return body(self)
     }
@@ -26,12 +25,15 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
     }
 }
 
-private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
-    static let wire = SubmissionFixtureWire()
+final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
+    fileprivate static let wire = SubmissionFixtureWire()
     static let changed = Notification.Name("CheersSubmissionFixtureChanged")
+    // URLProtocol instances can reuse an earlier request's memory address.
+    // Cancellation belongs to this instance, never to a process-wide address set.
+    private var cancelled = false
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "submission-fixture.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() { Self.wire.withLock { _ = $0.cancelled.insert(ObjectIdentifier(self)) } }
+    override func stopLoading() { Self.wire.withLock { _ in cancelled = true } }
     override func startLoading() {
         let path = request.url!.path
         if path.hasSuffix("/ai-consent") {
@@ -98,7 +100,7 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
         """
     }
     func respond(_ status: Int, _ body: String) {
-        guard !Self.wire.withLock({ $0.cancelled.contains(ObjectIdentifier(self)) }) else { return }
+        guard !Self.wire.withLock({ _ in cancelled }) else { return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8)); client?.urlProtocolDidFinishLoading(self)
     }
@@ -145,10 +147,15 @@ struct SubmissionRecoveryFixtureView: View {
         _model = State(initialValue: ChatModel(channel: channel))
     }
     var body: some View {
-        VStack {
-            Text(status).accessibilityIdentifier("submission-fixture-status")
-            Button("Release fixture response") { SubmissionFixtureProtocol.wire.release() }
-            NavigationStack { ChatView(model: model) }
+        // The native navigation container owns the full screen. Fixture
+        // controls belong inside its content, so they cannot move the chat's
+        // title and trailing toolbar below the normal navigation position.
+        NavigationStack {
+            VStack {
+                Text(status).accessibilityIdentifier("submission-fixture-status")
+                Button("Release fixture response") { SubmissionFixtureProtocol.wire.release() }
+                ChatView(model: model)
+            }
         }
         .environment(app)
         .onReceive(NotificationCenter.default.publisher(for: SubmissionFixtureProtocol.changed).receive(on: RunLoop.main)) { _ in

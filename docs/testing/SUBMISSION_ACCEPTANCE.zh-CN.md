@@ -46,12 +46,19 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 | #951 / 持久恢复 | iOS 终止并重启 App；Android 重建 ViewModel/container/outbox。各自夹具恢复原意图且不新增 POST。 | Android ViewModel 重建不等同进程死亡；真机生命周期验证仍待补齐。 |
 | #951 / 授权 | 各原生受控套件验证取消后不授权/重发，以及成功授权后重试完全相同的原请求。 | 政策/拒绝数据变化后的 UI 重新审查，以及完整身份切换/迟到响应 UI 验证。便携隔离测试不替代这些结果。 |
 | #951 / 真实 Gateway | iOS 候选的真实 Gateway 用例通过。合并版本 `ec363092` 的 [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) 在 API 35 模拟器通过四例 Compose 测试（含真实 Gateway 恢复），零失败/错误/跳过，保留[四张截图及 XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140)。 | 使用已认证本地脚本 Agent，不代表真实外部 Provider。 |
-| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 已通过 USB 配对并开启开发者模式。Xcode 27.3（27C47）、SDK 27.3 在独立 `app.cheers.ios.acceptance.*` Bundle ID 下完成 App/测试无签名构建。 | 本机钥匙串缺少已有开发证书对应的私钥，签名失败。需导入/创建获授权的签名身份后才能安装；撤销旧证书需维护者决定。未宣称真机测试通过。 |
+| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1，Xcode 27.3（27C47）、SDK 27.3。新建的获授权 Development 身份已签名独立 `app.cheers.ios.acceptance.*` App/测试 Bundle，两者签名校验通过。 | 首轮授权重试在 USB 断开前失败，随后迟到回执用例因断开中断。修复 DEBUG 夹具的取消状态缺陷后，真机重跑通过一个回归测试及三个恢复 UI 用例：4 通过、零失败/跳过，保留三张截图。真机真实 Gateway 和真实 Provider 验收仍待完成。 |
 | #952 / 反馈 | [同镜像数据与 checkpoint/状态延迟](../developer/CI.zh-CN.md#2026-12-30-合并后验证) 区分下载缓存恢复、重新编译及较晚发布的检查状态；[后续精确产物命中](evidence/ci-952/product-hit-b8f17a34.json) 将生产者耗时从 265 秒降至 32 秒。 | 冷启动重复样本、已通过 checkpoint 的托管重用及未达标的反馈目标仍开放。 |
 
 [本地 Connector 执行证据](evidence/submission-verification-20261230.json) 记录源码哈希、环境及两例通过结果（18.30 秒，零失败/跳过）。仅在现有共享 PostgreSQL 上创建唯一的 `cheers_verify_submission_acceptance_*` 数据库，结束后剩余自有临时库为零，没有修改其他服务或数据。定向编译及 `-D warnings` Clippy 通过。本地 ACP 夹具未调用外部模型或读取现有 Provider 凭据。#949、#951、#952 仍为剩余条件保持开放。
 
 `b8f17a34` 恢复兼容产物后，单元（71）、手机（6）及真实 Gateway（1）套件通过，平板通过五例、失败一例。录屏显示模拟 Cmd+A 后光标仍在 `Original` 前，Delete 未清空，后续值变为 `Later instructionOriginal`，原有空字段和精确后续草稿断言正确失败。后续改为通过 UIKit 可见选择菜单后删除，保留原断言及 300 秒上限。Xcode 27.3 真机编译通过，交互调整仍需运行验证。这与之前的动画超时是不同失败，也不是缓存校验失败。
+
+
+### 真机夹具取消状态跟进 · 2026-12-30
+
+[证据记录](evidence/ios-physical-20261230.json) 保留首轮失败与中断结果。夹具在进程级集合中保存已取消 `URLProtocol` 的内存地址，新实例可复用旧地址：本机复现中 1,000 个新实例有 998 个继承了旧取消状态。修复后取消状态由各实例独立持有。新增回归检查遍历 1,000 个真实夹具实例，同时验证新请求可返回响应、取消后不可再次响应。同一测试方法在 Foundation 独立检查中，修复前有 1,996 次断言失败、修复后为零；该检查与 XCTest 运行验收分开记录。Xcode 已成功编译并签名 App/测试。三个既有 UI 用例断言及时间上限不变。真机 XCTest 重跑的四个选定用例全部通过（一个取消状态回归测试、三个恢复 UI 用例），零失败/跳过，保留三张截图。UI 用例执行共 42.703 秒，不含启动前锁屏等待和诊断开销。托管 iPhone/iPad 检查、真机真实 Gateway 网络适配和真实 Provider 验收仍待完成。
+
+同一夹具还把诊断控件放在 `NavigationStack` 上方，导致聊天标题和搜索/更多按钮组整体下移。现将导航容器改为占据完整页面，诊断控件置于其内容内部。后续真机运行再次通过全部四例，新增断言确认导航栏位于测试控件上方、搜索/更多按钮可点击。三张新截图确认深色/默认字号布局。证据保留了原有的三个无效尺寸运行时警告，其来源及其他外观/字号组合尚未验证。
 
 ## 历史基线与剩余验收
 

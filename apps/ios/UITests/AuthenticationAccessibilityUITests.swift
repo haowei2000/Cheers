@@ -78,6 +78,15 @@ final class SubmissionRecoveryUITests: XCTestCase {
         app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = channel
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["message-composer"].waitForExistence(timeout: 15))
+        let navigationBar = app.navigationBars.firstMatch
+        let status = app.staticTexts["submission-fixture-status"]
+        XCTAssertTrue(navigationBar.exists)
+        XCTAssertTrue(navigationBar.buttons["Search messages"].isHittable)
+        XCTAssertTrue(navigationBar.buttons["Channel options"].isHittable)
+        XCTAssertLessThanOrEqual(
+            navigationBar.frame.maxY, status.frame.minY,
+            "Fixture controls must stay below the native chat navigation bar"
+        )
         return app
     }
     @MainActor private func waitStatus(_ text: String, app: XCUIApplication) {

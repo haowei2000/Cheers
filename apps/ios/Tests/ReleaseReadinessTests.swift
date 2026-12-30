@@ -2,6 +2,21 @@ import XCTest
 @testable import Cheers
 
 final class ReleaseReadinessTests: XCTestCase {
+    func testSubmissionFixtureCancellationIsScopedToRequestInstance() {
+        let request = URLRequest(url: URL(string: "https://submission-fixture.test/ai-consent")!)
+        for _ in 0..<1000 {
+            autoreleasepool {
+                let client = SubmissionFixtureProbeClient()
+                let instance = SubmissionFixtureProtocol(request: request, cachedResponse: nil, client: client)
+                instance.startLoading()
+                XCTAssertEqual(client.completions, 1, "A previous request's cancellation must not suppress a new response")
+                instance.stopLoading()
+                instance.respond(200, "{}")
+                XCTAssertEqual(client.completions, 1, "A cancelled instance must not deliver another response")
+            }
+        }
+    }
+
     private func timelineBubble(
         _ message: MessageDto, events: [TraceEventDto] = [], depth: Int = 0,
         last: Bool = false, children: Bool = false
@@ -1012,6 +1027,20 @@ final class ReleaseReadinessTests: XCTestCase {
     private func traceEvent(_ json: String) throws -> TraceEventDto {
         try JSONDecoder().decode(TraceEventDto.self, from: Data(json.utf8))
     }
+}
+
+private final class SubmissionFixtureProbeClient: NSObject, URLProtocolClient, @unchecked Sendable {
+    var completions = 0
+    func urlProtocolDidFinishLoading(_ protocol: URLProtocol) { completions += 1 }
+    func urlProtocol(_ protocol: URLProtocol, didReceive response: URLResponse, cacheStoragePolicy: URLCache.StoragePolicy) {
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+    func urlProtocol(_ protocol: URLProtocol, didLoad data: Data) {}
+    func urlProtocol(_ protocol: URLProtocol, wasRedirectedTo request: URLRequest, redirectResponse: URLResponse) { XCTFail("Unexpected redirect") }
+    func urlProtocol(_ protocol: URLProtocol, cachedResponseIsValid cachedResponse: CachedURLResponse) { XCTFail("Unexpected cached response") }
+    func urlProtocol(_ protocol: URLProtocol, didFailWithError error: Error) { XCTFail("Unexpected failure: \(error)") }
+    func urlProtocol(_ protocol: URLProtocol, didReceive challenge: URLAuthenticationChallenge) { XCTFail("Unexpected authentication challenge") }
+    func urlProtocol(_ protocol: URLProtocol, didCancel challenge: URLAuthenticationChallenge) { XCTFail("Unexpected authentication cancellation") }
 }
 
 // MARK: - Expired access token recovery
