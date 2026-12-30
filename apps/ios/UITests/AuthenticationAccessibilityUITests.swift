@@ -96,25 +96,14 @@ final class SubmissionRecoveryUITests: XCTestCase {
     }
     @MainActor private func enter(_ text: String, app: XCUIApplication) {
         let field = app.descendants(matching: .any)["message-composer"]
-        field.tap()
-        // A tap can place the caret before the retained pending draft. Select
-        // through UIKit's visible edit menu: iPad can ignore a synthetic Cmd+A
-        // while leaving the insertion point at the beginning of that draft.
         let previousValue = field.value as? String ?? ""
         if !previousValue.isEmpty && previousValue != field.placeholderValue {
-            field.press(forDuration: 1)
-            let selectAll = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label == %@", "Select All")).firstMatch
-            let selectionAction = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label IN %@", ["Select All", "Cut"])).firstMatch
-            XCTAssertTrue(selectionAction.waitForExistence(timeout: 5), "Show native text-selection actions")
-            if selectAll.exists {
-                selectAll.tap()
-            }
-            // If UIKit already selected the entire single-word draft, it offers
-            // Cut instead of Select All. Delete the selection without changing
-            // the device clipboard, then prove the whole field is empty below.
-            field.typeText(XCUIKeyboardKey.delete.rawValue)
+            // The retained fixture draft is a short single line. Put the caret
+            // after it and backspace without relying on UIKit's selection menu.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousValue.count))
+        } else {
+            field.tap()
         }
         // An empty UITextField can expose its placeholder as the raw AX value.
         let clearedValue = field.value as? String ?? ""
@@ -169,7 +158,16 @@ final class SubmissionRecoveryUITests: XCTestCase {
         XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
         XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
         XCTAssertEqual(app.staticTexts[label].frame.midY, y, accuracy: 1)
-        XCTAssertEqual(rows().map(\.label), order)
+        // The keyboard can obscure an edge row when the picker closes.
+        // Preserve every interior row and verify the full visible sequence.
+        let after = rows().map(\.label)
+        XCTAssertGreaterThanOrEqual(after.count, 3)
+        for label in order.dropFirst().dropLast() {
+            XCTAssertTrue(after.contains(label), "Lost interior row \(label)")
+        }
+        let first = try XCTUnwrap(after.first.flatMap { Int($0.dropFirst("History ".count)) })
+        XCTAssertEqual(after, after.indices.map { "History \(first + $0)" })
+        XCTAssertFalse(after.contains("History 60"))
         send(app)
         waitStatus("target: " + target, app: app)
     }

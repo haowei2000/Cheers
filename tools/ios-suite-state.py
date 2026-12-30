@@ -9,6 +9,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import sys
 
@@ -34,9 +35,19 @@ def attempt():
 
 
 def validate_record(record, suite, expected, report_attempt):
-    if (record.get("identity") != expected or record.get("suite") != suite
-            or record.get("status") != "passed" or record.get("attempt") != report_attempt):
-        raise ValueError(f"{suite}: checkpoint identity or outcome mismatch")
+    if record.get("status") == "failed":
+        outcome = record.get("step_outcome", "missing")
+        if outcome == "success":
+            raise ValueError(f"{suite}: worker step succeeded but its checkpoint is missing or invalid")
+        cases = record.get("failed_tests", [])
+        detail = f" ({', '.join(cases)})" if cases else ""
+        raise ValueError(f"{suite}: worker step outcome={outcome}{detail}. See iOS Acceptance Worker, attempt {report_attempt}")
+    if record.get("status") != "passed":
+        raise ValueError(f"{suite}: missing or invalid suite result")
+    if record.get("identity") != expected or record.get("suite") != suite:
+        raise ValueError(f"{suite}: checkpoint identity mismatch")
+    if type(record.get("attempt")) is not int or record["attempt"] != report_attempt:
+        raise ValueError(f"{suite}: checkpoint attempt mismatch")
     evidence_attempt = record.get("evidence_attempt")
     if type(evidence_attempt) is not int or not 1 <= evidence_attempt <= report_attempt:
         raise ValueError(f"{suite}: invalid evidence attempt")
@@ -112,6 +123,23 @@ def record_success(root, suite):
     require({"identity": identity(), "attempt": attempt(), "suites": {suite: value}}, [suite])
 
 
+def failed_tests(root, suite):
+    """Report only XCTest method names, never assertion text or fixture data."""
+    names = set()
+    for path in (root / "ios-suites" / suite / "ios-test-summaries").glob("*.json"):
+        try:
+            summary = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        failures = summary.get("testFailures") if isinstance(summary, dict) else None
+        if not isinstance(failures, list):
+            continue
+        for failure in failures:
+            if isinstance(failure, dict):
+                names.update(re.findall(r"\btest[A-Za-z0-9_]+\b", str(failure.get("testName", ""))))
+    return sorted(names)
+
+
 def collect(root):
     expected, current_attempt = identity(), attempt()
     records = {}
@@ -125,7 +153,8 @@ def collect(root):
                 continue
             except ValueError as error:
                 print(error, file=sys.stderr)
-        records[suite] = {"status": "failed", "step_outcome": outcome}
+        records[suite] = {"status": "failed", "step_outcome": outcome,
+                          "failed_tests": failed_tests(root, suite)}
     report = {"identity": expected, "attempt": current_attempt, "suites": records}
     path = root / "ios-suite-reports" / f"attempt-{current_attempt}" / "report.json"
     write_json(path, report)
