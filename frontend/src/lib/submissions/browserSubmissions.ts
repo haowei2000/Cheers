@@ -5,7 +5,7 @@ import { clientSessionGeneration } from "@/lib/clientSession";
 import { apiBase, serverConfigRevision } from "@/lib/serverConfig";
 import type { Message } from "@/types";
 import { SubmissionOutbox, newSubmissionID, type CommittedSubmission } from "./submissionOutbox";
-import { validateScope, SubmissionStateError, type PendingSubmission, type SubmissionGuard, type SubmissionScope, type SubmissionTransport } from "./types";
+import { validateScope, SubmissionStateError, type PendingSubmission, type SubmissionOwners, type SubmissionGuard, type SubmissionScope, type SubmissionTransport } from "./types";
 
 function serverRoot(): string {
   const root = new URL(`${apiBase().replace(/\/$/, "")}/`, location.href).href;
@@ -45,9 +45,9 @@ export class BrowserSubmissions {
   async sendText(channel: string, content: string, options: SendMessageOptions = {}, draft = content): Promise<Message> {
     return (await this.sendTextResult(channel, content, options, draft)).message;
   }
-  async sendTextResult(channel: string, content: string, options: SendMessageOptions = {}, draft = content): Promise<{ pending: PendingSubmission; message: Message }> {
+  async sendTextResult(channel: string, content: string, options: SendMessageOptions = {}, draft = content, owners: SubmissionOwners = {}): Promise<{ pending: PendingSubmission; message: Message }> {
     const scope = this.scope(channel);
-    const committed = await this.outbox.send({ scope, request: encodeTextSubmission(newSubmissionID(), content, options), draft }, this.transport(), this.guard);
+    const committed = await this.outbox.send({ scope, request: encodeTextSubmission(newSubmissionID(), content, options), draft, textOwner: owners.textOwner, policyOwner: owners.policyOwner }, this.transport(), this.guard);
     return { pending: committed.pending, message: await this.materialize(committed) };
   }
   async forward(channel: string, source: ForwardSource): Promise<Message> {

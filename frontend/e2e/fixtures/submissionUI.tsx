@@ -9,9 +9,11 @@ import { MessageComposer } from "../../src/features/chat/MessageComposer";
 import { ForwardDialog } from "../../src/features/chat/ForwardDialog";
 import { acknowledgeSubmissionContext } from "../../src/features/chat/submissionDraft";
 import { toBundle, useContextPickStore, type ContextItem } from "../../src/features/chat/context/contextPick";
-import { sendMessage, sendResourceInteraction } from "../../src/api/messages";
+import { useTurnPolicy } from "../../src/features/chat/ComposerTurnPolicy";
+import { TurnProfile } from "../../src/api/bots";
+import { sendResourceInteraction } from "../../src/api/messages";
 import { deleteAccount } from "../../src/api/auth";
-import { applicationOutbox } from "../../src/lib/submissions/applicationSubmissions";
+import { applicationOutbox, submitComposer } from "../../src/lib/submissions/applicationSubmissions";
 import { Button } from "../../src/components/ui/button";
 import { ControlSizeProvider } from "../../src/components/ui/control-size";
 import type { Message } from "../../src/types";
@@ -20,6 +22,7 @@ useAuthStore.getState().setAuth({ user_id: "viewer", username: "viewer", display
 const channel = "channel";
 function Fixture() {
   const recovery = useSubmissionRecovery(channel);
+  const turn = useTurnPolicy(channel, recovery.confirmation?.pending.policyOwner);
   const [messages, setMessages] = useState<Message[]>([]);
   const [forward, setForward] = useState(false);
   const applied = useRef(new Set<string>());
@@ -35,12 +38,15 @@ function Fixture() {
   return <ControlSizeProvider size="regular"><main className="w-full space-y-4">
     <div aria-label="Confirmed messages">{messages.map((message) => <p key={message.msg_id}>{message.content}</p>)}</div>
     <SubmissionRecoveryPanel recovery={recovery} />
+    <button onClick={() => turn.change({ turn_profile: TurnProfile.Edit })}>Select edit policy</button>
+    <output aria-label="Next policy">{turn.policy.turn_profile ?? "default"}</output>
     <MessageComposer channelId={channel} channelName="Test" sendDisabled={recovery.blocked}
       confirmation={recovery.confirmation} editRejected={recovery.editingID ? recovery.pending : undefined}
-      onSend={async (content, ids, files, names, original) => {
+      onSend={async (content, ids, files, names, original, textOwner) => {
         submittedContext.current = useContextPickStore.getState().byChannel[channel] ?? [];
         const bundle = toBundle(submittedContext.current, channel);
-        await sendMessage(channel, content, { mention_ids: ids, mention_names: names, file_ids: files, ...(bundle ? { context_bundle: bundle } : {}) }, original);
+        const result = await submitComposer(channel, content, { ...turn.policy, mention_ids: ids, mention_names: names, file_ids: files, ...(bundle ? { context_bundle: bundle } : {}) }, original, { textOwner, policyOwner: turn.owner });
+        return result.pending;
       }} />
     <Button action="forward" onClick={() => setForward(true)} />
     {forward && <ForwardDialog source={{ source_channel_id: "source", items: [{ msg_id: "00000000-0000-4000-8000-000000000001" }] }} onClose={() => setForward(false)} />}

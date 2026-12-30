@@ -71,7 +71,7 @@ const sendResourceReq: SendResourceReq = async (verb) => {
 };
 
 function Example() {
-  const { policy, change, sent } = useTurnPolicy(channelId);
+  const { policy, owner, change, sent } = useTurnPolicy(channelId);
   const [last, setLast] = useState<string>();
   const [selected, setSelected] = useState(scenario === "empty" ? "" : "pinned");
   return <main className="min-h-screen space-y-6 bg-canvas p-4 text-content-primary">
@@ -79,7 +79,7 @@ function Example() {
     <BotPostureSection botId={botId} />
     <div className="min-h-[240px]" aria-hidden="true" />
     <MessageComposer channelId={channelId} channelName="preview" sessionTargetName={selected ? botName : undefined}
-      onSend={async () => { setLast(JSON.stringify(policy)); sent(); }}
+      onSend={async () => { setLast(JSON.stringify(policy)); sent(owner); }}
       toolbar={<>
         <SessionChip channelId={channelId} bots={[{ botId, name: botName }]} value={selected} onChange={setSelected} sendResourceReq={sendResourceReq} onManageSessions={() => {}} />
         <ComposerModelPopover channelId={channelId} bots={[{ botId, name: botName }]} selectedSessionId={selected} />

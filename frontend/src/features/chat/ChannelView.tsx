@@ -30,6 +30,7 @@ import {
   WifiOff,
 } from "@/components/icons/actions/action-icons";
 import toast from "react-hot-toast";
+import { submitComposer } from "@/lib/submissions/applicationSubmissions";
 import { listMessages, sendMessage, sendResourceInteraction } from "@/api/messages";
 import {
   useContextPickStore,
@@ -267,6 +268,7 @@ export function ChannelView({
   const [forward, setForward] = useState<ForwardSource | null>(null);
   // Live draft text (from the composer) → F3 suggested context (filename detection).
   const [draftText, setDraftText] = useState("");
+  const draftOwner = useRef<string | undefined>(undefined);
 
   // Bots in the channel, derived from the mention candidates — the switcher lists
   // each bot's sessions under it.
@@ -870,7 +872,9 @@ export function ChannelView({
     onAttached: handleSessionAttached,
   });
 
-  const { policy: turnPolicy, change: changeTurnPolicy, sent: turnSent } = useTurnPolicy(channel?.channel_id);
+  const { policy: turnPolicy, owner: policyOwner, change: changeTurnPolicy, sent: turnSent } = useTurnPolicy(
+    channel?.channel_id, submissionRecovery.confirmation?.pending.policyOwner,
+  );
   const composerPinnedTargetName = selectedSessionId && selectedSessionBotId
     ? switcherBots.find((bot) => bot.botId === selectedSessionBotId)?.name ?? selectedSessionBotId
     : undefined;
@@ -1260,7 +1264,7 @@ export function ChannelView({
     setMessages((current) => upsertMessage(current, result.message));
     acknowledgeSubmissionContext(result.pending, submittedContext.current.get(result.pending.scope.channel) ?? []);
     submittedContext.current.delete(result.pending.scope.channel);
-    if (!result.recovered) return;
+    if (!result.recovered || !result.pending.textOwner || result.pending.textOwner !== draftOwner.current) return;
     const request = fromJsonString(SendMessageRequestSchema, result.pending.request);
     if (request.body.case !== "text" || request.interaction) return;
     if (replyTarget && draftText === result.pending.draft && replyTarget.message.msg_id === request.replyToMsgId
@@ -1277,7 +1281,8 @@ export function ChannelView({
       mentionIds: string[],
       fileIds: string[],
       mentionNames: string[] = [],
-      originalDraft?: string,
+      originalDraft: string,
+      textOwner: string,
     ) => {
       if (!channel) return;
       // Attached resource context (docs/design/RESOURCE_CONTEXT.md): read the
@@ -1305,12 +1310,14 @@ export function ChannelView({
       const sendGeneration = clientSessionGeneration();
       try {
         const { content: body, ...opts } = sendParams;
-        const sent = await sendMessage(channel.channel_id, body, opts, originalDraft ?? content);
+        const { message: sent, pending: committed } = await submitComposer(
+          channel.channel_id, body, opts, originalDraft, { textOwner, policyOwner },
+        );
         if (sendGeneration !== clientSessionGeneration()) return;
-        turnSent();
+        turnSent(committed.policyOwner);
         const currentPicks = useContextPickStore.getState();
         for (const item of pending) if (currentPicks.byChannel[channel.channel_id]?.includes(item)) currentPicks.remove(channel.channel_id, item.id);
-        if (activeChannelRef.current !== channel.channel_id) return;
+        if (activeChannelRef.current !== channel.channel_id || committed.textOwner !== draftOwner.current) return committed;
         if (
           channel.conversation_mode === "discuss" &&
           creatingDiscussion
@@ -1323,6 +1330,7 @@ export function ChannelView({
           setDiscussionComposerRoot(sent);
         }
         setReplyTarget((current) => current === replyTarget ? null : current);
+        return committed;
       } catch (error) {
         // Preserve the draft; the shared outbox retains the original request and refusal.
         toast.error(error instanceof Error ? error.message : "Couldn't send message");
@@ -1333,6 +1341,7 @@ export function ChannelView({
       channel,
       selectedSessionId,
       turnPolicy,
+      policyOwner,
       turnSent,
       replyTo,
       replyTarget,
@@ -1739,7 +1748,7 @@ export function ChannelView({
           />
         }
         onMentionsChange={setMentionedBots}
-        onTextChange={setDraftText}
+        onTextChange={(text, owner) => { draftOwner.current = owner; setDraftText(text); }}
         prefill={composePrefill}
         streamingCount={streamingIds.length}
         onStopStreaming={stopStreaming}
