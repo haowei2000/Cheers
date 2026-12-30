@@ -332,6 +332,9 @@ async fn create_message_inner(
             admitted_bots.push(bot_id);
         }
     }
+    if submission.is_some() && (has_offline_target || has_unready_target) {
+        return Err(AppError::SubmissionBotUnavailable);
+    }
     if has_offline_target {
         return Err(AppError::Conflict(
             "the mentioned bot is currently offline".into(),
@@ -367,9 +370,7 @@ async fn create_message_inner(
                     .map_or(0, Vec::len)
             };
             if count(bundle.as_ref()) != count(params.context_bundle.as_ref()) {
-                return Err(AppError::Forbidden(
-                    "A selected reference is unavailable to the target".into(),
-                ));
+                return Err(AppError::SubmissionReferenceUnavailable);
             }
         }
         targets.push((bot_id, bundle));
@@ -419,7 +420,7 @@ async fn create_message_inner(
                 reply.to_string(), params.channel_id.to_string()
             ).fetch_optional(&mut *tx).await?;
             if parent.is_none() {
-                return Err(AppError::NotFound);
+                return Err(AppError::SubmissionReplyUnavailable);
             }
         }
     }

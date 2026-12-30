@@ -105,6 +105,33 @@ class MessageSubmissionsTest {
         }
     }
 
+    @Test fun malformedProxyRefusalsRequireOriginalReceiptLookup() = runBlocking {
+        for (status in listOf(400, 413)) {
+            AuthTestHarness(temporary.newFolder()).use { h ->
+                val session = h.login()
+                val api = Retrofit.Builder().baseUrl(h.base).client(h.protectedClient(session))
+                    .addConverterFactory(h.json.asConverterFactory("application/json".toMediaType()))
+                    .build().create(CheersApi::class.java)
+                val directory = temporary.newFolder()
+                val first = MessageSubmissions(SubmissionOutbox(directory)) { api }
+                h.route = { MockResponse().setResponseCode(status).setBody("<html>Proxy error</html>") }
+                val failure = failure {
+                    first.send(session.identity, channel, SendMessageRequest("Hello"), "Hello")
+                } as SubmissionFailure
+                assertEquals("UNEXPECTED_RESPONSE", failure.code)
+                val relaunched = MessageSubmissions(SubmissionOutbox(directory)) { api }
+                val pending = relaunched.pending(session.identity, channel)!!
+                assertNull(pending.rejection)
+                h.route = { req ->
+                    if (req.path?.endsWith("/submissions/${pending.id}") == true) jsonResponse(receipt(pending.id))
+                    else projection()
+                }
+                assertEquals(message, relaunched.recover(session.identity, channel)!!.message.msgId)
+                assertEquals(1, h.requests.count { it.method == "POST" && it.path?.endsWith("/messages") == true })
+            }
+        }
+    }
+
     @Test fun typedConsentRefusalNeverGrantsConsentAutomatically() = runBlocking {
         AuthTestHarness(temporary.newFolder()).use { h ->
             val session = h.login()

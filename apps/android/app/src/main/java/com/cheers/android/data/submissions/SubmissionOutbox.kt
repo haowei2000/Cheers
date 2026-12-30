@@ -27,6 +27,13 @@ data class SubmissionScope(val server: String, val account: String, val channel:
 
 class SubmissionFailure(val status: Int, val envelope: ErrorEnvelope) : Exception(envelope.error.message) {
     val code: String get() = envelope.error.code
+    val definitive: Boolean get() = when (code) {
+        "", "UNEXPECTED_RESPONSE" -> false
+        "BOT_UNAVAILABLE" -> status == 409
+        "REPLY_UNAVAILABLE" -> status == 404
+        "REFERENCE_UNAVAILABLE" -> status == 403
+        else -> status in setOf(400, 413, 415, 422, 428)
+    }
 }
 class OutboxException(message: String) : Exception(message)
 
@@ -76,7 +83,8 @@ class SubmissionOutbox(private val directory: File) {
             "The saved send is inconsistent. Keep it for review."
         }
         saved.receipt?.let { receipt(it, saved) }
-        return saved
+        // Older builds persisted synthetic proxy failures as refusals.
+        return if (saved.rejection?.failure()?.definitive == false) saved.copy(rejection = null) else saved
     }
     private fun write(saved: PendingSubmission) =
         writeRecord(file(saved.scope), json.encodeToString(saved))
@@ -208,7 +216,7 @@ class SubmissionOutbox(private val directory: File) {
         } catch (error: SubmissionFailure) {
             if (error.code in setOf("SUBMISSION_EXPIRED", "SUBMISSION_DELETED", "IDEMPOTENCY_CONFLICT")) {
                 disk { write(saved.copy(terminalCode = error.code)) }
-            } else if (attemptedSubmission && saved.receipt == null && error.status in setOf(400, 413, 415, 422, 428)) {
+            } else if (attemptedSubmission && saved.receipt == null && error.definitive) {
                 disk { write(saved.copy(rejection = SavedRejection(error.status, ProtoJson.print(error.envelope)))) }
             }
             throw error

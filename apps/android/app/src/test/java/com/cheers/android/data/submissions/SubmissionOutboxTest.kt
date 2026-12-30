@@ -130,6 +130,30 @@ class SubmissionOutboxTest {
         assertEquals(original, outbox.pending(scope))
     }
 
+    @Test fun onlyProvenDomainRefusalsAllowReplacementAfterRestart() = runBlocking {
+        val edited = request.toBuilder().setText(TextContent.newBuilder().setContent("Edited")).build()
+        for ((status, code, editable) in listOf(
+            Triple(409, "BOT_UNAVAILABLE", true), Triple(404, "REPLY_UNAVAILABLE", true),
+            Triple(403, "REFERENCE_UNAVAILABLE", true), Triple(409, "CONFLICT", false),
+            Triple(403, "PERMISSION_DENIED", false), Triple(404, "NOT_FOUND", false),
+            Triple(400, "UNEXPECTED_RESPONSE", false), Triple(413, "UNEXPECTED_RESPONSE", false),
+        )) {
+            val directory = temporary.newFolder()
+            val transport = Transport({ throw error(code, status) }, { receipt(it.id) })
+            failure { SubmissionOutbox(directory).send(scope, request, "Hello", transport) }
+            val restarted = SubmissionOutbox(directory)
+            val original = restarted.pending(scope)!!
+            assertEquals(editable, original.rejection != null)
+            val success = Transport({ receipt(it.id) }, { receipt(it.id) })
+            if (editable) {
+                assertTrue(original.id != restarted.send(scope, edited, "Edited", success).pending.id)
+            } else {
+                assertTrue(failure { restarted.send(scope, edited, "Edited", success) } is OutboxException)
+                assertEquals(original.id, restarted.recover(scope, success)!!.pending.id)
+            }
+        }
+    }
+
     @Test fun definitiveRejectionRequiresReviewAndAllowsDeliberateEditedSend() = runBlocking {
         val outbox = SubmissionOutbox(temporary.newFolder())
         var posts = 0

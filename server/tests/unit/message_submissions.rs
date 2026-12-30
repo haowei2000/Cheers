@@ -9,6 +9,25 @@ use crate::{
 };
 use std::sync::Arc;
 
+fn scratch_name(root: &str) -> String {
+    let url = url::Url::parse(root).unwrap();
+    let prefix = url
+        .path()
+        .trim_start_matches('/')
+        .trim_start_matches("cheers_");
+    assert!(prefix
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+    format!("cheers_{:.20}_{}", prefix, Uuid::new_v4().simple())
+}
+
+async fn committed_receipt(db: &PgPool, account: Uuid, channel: Uuid, id: Uuid) -> Value {
+    let Lookup::Found(receipt) = lookup(db, account, channel, id).await.unwrap() else {
+        panic!("expected committed receipt for {id}");
+    };
+    receipt
+}
+
 async fn drop_scratch_database(admin: &PgPool, name: &str) -> anyhow::Result<()> {
     use anyhow::Context;
     // Closing a sqlx connection sends Terminate without waiting for PostgreSQL's
@@ -40,7 +59,7 @@ async fn v2_receipt_database_cleanup_waits_for_backend_disconnect() -> anyhow::R
     use sqlx::Connection;
     let root = std::env::var("DATABASE_URL")?;
     let admin = PgPool::connect(&root).await?;
-    let name = format!("cheers_feat_session_drain_{}", Uuid::new_v4().simple());
+    let name = scratch_name(&root);
     sqlx::query(&format!("CREATE DATABASE {name}"))
         .execute(&admin)
         .await?;
@@ -88,7 +107,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
         Err(_) => {
             let root = std::env::var("DATABASE_URL").expect("PostgreSQL test connection required");
             let admin = PgPool::connect(&root).await.unwrap();
-            let name = format!("cheers_feat_session_subs_{}", Uuid::new_v4().simple());
+            let name = scratch_name(&root);
             sqlx::query(&format!("CREATE DATABASE {name}"))
                 .execute(&admin)
                 .await
@@ -173,7 +192,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
                     )
                     .await
                     .unwrap();
-                    lookup(&db, account, channel, id).await.unwrap().unwrap()
+                    committed_receipt(&db, account, channel, id).await
                 }
                 _ => panic!("unexpected admission"),
             }
@@ -291,10 +310,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
         offer["trigger_message"]["text"],
         "Review\n\nSupplementary context:\nUse this supplementary note"
     );
-    let frozen = lookup(&db, account, channel, targeted)
-        .await
-        .unwrap()
-        .unwrap();
+    let frozen = committed_receipt(&db, account, channel, targeted).await;
     assert_eq!(frozen["accepted_targets"][0]["bot_id"], bot.to_string());
     assert_eq!(
         frozen["accepted_targets"][0]["session_id"],
@@ -343,7 +359,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
         Admission::Deleted
     ));
     assert_eq!(
-        lookup(&db, account, channel, id).await.unwrap().unwrap(),
+        committed_receipt(&db, account, channel, id).await,
         json!({"deleted":true})
     );
     let retained: Option<Value> =
@@ -385,10 +401,10 @@ async fn v2_receipt_lifecycle_in_postgres() {
     sqlx::query("INSERT INTO messages(msg_id,channel_id,sender_id,sender_type,content) VALUES($1,$2,$3,'user','Rolled back')").bind(ghost.to_string()).bind(channel.to_string()).bind(account.to_string()).execute(&mut *tx).await.unwrap();
     complete(&mut tx, &pending, ghost).await.unwrap();
     tx.rollback().await.unwrap();
-    assert!(lookup(&db, account, channel, retry)
-        .await
-        .unwrap()
-        .is_none());
+    assert!(matches!(
+        lookup(&db, account, channel, retry).await.unwrap(),
+        Lookup::Unknown
+    ));
     let ghost_jobs: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM background_jobs WHERE idempotency_key=$1")
             .bind(format!("v2-message:{ghost}"))
@@ -413,7 +429,7 @@ async fn v2_receipt_lifecycle_in_postgres() {
         .await
         .unwrap();
     assert_eq!(
-        lookup(&db, account, channel, retry).await.unwrap().unwrap(),
+        committed_receipt(&db, account, channel, retry).await,
         json!({"deleted":true})
     );
     sqlx::query("DELETE FROM channel_memberships WHERE channel_id=$1 AND member_id=$2")
