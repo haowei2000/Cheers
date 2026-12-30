@@ -144,6 +144,65 @@ final class SubmissionRecoveryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Remove \(name)"].waitForExistence(timeout: 5))
     }
 
+    @MainActor func testSessionSelectionPreservesHistoryAndDraft() throws {
+        let app = launch("targets")
+        let target = "aaaaaaaa-0000-4000-8000-000000000001"
+        XCTAssertTrue(app.staticTexts["History 60"].waitForExistence(timeout: 10))
+        enter("Original", app: app)
+        func rows() -> [XCUIElement] {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'History '"))
+                .allElementsBoundByIndex.filter { $0.isHittable }.sorted { $0.frame.midY < $1.frame.midY }
+        }
+        let current = rows()
+        try XCTUnwrap(current.dropFirst(current.count / 2).first).swipeDown(velocity: .slow)
+        let visible = rows()
+        let anchor = try XCTUnwrap(visible.dropFirst().dropLast().first)
+        let label = anchor.label
+        let y = anchor.frame.midY
+        let order = visible.map(\.label)
+        XCTAssertFalse(order.contains("History 60"))
+        app.buttons["Add message options"].tap()
+        app.buttons["Choose session"].tap()
+        let choice = app.buttons["select-session-" + target]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        XCTAssertEqual(app.staticTexts[label].frame.midY, y, accuracy: 1)
+        XCTAssertEqual(rows().map(\.label), order)
+        send(app)
+        waitStatus("target: " + target, app: app)
+    }
+
+    @MainActor func testAutoAfterSelectionOmitsSession() throws {
+        let app = launch("targets")
+        func openPicker() {
+            app.buttons["Add message options"].tap()
+            app.buttons["Choose session"].tap()
+        }
+        openPicker()
+        let choice = app.buttons["select-session-aaaaaaaa-0000-4000-8000-000000000001"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        openPicker()
+        let auto = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Auto'")).firstMatch
+        XCTAssertTrue(auto.waitForExistence(timeout: 5))
+        auto.tap()
+        XCTAssertTrue(auto.waitForNonExistence(timeout: 5))
+        enter("D-043.5 admitted Auto target B", app: app)
+        send(app)
+        waitStatus("Auto request: ", app: app)
+        let label = app.staticTexts["submission-fixture-status"].label
+        let data = try XCTUnwrap(Data(base64Encoded: String(label.dropFirst("Auto request: ".count))))
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(request["session_id"])
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        attachment.name = "d043-auto.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     @MainActor func testDelayedReceiptPreservesLaterSelectedContext() {
         let app = launch("delayed")
         addContext("Plan", app: app)

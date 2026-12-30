@@ -428,11 +428,9 @@ async fn no_replay(mut run: Run) {
     run.crash().await;
 }
 
-/// v2 admission, real connector recovery and recipient notification evidence.
-/// The provider boundary remains a local deterministic ACP fixture.
 /// D-043.5 at the actual Connector boundary. Each caller has its own sqlx DB.
-/// This covers server/Connector recovery; client selection and reading anchors
-/// still require their separate per-platform UI evidence.
+/// CHEERS_D043_AUTO_REQUEST replays a fresh synthetic client capture through
+/// both boundaries. UI tests separately verify selection and reading position.
 pub(super) async fn auto_target_after_primary_promotion(accepted: bool) {
     use futures_util::FutureExt;
     let root = env::var("DATABASE_URL").expect("isolated PostgreSQL connection");
@@ -459,28 +457,16 @@ pub(super) async fn auto_target_after_primary_promotion(accepted: bool) {
     .catch_unwind()
     .await;
     db.close().await;
-    // Terminate is asynchronous on PostgreSQL. Wait only for this owned DB;
-    // never force-disconnect another worktree's sessions to perform cleanup.
-    timeout(Duration::from_secs(5), async {
-        loop {
-            let count: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM pg_stat_activity WHERE datname=$1")
-                    .bind(&name)
-                    .fetch_one(&admin)
-                    .await
-                    .unwrap();
-            if count == 0 {
-                break;
-            }
-            sleep(Duration::from_millis(20)).await;
-        }
-    })
+    // pg_stat_activity also includes maintenance workers. Use PostgreSQL's
+    // own exclusive check, like the v2 replay fixture. A live client still
+    // fails the test, and no other connection is forcibly terminated.
+    timeout(
+        Duration::from_secs(5),
+        sqlx::query(&format!("DROP DATABASE {name}")).execute(&admin),
+    )
     .await
-    .expect("owned test database connections must close before DROP");
-    sqlx::query(&format!("DROP DATABASE {name}"))
-        .execute(&admin)
-        .await
-        .unwrap();
+    .expect("timed out dropping the owned Connector database")
+    .expect("could not drop the owned Connector database");
     admin.close().await;
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
@@ -532,11 +518,29 @@ async fn check_auto_target_after_primary_promotion(db: &PgPool, accepted: bool) 
     let input = json!({"submission_id":Uuid::from_bytes(bytes),
         "text":{"content":"D-043.5 admitted Auto target B"},"mention_ids":[f.bot.id]});
     let endpoint = format!("{}/api/v2/channels/{}/messages", f.base, f.channel);
+    let payload = if let Some(path) = env::var_os("CHEERS_D043_AUTO_REQUEST") {
+        assert!(env::var_os("CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT").is_none());
+        let bytes = fs::read(path).expect("read the synthetic UI submission");
+        let captured: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(captured["text"]["content"], input["text"]["content"]);
+        assert!(captured.get("session_id").is_none());
+        assert!(captured.get("mention_ids").is_none());
+        sqlx::query("UPDATE channels SET default_bot_id=$1 WHERE channel_id=$2")
+            .bind(f.bot.id.to_string())
+            .bind(f.channel.to_string())
+            .execute(db)
+            .await
+            .unwrap();
+        bytes
+    } else {
+        serde_json::to_vec(&input).unwrap()
+    };
     let response = f
         .client
         .post(&endpoint)
         .bearer_auth(&f.token)
-        .json(&input)
+        .header("content-type", "application/json")
+        .body(payload.clone())
         .send()
         .await
         .unwrap();
@@ -563,9 +567,30 @@ async fn check_auto_target_after_primary_promotion(db: &PgPool, accepted: bool) 
         None
     };
     first.crash().await;
-    sessions::set_primary_session(db, f.bot.id, &f.channel.to_string(), promoted.session_id)
+    // Promote from a second authenticated client, through the same endpoint as the UI.
+    let other = Client::new();
+    let login = other
+        .post(format!("{}/api/v1/auth/login", f.base))
+        .json(&json!({"login":"task-acceptance-admin","password":f.password}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
         .await
         .unwrap();
+    let promotion = other
+        .post(format!(
+            "{}/api/v1/channels/{}/bots/{}/sessions/{}/primary",
+            f.base, f.channel, f.bot.id, promoted.session_id
+        ))
+        .bearer_auth(login["access_token"].as_str().unwrap())
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(promotion.status(), StatusCode::OK);
     if !accepted {
         // Age only this owned intent so production recovery becomes eligible.
         age_unaccepted_intent(db, &task).await;
@@ -608,7 +633,8 @@ async fn check_auto_target_after_primary_promotion(db: &PgPool, accepted: bool) 
         .client
         .post(&endpoint)
         .bearer_auth(&f.token)
-        .json(&input)
+        .header("content-type", "application/json")
+        .body(payload.clone())
         .send()
         .await
         .unwrap();

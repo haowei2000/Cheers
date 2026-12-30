@@ -46,6 +46,12 @@ interface CheersApi {
     @GET("channels/{channelId}")
     suspend fun getChannel(@Path("channelId") channelId: String): ChannelDto
 
+    @GET("channels/{channelId}/bots/{botId}/sessions")
+    suspend fun listSessions(
+        @Path("channelId") channelId: String,
+        @Path("botId") botId: String,
+    ): ChannelSessionsDto
+
     @GET("channels/{channelId}/members")
     suspend fun listMembers(@Path("channelId") channelId: String): List<ChannelMemberDto>
 

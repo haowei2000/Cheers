@@ -1617,6 +1617,7 @@ private struct SessionSheet: View {
                                     Button {
                                     selectedSessionId = s.sessionId; dismiss()
                                     } label: { Text("Select") }
+                                    .accessibilityIdentifier("select-session-\(s.sessionId)")
                                     .buttonStyle(.borderless)
                                     if busyId == s.sessionId { ProgressView().controlSize(.small) }
                                     Menu {

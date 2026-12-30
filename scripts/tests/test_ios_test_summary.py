@@ -33,6 +33,6 @@ class IosSummaryTests(unittest.TestCase):
             summary.verify("unit", [report])
 
     def test_original_counts_cannot_drop_the_added_recovery_cases(self):
-        for suite, count in (("unit", 71), ("unit", 74), ("unit", 75), ("iphone", 6), ("ipad", 6), ("gateway", 1)):
+        for suite, count in (("unit", 71), ("unit", 74), ("unit", 75), ("iphone", 6), ("ipad", 6), ("iphone", 10), ("ipad", 10), ("gateway", 1)):
             with self.subTest(suite=suite), self.assertRaises(ValueError):
                 summary.verify(suite, [self.report(count)])

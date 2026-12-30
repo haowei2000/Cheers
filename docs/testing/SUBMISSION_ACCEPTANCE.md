@@ -41,13 +41,23 @@ PR #948 merged into develop as [`ec363092`](https://github.com/haowei2000/Cheers
 
 | Criterion | Verified boundary | Remaining evidence |
 |---|---|---|
-| #949 / D-043.5 | Both real-Connector boundaries pass with the default local Agent and an explicitly authorized GLM Coding Plan adapter. [GLM evidence](evidence/provider-glm-20261230.json): two calls, one ACP prompt/Turn/execution per case, frozen B after promotion to A. | Full per-client selection/timeline/reading-anchor evidence remains separate from these server/Connector/Provider cases. |
+| #949 / D-043.5 | Both real-Connector boundaries pass with the default local Agent and an explicitly authorized GLM Coding Plan adapter. [GLM evidence](evidence/provider-glm-20261230.json): two calls, one ACP prompt/Turn/execution per case, frozen B after promotion to A. | See the per-client checks below. Continuous UI connections across real crashes remain unverified. |
 | #951 / delayed receipt | Physical iPhone and iPad simulator UI preserve later text and later selected Context; only the original Context is reconciled. [Expanded evidence](evidence/native-expanded-20261230.json). | File-upload preservation and Android later selected non-text input remain unverified. |
 | #951 / persisted recovery | Physical iPhone terminates/relaunches and recovers the original send without another POST. Android baseline recreates its ViewModel/container/outbox. | Android real process death and physical Android lifecycle remain unverified. |
 | #951 / consent | Physical iPhone and iPad UI cover cancellation, successful original-byte retry, policy changes after a grant, and policy changes that make the grant itself return 409. Two native model/API tests cover account/server changes during a held receipt or refusal. | Android changed-policy UI and complete Settings/login identity-switch UI remain unverified. |
 | #951 / real Gateway | The iOS candidate passes its real-Gateway case. At merged `ec363092`, [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) passes four Compose cases on API 35, including real-Gateway recovery, with zero failures/errors/skips and [four screenshots plus XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140). | These use an authenticated local scripted Agent, not a real external provider. |
 | #951 / physical iPhone | Independent acceptance app on iPhone 17 / iOS 27.2.1: final 74 unit + six recovery UI cases pass (80/80, zero failures/skips), including the production identity/consent fixes. | See the physical Gateway results below. |
 | #952 / feedback | Exact product restore reduces producer 265s to 32s. [Hosted checkpoint reuse](evidence/ci-952/checkpoint-reuse-52678670588.json) reuses four valid suites and inherited compilation; worker execution 2026s to 35s, with retry queue 305s recorded separately. | Repeated representative cold/warm samples and fresh-feedback targets remain unmet/unverified. This old-source retry is not current-head acceptance. |
+
+### D-043.5 client acceptance (2026-12-30)
+
+[Per-client evidence](evidence/session-targets-20261230.json) records synthetic IDs, payload digests and results. Chromium, WebKit and the iPhone and iPad simulators passed two cases each. MEIZU 20 passed three. With 60 rows, check order, reading position, draft and explicit target, then verify that returning to Auto omits the Session ID. Android also covers failed refresh and confirmed removal. Firefox could not launch locally. Desktop shell checks remain separate.
+
+Collect fresh d043-auto.json from Playwright output, iPhone XCTest attachments or the Android debug app's files directory. Set CHEERS_D043_AUTO_REQUEST to one absolute path per invocation in the existing isolated Connector test environment. Each byte stream runs in two independent databases. A second authenticated HTTP client promotes A. Both crash boundaries retain B with one execution. Four captures passed 8/8. UI and live dispatch were verified in stages. The UI did not remain connected across the crash. No external model was used.
+
+```bash
+cargo test --locked --manifest-path server/Cargo.toml --features integration --test task_acceptance_ws keeps_auto_target_after_primary_promotion -- --ignored --nocapture --test-threads=1
+```
 
 [Local Connector execution evidence](evidence/submission-verification-20261230.json) records the source hashes, environment and two passing cases (18.30s, zero failures/skips). Both used uniquely named `cheers_verify_submission_acceptance_*` databases on the existing shared PostgreSQL, with zero owned databases left afterward; no other services or data were modified. Focused compilation and Clippy with `-D warnings` pass. The local ACP fixture uses no external model or existing provider credentials. Keep #949, #951 and #952 open for their remaining criteria.
 
@@ -73,7 +83,7 @@ The explicitly authorized GLM Coding Plan run uses the actual Rust Connector and
 
 Default CI retains the deterministic ACP fixture. To reproduce an explicitly authorized external acceptance run, select only the two `keeps_auto_target_after_primary_promotion` tests and set `CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT` to a reviewed local ACP script and `CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME` to its disclosure name. The script must implement the existing initialize/new/prompt contract and journal each prompt at `sys.argv[1]`; enforce its own explicit credential, synthetic-input and request budget. Missing script/name fails closed; no automatic external fallback exists.
 
-CI now requires at least 76 unit, nine phone UI, nine tablet UI and two Gateway cases. Earlier 71/6/6/1 results remain historical proof of their original revisions. The successful checkpoint experiment reuses only the original run/SHA/product identity and never relabels retained results as newly executed tests. #949/#951/#952 remain open for the matrix's remaining criteria.
+CI now requires at least 76 unit, eleven phone UI, eleven tablet UI and two Gateway cases. Earlier 71/6/6/1 results remain historical proof of their original revisions. The successful checkpoint experiment reuses only the original run/SHA/product identity and never relabels retained results as newly executed tests. #949/#951/#952 remain open for the matrix's remaining criteria.
 
 ### Physical Gateway acceptance (2026-12-30)
 

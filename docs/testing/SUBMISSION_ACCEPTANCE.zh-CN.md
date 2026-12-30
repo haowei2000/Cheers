@@ -41,13 +41,23 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 | 条件 | 已验证边界 | 剩余证据 |
 |---|---|---|
-| #949 / D-043.5 | 真实 Connector 两个边界均通过默认本地 Agent 及明确授权的 GLM Coding Plan 验收。[GLM 证据](evidence/provider-glm-20261230.json)：两次调用，每例一个 ACP prompt/Turn/execution，Primary 改为 A 后仍保留 B。 | 各客户端选择、时间线、阅读锚点的联合证据仍独立待补。 |
+| #949 / D-043.5 | 真实 Connector 两个边界均通过默认本地 Agent 及明确授权的 GLM Coding Plan 验收。[GLM 证据](evidence/provider-glm-20261230.json)：两次调用，每例一个 ACP prompt/Turn/execution，Primary 改为 A 后仍保留 B。 | 各端分段验收见下文，尚未在同一个 UI 连接内跨越真实断线。 |
 | #951 / 迟到回执 | iPhone 真机及 iPad 模拟器 UI 保留后续文本和后续选择的 Context，仅核销原 Context。[扩展证据](evidence/native-expanded-20261230.json)。 | 文件上传保留及 Android 后续非文本选择仍未验证。 |
 | #951 / 持久恢复 | iPhone 真机终止/重启 App，恢复原请求且不新增 POST。Android 基线重建 ViewModel/container/outbox。 | Android 真正进程死亡及真机生命周期仍待验证。 |
 | #951 / 授权 | iPhone 真机及 iPad UI 覆盖取消、原字节重试、授权后策略变化、授权请求本身返回 409 的策略变化。两个原生模型/API 测试覆盖回执/拒绝等待期间切换账号或服务器。 | Android 策略变化 UI 及完整 Settings/登录身份切换 UI 仍待验证。 |
 | #951 / 真实 Gateway | iOS 候选的真实 Gateway 用例通过。合并版本 `ec363092` 的 [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) 在 API 35 模拟器通过四例 Compose 测试（含真实 Gateway 恢复），零失败/错误/跳过，保留[四张截图及 XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140)。 | 使用已认证本地脚本 Agent，不代表真实外部 Provider。 |
 | #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 独立验收 App：最终 74 单元 + 六个恢复 UI 用例全部通过（80/80，零失败/跳过），含生产身份与授权修复。 | 真机 Gateway 结果见下文。 |
 | #952 / 反馈 | 精确产物恢复使生产者从 265 秒降至 32 秒。[托管检查点复用](evidence/ci-952/checkpoint-reuse-52678670588.json) 保留四套有效证据及编译，worker 执行从 2026 秒降至 35 秒，重试排队 305 秒单独记录。 | 多次代表性冷/热样本和全新执行反馈目标仍未满足/验证。旧源码重试不能替代当前提交验收。 |
+
+### D-043.5 客户端验收（2026-12-30）
+
+[分端记录](evidence/session-targets-20261230.json)包含合成请求 ID、原始字节摘要和运行结果。Chromium、WebKit、iPhone 和 iPad 模拟器分别通过两例，魅族 20 通过三例。用 60 条消息核对切换目标时的顺序、阅读位置、草稿、指定 Session 和返回 Auto 后的请求。Android 还覆盖刷新失败与目标失效。Firefox 本机未能启动，桌面壳未验证。
+
+从 Playwright 输出、iPhone XCTest 附件和 Android 调试测试包的 files/d043-auto.json 提取新生成的合成请求。设置 CHEERS_D043_AUTO_REQUEST 为单份文件绝对路径，在已有 Connector 测试环境执行下方命令。每份原始请求在两个隔离库运行，第二个登录客户端通过 HTTP 将 Primary 从 B 改为 A。两种断线均保留 B，只执行一次。四份请求通过 8/8。此处 UI 和真实派发分段验证，未让界面全程连接崩溃中的 Connector。未调用付费模型。
+
+```bash
+cargo test --locked --manifest-path server/Cargo.toml --features integration --test task_acceptance_ws keeps_auto_target_after_primary_promotion -- --ignored --nocapture --test-threads=1
+```
 
 [本地 Connector 执行证据](evidence/submission-verification-20261230.json) 记录源码哈希、环境及两例通过结果（18.30 秒，零失败/跳过）。仅在现有共享 PostgreSQL 上创建唯一的 `cheers_verify_submission_acceptance_*` 数据库，结束后剩余自有临时库为零，没有修改其他服务或数据。定向编译及 `-D warnings` Clippy 通过。本地 ACP 夹具未调用外部模型或读取现有 Provider 凭据。#949、#951、#952 仍为剩余条件保持开放。
 
@@ -73,7 +83,7 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 默认 CI 继续使用确定性 ACP 夹具。重现明确授权的外部验收时，仅选择两个 `keeps_auto_target_after_primary_promotion` 测试，并将 `CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT` 指向经审查的本地 ACP 脚本、`CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME` 设为披露名称。脚本须实现既有 initialize/new/prompt 协议，在 `sys.argv[1]` 记录每次 prompt，并自行约束显式凭据、合成输入及请求预算。缺少脚本/披露名直接失败，不自动回退外部服务。
 
-CI 最低执行数量提高为 76 单元、手机和平板各九个 UI、两个 Gateway。旧 71/6/6/1 结果只保留为原版本历史证据。检查点实验仅复用同一 run/SHA/产物身份，不把保留结果冒充新执行。#949/#951/#952 因矩阵剩余条件继续开放。
+CI 最低执行数量提高为 76 单元、手机和平板各十一个 UI、两个 Gateway。旧 71/6/6/1 结果只保留为原版本历史证据。检查点实验仅复用同一 run/SHA/产物身份，不把保留结果冒充新执行。#949/#951/#952 因矩阵剩余条件继续开放。
 
 ### 真机 Gateway 验收（2026-12-30）
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelStore
@@ -54,6 +57,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
@@ -77,6 +81,7 @@ class SubmissionRecoveryUiTest {
     private val release = CountDownLatch(1)
     @Volatile private var mode = "delayed"
     @Volatile private var accepted = false
+    @Volatile private var sessionList = "available"
     private lateinit var container: AppContainer
     private var owner = newOwner()
     private var mountedContainer by mutableStateOf<AppContainer?>(null)
@@ -97,6 +102,22 @@ class SubmissionRecoveryUiTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl!!.encodedPath
+                if (mode == "targets") {
+                    when {
+                        path.endsWith("/members") -> return response(json =
+                            """[{"member_id":"$bot","member_type":"bot","display_name":"Assistant"}]""")
+                        path.endsWith("/sessions") && sessionList == "offline" -> return response(503, "{}")
+                        path.endsWith("/sessions") && sessionList == "detached" -> return response(json = """{"sessions":[]}""")
+                        path.endsWith("/sessions") -> return response(json =
+                            """{"sessions":[{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","role":"other","status":"idle"},{"session_id":"bbbbbbbb-0000-4000-8000-000000000002","role":"primary","is_primary":true}]}""")
+                        path.endsWith("/messages") && request.method == "GET" -> {
+                            val rows = (1..60).joinToString(",") {
+                                """{"msg_id":"row-$it","channel_id":"$channel","channel_seq":$it,"sender_type":"bot","sender_id":"$bot","content":"History $it"}"""
+                            }
+                            return response(json = """{"messages":[$rows],"meta":{}}""")
+                        }
+                    }
+                }
                 if (path.endsWith("/ai-consent")) {
                     grants.incrementAndGet(); mode = "committed"
                     return response(json = """{"consented":true}""")
@@ -186,6 +207,72 @@ class SubmissionRecoveryUiTest {
         if (mounted) ui.runOnIdle { owner.viewModelStore.clear() }
         if (::container.isInitialized) container.appScope.cancel()
         server.shutdown()
+    }
+
+    private fun tap(label: String) {
+        ui.waitUntil(10_000) { ui.onAllNodesWithText(label).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(label).performClick()
+    }
+
+    @Test fun unavailableTargetRequiresExplicitReselection() {
+        mode = "targets"
+        show()
+        type("Original")
+        tap("Session: Auto")
+        tap("other · aaaaaaaa")
+        sessionList = "offline"
+        tap("Session: Assistant / other · aaaaaaaa")
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Retry loading sessions").fetchSemanticsNodes().isNotEmpty() }
+        sessionList = "detached"
+        tap("Retry loading sessions")
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Unavailable. Choose another session or Auto.").fetchSemanticsNodes().isNotEmpty() }
+        tap("Cancel")
+        ui.onNodeWithContentDescription("Send").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).assertTextEquals("Original")
+        tap("Session: Assistant / other · aaaaaaaa")
+        tap("Auto")
+        ui.onNodeWithContentDescription("Send").assertIsEnabled()
+        assertTrue(bodies.isEmpty())
+    }
+
+    @Test fun sessionSelectionPreservesHistoryAndDraft() {
+        mode = "targets"
+        show()
+        type("Original")
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("History 60").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(26)
+        fun positions() = (31..33).map { index ->
+            ui.onNodeWithText("History $index").fetchSemanticsNode().boundsInRoot.top
+        }
+        val before = positions()
+        assertTrue(before.zipWithNext().all { (a, b) -> a < b })
+        tap("Session: Auto")
+        tap("other · aaaaaaaa")
+        ui.onNode(hasSetTextAction()).assertTextEquals("Original")
+        assertEquals(before, positions())
+        tap("Session: Assistant / other · aaaaaaaa")
+        tap("Auto")
+        assertEquals(before, positions())
+        tap("Session: Auto")
+        tap("other · aaaaaaaa")
+        send()
+        ui.waitUntil(10_000) { bodies.isNotEmpty() }
+        assertEquals("aaaaaaaa-0000-4000-8000-000000000001", JSONObject(bodies.single()).getString("session_id"))
+    }
+
+    @Test fun autoAfterSelectionOmitsSession() {
+        mode = "targets"
+        show()
+        tap("Session: Auto")
+        tap("other · aaaaaaaa")
+        tap("Session: Assistant / other · aaaaaaaa")
+        tap("Auto")
+        type("D-043.5 admitted Auto target B")
+        send()
+        ui.waitUntil(10_000) { bodies.isNotEmpty() }
+        val payload = bodies.single()
+        assertTrue(!JSONObject(payload).has("session_id"))
+        File(context.filesDir, "d043-auto.json").writeText(payload)
     }
 
     @Test fun delayedReceiptPreservesLaterText() {

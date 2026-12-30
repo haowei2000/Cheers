@@ -379,16 +379,59 @@ fun ChatScreen(
                     }
                 }
             }
+            if (state.bots.isNotEmpty() || state.target != null) {
+                SessionSelector(state, vm)
+            }
             Composer(
                 draft = draft,
                 sending = state.sending,
                 enabled = state.fatalError == null,
+                targetAvailable = !state.targetUnavailable,
                 placeholder = "Message ${state.title}",
                 onDraftChange = { vm.draft.value = it },
                 onSend = vm::send,
             )
         }
     }
+}
+
+@Composable
+private fun SessionSelector(state: ChatUiState, vm: ChatViewModel) {
+    var open by remember(vm) { mutableStateOf(false) }
+    val target = state.target
+    CheersItemRow(
+        title = target?.let { "Session: ${it.botName} / ${it.label}" } ?: "Session: Auto",
+        subtitle = if (state.targetUnavailable) "Unavailable. Choose another session or Auto." else null,
+        onClick = { open = true; vm.loadTargets() },
+    )
+    if (!open) return
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Choose session") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                CheersItemRow(title = "Auto", selected = target == null,
+                    onClick = { vm.selectTarget(null); open = false })
+                when {
+                    state.loadingTargets -> Text("Loading sessions…")
+                    state.targetError -> CheersItemRow(title = "Retry loading sessions", onClick = vm::loadTargets)
+                    else -> state.targets.groupBy { it.bot }.forEach { (_, choices) ->
+                        Text(choices.first().botName)
+                        choices.forEach { choice ->
+                            CheersItemRow(
+                                title = choice.label,
+                                subtitle = choice.session.status,
+                                selected = choice.session.id == target?.session?.id,
+                                criticalStatus = if (choice.session.primary) ({ Text("Primary") }) else null,
+                                onClick = { vm.selectTarget(choice); open = false },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { CheersContentActionButton(CheersContentAction.Cancel, onClick = { open = false }) },
+    )
 }
 
 @Composable
@@ -736,6 +779,7 @@ private fun Composer(
     draft: String,
     sending: Boolean,
     enabled: Boolean,
+    targetAvailable: Boolean,
     placeholder: String,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -793,6 +837,6 @@ private fun Composer(
 
         Spacer(Modifier.width(10.dp))
 
-        CheersSendButton(enabled = enabled && draft.isNotBlank(), sending = sending, onClick = onSend)
+        CheersSendButton(enabled = enabled && targetAvailable && draft.isNotBlank(), sending = sending, onClick = onSend)
     }
 }

@@ -29,7 +29,11 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
             }
             let context = refs.isEmpty ? "" : "; refs: " + refs.joined(separator: ",")
             let policies = value.grantedPolicies.isEmpty ? "" : "; policies: " + value.grantedPolicies.joined(separator: ",")
-            return "Posts: \(value.posts.count); grants: \(value.grants); identical: \(value.posts.count < 2 || value.posts.first == value.posts.last)" + context + policies
+            if value.mode == "targets", let post = value.posts.last, object?["session_id"] == nil {
+                return "Auto request: " + post.base64EncodedString()
+            }
+            let target = (object?["session_id"] as? String).map { "; target: " + $0 } ?? ""
+            return "Posts: \(value.posts.count); grants: \(value.grants); identical: \(value.posts.count < 2 || value.posts.first == value.posts.last)" + context + policies + target
         }
     }
 }
@@ -109,6 +113,23 @@ final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
             respond(200, """
             {"msg_id":"00000000-0000-4000-8000-000000000002","channel_id":"\(channel)","sender_type":"user","sender_id":"submission-ui-fixture","content":"Original","channel_seq":1}
             """); return
+        }
+        if Self.wire.withLock({ $0.mode == "targets" }) {
+            if path.hasSuffix("/members") {
+                respond(200, #"[{"member_id":"00000000-0000-4000-8000-000000000003","member_type":"bot","display_name":"Assistant"}]"#)
+                return
+            }
+            if path.hasSuffix("/sessions") {
+                respond(200, #"{"sessions":[{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","role":"other","status":"idle"},{"session_id":"bbbbbbbb-0000-4000-8000-000000000002","role":"primary","is_primary":true}]}"#)
+                return
+            }
+            if path.hasSuffix("/messages") {
+                let rows = (1...60).map { index in
+                    #"{"msg_id":"row-\#(index)","channel_id":"\#(channel)","channel_seq":\#(index),"sender_type":"bot","sender_id":"00000000-0000-4000-8000-000000000003","content":"History \#(index)"}"#
+                }
+                respond(200, #"{"messages":[\#(rows.joined(separator: ","))],"meta":{}}"#)
+                return
+            }
         }
         if path.hasSuffix("/messages") { respond(200, #"{"messages":[],"meta":{}}"#); return }
         if path.hasSuffix("/members") { respond(200, "[]"); return }

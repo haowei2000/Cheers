@@ -171,7 +171,7 @@ class SuiteStateTests(unittest.TestCase):
         xcrun.write_text('#!/bin/sh\ncat "$FIXTURE_SUMMARY"\n')
         xcrun.chmod(0o755)
         fixture = self.root / "fixture.json"
-        for suite, count, succeeds in (("unit", 75, False), ("iphone", 9, True)):
+        for suite, count, succeeds in (("unit", 75, False), ("iphone", 11, True)):
             with self.subTest(suite=suite):
                 root = self.root / "isolated" / suite
                 (root / f"cheers-ios-{suite}.xcresult").mkdir(parents=True)

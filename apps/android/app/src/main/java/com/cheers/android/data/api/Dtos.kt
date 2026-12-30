@@ -83,6 +83,17 @@ data class ChannelMemberDto(
     @SerialName("can_receive_audio") val canReceiveAudio: Boolean? = null,
 )
 
+@Serializable
+data class ChannelSessionsDto(val sessions: List<ChannelSessionDto>)
+
+@Serializable
+data class ChannelSessionDto(
+    @SerialName("session_id") val id: String,
+    @SerialName("is_primary") val primary: Boolean = false,
+    val status: String? = null,
+    val role: String? = null,
+)
+
 // ── Messages ────────────────────────────────────────────────────────────────
 
 @Serializable
