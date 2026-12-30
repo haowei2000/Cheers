@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -259,8 +260,14 @@ class SubmissionRecoveryUiTest {
         type("Original")
         ui.waitUntil(10_000) { ui.onAllNodesWithText("History 60").fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasScrollToIndexAction()).performScrollToIndex(26)
-        fun positions() = (31..33).map { index ->
-            ui.onNodeWithText("History $index").fetchSemanticsNode().boundsInRoot.top
+        // The picker can dismiss the keyboard. The reverse-layout timeline anchors
+        // its scroll position to the list bottom, which moves with the IME inset.
+        fun positions(): List<Float> {
+            val bottom = ui.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot.bottom
+            return (31..33).map { index ->
+                val row = ui.onNodeWithText("History $index").assertIsDisplayed()
+                row.fetchSemanticsNode().boundsInRoot.top - bottom
+            }
         }
         val before = positions()
         assertTrue(before.zipWithNext().all { (a, b) -> a < b })
