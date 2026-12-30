@@ -434,27 +434,35 @@ def audit(config: dict) -> list[str]:
     return errors
 
 
-def audit_ios_workflow(text: str) -> list[str]:
+def audit_ios_workflow(text: str, suite_text: str | None = None) -> list[str]:
     """Guard the native job graph and protected status against coverage loss."""
 
+    if suite_text is None:
+        suite_text = (REPO_ROOT / ".github/actions/ios-suite/action.yml").read_text()
     jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)", text, re.M | re.S))
     errors = []
     checks = {
         "ios-build": (
             "name: iOS Build\n", "if: always()",
-            "needs: [changes, ios-checks, ios-compile, ios-tests, ios-release]",
+            "needs: [changes, ios-checks, ios-compile, ios-tests, ios-results, ios-release]",
             'test "$PLAN" = success', 'test "$CHECKS" = success',
-            'test "$COMPILE" = success', 'test "$TESTS" = success',
+            'test "$COMPILE" = success', 'test "$WORKER" = success', 'test "$TESTS" = success',
             'test "$RELEASE" = success',
         ),
         "ios-tests": (
-            "needs: ios-compile\n", "fail-fast: false", "suite: unit\n",
+            "needs: ios-compile\n", "runs-on: macos-15\n", "suite: unit\n",
             "suite: iphone\n", "suite: ipad\n", "suite: gateway\n",
-            "actions/download-artifact@", "test-without-building",
-            "-only-testing:CheersTests", "-only-testing:CheersUITests",
-            "-skip-testing:CheersUITests/SubmissionGatewayUITests",
-            "--test native_submissions_e2e -- --ignored --nocapture",
-            "uses: ./.github/actions/ios-evidence\n        if: always()",
+            "actions/download-artifact@", "pattern: ios-suite-*",
+            "python3 tools/ios-suite-state.py collect", "python3 tools/ios-suite-state.py require",
+            "if-no-files-found: error",
+        ),
+        "ios-results": (
+            "runs-on: ubuntu-latest", "fail-fast: false", "suite: unit\n",
+            "suite: iphone\n", "suite: ipad\n", "suite: gateway\n",
+            "name: Unit Tests\n", "name: iPhone UI Acceptance\n",
+            "name: iPad UI Acceptance\n", "name: Real Gateway Acceptance\n",
+            "needs: [changes, ios-compile, ios-tests]",
+            "python3 tools/ios-suite-state.py require --suite",
         ),
         "ios-compile": ("build-for-testing", "actions/upload-artifact@", "if-no-files-found: error",
                         "actions/cache/restore@", "ios-products-key", "--verify",
@@ -472,6 +480,22 @@ def audit_ios_workflow(text: str) -> list[str]:
         errors.append("ci.ios-compile: compiled products require an exact cache key")
     if "ios-products-key --verify" not in jobs.get("ios-tests", ""):
         errors.append("ci.ios-tests: consumers must verify compiled product inputs")
+    worker = jobs.get("ios-tests", "")
+    if "strategy:" in worker:
+        errors.append("ci.ios-tests: all suites must share one Mac worker")
+    for token in ("uses: ./.github/actions/ios-suite", "continue-on-error: true",
+                  "timeout-minutes: 45", "!cancelled() && steps.restore.outcome == 'success'"):
+        if worker.count(token) != 4:
+            errors.append(f"ci.ios-tests: require four independently bounded suites: {token}")
+    for token in ("test-without-building", "-only-testing:CheersTests", "-only-testing:CheersUITests",
+                  "-skip-testing:CheersUITests/SubmissionGatewayUITests",
+                  "--test native_submissions_e2e -- --ignored --nocapture",
+                  "uses: ./.github/actions/ios-evidence\n      if: always()",
+                  "if: success() && steps.resume.outputs.reused != 'true'",
+                  "name: ios-suite-pass-${{ inputs.suite }}-${{ github.run_attempt }}",
+                  'python3 tools/ios-suite-state.py record --suite "$SUITE"'):
+        if token not in suite_text:
+            errors.append(f"ci.ios-suite: missing native coverage contract {token}")
     return errors
 
 

@@ -9,14 +9,17 @@
 | Detect Changes | 测试、审计 CI 控制，并按 `.github/ci-paths.json` 选择检查。 |
 | iOS Portable Recovery Checks | 独立检查项目文件、Swift 提交恢复和 API。 |
 | iOS Simulator Compile | 复用精确兼容的编译产物，或一次编译 App、单元测试和 UI 测试；上传 `Build/Products` tar 包。 |
-| iOS Unit Tests | 下载编译产物，在 iPhone 上运行 `CheersTests`。 |
-| iOS iPhone UI Acceptance | 下载产物，运行手机端全部非 Gateway UI 用例。 |
-| iOS iPad UI Acceptance | 下载产物，在 iPad 上运行同一 UI 用例集。 |
-| iOS Real Gateway Acceptance | 下载产物，编译 Rust 夹具，用独立 PostgreSQL、真实 Gateway 和本地脚本 Agent 验证恢复。 |
+| iOS Acceptance Worker | 一台 ARM Mac 下载一次产物，以隔离状态执行单元、手机、平板和真实 Gateway 四个套件。 |
+| iOS Unit Tests | Linux 核验 worker 的 iPhone `CheersTests` 证据，至少 71 例。 |
+| iOS iPhone UI Acceptance | Linux 核验手机全部六个非 Gateway UI 用例的证据。 |
+| iOS iPad UI Acceptance | Linux 核验平板同六个 UI 用例的证据。 |
+| iOS Real Gateway Acceptance | Linux 核验真实 PostgreSQL/Gateway/Agent/原生 UI 证据，至少一例。 |
 | iOS Release Compatibility | 独立构建设备 Release 并检查元数据和隐私；仍仅在 develop/main 推送和目标为 main 的 PR 执行。 |
 | iOS Build | 保留原受保护名称。所有已选择检查必须成功；失败、取消或意外跳过均不能通过。未受影响时明确报告，不声称验收通过。 |
 
-四个测试消费者只依赖模拟器编译，矩阵以 `max-parallel: 1` 每次只申请一个 ARM worker，避免容量不足取消任务，同时关闭 fail-fast。手机挂起不再取消平板、单元测试或真实 Gateway 验收；独立 Swift 检查和 Release 失败也不阻止它们执行。其他 Gateway、浏览器、前端、桌面、Connector 检查名称不变，无需修改分支保护。
+单个 Acceptance Worker 只依赖模拟器编译。ARM Mac 申请从五次（编译加四个消费者）降为两次（编译加一个 worker）。每个套件保留 45 分钟步骤上限，用 `continue-on-error` 和显式取消条件保证失败后仍执行后续套件。worker 的 210 分钟总上限合计四个既有套件预算及准备、清理、证据，不增加单测试时间。四个 Linux 结果任务保留原检查名称，拒绝缺失、失败、取消或不完整证据；worker 和结果矩阵都成功才能通过受保护 `iOS Build`。独立 Swift、Release 和其他受保护名称不变。
+
+每套使用 `ios-suites/SUITE` 下独立临时目录和新建的独占模拟器，只共享编译产物及已启动的 CoreSimulator 服务；App 数据、PostgreSQL、结果和诊断仍隔离。worker 结束时再次清理其自有资源。套件日志和成功检查点随执行产生，四个独立检查在 worker 结束后发布。共享主机丢失可能中断后续套件，因此成功检查点立即上传，并在可能时保留中断证据。减少申请不能保证机器可用，也不能修复 UI 挂起。
 
 ## 路径和共享契约
 
@@ -34,25 +37,29 @@ Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互
 
 Xcode 固定为 `Xcode_26.3.app`。生产者还记录模拟器 SDK 版本，所有消费者逐一核对。`tools/ios-test-simulator.py` 在与该 SDK 版本精确匹配的可用 runtime 上创建任务独占的 iPhone 16 Pro 或 iPad Pro 11-inch (M4)。runtime 缺失或不唯一时直接失败，不回退旧系统，也不下载 runtime。清理先核对运行/重试编号和设备身份，只关闭、删除该设备；保留的 `cheers-ios-simulator.json` 记录 SDK、runtime 版本/构建、型号、身份及清理结果。此操作仅限托管 macOS CI，不修改工作站模拟器。
 
-只传输包含 `.xctestrun`、App 和测试 bundle 的 `Build/Products`。Tar 保留执行权限和符号链接。消费者恢复到 `cheers-ios-debug/Build` 后用 `-xctestrun … test-without-building`，无需再次解析包或编译 App。原生 Gateway 夹具已使用同一目录。消费者选择生产者的准确 Xcode 应用并比较版本/构建号、SDK 版本及主机架构；工具链缺失或变化时失败，不静默重编译。
+只传输包含 `.xctestrun`、App 和测试 bundle 的 `Build/Products`。Tar 保留执行权限和符号链接。worker 一次恢复到 `cheers-ios-debug/Build`，每套隔离目录链接同一产物，用 `-xctestrun … test-without-building`，无需再次解析包或编译 App。worker 选择生产者的准确 Xcode 应用，并在套件开始前比较 Xcode 版本/构建号、SDK 及主机架构；错配时失败，不静默重编译。
 
-产物名含当前源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。产物过期或 runner/Xcode 更新后需完整新运行。
+编译产物名含源 SHA 和生产者运行次数，worker 在部分重试后也使用原生产者输出。产物、证据和检查点保留七天。本轮结束后选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重试 worker、失败结果任务和汇总，保留编译。只重跑 Linux 结果检查仅复核已有报告，不执行 XCTest。产物过期或 runner/Xcode 更新后需完整新运行。
+
+`tools/ios-suite-state.py` 仅复用同一工作流运行、精确 merge SHA 和编译产物身份下，更早尝试的已证明成功。检查点包含原顶层汇总、套件及证据尝试编号，恢复和 Linux 检查都会重新核验计数。执行、自有资源清理和证据上传全部成功后才记录，并立即上传 `ios-suite-pass-SUITE-ATTEMPT`。最终 `ios-suite-status-ATTEMPT` 还记录失败/缺失结果。新源码或新工作流运行重新执行全部已选择套件；编译缓存命中不允许复用测试结果。日志明确区分当前执行与同运行保留证据；损坏、跨运行或未来检查点直接失败，缺失/过期则重新执行该套件。
+
+共享 worker 本地运行 113 项脚本测试：111 通过，2 项既有 Helm 跳过。覆盖证据来源、跨运行/未来检查点拒绝、缺失证据、实际 shell 的套件目录隔离、严格汇总及单套失败后保留其他结果。依赖审计、版本检查、actionlint 1.7.12 和 YAML/shell 验证通过。托管执行、部分重试及排队/传输净收益仍待验证。此前 [`6ddcfcb3` 手机运行](https://github.com/haowei2000/Cheers/actions/runs/52657013516/job/162959993515) 执行了全部六例，但延迟回执用例因输入框实际为 `Later instructionOriginal`、预期为 `Later instruction` 而失败。该真实断言失败与单元/平板未获得 runner 的取消分开记录；本次合并 worker 不改 UI 行为、测试断言或测试期限。
 
 跨运行的编译产物只恢复精确匹配的 `ios-products-v1` 缓存。`python3 scripts/ci_tool.py ios-products-key` 对 `apps/ios`、所有发现的本地 Swift 包，以及 VERSION、工作流、工具链动作和规划器的 Git 跟踪文件内容、路径和权限生成指纹；还包含实际 Xcode 版本/构建号、SDK 版本/构建号、CPU 架构、macOS 构建号和托管镜像版本。本地包保守地整包计入。新增、删除或重命名输入使键失效；未知或计算式本地依赖路径、不支持的文件类型直接失败。不使用前缀回退，也不缓存 DerivedData。仅 Gateway 变更可复用 App/测试产物，同时编译、测试当前 Gateway。
 
-生产者在保存和发布前校验归档内的 `build-inputs.json`；每个消费者也按当前检出和工具链独立复核。错配直接失败；未命中时正常构建。手动 `workflow_dispatch` 绕过编译产物恢复，执行全新构建。所有已选择验收套件、证据检查和受保护汇总仍执行，二进制命中不代表测试通过。摘要分开记录产物和 SwiftPM 命中。缓存驱逐、传输和镜像更新可能限制收益；实际节省仍需托管 CI 测量。
+生产者在保存和发布前校验归档内的 `build-inputs.json`；worker 也按当前检出和工具链独立复核。错配直接失败；未命中时正常构建。手动 `workflow_dispatch` 绕过编译产物恢复，执行全新构建。所有已选择套件必须提供本运行/SHA 的执行证据，来自当前尝试或本运行较早尝试的已证明成功；二进制命中不代表测试通过。摘要分开记录产物和 SwiftPM 命中。缓存驱逐、传输和镜像更新可能限制收益；实际节省仍需托管 CI 测量。
 
 本轮本地验证运行 97 项脚本测试：95 项通过，2 项既有 Helm 检查跳过。依赖审计、版本检查、YAML 解析及 59 个 shell 步骤语法检查通过。产物测试用真实临时 Git 索引验证源码、资源、锁文件、构建控制、新增/删除文件、传递 Swift 依赖和各工具链维度的失效；仅 Gateway 修改保持键不变。托管缓存未命中/命中及全部套件执行仍待验证。计时工具将产物恢复、校验和保存计入传输开销。
 
 SwiftPM 缓存只保存仓库和二进制下载，按 runner 架构、Xcode 构建号及包锁文件分键，不恢复解析工作区。准备动作只恢复，每个架构限定键只有一个写入者：实际模拟器编译成功后保存 ARM 下载，Release 兼容验证成功后保存 Intel 下载。v4 命名空间包含 `runner.arch`，不回退无架构限定的 v2/v3 键，避免 ARM 恢复 Intel 时期的二进制下载。下述旧 v2/v3 数据仍属于 Intel 观测。下载缓存命中与精确编译产物命中分开记录。原生 Rust 缓存恢复信息保留在日志，`cache-on-failure` 可在模拟器失败后保留编译依赖；工作区 crate 仍按需重编译。
 
-各套件上传独立 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、包锁定文件及可用进程样本。各消费者在测试后关闭自己的模拟器，失败路径也执行，再收集结果。失败后仍收集，截图导出失败不阻止上传；测试退出码保留。每个测试任务导出 xcresult 顶层汇总，要求零失败、零跳过，并至少保留既有基线：单元 71、手机 UI 六、平板 UI 六、真实 Gateway UI 一。结果缺失、空白或减少均失败；失败时仍上传汇总。复合动作内截图导出也明确在先前步骤失败后运行。进程采样改为收到 XCTest 无响应警告后触发，每个受影响进程只采一次、间隔 10 毫秒，采集和符号化最多 30 秒。此前周期采样均在 10 秒限制下中止、没有写出报告；现在不对正常启动进行采样。这项诊断改进不能证明启动挂起的根因。每用例 300 秒上限不变，增加超时不是本次性能方案。Rust 夹具编译单列步骤以便计时。
+每个新执行套件从自身目录上传 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、锁文件及可用样本。失败后仍清理和收集，导出失败不阻止上传。后续套件继续时，原测试失败仍保留为本套件动作结果。要求零失败、零跳过，且至少单元 71、手机六、平板六、真实 Gateway 一例；空、缺失或减少均失败。进程采样策略、每例 300 秒及原生就绪/执行期限不变。计时工具将复合动作记为 `suite_total`，包含准备、启动和证据，不能当作纯测试时间；细分需读取嵌套步骤时间戳日志。
 
 ## 冷 XCTest 启动边界
 
 首轮拆分暴露了旧串行任务依赖模拟器已预热的假设：脚本 Agent 的 120 秒帧期限在 XCTest 用例开始前就超时，随后主机的 480 秒子进程期限在 App 启动约一分钟时杀死 XCTest，只留下未完成的结果包。这与迟到回执挂起是不同问题。
 
-iOS 用例现在先发送仅夹具使用的就绪请求，再启动 App。主机收到信号后启动已认证 Agent、确认频道默认目标，再释放用例。冷 XCTest 准备独立受 480 秒限制，原有 480 秒执行期限在就绪后开始。Agent 的帧 120 秒/总计 360 秒、XCTest 每用例 300 秒、业务断言及 CI 任务 45 分钟上限不变；启动和执行因此可以在任务总上限内分别使用八分钟。这是需评审的期限归属修正，不代表冷启动已提速。Android 保留原顺序和期限。
+iOS 用例现在先发送仅夹具使用的就绪请求，再启动 App。主机收到信号后启动已认证 Agent、确认频道默认目标，再释放用例。冷 XCTest 准备独立受 480 秒限制，原有 480 秒执行期限在就绪后开始。Agent 的帧 120 秒/总计 360 秒、XCTest 每用例 300 秒、业务断言及每套件 45 分钟上限不变；启动和执行因此可以在套件总上限内分别使用八分钟。这是需评审的期限归属修正，不代表冷启动已提速。Android 保留原顺序和期限。
 
 代理单测验证就绪请求等待夹具释放、早到信号不丢失，且不转发或伪造提交/回执证明。就绪后仍必须通过真实 PostgreSQL、Gateway、UI 和 Agent 的全部断言；缺少信号或客户端提前退出均失败。
 
@@ -84,7 +91,7 @@ iOS 用例现在先发送仅夹具使用的就绪请求，再启动 App。主机
 
 [`d0caee9b` 首轮 ARM 运行](https://github.com/haowei2000/Cheers/actions/runs/52601477729)编译成功，且真实 Gateway 验收通过：一例成功、零失败/跳过，使用原生 ARM PostgreSQL，XCTest 就绪耗时 66.2 秒，夹具执行 238.03 秒。另外四个任务没有获得 runner，未执行任何步骤；检查注解明确报告 macOS ARM 容量不足。它们是取消，不能记为通过或已执行的测试失败，受保护汇总正确保持失败。[精确结果与注解](../testing/evidence/ci-952/arm-capacity-d0caee9b.json)。
 
-因此纯 Swift 检查及无签名设备 Release 编译保留 Intel 主机，并显式指定 x86_64 工具链输入；两者都不启动模拟器。模拟器编译和四个消费者仍用 ARM，并核对产物架构。消费者每次只申请一个 worker，同时保留全部套件、独立结果及 `fail-fast: false`，前一套件失败后，后续套件仍执行。此调整减少并发 ARM 请求，但牺牲并行执行；全局 runner 容量仍由外部决定，单个任务仍可能排队。Release 原有分支条件及验证命令保留。指标工具将未获 runner 的取消标记为 `never_started`，把等待计入排队时间，执行耗时保持未测量；回归修改前失败、修改后通过，已获 runner 后取消的任务仍保留执行耗时。本地脚本共运行 86 例，84 例通过、两个原有 Helm 用例跳过；runner 角色/矩阵 YAML 验证及依赖审计通过。此调度修正仍待托管验证。
+`07b9812a` 调度调整保留纯 Swift 检查及无签名设备 Release 编译的 Intel 主机，并显式指定 x86_64 工具链输入；两者都不启动模拟器。模拟器编译和四个消费者仍用 ARM，并核对产物架构。消费者每次只申请一个 worker，同时保留全部套件、独立结果及 `fail-fast: false`，前一套件失败后，后续套件仍执行。此调整减少并发 ARM 请求，但牺牲并行执行；全局 runner 容量仍由外部决定，单个任务仍可能排队。Release 原有分支条件及验证命令保留。指标工具将未获 runner 的取消标记为 `never_started`，把等待计入排队时间，执行耗时保持未测量；回归修改前失败、修改后通过，已获 runner 后取消的任务仍保留执行耗时。本地脚本共运行 86 例，84 例通过、两个原有 Helm 用例跳过；runner 角色/矩阵 YAML 验证及依赖审计通过。该并发限制已由上文单 worker 结构替代；全局 ARM 容量仍由外部决定。
 
 ## 测量与待补证据
 

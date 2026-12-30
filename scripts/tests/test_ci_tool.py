@@ -121,6 +121,7 @@ class PlanTests(unittest.TestCase):
         for path in ("tools/check-ios-test-summary.py", "scripts/tests/test_ios_test_summary.py",
                      "scripts/tests/test_ios_process_samples.py",
                      "tools/ios-test-simulator.py", "scripts/tests/test_ios_test_simulator.py",
+                     "tools/ios-suite-state.py", "scripts/tests/test_ios_suite_state.py",
                      ".github/actions/ios-evidence/action.yml", ".github/actions/ios-toolchain/action.yml"):
             with self.subTest(path=path):
                 self.assertEqual(self.selected("ci", [path]), {"ios"})
@@ -229,12 +230,26 @@ class AuditTests(unittest.TestCase):
             ("fail-fast: false", "fail-fast: true"),
             ("suite: ipad\n", "suite: removed\n"),
             ('test "$TESTS" = success', 'echo "$TESTS"'),
-            ("test-without-building", "build-for-testing"),
+            ("continue-on-error: true", "continue-on-error: false"),
+            ("timeout-minutes: 45", "timeout-minutes: 90"),
+            ("!cancelled() && steps.restore.outcome == 'success'", "success()"),
             ("ios-products-key --verify", "echo skipped-verification"),
             ("id: compiled", "restore-keys: unsafe-prefix\n        id: compiled"),
         ):
             with self.subTest(before=before):
                 self.assertTrue(ci_tool.audit_ios_workflow(text.replace(before, after)))
+
+    def test_suite_action_audit_preserves_execution_evidence_and_success_only_checkpoint(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        action = (ci_tool.REPO_ROOT / ".github/actions/ios-suite/action.yml").read_text()
+        for before, after in (
+            ("test-without-building", "build-for-testing"),
+            ("-only-testing:CheersTests", "-only-testing:NoTests"),
+            ("if: success() && steps.resume.outputs.reused != 'true'", "if: always()"),
+            ("--test native_submissions_e2e -- --ignored --nocapture", "echo skipped-native"),
+        ):
+            with self.subTest(before=before):
+                self.assertTrue(ci_tool.audit_ios_workflow(text, action.replace(before, after)))
 
     def test_audit_catches_missing_local_swift_package(self):
         config = copy.deepcopy(ci_tool.load_config())
@@ -248,7 +263,7 @@ class AuditTests(unittest.TestCase):
         script = "\n".join(line[10:] for line in gate.splitlines())
         with tempfile.TemporaryDirectory() as directory:
             baseline = dict(PLAN="success", SELECTED="true", CHECKS="success", COMPILE="success",
-                            TESTS="success", RELEASE="success", RELEASE_REQUIRED="true",
+                            WORKER="success", TESTS="success", RELEASE="success", RELEASE_REQUIRED="true",
                             GITHUB_STEP_SUMMARY=str(Path(directory) / "summary"))
 
             def succeeds(**updates):
@@ -259,8 +274,8 @@ class AuditTests(unittest.TestCase):
             self.assertTrue(succeeds())
             self.assertTrue(succeeds(RELEASE="skipped", RELEASE_REQUIRED="false"))
             self.assertTrue(succeeds(SELECTED="false", CHECKS="skipped", COMPILE="skipped",
-                                     TESTS="skipped", RELEASE="skipped"))
-            for key in ("PLAN", "CHECKS", "COMPILE", "TESTS", "RELEASE"):
+                                     WORKER="skipped", TESTS="skipped", RELEASE="skipped"))
+            for key in ("PLAN", "CHECKS", "COMPILE", "WORKER", "TESTS", "RELEASE"):
                 for value in ("failure", "cancelled", "skipped", ""):
                     with self.subTest(key=key, value=value):
                         self.assertFalse(succeeds(**{key: value}))

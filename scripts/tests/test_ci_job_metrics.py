@@ -80,6 +80,10 @@ class JobMetricsTests(unittest.TestCase):
             "Restore compatible compiled products": "artifacts",
             "Save verified compiled products": "artifacts",
             "Verify packaged inputs and name this run's artifact": "artifacts",
+            "Run unit suite": "suite_total",
+            "Run iPhone UI suite": "suite_total",
+            "Run iPad UI suite": "suite_total",
+            "Run real Gateway suite": "suite_total",
         }.items():
             self.assertEqual(metrics.stage(name), expected)
 

@@ -103,7 +103,9 @@
           "scripts/tests/test_ios_test_summary.py",
           "scripts/tests/test_ios_process_samples.py",
           "tools/ios-test-simulator.py",
-          "scripts/tests/test_ios_test_simulator.py"
+          "scripts/tests/test_ios_test_simulator.py",
+          "tools/ios-suite-state.py",
+          "scripts/tests/test_ios_suite_state.py"
         ]
       }
     },

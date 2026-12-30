@@ -31,6 +31,10 @@ def stage(name):
         return "compilation"
     if "durable submission" in name:
         return "portable_checks"
+    # Composite suite steps include setup, boot, tests and evidence. Do not
+    # misrepresent their full duration as pure test execution.
+    if name in ("run unit suite", "run iphone ui suite", "run ipad ui suite", "run real gateway suite"):
+        return "suite_total"
     if any(word in name for word in ("run compiled", "test (unit", "test ipad", "native ios recovery")):
         return "tests"
     return "setup_and_other"

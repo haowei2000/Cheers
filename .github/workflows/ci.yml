@@ -567,6 +567,7 @@ jobs:
     outputs:
       xcode: ${{ steps.toolchain.outputs.xcode }}
       artifact: ${{ steps.products.outputs.name }}
+      key: ${{ steps.inputs.outputs.key }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/ios-toolchain
@@ -654,34 +655,21 @@ jobs:
           suite: compile
 
   ios-tests:
-    name: iOS ${{ matrix.name }}
+    name: iOS Acceptance Worker
     runs-on: macos-15
-    timeout-minutes: 45
+    # Four independently bounded 45-minute suites plus setup, cleanup and evidence.
+    # This sums the old suite budgets; XCTest's case limits remain unchanged.
+    timeout-minutes: 210
     needs: ios-compile
+    outputs:
+      artifact: ${{ steps.report.outputs.artifact }}
     env:
-      # Compile Rust before simulator boot, with bounded memory on 7 GB hosts.
       CARGO_BUILD_JOBS: 2
-    strategy:
-      fail-fast: false
-      # ARM jobs were cancelled without a runner at the previous fan-out.
-      # Keep suites independent, but request only one simulator worker at once.
-      max-parallel: 1
-      matrix:
-        include:
-          - suite: unit
-            name: Unit Tests
-            device: iPhone
-          - suite: iphone
-            name: iPhone UI Acceptance
-            device: iPhone
-          - suite: ipad
-            name: iPad UI Acceptance
-            device: iPad
-          - suite: gateway
-            name: Real Gateway Acceptance
-            device: iPhone
+      CHEERS_IOS_PRODUCTS_KEY: ${{ needs.ios-compile.outputs.key }}
     steps:
       - uses: actions/checkout@v5
+      - name: Record this worker's temporary root
+        run: echo "CHEERS_IOS_WORKER_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
       - uses: ./.github/actions/ios-toolchain
         with:
           xcode: ${{ needs.ios-compile.outputs.xcode }}
@@ -691,6 +679,7 @@ jobs:
           name: ${{ needs.ios-compile.outputs.artifact }}
           path: ${{ runner.temp }}
       - name: Restore products and verify toolchain
+        id: restore
         run: |
           mkdir -p "$RUNNER_TEMP/cheers-ios-debug/Build"
           tar -xf "$RUNNER_TEMP/ios-test-products.tar" -C "$RUNNER_TEMP/cheers-ios-debug/Build"
@@ -701,80 +690,160 @@ jobs:
           uname -m > "$RUNNER_TEMP/current-simulator-architecture.txt"
           diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-architecture.txt" "$RUNNER_TEMP/current-simulator-architecture.txt"
           python3 scripts/ci_tool.py ios-products-key --verify "$RUNNER_TEMP/cheers-ios-debug/Build/Products/build-inputs.json"
-      - name: Create owned simulator matching the compiled SDK
-        id: simulator
-        timeout-minutes: 5
+      - name: Restore proven suite results from earlier attempts of this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: ios-suite-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-previous-results
+
+      # Each action has its own simulator, result directory and 45-minute bound.
+      # Explicit status conditions allow later suites after a sibling failure.
+      - name: Run unit suite
+        id: unit
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: ./.github/actions/ios-suite
         env:
-          DEVICE: ${{ matrix.device }}
-          SUITE: ${{ matrix.suite }}
-        run: python3 tools/ios-test-simulator.py create "$DEVICE" "$SUITE"
-      - name: Boot simulator before starting test timeouts
-        if: matrix.suite != 'gateway'
-        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.id }}" -b
-      - name: Run compiled unit or UI suite
-        if: matrix.suite != 'gateway'
+          CHEERS_IOS_SUITE_ROOT: ${{ runner.temp }}/ios-suites/unit
+        with:
+          suite: unit
+          device: iPhone
+      - name: Ensure unit simulator is stopped before the next suite
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 3
+        run: RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/unit" python3 tools/ios-test-simulator.py cleanup
+      - name: Run iPhone UI suite
+        id: iphone
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: ./.github/actions/ios-suite
         env:
-          SUITE: ${{ matrix.suite }}
-          DEVICE_ID: ${{ steps.simulator.outputs.id }}
+          CHEERS_IOS_SUITE_ROOT: ${{ runner.temp }}/ios-suites/iphone
+        with:
+          suite: iphone
+          device: iPhone
+      - name: Ensure iphone simulator is stopped before the next suite
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 3
+        run: RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/iphone" python3 tools/ios-test-simulator.py cleanup
+      - name: Run iPad UI suite
+        id: ipad
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: ./.github/actions/ios-suite
+        env:
+          CHEERS_IOS_SUITE_ROOT: ${{ runner.temp }}/ios-suites/ipad
+        with:
+          suite: ipad
+          device: iPad
+      - name: Ensure ipad simulator is stopped before the next suite
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 3
+        run: RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/ipad" python3 tools/ios-test-simulator.py cleanup
+      - name: Run real Gateway suite
+        id: gateway
+        if: ${{ !cancelled() && steps.restore.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 45
+        uses: ./.github/actions/ios-suite
+        env:
+          CHEERS_IOS_SUITE_ROOT: ${{ runner.temp }}/ios-suites/gateway
+        with:
+          suite: gateway
+          device: iPhone
+      - name: Ensure gateway simulator is stopped before the next suite
+        if: always() && steps.restore.outcome == 'success'
+        timeout-minutes: 3
         run: |
-          plans=("$RUNNER_TEMP"/cheers-ios-debug/Build/Products/*.xctestrun)
-          test "${#plans[@]}" -eq 1
-          if [ "$SUITE" = unit ]; then
-            selection=(-only-testing:CheersTests)
-          else
-            selection=(-only-testing:CheersUITests -skip-testing:CheersUITests/SubmissionGatewayUITests)
-          fi
-          python3 tools/sample-ios-ui-processes.py xcodebuild \
-            -xctestrun "${plans[0]}" \
-            -destination "id=$DEVICE_ID" \
-            -resultBundlePath "$RUNNER_TEMP/cheers-ios-$SUITE.xcresult" \
-            -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES \
-            -maximum-test-execution-time-allowance 300 \
-            "${selection[@]}" \
-            test-without-building
-      - uses: dtolnay/rust-toolchain@stable
-        if: matrix.suite == 'gateway'
-      - uses: Swatinem/rust-cache@v2
-        if: matrix.suite == 'gateway'
-        with:
-          workspaces: server
-          # A later simulator failure must not discard compiled dependencies.
-          cache-on-failure: true
-      - name: Start isolated native-test PostgreSQL
-        if: matrix.suite == 'gateway'
-        timeout-minutes: 5
-        run: python3 tools/native-test-postgres.py start
+          status=0
+          RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/gateway" python3 tools/ios-test-simulator.py cleanup || status=$?
+          RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/gateway" python3 tools/native-test-postgres.py stop || status=$?
+          exit "$status"
 
-      - name: Compile native Gateway acceptance
-        if: matrix.suite == 'gateway'
-        run: cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e --no-run
-
-      - name: Boot Gateway simulator after Rust compilation
-        if: matrix.suite == 'gateway'
-        run: xcrun simctl bootstatus "${{ steps.simulator.outputs.id }}" -b
-
-      - name: Native iOS recovery against the real Gateway and local Agent
-        if: matrix.suite == 'gateway'
+      - name: Final cleanup of this worker's owned resources
+        if: always()
+        timeout-minutes: 10
+        run: |
+          test -n "$CHEERS_IOS_WORKER_ROOT"
+          status=0
+          for suite in unit iphone ipad gateway; do
+            RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/$suite" python3 tools/ios-test-simulator.py cleanup || status=$?
+          done
+          RUNNER_TEMP="$CHEERS_IOS_WORKER_ROOT/ios-suites/gateway" python3 tools/native-test-postgres.py stop || status=$?
+          exit "$status"
+      - name: Collect independently verified suite results
+        id: report
+        if: always()
         env:
-          CHEERS_NATIVE_CLIENT: ios
-          CHEERS_IPHONE_ID: ${{ steps.simulator.outputs.id }}
-        run: cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture
-
-      - name: Stop native-test PostgreSQL
-        if: always() && matrix.suite == 'gateway'
-        timeout-minutes: 2
-        run: python3 tools/native-test-postgres.py stop
-
-      - name: Delete only this job's owned simulator
+          UNIT_OUTCOME: ${{ steps.unit.outcome }}
+          IPHONE_OUTCOME: ${{ steps.iphone.outcome }}
+          IPAD_OUTCOME: ${{ steps.ipad.outcome }}
+          GATEWAY_OUTCOME: ${{ steps.gateway.outcome }}
+        run: python3 tools/ios-suite-state.py collect
+      - name: Upload suite status for independent checks and same-run retries
         if: always()
-        timeout-minutes: 2
-        run: python3 tools/ios-test-simulator.py cleanup
-
-      - uses: ./.github/actions/ios-evidence
-        if: always()
+        uses: actions/upload-artifact@v7
         with:
-          suite: ${{ matrix.suite }}
+          name: ${{ steps.report.outputs.artifact }}
+          path: ${{ runner.temp }}/ios-suite-reports/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Retain evidence if a suite was interrupted
+        if: always() && (steps.unit.outcome != 'success' || steps.iphone.outcome != 'success' || steps.ipad.outcome != 'success' || steps.gateway.outcome != 'success')
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-worker-interrupted-evidence-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ios-suites/*/cheers-ios-*.xcresult
+            ${{ runner.temp }}/ios-suites/*/cheers-ios-simulator*.json
+            ${{ runner.temp }}/ios-suites/*/cheers-ios-simulator-bootstrap.log
+            ${{ runner.temp }}/ios-suites/*/cheers-native-pg.log
+            ${{ runner.temp }}/ios-suites/*/ios-process-samples/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Require every suite to have proven coverage
+        if: always()
+        run: python3 tools/ios-suite-state.py require
+
+  ios-results:
+    name: iOS ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, ios-compile, ios-tests]
+    if: always() && needs.changes.outputs.ios == 'true'
+    env:
+      CHEERS_IOS_PRODUCTS_KEY: ${{ needs.ios-compile.outputs.key }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: unit
+            name: Unit Tests
+          - suite: iphone
+            name: iPhone UI Acceptance
+          - suite: ipad
+            name: iPad UI Acceptance
+          - suite: gateway
+            name: Real Gateway Acceptance
+    steps:
+      - uses: actions/checkout@v5
+      - name: Require a published worker report
+        env:
+          ARTIFACT: ${{ needs.ios-tests.outputs.artifact }}
+        run: test -n "$ARTIFACT"
+      - name: Download this worker's suite report
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.ios-tests.outputs.artifact }}
+          path: ${{ runner.temp }}/ios-suite-results
+      - name: Require this suite's executed or retained evidence
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: python3 tools/ios-suite-state.py require --suite "$SUITE" --reports "$RUNNER_TEMP/ios-suite-results"
 
   ios-release:
     name: iOS Release Compatibility
@@ -838,7 +907,7 @@ jobs:
     name: iOS Build
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, ios-checks, ios-compile, ios-tests, ios-release]
+    needs: [changes, ios-checks, ios-compile, ios-tests, ios-results, ios-release]
     if: always()
     steps:
       - name: Require all affected iOS results
@@ -847,7 +916,8 @@ jobs:
           SELECTED: ${{ needs.changes.outputs.ios }}
           CHECKS: ${{ needs.ios-checks.result }}
           COMPILE: ${{ needs.ios-compile.result }}
-          TESTS: ${{ needs.ios-tests.result }}
+          WORKER: ${{ needs.ios-tests.result }}
+          TESTS: ${{ needs.ios-results.result }}
           RELEASE: ${{ needs.ios-release.result }}
           RELEASE_REQUIRED: ${{ github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main') }}
         run: |
@@ -859,5 +929,6 @@ jobs:
           test "$SELECTED" = true
           test "$CHECKS" = success
           test "$COMPILE" = success
+          test "$WORKER" = success
           test "$TESTS" = success
           if [ "$RELEASE_REQUIRED" = true ]; then test "$RELEASE" = success; fi

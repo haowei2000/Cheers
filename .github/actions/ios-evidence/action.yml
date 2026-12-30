@@ -4,6 +4,9 @@ inputs:
   suite:
     description: Unique suite name for this job's evidence
     required: true
+  root:
+    description: Isolated suite directory; defaults to the runner temporary directory
+    default: ''
 runs:
   using: composite
   steps:
@@ -12,49 +15,54 @@ runs:
       shell: bash
       env:
         SUITE: ${{ inputs.suite }}
+        EVIDENCE_ROOT: ${{ inputs.root || runner.temp }}
       run: |
-        mkdir -p "$RUNNER_TEMP/ios-test-summaries"
+        mkdir -p "$EVIDENCE_ROOT/ios-test-summaries"
         status=0
-        for result in "$RUNNER_TEMP"/cheers-ios-*.xcresult; do
+        for result in "$EVIDENCE_ROOT"/cheers-ios-*.xcresult; do
           if [ -d "$result" ]; then
-            xcrun xcresulttool get test-results summary --path "$result" > "$RUNNER_TEMP/ios-test-summaries/$(basename "$result").json" || status=$?
+            xcrun xcresulttool get test-results summary --path "$result" > "$EVIDENCE_ROOT/ios-test-summaries/$(basename "$result").json" || status=$?
           fi
         done
         if [ "$SUITE" != compile ]; then
-          python3 tools/check-ios-test-summary.py "$SUITE" "$RUNNER_TEMP/ios-test-summaries" || status=$?
+          python3 tools/check-ios-test-summary.py "$SUITE" "$EVIDENCE_ROOT/ios-test-summaries" || status=$?
         fi
         exit "$status"
     - name: Export screenshots
       if: always()
       shell: bash
+      env:
+        EVIDENCE_ROOT: ${{ inputs.root || runner.temp }}
       run: |
         status=0
-        for result in "$RUNNER_TEMP"/cheers-ios-*.xcresult; do
+        for result in "$EVIDENCE_ROOT"/cheers-ios-*.xcresult; do
           if [ -d "$result" ]; then
-            xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/ios-submission-images/$(basename "$result")" || status=$?
+            xcrun xcresulttool export attachments --path "$result" --output-path "$EVIDENCE_ROOT/ios-submission-images/$(basename "$result")" || status=$?
           fi
         done
         exit "$status"
     - name: Retain package graph
       if: always()
       shell: bash
+      env:
+        EVIDENCE_ROOT: ${{ inputs.root || runner.temp }}
       run: |
-        mkdir -p "$RUNNER_TEMP/ios-package-locks"
-        cp apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/ios-package-locks/Package.resolved"
+        mkdir -p "$EVIDENCE_ROOT/ios-package-locks"
+        cp apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$EVIDENCE_ROOT/ios-package-locks/Package.resolved"
     - name: Upload evidence
       if: always()
       uses: actions/upload-artifact@v7
       with:
         name: ios-submission-ui-results-${{ inputs.suite }}-${{ github.run_attempt }}
         path: |
-          ${{ runner.temp }}/cheers-ios-*.xcresult
-          ${{ runner.temp }}/ios-submission-images/
-          ${{ runner.temp }}/ios-package-locks/
-          ${{ runner.temp }}/ios-process-samples/
-          ${{ runner.temp }}/ios-test-summaries/
-          ${{ runner.temp }}/cheers-ios-simulator.json
-          ${{ runner.temp }}/cheers-ios-simulator-bootstrap.log
-          ${{ runner.temp }}/cheers-ios-simulator-inventory.json
-          ${{ runner.temp }}/cheers-native-pg.log
+          ${{ inputs.root || runner.temp }}/cheers-ios-*.xcresult
+          ${{ inputs.root || runner.temp }}/ios-submission-images/
+          ${{ inputs.root || runner.temp }}/ios-package-locks/
+          ${{ inputs.root || runner.temp }}/ios-process-samples/
+          ${{ inputs.root || runner.temp }}/ios-test-summaries/
+          ${{ inputs.root || runner.temp }}/cheers-ios-simulator.json
+          ${{ inputs.root || runner.temp }}/cheers-ios-simulator-bootstrap.log
+          ${{ inputs.root || runner.temp }}/cheers-ios-simulator-inventory.json
+          ${{ inputs.root || runner.temp }}/cheers-native-pg.log
         if-no-files-found: ignore
         retention-days: 7
