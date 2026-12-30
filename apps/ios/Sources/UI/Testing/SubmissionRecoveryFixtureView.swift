@@ -2,6 +2,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import UIKit
 
 /// Production ChatView/ChatModel/APIClient with a deterministic HTTP boundary.
 /// Only enabled by the explicit UI-test launch argument; no external service is contacted.
@@ -110,6 +111,13 @@ struct SubmissionRecoveryFixtureView: View {
     @State private var status = "Posts: 0; grants: 0; identical: true"
     init() {
         let environment = ProcessInfo.processInfo.environment
+        if ProcessInfo.processInfo.arguments.contains("-ui-testing-disable-animations") {
+            // These cases deliberately hold a receipt while editing a draft.
+            // UIKit animations can keep XCTest waiting for quiescence on iPad
+            // despite an idle main thread. Keep the network boundary held;
+            // remove animation timing only from this explicit DEBUG fixture.
+            UIView.setAnimationsEnabled(false)
+        }
         precondition(UUID(uuidString: environment["CHEERS_SUBMISSION_CHANNEL"] ?? "") != nil)
         SubmissionFixtureProtocol.wire.withLock {
             $0.mode = environment["CHEERS_SUBMISSION_MODE"] ?? "delayed"

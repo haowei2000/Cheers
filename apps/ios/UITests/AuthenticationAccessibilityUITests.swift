@@ -73,7 +73,7 @@ final class AuthenticationAccessibilityUITests: XCTestCase {
 final class SubmissionRecoveryUITests: XCTestCase {
     @MainActor private func launch(_ mode: String, channel: String = UUID().uuidString) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-ui-testing-disable-animations", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launchEnvironment["CHEERS_SUBMISSION_MODE"] = mode
         app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = channel
         app.launch()

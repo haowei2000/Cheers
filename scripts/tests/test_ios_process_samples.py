@@ -42,6 +42,7 @@ class IosProcessSampleTests(unittest.TestCase):
         # warning precedes the final snapshot failure by nearly three minutes.
         transcript = (
             "App event loop idle notification not received, will attempt to continue.\n"
+            "App animations complete notification not received, will attempt to continue.\n"
             "Failed to get matching snapshot: Timed out while evaluating UI query."
         )
         with tempfile.TemporaryDirectory() as directory, \
@@ -52,7 +53,7 @@ class IosProcessSampleTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(samples.main(), 65)
             self.assertEqual(output.getvalue(), transcript + "\n")
-            self.assertEqual(lookup.call_count, 2)
+            self.assertEqual(lookup.call_count, 3)
 
     def test_repeated_warnings_sample_the_same_process_once(self):
         requests = queue.Queue()
