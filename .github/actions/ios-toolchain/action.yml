@@ -7,6 +7,9 @@ inputs:
   packages:
     description: Restore SwiftPM downloads for compilation
     default: 'false'
+  architecture:
+    description: Required host architecture; simulator jobs remain arm64
+    default: 'arm64'
 outputs:
   xcode:
     value: ${{ steps.select.outputs.xcode }}
@@ -25,10 +28,11 @@ runs:
       shell: bash
       env:
         REQUESTED_XCODE: ${{ inputs.xcode }}
+        EXPECTED_ARCHITECTURE: ${{ inputs.architecture }}
       run: |
         set -euo pipefail
-        if [ "$(uname -m)" != arm64 ]; then
-          echo "iOS simulator validation requires an Apple Silicon runner" >&2
+        if [ "$(uname -m)" != "$EXPECTED_ARCHITECTURE" ]; then
+          echo "Expected $EXPECTED_ARCHITECTURE host for this iOS job" >&2
           exit 1
         fi
         test -n "$REQUESTED_XCODE"

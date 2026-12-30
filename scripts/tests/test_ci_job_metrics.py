@@ -89,3 +89,23 @@ class JobMetricsTests(unittest.TestCase):
         self.assertIsNone(report["conclusion"])
         self.assertIsNone(report["queue_seconds"])
         self.assertIsNone(report["execution_seconds"])
+
+    def test_capacity_cancellation_without_a_runner_is_only_queue_time(self):
+        job = self.job()
+        job.update(status="completed", conclusion="cancelled", runner_id=0,
+                   runner_name="", steps=[], completed_at="2026-12-29T00:15:00Z")
+        job["started_at"] = job["created_at"]
+        report = metrics.analyze({"jobs": [job]})[0]
+        self.assertEqual(report["queue_seconds"], 900)
+        self.assertIsNone(report["execution_seconds"])
+        self.assertEqual(report["stage_seconds"], {})
+        self.assertTrue(report["never_started"])
+        self.assertEqual(report["conclusion"], "cancelled")
+
+    def test_cancellation_after_runner_allocation_keeps_execution_time(self):
+        job = self.job()
+        job.update(status="completed", conclusion="cancelled", runner_id=123,
+                   runner_name="GitHub Actions worker")
+        report = metrics.analyze({"jobs": [job]})[0]
+        self.assertEqual(report["execution_seconds"], 120)
+        self.assertFalse(report.get("never_started", False))

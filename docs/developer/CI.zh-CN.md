@@ -16,7 +16,7 @@
 | iOS Release Compatibility | 独立构建设备 Release 并检查元数据和隐私；仍仅在 develop/main 推送和目标为 main 的 PR 执行。 |
 | iOS Build | 保留原受保护名称。所有已选择检查必须成功；失败、取消或意外跳过均不能通过。未受影响时明确报告，不声称验收通过。 |
 
-四个测试消费者只依赖模拟器编译，矩阵关闭 fail-fast。手机挂起不再取消平板、单元测试或真实 Gateway 验收；独立 Swift 检查和 Release 失败也不阻止它们执行。其他 Gateway、浏览器、前端、桌面、Connector 检查名称不变，无需修改分支保护。
+四个测试消费者只依赖模拟器编译，矩阵以 `max-parallel: 1` 每次只申请一个 ARM worker，避免容量不足取消任务，同时关闭 fail-fast。手机挂起不再取消平板、单元测试或真实 Gateway 验收；独立 Swift 检查和 Release 失败也不阻止它们执行。其他 Gateway、浏览器、前端、桌面、Connector 检查名称不变，无需修改分支保护。
 
 ## 路径和共享契约
 
@@ -36,7 +36,7 @@ Xcode 固定为 `Xcode_26.3.app`。生产者还记录模拟器 SDK 版本，所�
 
 产物名含源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。全部重跑会重新构建；产物过期或 runner/Xcode 更新后需完整新运行。必须以托管 CI 验证该行为再声称节省时间。
 
-SwiftPM 缓存只保存仓库和二进制下载，按 runner 架构、Xcode 构建号及包锁文件分键，不恢复解析工作区。准备动作只恢复，由模拟器编译成功后显式保存一次。v4 命名空间包含 `runner.arch`，不回退无架构限定的 v2/v3 键，避免 ARM 恢复 Intel 时期的二进制下载。下述旧 v2/v3 数据仍属于 Intel 观测。无跨运行 DerivedData 或 App 编译产物缓存。编译摘要记录下载缓存精确命中，但不等于 App 增量编译。原生 Rust 缓存恢复信息保留在日志，`cache-on-failure` 可在模拟器失败后保留编译依赖；工作区 crate 仍按需重编译。
+SwiftPM 缓存只保存仓库和二进制下载，按 runner 架构、Xcode 构建号及包锁文件分键，不恢复解析工作区。准备动作只恢复，每个架构限定键只有一个写入者：模拟器编译成功后保存 ARM 下载，Release 兼容验证成功后保存 Intel 下载。v4 命名空间包含 `runner.arch`，不回退无架构限定的 v2/v3 键，避免 ARM 恢复 Intel 时期的二进制下载。下述旧 v2/v3 数据仍属于 Intel 观测。无跨运行 DerivedData 或 App 编译产物缓存。编译摘要记录下载缓存精确命中，但不等于 App 增量编译。原生 Rust 缓存恢复信息保留在日志，`cache-on-failure` 可在模拟器失败后保留编译依赖；工作区 crate 仍按需重编译。
 
 各套件上传独立 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、包锁定文件及可用进程样本。各消费者在测试后关闭自己的模拟器，失败路径也执行，再收集结果。失败后仍收集，截图导出失败不阻止上传；测试退出码保留。每个测试任务导出 xcresult 顶层汇总，要求零失败、零跳过，并至少保留既有基线：单元 71、手机 UI 六、平板 UI 六、真实 Gateway UI 一。结果缺失、空白或减少均失败；失败时仍上传汇总。复合动作内截图导出也明确在先前步骤失败后运行。进程采样改为收到 XCTest 无响应警告后触发，每个受影响进程只采一次、间隔 10 毫秒，采集和符号化最多 30 秒。此前周期采样均在 10 秒限制下中止、没有写出报告；现在不对正常启动进行采样。这项诊断改进不能证明启动挂起的根因。每用例 300 秒上限不变，增加超时不是本次性能方案。Rust 夹具编译单列步骤以便计时。
 
@@ -70,9 +70,13 @@ iOS 用例现在先发送仅夹具使用的就绪请求，再启动 App。主机
 
 [`96b4247b`](https://github.com/haowei2000/Cheers/actions/runs/52549757594) 中 Gateway 已通过设备发现、PostgreSQL 启动及夹具编译，随后在模拟器启动期间被取消，不能算原生验收通过。手机通过五例，自定义服务器登录用例的无障碍查询失败；平板 XCTest 运行器在执行用例前加载 Accessibility 超时。连进程查询也超过两秒，直接采样超过 30 秒仍没有报告。阻塞调用尚未定位。[包含取消状态的完整 Intel 结果](../testing/evidence/ci-952/intel-96b4247b.json)。
 
-iOS 任务现迁至标准 Apple Silicon `macos-15` runner，并显式检查 arm64；仍保留 Xcode 26.3、SDK/runtime 26.2、四个套件及执行限制。[官方 ARM 镜像](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md)包含这组工具链/runtime。编译产物记录主机架构，消费者核对后才使用；模拟器编译显式指定 arm64。Rust 夹具仍在模拟器启动前编译，并以两个 Cargo 并行任务限制 7 GB 主机的内存使用。这项环境调整仍需托管证据，不能据此声称已定位或修复 App 挂起。
+模拟器生产者与消费者使用标准 Apple Silicon `macos-15` runner，并显式检查 arm64；仍保留 Xcode 26.3、SDK/runtime 26.2、四个套件及执行限制。[官方 ARM 镜像](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md)包含这组工具链/runtime。编译产物记录主机架构，消费者核对后才使用；模拟器编译显式指定 arm64。Rust 夹具仍在模拟器启动前编译，并以两个 Cargo 并行任务限制 7 GB 主机的内存使用。这项环境调整仍需托管证据，不能据此声称已定位或修复 App 挂起。
 
 原生 PostgreSQL 仍使用纯二进制 Zonky 16.16.0，新增 x86_64、arm64 各自固定的归档哈希与成员路径。本地核对了 ARM 归档 CRC、arm64 slice、macOS 12.0 最低版本及版本命令，并强制 arm64 执行 `postgres --version`；没有在工作站启动数据库。未知架构在下载前拒绝。两种架构均保留校验和、安全解包、独占 loopback 数据/端口、有界启动及归属清理。八个部署辅助测试通过；脚本总计运行 84 例，82 例通过、两个原有 Helm 用例跳过；依赖审计及工作流/动作 YAML 检查通过。ARM 的 runtime、缓存和耗时数据与 Intel 基线分开；迁移本身不能证明提速或稳定性改善。
+
+[`d0caee9b` 首轮 ARM 运行](https://github.com/haowei2000/Cheers/actions/runs/52601477729)编译成功，且真实 Gateway 验收通过：一例成功、零失败/跳过，使用原生 ARM PostgreSQL，XCTest 就绪耗时 66.2 秒，夹具执行 238.03 秒。另外四个任务没有获得 runner，未执行任何步骤；检查注解明确报告 macOS ARM 容量不足。它们是取消，不能记为通过或已执行的测试失败，受保护汇总正确保持失败。[精确结果与注解](../testing/evidence/ci-952/arm-capacity-d0caee9b.json)。
+
+因此纯 Swift 检查及无签名设备 Release 编译保留 Intel 主机，并显式指定 x86_64 工具链输入；两者都不启动模拟器。模拟器编译和四个消费者仍用 ARM，并核对产物架构。消费者每次只申请一个 worker，同时保留全部套件、独立结果及 `fail-fast: false`，前一套件失败后，后续套件仍执行。此调整减少并发 ARM 请求，但牺牲并行执行；全局 runner 容量仍由外部决定，单个任务仍可能排队。Release 原有分支条件及验证命令保留。指标工具将未获 runner 的取消标记为 `never_started`，把等待计入排队时间，执行耗时保持未测量；回归修改前失败、修改后通过，已获 runner 后取消的任务仍保留执行耗时。本地脚本共运行 86 例，84 例通过、两个原有 Helm 用例跳过；runner 角色/矩阵 YAML 验证及依赖审计通过。此调度修正仍待托管验证。
 
 ## 测量与待补证据
 

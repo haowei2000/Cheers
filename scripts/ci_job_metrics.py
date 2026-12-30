@@ -54,6 +54,8 @@ def analyze(pages):
         original = first_attempt.get(key)
         reused = type(attempt) is int and original is not None and original < attempt
         measured = not reused and job.get("conclusion") != "skipped"
+        never_started = (job.get("conclusion") == "cancelled" and not job.get("steps")
+                         and (job.get("runner_id") == 0 or job.get("runner_name") == ""))
         totals = {}
         for step in job.get("steps", []) if measured else []:
             # Skipped steps often have sentinel timestamps. Never count them
@@ -76,10 +78,11 @@ def analyze(pages):
             # creation; this is not evidence that scheduling took zero time.
             "queue_seconds": (
                 None if not measured or job.get("status") in ("queued", "waiting", "requested", "pending")
-                else seconds(job.get("created_at"), job.get("started_at"))
+                else seconds(job.get("created_at"), job.get("completed_at") if never_started else job.get("started_at"))
             ),
-            "execution_seconds": seconds(key[1], key[2]) if measured else None,
+            "execution_seconds": seconds(key[1], key[2]) if measured and not never_started else None,
             "stage_seconds": totals,
+            **({"never_started": True} if never_started else {}),
         })
     return reports
 

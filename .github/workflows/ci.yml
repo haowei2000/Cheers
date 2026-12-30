@@ -541,13 +541,16 @@ jobs:
   # consumers depend only on compilation, never on a sibling suite's result.
   ios-checks:
     name: iOS Portable Recovery Checks
-    runs-on: macos-15
+    # Pure Swift checks do not need an ARM simulator allocation.
+    runs-on: macos-15-intel
     timeout-minutes: 10
     needs: changes
     if: needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/ios-toolchain
+        with:
+          architecture: x86_64
       - name: Check project file
         run: python3 scripts/check-pbxproj.py
       - name: Check durable submission recovery
@@ -630,6 +633,9 @@ jobs:
       CARGO_BUILD_JOBS: 2
     strategy:
       fail-fast: false
+      # ARM jobs were cancelled without a runner at the previous fan-out.
+      # Keep suites independent, but request only one simulator worker at once.
+      max-parallel: 1
       matrix:
         include:
           - suite: unit
@@ -741,7 +747,8 @@ jobs:
 
   ios-release:
     name: iOS Release Compatibility
-    runs-on: macos-15
+    # This cross-compiles a device app; it never launches a simulator.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     needs: changes
     if: >-
@@ -754,8 +761,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/ios-toolchain
+        id: toolchain
         with:
           packages: 'true'
+          architecture: x86_64
       - name: Build (Release device, unsigned)
         run: |
           xcodebuild \
@@ -784,6 +793,15 @@ jobs:
           plutil -lint Sources/PrivacyInfo.xcprivacy
           plutil -convert json -o - Sources/PrivacyInfo.xcprivacy \
             | python3 -c 'import json, sys; values={item["NSPrivacyCollectedDataType"] for item in json.load(sys.stdin)["NSPrivacyCollectedDataTypes"]}; required={"NSPrivacyCollectedDataTypePhotosorVideos", "NSPrivacyCollectedDataTypeAudioData", "NSPrivacyCollectedDataTypeOtherUserContent", "NSPrivacyCollectedDataTypeOtherDiagnosticData", "NSPrivacyCollectedDataTypeOtherDataTypes"}; missing=required-values; assert not missing, f"missing privacy declarations: {sorted(missing)}"'
+
+      - name: Save Intel SwiftPM downloads after release validation
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.toolchain.outputs.cache-primary-key }}
+          path: |
+            ${{ runner.temp }}/cheers-swiftpm/repositories
+            ${{ runner.temp }}/cheers-swiftpm/artifacts
 
   ios-build:
     name: iOS Build
