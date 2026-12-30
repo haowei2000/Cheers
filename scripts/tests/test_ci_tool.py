@@ -151,6 +151,22 @@ class PlanTests(unittest.TestCase):
     def test_contract_library_changes_rebuild_both_consumer_images(self):
         self.assertEqual(self.selected("cd", ["packages/cheers-contracts/package.json"]), {"gateway", "frontend"})
 
+    def test_schema_keeps_swift_generation_and_fixtures_on_linux(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
+        schema = text.split("  schema:\n", 1)[1].split("  rust-typescript:", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", schema)
+        for command in ("prepare-protoc", "prepare-swift", "check", "breaking", "test swift"):
+            self.assertIn("contracts.py " + command, schema)
+
+    def test_portable_checks_run_even_on_a_product_cache_hit(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        producer = text.split("  ios-compile:\n", 1)[1].split("  ios-tests:", 1)[0]
+        step = producer.split("      - name: Check durable submission recovery", 1)[1].split("      - ", 1)[0]
+        self.assertNotIn("if:", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertIn("SubmissionChecks", step)
+        self.assertIn("SubmissionCore/tools/check_api.py", step)
+
     def test_android_contract_workflow_covers_shared_inputs(self):
         # Android has its own workflow until the main CI planner gains an Android lane.
         workflow = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
@@ -227,6 +243,8 @@ class AuditTests(unittest.TestCase):
         text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
         for before, after in (
             ("needs: ios-compile\n", "needs: [ios-compile, ios-checks]\n"),
+            ('test "$PORTABLE" = success', 'echo "$PORTABLE"'),
+            ("SubmissionCore/tools/check_api.py", "missing.py"),
             ("fail-fast: false", "fail-fast: true"),
             ("suite: ipad\n", "suite: removed\n"),
             ('test "$TESTS" = success', 'echo "$TESTS"'),

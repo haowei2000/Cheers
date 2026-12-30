@@ -7,7 +7,7 @@ English · [中文](CI.zh-CN.md) · [D-045](../arch/decisions/README.md#d-045) �
 | Result | Work and dependencies |
 |---|---|
 | Detect Changes | Test and audit CI controls; select affected lanes from `.github/ci-paths.json`. |
-| iOS Portable Recovery Checks | Project sanity, portable Swift submission checks and API checks; starts after selection. |
+| iOS Portable Recovery Checks | Linux requires a successful Swift recovery and API check outcome from the simulator producer. Missing outcomes fail. |
 | iOS Simulator Compile | Reuse exactly compatible compiled products or build the app, unit bundle and UI bundle once. Upload `Build/Products` in a tar archive. |
 | iOS Acceptance Worker | One ARM Mac downloads products once and executes unit, phone, tablet and real-Gateway suites with isolated state. |
 | iOS Unit Tests | Linux verifies the worker's `CheersTests` evidence: at least 76 cases on iPhone. |
@@ -17,7 +17,7 @@ English · [中文](CI.zh-CN.md) · [D-045](../arch/decisions/README.md#d-045) �
 | iOS Release Compatibility | Independently build unsigned device Release and validate metadata/privacy on develop/main pushes and PRs targeting main, as before. |
 | iOS Build | Existing protected status. Requires selection and all selected checks to succeed, including Release where required. Failure, cancellation or an unexpected skip fails this status. An unaffected lane is explicitly reported as unaffected, with no acceptance claim. |
 
-The single Acceptance Worker depends only on Simulator Compile. This reduces ARM Mac allocations from five (compile plus four consumers) to two (compile plus one worker). Each suite has a 45-minute step bound, `continue-on-error` and an explicit cancellation-aware condition so a failure does not skip later suites. The 210-minute worker limit sums the four existing suite budgets plus setup/cleanup/evidence; it does not extend any test's allowance. Four lightweight Linux reporting jobs retain the original suite check names and reject missing, failed, cancelled or incomplete evidence. Both the worker and reporting matrix must succeed for protected `iOS Build` to pass. Portable checks and Release remain independent; other protected names are unchanged.
+The single Acceptance Worker depends only on Simulator Compile. This reduces ARM Mac allocations from five (compile plus four consumers) to two (compile plus one worker). Each suite has a 45-minute step bound, `continue-on-error` and an explicit cancellation-aware condition so a failure does not skip later suites. The 210-minute worker limit sums the four existing suite budgets plus setup/cleanup/evidence; it does not extend any test's allowance. Four lightweight Linux reporting jobs retain the original suite check names and reject missing, failed, cancelled or incomplete evidence. Both the worker and reporting matrix must succeed for protected `iOS Build` to pass. Release remains independent.
 
 Each suite creates a fresh owned simulator and its own temporary directory under `ios-suites/SUITE`. Only compiled products and the existing CoreSimulator service are shared; app data, native PostgreSQL, result bundles and diagnostics remain isolated. A final cleanup retries only this worker's owned resources. Suite logs and successful checkpoints are available as work finishes; individual check statuses publish after the worker finishes. Losing the shared host can interrupt remaining suites, so completed checkpoints are uploaded immediately and an interrupted-evidence artifact is retained when possible. Fewer allocations do not guarantee runner availability or resolve UI hangs.
 
@@ -29,7 +29,9 @@ PR selection continues to compare the complete branch against the target's merge
 
 `scripts/ci_tool.py audit` discovers local Rust dependencies and embedded inputs from the Gateway manifest and checks iOS selection. It also checks both Protobuf Contracts trigger streams for Android's real-Gateway dependencies. Android changes stay in Protobuf Contracts. Shared schema/fixture changes still select Gateway, Web, iOS and the Rust/TypeScript/Swift/Kotlin contract suites plus Android. The contract workflow retains generation reproducibility, both retained compatibility baselines and comparison against the previous revision.
 
-The schema/Swift job retains `macos-15-intel`; it does not share binary products with iOS, which now uses Apple Silicon. In the first split validation run, its ARM predecessor remained queued after all Linux contract/Android suites had passed; this is one queue observation, not an established median. Check names and compatibility commands are unchanged.
+The schema job in Protobuf Contracts uses Ubuntu 24.04 with Swift and the checksum-pinned Linux x86_64 protoc. Generation, compatibility checks and Swift fixtures still run. The ARM simulator producer checks the project and runs SubmissionChecks and the API adapter checks even on a product cache hit. The checks keep their ten-minute limit within the combined 40-minute job. A failure blocks acceptance. A retry can reuse verified products.
+
+For a PR targeting develop that affects contracts, Desktop and iOS, the first attempt requests three Macs (Desktop, simulator producer and acceptance worker), down from five. Both ARM requests remain. Removing two Intel allocations cannot guarantee ARM capacity.
 
 The standalone Swift ProtoJSON suite and SubmissionCore recovery checks are different contracts; neither replaces the other. The iOS app compile validates its generated Swift consumer too. These overlaps are intentional. This change does not consolidate Protobuf Contracts into CI or remove consumer checks.
 

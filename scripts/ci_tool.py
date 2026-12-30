@@ -464,10 +464,12 @@ def audit_ios_workflow(text: str, suite_text: str | None = None) -> list[str]:
             "needs: [changes, ios-compile, ios-tests]",
             "python3 tools/ios-suite-state.py require --suite",
         ),
-        "ios-compile": ("build-for-testing", "actions/upload-artifact@", "if-no-files-found: error",
+        "ios-compile": ("steps.portable.outcome", "id: portable", "SubmissionChecks",
+                        "SubmissionCore/tools/check_api.py", "build-for-testing", "actions/upload-artifact@", "if-no-files-found: error",
                         "actions/cache/restore@", "ios-products-key", "--verify",
                         "steps.compiled.outputs.cache-hit != 'true'"),
-        "ios-checks": ("SubmissionChecks", "SubmissionCore/tools/check_api.py"),
+        "ios-checks": ("runs-on: ubuntu-latest", "needs: ios-compile", "needs.ios-compile.outputs.portable",
+                       'test "$PORTABLE" = success'),
         "ios-release": ("generic/platform=iOS", "Validate release metadata and privacy manifest"),
     }
     for job, tokens in checks.items():

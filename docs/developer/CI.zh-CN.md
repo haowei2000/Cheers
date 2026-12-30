@@ -7,7 +7,7 @@
 | 结果 | 工作与依赖 |
 |---|---|
 | Detect Changes | 测试、审计 CI 控制，并按 `.github/ci-paths.json` 选择检查。 |
-| iOS Portable Recovery Checks | 独立检查项目文件、Swift 提交恢复和 API。 |
+| iOS Portable Recovery Checks | Linux 检查本次模拟器编译任务上 Swift 恢复和 API 检查的执行结果，缺失或非成功均失败。 |
 | iOS Simulator Compile | 复用精确兼容的编译产物，或一次编译 App、单元测试和 UI 测试；上传 `Build/Products` tar 包。 |
 | iOS Acceptance Worker | 一台 ARM Mac 下载一次产物，以隔离状态执行单元、手机、平板和真实 Gateway 四个套件。 |
 | iOS Unit Tests | Linux 核验 worker 的 iPhone `CheersTests` 证据，至少 76 例。 |
@@ -17,7 +17,7 @@
 | iOS Release Compatibility | 独立构建设备 Release 并检查元数据和隐私；仍仅在 develop/main 推送和目标为 main 的 PR 执行。 |
 | iOS Build | 保留原受保护名称。所有已选择检查必须成功；失败、取消或意外跳过均不能通过。未受影响时明确报告，不声称验收通过。 |
 
-单个 Acceptance Worker 只依赖模拟器编译。ARM Mac 申请从五次（编译加四个消费者）降为两次（编译加一个 worker）。每个套件保留 45 分钟步骤上限，用 `continue-on-error` 和显式取消条件保证失败后仍执行后续套件。worker 的 210 分钟总上限合计四个既有套件预算及准备、清理、证据，不增加单测试时间。四个 Linux 结果任务保留原检查名称，拒绝缺失、失败、取消或不完整证据；worker 和结果矩阵都成功才能通过受保护 `iOS Build`。独立 Swift、Release 和其他受保护名称不变。
+单个 Acceptance Worker 只依赖模拟器编译。ARM Mac 申请从五次（编译加四个消费者）降为两次（编译加一个 worker）。每个套件保留 45 分钟步骤上限，用 `continue-on-error` 和显式取消条件保证失败后仍执行后续套件。worker 的 210 分钟总上限合计四个既有套件预算及准备、清理、证据，不增加单测试时间。四个 Linux 结果任务保留原检查名称，拒绝缺失、失败、取消或不完整证据；worker 和结果矩阵都成功才能通过受保护 `iOS Build`。Release 仍独立运行。
 
 每套使用 `ios-suites/SUITE` 下独立临时目录和新建的独占模拟器，只共享编译产物及已启动的 CoreSimulator 服务；App 数据、PostgreSQL、结果和诊断仍隔离。worker 结束时再次清理其自有资源。套件日志和成功检查点随执行产生，四个独立检查在 worker 结束后发布。共享主机丢失可能中断后续套件，因此成功检查点立即上传，并在可能时保留中断证据。减少申请不能保证机器可用，也不能修复 UI 挂起。
 
@@ -29,7 +29,9 @@ PR 仍按目标分支 merge base 与整个当前分支的差异选择检查，�
 
 `scripts/ci_tool.py audit` 从 Gateway manifest 发现依赖与嵌入文件，检查 iOS 选择以及 Protobuf Contracts 的 PR、push 两个触发流是否覆盖 Android 的真实 Gateway 依赖。Android 仍在契约工作流执行。共享契约与夹具仍覆盖 Gateway、Web、iOS、Rust/TypeScript/Swift/Kotlin 契约测试及 Android；保留生成可复现性、两个兼容基线和前一修订对比。
 
-Schema/Swift 保留 `macos-15-intel`，不与已迁至 Apple Silicon 的 iOS 任务共享二进制产物。首轮拆分验证中，旧 ARM 任务在全部 Linux 契约及 Android 套件通过后仍排队；这是一次观测，不是已建立的中位数。检查名称和兼容命令不变。
+Protobuf Contracts 的 schema 任务使用自带 Swift 的 Ubuntu 24.04 和已固定校验和的 Linux x86_64 protoc，继续执行生成、兼容比对和 Swift 夹具。iOS 模拟器编译所在的 ARM Mac 同时执行项目检查、SubmissionChecks 和 API 验证。即使命中产物缓存也必须运行恢复检查。恢复检查保留 10 分钟上限，合并后的任务上限为 40 分钟。失败会阻止验收启动，重试可以复用已验证的编译产物。
+
+对于同时涉及契约、Desktop 和 iOS 且目标为 develop 的 PR，首次运行申请三次 Mac（Desktop、模拟器编译和验收），原先为五次。两次 ARM 申请保持不变。减少 Intel 申请并不能保证 ARM 可用。
 
 Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互替代；App 编译还检查生成 Swift 消费者。本次保留这些有意重叠，不合并两个工作流或删除消费者检查。
 
