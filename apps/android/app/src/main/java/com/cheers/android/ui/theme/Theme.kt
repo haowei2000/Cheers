@@ -43,9 +43,9 @@ data class CheersColors(
 )
 
 val DarkCheersColors = CheersColors(
-    bubbleOwn = Indigo600,
-    onBubbleOwn = Color.White,
-    timestampOnOwn = Color(0xB3FFFFFF), // white @70%
+    bubbleOwn = Zinc800,
+    onBubbleOwn = Zinc200,
+    timestampOnOwn = Zinc400,
     bubbleOther = Zinc800,
     onBubbleOther = Zinc200,
     textSecondary = Zinc400,
@@ -69,9 +69,9 @@ val DarkCheersColors = CheersColors(
 )
 
 val LightCheersColors = CheersColors(
-    bubbleOwn = Indigo600,
-    onBubbleOwn = Color.White,
-    timestampOnOwn = Color(0xB3FFFFFF),
+    bubbleOwn = Zinc100,
+    onBubbleOwn = Zinc800,
+    timestampOnOwn = Zinc600,
     bubbleOther = Zinc100,
     onBubbleOther = Zinc800,
     textSecondary = Zinc600,
@@ -97,8 +97,8 @@ val LightCheersColors = CheersColors(
 val LocalCheersColors = staticCompositionLocalOf { DarkCheersColors }
 
 private val DarkScheme = darkColorScheme(
-    primary = Indigo600,
-    onPrimary = Color.White,
+    primary = Indigo300,
+    onPrimary = Zinc950,
     primaryContainer = Indigo700,
     onPrimaryContainer = Color.White,
     inversePrimary = Indigo700,

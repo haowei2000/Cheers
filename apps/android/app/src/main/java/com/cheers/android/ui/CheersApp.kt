@@ -8,6 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Column
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
@@ -41,61 +46,65 @@ fun CheersApp(container: AppContainer) {
             }
             SessionState.LoggedOut -> LoginScreen(container)
             is SessionState.LoggedIn -> key(state.session.identity) {
-                MainNavHost(container)
+                MainNavHost(container, state.session.loginEpoch)
             }
         }
     }
 }
 
 @Composable
-private fun MainNavHost(container: AppContainer) {
-    val navController = rememberNavController()
-    NavHost(
-        navController = navController,
-        startDestination = "conversations",
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        composable("conversations") {
-            ConversationsScreen(
-                container = container,
-                onOpenConversation = { channelId, title, isDm ->
-                    navController.navigate(
-                        "chat/$channelId?title=${Uri.encode(title)}&dm=$isDm",
-                    )
-                },
-                onOpenSettings = { navController.navigate("settings") },
-            )
+private fun MainNavHost(container: AppContainer, epoch: String) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val page = Destination.entries.find { it.name == entry?.destination?.route }
+    val mobile: MobileViewModel = viewModel(key = epoch, factory = MobileViewModel.factory(container))
+    val state by mobile.state.collectAsStateWithLifecycle()
+    fun select(destination: Destination) {
+        if (page == destination) return
+        nav.navigate(destination.name) {
+            popUpTo(Destination.Chats.name) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
         }
-        composable(
-            route = "chat/{channelId}?title={title}&dm={dm}",
-            arguments = listOf(
+    }
+    fun open(id: String, title: String, dm: Boolean) {
+        select(Destination.Chats)
+        nav.navigate("chat/${Uri.encode(id)}?title=${Uri.encode(title)}&dm=$dm") { launchSingleTop = true }
+    }
+    LaunchedEffect(state.open) {
+        state.open?.let {
+            mobile.opened()
+            open(it.channelId, it.peerName ?: it.name, true)
+        }
+    }
+    if (page != null) LifecycleResumeEffect(page) {
+        mobile.refresh(page)
+        onPauseOrDispose { }
+    }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        NavHost(navController = nav, startDestination = Destination.Chats.name, modifier = Modifier.weight(1f)) {
+            composable(Destination.Chats.name) {
+                ConversationsScreen(container, ::open)
+            }
+            composable("chat/{channelId}?title={title}&dm={dm}", arguments = listOf(
                 navArgument("channelId") { type = NavType.StringType },
-                navArgument("title") {
-                    type = NavType.StringType
-                    defaultValue = ""
-                },
-                navArgument("dm") {
-                    type = NavType.BoolType
-                    defaultValue = false
-                },
-            ),
-        ) { entry ->
-            val args = entry.arguments
-            ChatScreen(
-                container = container,
-                channelId = args?.getString("channelId").orEmpty(),
-                title = args?.getString("title").orEmpty(),
-                isDm = args?.getBoolean("dm") ?: false,
-                onBack = { navController.popBackStack() },
-            )
+                navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                navArgument("dm") { type = NavType.BoolType; defaultValue = false },
+            )) { detail ->
+                val args = detail.arguments
+                ChatScreen(container, args?.getString("channelId").orEmpty(), args?.getString("title").orEmpty(),
+                    args?.getBoolean("dm") ?: false, { nav.popBackStack() }, mobile)
+            }
+            for (destination in listOf(Destination.Activity, Destination.Fleet, Destination.Friends)) {
+                composable(destination.name) { DirectoryPage(destination, mobile, state) }
+            }
+            composable(Destination.Settings.name) {
+                SettingsScreen(container) { Devices(mobile, state) }
+            }
         }
-        composable("settings") {
-            SettingsScreen(
-                container = container,
-                onBack = { navController.popBackStack() },
-            )
+        if (page != null) {
+            val pending = state.invites.size + state.approvals.count { it.msgId !in state.decisions }
+            MainTabs(page, pending, ::select)
         }
     }
 }

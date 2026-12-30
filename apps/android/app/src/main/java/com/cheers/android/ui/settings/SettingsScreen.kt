@@ -47,7 +47,7 @@ import com.cheers.android.ui.theme.LocalCheersColors
 @Composable
 fun SettingsScreen(
     container: AppContainer,
-    onBack: () -> Unit,
+    devices: @Composable () -> Unit,
 ) {
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container))
     val state by vm.state.collectAsStateWithLifecycle()
@@ -57,15 +57,6 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = {
-                    CheersIconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = cc.textSecondary,
-                        )
-                    }
-                },
                 title = { Text("Settings", style = MaterialTheme.typography.titleMedium) },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -121,6 +112,7 @@ fun SettingsScreen(
                 )
             }
 
+            devices()
             SectionHeader("Account")
             SettingsCard {
                 Row(

@@ -11,7 +11,9 @@ import com.cheers.android.data.submissions.PendingSubmission
 import com.cheers.android.data.submissions.SubmissionFailure
 import com.cheers.contracts.chat.v2.AIDataDisclosure
 import com.cheers.android.data.api.ConsentGrant
-import com.cheers.android.data.api.SendMessageRequest
+import com.cheers.android.data.submissions.ComposerDraft
+import com.cheers.android.data.submissions.DraftReference
+import com.cheers.android.data.api.ContextReference
 import com.cheers.android.data.api.userMessage
 import com.cheers.android.data.ws.ChatSocket
 import com.cheers.android.data.ws.ConnectionStatus
@@ -48,9 +50,17 @@ data class ChatUiState(
     val loadingOlder: Boolean = false,
     val hasMoreBefore: Boolean = false,
     val onlineCount: Int = 0,
+    val members: List<com.cheers.android.data.api.ChannelMemberDto> = emptyList(),
+    val membersError: String? = null,
     val memberCount: Int = 0,
     val connection: ConnectionStatus = ConnectionStatus.CONNECTING,
+    val draft: ComposerDraft? = null,
     val sending: Boolean = false,
+    val uploading: Boolean = false,
+    val choices: List<SessionChoice> = emptyList(),
+    val loadingChoices: Boolean = false,
+    val choicesError: String? = null,
+    val controls: Map<String, com.cheers.android.data.api.SessionControls> = emptyMap(),
     val pendingSubmission: PendingSubmission? = null,
     val submissionError: String? = null,
     val consentReview: List<AIDataDisclosure> = emptyList(),
@@ -89,8 +99,118 @@ class ChatViewModel(
     )
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
-    /** Composer draft (survives rotation with the VM). */
-    val draft = MutableStateFlow("")
+    private val draft get() = state.value.draft
+    private val scope = identity?.let { container.messageSubmissions.scope(it, channelId) }
+    private var lastSave: Job? = null
+
+    fun updateDraft(next: ComposerDraft) {
+        if (draft == null) return
+        _state.update { it.copy(draft = next) }
+        persistDraft(next)
+    }
+
+    private fun persistDraft(next: ComposerDraft) {
+        val key = scope ?: return
+        // Writes finish across navigation and retain UI edit order.
+        val previous = lastSave
+        lastSave = container.appScope.launch {
+            previous?.join()
+            if (!isCurrent()) return@launch
+            try {
+                container.submissionOutbox.saveDraft(key, next)
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                if (isCurrent()) _state.update { it.copy(transientError = "Could not save your draft.") }
+            }
+        }
+    }
+
+    fun edit(text: String) { draft?.let { updateDraft(it.edit(text)) } }
+
+    fun toggle(reference: ContextReference) {
+        val current = draft ?: return
+        val existing = current.references.find { it.reference == reference }
+        updateDraft(current.copy(references = if (existing == null) current.references + DraftReference(reference)
+            else current.references - existing))
+    }
+
+    fun loadChoices() = changeSessions { }
+
+    fun createSession(bot: com.cheers.android.data.api.ChannelMemberDto) = changeSessions {
+        val session = newSession(channelId, bot.memberId)
+        if (isCurrent()) {
+            val label = (bot.displayName ?: bot.username ?: bot.memberId) + " · " + (session.role ?: session.id.take(6))
+            draft?.let { updateDraft(it.copy(target = com.cheers.android.data.submissions.Target(bot.memberId, session.id, label))) }
+        }
+    }
+
+    fun makePrimary(choice: SessionChoice) = changeSessions {
+        makePrimary(channelId, choice.target.botId, choice.target.sessionId)
+    }
+
+    fun closeSession(choice: SessionChoice) = changeSessions {
+        closeSession(channelId, choice.target.botId, choice.target.sessionId)
+        if (isCurrent()) draft?.takeIf { it.target?.sessionId == choice.target.sessionId }
+            ?.let { updateDraft(it.copy(target = null)) }
+    }
+
+    fun loadSettings() = changeSessions(settings = true) { }
+
+    fun configure(choice: SessionChoice, option: String?, value: String) = changeSessions(settings = true) {
+        val target = choice.target
+        check(sessions(channelId, target.botId).sessions.any { it.id == target.sessionId && it.primary == true }) {
+            "The primary Session changed. Refresh settings."
+        }
+        val fields = if (option == null) mapOf("mode" to value) else mapOf("config_id" to option, "value" to value)
+        configure(channelId, target.botId, target.sessionId, if (option == null) "mode" else "config-option", fields)
+    }
+
+    private fun changeSessions(settings: Boolean = false, change: suspend CheersApi.() -> Unit) {
+        if (_state.value.loadingChoices) return
+        _state.update { it.copy(loadingChoices = true, choicesError = null, choices = emptyList(), controls = emptyMap()) }
+        viewModelScope.launch {
+            try {
+                val api = scopedApi()
+                api.change()
+                val choices = api.sessionChoices(channelId)
+                val controls = if (settings) choices.filter { it.primary }.associate {
+                    it.target.botId to api.controls(channelId, it.target.botId)
+                } else emptyMap()
+                if (isCurrent()) _state.update { it.copy(choices = choices, controls = controls) }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                if (isCurrent()) _state.update { it.copy(choicesError = e.userMessage(json)) }
+            } finally { _state.update { it.copy(loadingChoices = false) } }
+        }
+    }
+
+    suspend fun search(query: String, before: String?) =
+        scopedApi().listMessages(channelId, before = before, query = query, limit = 50)
+            .also { check(isCurrent()) }
+
+    fun describe(e: Exception) = e.userMessage(json)
+
+    fun retryLoad() {
+        if (identity == null || state.value.loading) return
+        _state.update { it.copy(fatalError = null, loading = true) }
+        viewModelScope.launch { initialLoad() }
+    }
+
+    fun upload(resolver: android.content.ContentResolver, uri: android.net.Uri) {
+        if (_state.value.uploading) return
+        _state.update { it.copy(uploading = true) }
+        viewModelScope.launch {
+            try {
+                val file = scopedApi().attach(channelId, resolver, uri)
+                if (!isCurrent()) return@launch
+                val current = draft ?: return@launch
+                if (current.files.none { it.id == file.id }) updateDraft(current.copy(files = current.files + file))
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                if (isCurrent()) _state.update { it.copy(transientError = e.userMessage(json)) }
+            } finally { _state.update { it.copy(uploading = false) } }
+        }
+    }
 
     private var socket: ChatSocket? = null
     val artifacts = ArtifactController(viewModelScope, json) { resource, params -> request(resource, params) }
@@ -192,7 +312,6 @@ class ChatViewModel(
                 )
             }
             loadedOnce = true
-            scheduleMarkRead()
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -223,7 +342,6 @@ class ChatViewModel(
                         },
                     )
                 }
-                scheduleMarkRead()
             }
         } catch (e: CancellationException) {
             throw e
@@ -259,14 +377,16 @@ class ChatViewModel(
         }
     }
 
+    fun refreshMembers() { viewModelScope.launch { loadMembers() } }
+
     private suspend fun loadMembers() {
         try {
             val members = scopedApi().listMembers(channelId)
-            if (isCurrent()) _state.update { it.copy(memberCount = members.size) }
+            if (isCurrent()) _state.update { it.copy(memberCount = members.size, members = members, membersError = null) }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
-            // Presence and subsequent reloads can recover a transient failure.
+        } catch (e: Exception) {
+            if (isCurrent()) _state.update { it.copy(membersError = e.userMessage(json)) }
         }
     }
 
@@ -283,7 +403,6 @@ class ChatViewModel(
             SocketEvent.ArtifactsChanged -> artifacts.refresh()
             is SocketEvent.NewMessage -> {
                 _state.update { it.copy(messages = upsert(it.messages, event.message)) }
-                scheduleMarkRead()
             }
             is SocketEvent.StreamDelta -> {
                 _state.update { st ->
@@ -311,7 +430,6 @@ class ChatViewModel(
                 _state.update {
                     it.copy(messages = upsert(it.messages, event.message.copy(isPartial = false)))
                 }
-                scheduleMarkRead()
             }
             is SocketEvent.MessageDeleted -> {
                 _state.update { it.copy(deletedIds = it.deletedIds + event.msgId) }
@@ -330,18 +448,35 @@ class ChatViewModel(
 
     // ── Actions ──
 
+    private fun confirmed(message: MessageDto, submitted: ComposerDraft?) {
+        val remaining = if (submitted == null) draft else draft?.confirmed(submitted)
+        _state.update {
+            it.copy(draft = remaining, messages = upsert(it.messages, message),
+                pendingSubmission = null, consentReview = emptyList(), submissionError = null)
+        }
+        remaining?.let(::persistDraft)
+    }
+
     fun send() {
-        val original = draft.value
-        val text = original.trim()
+        val original = draft ?: return
+        val text = original.text.trim()
         val account = identity ?: return
-        if (text.isEmpty() || _state.value.sending) return
+        if (text.isEmpty() || _state.value.sending || _state.value.uploading) return
         _state.update { it.copy(sending = true, submissionError = null) }
         viewModelScope.launch {
             try {
-                val sent = container.messageSubmissions.send(account, channelId, SendMessageRequest(content = text), original)
+                lastSave?.join()
+                original.target?.let { target ->
+                    val sessions = scopedApi().sessions(channelId, target.botId).sessions
+                    check(sessions.any { it.id == target.sessionId && it.status != "closed" }) {
+                        "Session unavailable. Choose a Session or select Auto."
+                    }
+                }
                 if (!isCurrent()) return@launch
-                if (draft.value == original) draft.value = ""
-                _state.update { it.copy(messages = upsert(it.messages, sent), pendingSubmission = null, consentReview = emptyList()) }
+                val sent = container.messageSubmissions.send(account, channelId, original.request(), original.text, original)
+                if (!isCurrent()) return@launch
+                // An identical retry can belong to a previous edit. Reconcile its persisted owner.
+                confirmed(sent.message, sent.pending.composer)
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { submissionFailed(e)
             } finally { _state.update { it.copy(sending = false) } }
@@ -358,11 +493,15 @@ class ChatViewModel(
                 val pending = container.messageSubmissions.pending(account, channelId)
                 if (!isCurrent()) return@launch
                 _state.update { it.copy(pendingSubmission = pending) }
-                if (pending != null && draft.value.isEmpty()) draft.value = pending.draft
+                if (draft == null) {
+                    val saved = container.submissionOutbox.draft(requireNotNull(scope))
+                    if (!isCurrent()) return@launch
+                    val restored = saved ?: pending?.composer ?: ComposerDraft(text = pending?.draft.orEmpty())
+                    _state.update { it.copy(draft = restored) }
+                }
                 val recovered = container.messageSubmissions.recover(account, channelId, reviewed, expectedID ?: pending?.id)
                 if (recovered != null && isCurrent()) {
-                    if (draft.value == recovered.pending.draft) draft.value = ""
-                    _state.update { it.copy(messages = upsert(it.messages, recovered.message), pendingSubmission = null, consentReview = emptyList()) }
+                    confirmed(recovered.message, recovered.pending.composer)
                 }
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { submissionFailed(e)
@@ -391,15 +530,45 @@ class ChatViewModel(
 
     fun approveConsent() {
         val notices = _state.value.consentReview
-        val reviewedID = _state.value.pendingSubmission?.id ?: return
+        val reviewed = _state.value.pendingSubmission ?: return
+        val reviewedID = reviewed.id
+        val account = identity ?: return
         if (notices.isEmpty() || _state.value.sending) return
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             var approved = false
             try {
+                check(container.messageSubmissions.pending(account, channelId) == reviewed) {
+                    "The saved request changed. Check the original send again."
+                }
                 for (notice in notices) {
                     check(notice.botId.isNotBlank() && notice.policyVersion.isNotBlank()) { "The consent notice is incomplete." }
-                    scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                    val grant = try {
+                        scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                    } catch (e: retrofit2.HttpException) {
+                        if (e.code() != 409) throw e
+                        // A stale disclosure cannot authorize a retry. Reload only the
+                        // Bots named in this refusal and require a new explicit review.
+                        val latest = scopedApi().disclosures(channelId)
+                        val updated = notices.map { previous ->
+                            val current = latest.single { it.id == previous.botId }
+                            AIDataDisclosure.newBuilder().setBotId(current.id).setBotName(current.name)
+                                .setPolicyVersion(current.version).apply {
+                                    current.provider?.let(::setProviderName)
+                                    current.privacy?.let(::setPrivacyUrl)
+                                    current.use?.let(::setDataUse)
+                                }.build()
+                        }
+                        if (isCurrent()) _state.update { it.copy(consentReview = updated,
+                            submissionError = "Sharing policy changed. Review again.") }
+                        return@launch
+                    }
+                    check(grant.consented && (grant.version == null || grant.version == notice.policyVersion)) {
+                        "Sharing was not confirmed. Review the policy again."
+                    }
+                }
+                check(container.messageSubmissions.pending(account, channelId) == reviewed) {
+                    "The refusal changed. Check the original send again."
                 }
                 if (isCurrent()) {
                     _state.update { it.copy(consentReview = emptyList()) }
@@ -463,16 +632,21 @@ class ChatViewModel(
         }
     }
 
-    private fun scheduleMarkRead() {
+    // The v1 endpoint marks the whole channel. Only use it at the visible,
+    // final tail. Never infer a read from a REST response or socket frame.
+    fun visibleTail(id: String?) {
         markReadJob?.cancel()
+        if (id == null) return
         markReadJob = viewModelScope.launch {
             delay(500)
+            val last = state.value.messages.lastOrNull() ?: return@launch
+            if (last.msgId != id || last.channelSeq == null || last.isPartial) return@launch
             try {
                 scopedApi().markRead(channelId)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // Read receipts are best effort; never replay the POST automatically.
+            } catch (_: Exception) {
+                // Best effort. An explicit mark-read action can retry.
             }
         }
     }

@@ -36,6 +36,11 @@ import com.cheers.android.ui.components.CheersNavigationAction
 import com.cheers.android.ui.components.CheersNavigationButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material3.OutlinedTextField
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +65,6 @@ import com.cheers.android.ui.theme.LocalCheersColors
 fun ConversationsScreen(
     container: AppContainer,
     onOpenConversation: (channelId: String, title: String, isDm: Boolean) -> Unit,
-    onOpenSettings: () -> Unit,
 ) {
     val vm: ConversationsViewModel = viewModel(factory = ConversationsViewModel.factory(container))
     val state by vm.state.collectAsStateWithLifecycle()
@@ -75,17 +79,15 @@ fun ConversationsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Cheers", style = MaterialTheme.typography.titleMedium) },
+                title = { Text("Chats", style = MaterialTheme.typography.titleMedium) },
                 actions = {
-                    CheersNavigationButton(CheersNavigationAction.Refresh, onClick = vm::refresh)
-                    CheersIconButton(onClick = onOpenSettings) {
-
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = "Settings",
-                            tint = cc.textSecondary,
-                        )
+                    (state as? ConversationsUiState.Ready)?.let { ready ->
+                        val workspace = ready.workspaces.firstOrNull {
+                            it.workspaceId == ready.selectedWorkspaceId || (ready.selectedWorkspaceId == null && it.isPersonal)
+                        }
+                        CreateMenu(vm, workspace?.name, onOpenConversation)
                     }
+                    CheersNavigationButton(CheersNavigationAction.Refresh, onClick = vm::refresh)
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
@@ -135,6 +137,7 @@ fun ConversationsScreen(
                 is ConversationsUiState.Ready -> ConversationList(
                     state = s,
                     onSelectWorkspace = vm::selectWorkspace,
+                    act = vm::act,
                     onOpenConversation = onOpenConversation,
                 )
             }
@@ -145,16 +148,30 @@ fun ConversationsScreen(
 @Composable
 private fun ConversationList(
     state: ConversationsUiState.Ready,
-    onSelectWorkspace: (String) -> Unit,
+    onSelectWorkspace: (String?) -> Unit,
+    act: (ConversationRow, RowAction) -> Unit,
     onOpenConversation: (channelId: String, title: String, isDm: Boolean) -> Unit,
 ) {
     val cc = LocalCheersColors.current
     Column(modifier = Modifier.fillMaxSize()) {
-        if (state.workspaces.size > 1) {
+        var query by rememberSaveable { mutableStateOf("") }
+        val term = query.trim()
+        val rows = state.rows.filter { term.isEmpty() || it.title.contains(term, true) ||
+            it.preview?.contains(term, true) == true }
+        BackHandler(query.isNotEmpty()) { query = "" }
+        OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            placeholder = { Text("Search chats") },
+            trailingIcon = {
+                if (query.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { query = "" }) { Text("Clear") }
+            })
+        state.refreshError?.let { Text(it, color = cc.danger, modifier = Modifier.padding(16.dp)) }
+        if (state.workspaces.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item { CheersItemChip("All", state.selectedWorkspaceId == null, { onSelectWorkspace(null) }) }
                 items(count = state.workspaces.size, key = { state.workspaces[it].workspaceId }) { i ->
                     val ws = state.workspaces[i]
                     val selected = ws.workspaceId == state.selectedWorkspaceId
@@ -169,48 +186,13 @@ private fun ConversationList(
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            if (state.channels.isNotEmpty() || state.channelsLoading) {
-                item(key = "header-channels") { SectionHeader("Channels") }
-            }
-            if (state.channelsLoading) {
-                item(key = "channels-loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    }
+            items(count = rows.size, key = { rows[it].channelId }) { index ->
+                val row = rows[index]
+                ConversationRowItem(row, act) {
+                    onOpenConversation(row.channelId, if (row.isDm) row.title else "#${row.title}", row.isDm)
                 }
             }
-            items(
-                count = state.channels.size,
-                key = { state.channels[it].channelId },
-            ) { i ->
-                val row = state.channels[i]
-                ConversationRowItem(row = row) {
-                    onOpenConversation(row.channelId, "#${row.title}", false)
-                }
-            }
-
-            if (state.dms.isNotEmpty()) {
-                item(key = "header-dms") { SectionHeader("Direct messages") }
-            }
-            items(
-                count = state.dms.size,
-                key = { state.dms[it].channelId },
-            ) { i ->
-                val row = state.dms[i]
-                ConversationRowItem(row = row) {
-                    onOpenConversation(row.channelId, row.title, true)
-                }
-            }
-
-            if (state.channels.isEmpty() && state.dms.isEmpty() && !state.channelsLoading) {
+            if (rows.isEmpty()) {
                 item(key = "empty") {
                     Box(
                         modifier = Modifier
@@ -219,7 +201,7 @@ private fun ConversationList(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "No conversations yet",
+                            if (term.isEmpty()) "No conversations yet" else "No matching chats",
                             color = cc.textFaint,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -233,6 +215,7 @@ private fun ConversationList(
 @Composable
 private fun ConversationRowItem(
     row: ConversationRow,
+    act: (ConversationRow, RowAction) -> Unit,
     onClick: () -> Unit,
 ) {
     val cc = LocalCheersColors.current
@@ -266,9 +249,12 @@ private fun ConversationRowItem(
         criticalStatus = if (row.unread > 0) {
             { UnreadBadge(count = row.unread) }
         } else null,
-        trailing = if (row.timeLabel.isNotEmpty()) {
-            { Text(text = row.timeLabel, fontSize = 11.sp, color = cc.textFaint) }
-        } else null,
+        trailing = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (row.timeLabel.isNotEmpty()) Text(row.timeLabel, style = MaterialTheme.typography.labelSmall, color = cc.textFaint)
+                ConversationMenu(row, act)
+            }
+        },
         modifier = Modifier.padding(horizontal = 4.dp),
     )
 }

@@ -58,7 +58,7 @@ class MessageSubmissionsTest {
             }
             val value = repository.send(session.identity, channel, SendMessageRequest("Hello", contextPrompt = "Extra text",
                 contextRefs = listOf(ContextReference("messages.read", buildJsonObject { put("before_seq", Long.MAX_VALUE) }))), "Hello")
-            assertEquals(Long.MAX_VALUE, value.channelSeq)
+            assertEquals(Long.MAX_VALUE, value.message.channelSeq)
             val parsed = ProtoJson.parse(captured, com.cheers.contracts.chat.v2.SendMessageRequest.newBuilder()) as com.cheers.contracts.chat.v2.SendMessageRequest
             assertEquals("Extra text", parsed.contextPrompt)
             assertEquals("{\"before_seq\":9223372036854775807}", parsed.contextRefsList.single().read.paramsJson)
@@ -168,7 +168,7 @@ class MessageSubmissionsTest {
                 }
                 else -> projection()
             } }
-            assertEquals(message, repository.send(session.identity, channel, SendMessageRequest("Hello"), "Hello").msgId)
+            assertEquals(message, repository.send(session.identity, channel, SendMessageRequest("Hello"), "Hello").message.msgId)
             val flow = h.requests.drop(1)
             assertEquals(listOf("POST", "POST", "GET", "GET"), flow.map { it.method })
             assertTrue(flow[1].path!!.endsWith("/auth/refresh"))

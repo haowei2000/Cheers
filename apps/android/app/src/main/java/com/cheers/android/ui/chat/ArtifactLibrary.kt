@@ -46,11 +46,12 @@ fun ArtifactLibrary(
     onCopy: (String) -> Unit,
     saving: Boolean = false,
     saveStatus: String? = null,
+    onContext: ((ChannelArtifact) -> Unit)? = null,
 ) {
     if (!state.visible) return
     Dialog(onDismissRequest = onBack, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler(onBack = onBack)
-        ArtifactLibraryContent(state, onBack, onRefresh, onMore, onOpen, onSave, onCopy, saving, saveStatus)
+        ArtifactLibraryContent(state, onBack, onRefresh, onMore, onOpen, onSave, onCopy, saving, saveStatus, onContext)
     }
 }
 
@@ -66,6 +67,7 @@ private fun ArtifactLibraryContent(
     onCopy: (String) -> Unit,
     saving: Boolean = false,
     saveStatus: String? = null,
+    onContext: ((ChannelArtifact) -> Unit)? = null,
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -87,6 +89,9 @@ private fun ArtifactLibraryContent(
                             CheersContentActionButton(CheersContentAction.CopyLink, onClick = { onCopy(selected.uri) })
                             if (selected.ready) CheersContentActionButton(CheersContentAction.SaveFile, enabled = !saving, onClick = { onSave(selected) })
                         }
+                    }
+                    if (selected.ready && onContext != null) item {
+                        CheersContentActionButton(CheersContentAction.AddContext) { onContext(selected) }
                     }
                     if (saving) item { Text("Saving file…") }
                     if (!selected.ready) item {
