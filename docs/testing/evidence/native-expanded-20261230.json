@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "base_revision": "e769b9803e9ccd0a2e3c32cba6af2117dc65324c",
+  "source_state": "Expanded acceptance and production fixes identified by source hashes",
+  "source_sha256": {
+    "apps/ios/Sources/State/ChatModel.swift": "fc07c073da4269a8e72d9d70b92fbcedeaec3f7e835b59d4ddb241cc3f35b78d",
+    "apps/ios/Sources/UI/Testing/SubmissionRecoveryFixtureView.swift": "328f77072b68f3ab0a0eff85016c63c2c1ca9ed0c7936c8da8946ef4e1037b84",
+    "apps/ios/Tests/ReleaseReadinessTests.swift": "5fb4a0be3eef74a71c0c64d1dc1bb817be4da41033397a40adc389bfa6db4f13",
+    "apps/ios/UITests/AuthenticationAccessibilityUITests.swift": "17b73f2a9cfe78a73f76b99fd2896e956ac38977c06a346858fc93ca57e0fbd4",
+    "tools/check-ios-test-summary.py": "277ddebdab975491b8231b0478eef0afd18a569d79e3751016ac074abca40daf"
+  },
+  "environment": {
+    "xcode": "27.3 (27C47)",
+    "physical_device": "iPhone 17 / iOS 27.2.1 (24B156)",
+    "simulator": "iOS 27.3 (24C64), iPad Pro 11-inch M4",
+    "bundle_ids": "independent app.cheers.ios.acceptance.*"
+  },
+  "physical_iphone": {
+    "result": "Passed",
+    "executed": 80,
+    "passed": 80,
+    "failed": 0,
+    "skipped": 0,
+    "runtime_warnings": [
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      }
+    ],
+    "log_sha256": "0b869fe8b09807b87c0b025ac446b01f081d542002d339daba4bd421d554f31b",
+    "screenshots": [
+      {
+        "case": "SubmissionRecoveryUITests/testCancelConsentAndReviewedRetryRetainOriginalBytes()",
+        "sha256": "3235a4242c51a8f86a4ab79593711e50eacde49dea31471a5c6a42422bb857d1"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testChangedPolicyRequiresAnotherReviewBeforeRetry()",
+        "sha256": "0a1a9db9c8b18bb27016fc018c65fd8341a696d765165dc713b0b57123a97f2c"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterDraft()",
+        "sha256": "fde8769375c830bfd1d4bdf8d3ebeb9f126539d939ef2757611689d76b16da80"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterSelectedContext()",
+        "sha256": "b381986a817909aac3a9654558739c5bd1947553098fd2ad3ce4674c66b20e84"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testGrantConflictRefreshesPolicyBeforeAnotherApproval()",
+        "sha256": "b7ad37cbc2da27be22685c3607ee953c479f9d9b09c9c3b99a684e59d2bb42b4"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testRelaunchRecoversOriginalSendWithoutAnotherPost()",
+        "sha256": "1991c3699a1e901d83dd1444a7f3cddbb07c21886b44628377c912127a19251e"
+      }
+    ]
+  },
+  "ipad_simulator": {
+    "result": "Passed",
+    "executed": 83,
+    "passed": 83,
+    "failed": 0,
+    "skipped": 0,
+    "runtime_warnings": [
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      },
+      {
+        "issueType": "Runtime Warning",
+        "message": "Invalid frame dimension (negative or non-finite)."
+      }
+    ],
+    "log_sha256": "4388b5623b1e98211ae568093b0dad7ee51b92eb940f5a04bbf4ce38e73ce414",
+    "screenshots": [
+      {
+        "case": "AuthenticationAccessibilityUITests/testGitTraceDetailFixture()",
+        "sha256": "18cd761d1ea190826017aecde17346433d9da5de992451c2351e4dcaa36300d7"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testCancelConsentAndReviewedRetryRetainOriginalBytes()",
+        "sha256": "4f5b685d0d4ce90b00ac3edd3cada30917c0d34591e4726980a23cc70af308e4"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testChangedPolicyRequiresAnotherReviewBeforeRetry()",
+        "sha256": "b8f5a9538fd0e47a70d83c7cee090a7cfefce5c7f5f2a61afc2d2bf854e7d0f3"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterDraft()",
+        "sha256": "c1bcbbbe9c3363cc18a40c0c5e276a9727d04bbd1659b021746b13f604a35012"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testDelayedReceiptPreservesLaterSelectedContext()",
+        "sha256": "8e731184d6d602d74734ffdf7b2bb807b586cc71e135070a5d59353441dd0f17"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testGrantConflictRefreshesPolicyBeforeAnotherApproval()",
+        "sha256": "33d8ceed3751dd3ef19b5b09ec76d3a166c137408559cf2219cbc887d0d5cef6"
+      },
+      {
+        "case": "SubmissionRecoveryUITests/testRelaunchRecoversOriginalSendWithoutAnotherPost()",
+        "sha256": "c429d331ccc80b23ac26a1b3b04bea82357c9be39fd58cc43e6ce13c7c000de1"
+      }
+    ]
+  },
+  "physical_scope": "74 unit + six recovery UI cases; this physical run does not include the three separate authentication-accessibility UI cases",
+  "ipad_scope": "74 unit + nine UI cases including authentication accessibility and six recovery cases",
+  "added_cases": [
+    "Delayed receipt keeps later selected Context and later draft; original Context is reconciled",
+    "A changed policy after initial consent requires another review and identical-byte retry",
+    "A 409 from the grant itself refreshes the latest refusal without approving unseen terms",
+    "Held old-identity receipts and consent refusals cannot update ChatModel after account/server changes; two XCTest methods cover four scenarios"
+  ],
+  "failures_reproduced_before_fix": [
+    {
+      "case": "testGrantConflictRefreshesPolicyBeforeAnotherApproval",
+      "result": "failed; stale disclosure remained after grant 409",
+      "log_sha256": "d9203c0b47186704b9e7b8b708a76949252e776361d6be4b8993478e7191fa81"
+    },
+    {
+      "case": "testLateSubmissionReceiptCannotMutateAnotherIdentity",
+      "result": "failed for account and server changes; old message and ConfirmedDraft applied",
+      "log_sha256": "9adbd254e4e391c67cd454c79c03796dd59a671d4f107f0c3723aa5c1f4bb735"
+    },
+    {
+      "case": "testLateSubmissionRefusalCannotExposeAnotherIdentitysConsent",
+      "result": "failed for account and server changes; stale pending send and consent applied",
+      "log_sha256": "9adbd254e4e391c67cd454c79c03796dd59a671d4f107f0c3723aa5c1f4bb735"
+    }
+  ],
+  "live_gateway": {
+    "client": "iPad simulator on final sources",
+    "result": "passed",
+    "cases": 1,
+    "failed": 0,
+    "skipped": 0,
+    "observed": "One real POST, message, receipt, completed Turn and matching execution; local authenticated scripted Agent",
+    "log_sha256": "71b1b05b6271940e3e171d332493dd6e5db0a3c9b049791e9e5c2eb5d6786511"
+  },
+  "web_controlled_http": {
+    "engines": [
+      "chromium",
+      "webkit"
+    ],
+    "passed": 50,
+    "failed": 0,
+    "runtime_seconds": 25.0,
+    "log_sha256": "15c02cee5772fb7db9d98734f14ad4b135c2770cb48f4b35a4f288806a776c20",
+    "scope": "Existing production recovery/component suite; does not establish full client D-043.5 dispatch"
+  },
+  "ci_coverage_minimums": {
+    "unit": 74,
+    "iphone": 9,
+    "ipad": 9,
+    "gateway": 1
+  },
+  "script_checks": {
+    "ios_script_tests": 42,
+    "failed": 0,
+    "dependency_audit": "passed"
+  },
+  "limits": [
+    "Android physical device, real process death, later selected non-text input and changed-policy UI remain unverified",
+    "Native full Settings/login identity-switch UI is distinct from the tested AppModel/ChatModel/API response boundary",
+    "Full per-client D-043.5 actual dispatch plus timeline/reading anchor remains unverified",
+    "Physical iPhone-to-real-Gateway needs an authorized secure route; USB pairing alone is not that route",
+    "Runtime invalid-frame warnings remain tracked; these are not a full HIG approval",
+    "Hosted Xcode 26.3 validation required; local Xcode 27.3 proof is separate"
+  ]
+}

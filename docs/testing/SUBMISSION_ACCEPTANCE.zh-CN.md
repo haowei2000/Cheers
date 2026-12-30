@@ -41,13 +41,13 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 | 条件 | 已验证边界 | 剩余证据 |
 |---|---|---|
-| #949 / D-043.5 | 两例新增真实 Connector 测试在本地及[托管 Gateway 集成](https://github.com/haowei2000/Cheers/actions/runs/52688780553/job/163060445028)通过：受理前断线，或受理后、终态确认前断线；提升 Primary A 后恢复最初 Auto 受理到 B 的发送。冻结的回执/任务/Turn 保持 B，仅有一次本地 ACP prompt/execution。 | 各端选择/时间线/阅读锚点 UI 结果，以及真实 Provider 验收。 |
-| #951 / 迟到回执 | 手机/平板 XCTest 和 Android Compose 在持有原始回执时保留后续文本。 | 真机；该文本证据不涵盖后续选择的非文本输入。 |
-| #951 / 持久恢复 | iOS 终止并重启 App；Android 重建 ViewModel/container/outbox。各自夹具恢复原意图且不新增 POST。 | Android ViewModel 重建不等同进程死亡；真机生命周期验证仍待补齐。 |
-| #951 / 授权 | 各原生受控套件验证取消后不授权/重发，以及成功授权后重试完全相同的原请求。 | 政策/拒绝数据变化后的 UI 重新审查，以及完整身份切换/迟到响应 UI 验证。便携隔离测试不替代这些结果。 |
+| #949 / D-043.5 | 真实 Connector 两个边界均通过默认本地 Agent 及明确授权的 GLM Coding Plan 验收。[GLM 证据](evidence/provider-glm-20261230.json)：两次调用，每例一个 ACP prompt/Turn/execution，Primary 改为 A 后仍保留 B。 | 各客户端选择、时间线、阅读锚点的联合证据仍独立待补。 |
+| #951 / 迟到回执 | iPhone 真机及 iPad 模拟器 UI 保留后续文本和后续选择的 Context，仅核销原 Context。[扩展证据](evidence/native-expanded-20261230.json)。 | 文件上传保留及 Android 后续非文本选择仍未验证。 |
+| #951 / 持久恢复 | iPhone 真机终止/重启 App，恢复原请求且不新增 POST。Android 基线重建 ViewModel/container/outbox。 | Android 真正进程死亡及真机生命周期仍待验证。 |
+| #951 / 授权 | iPhone 真机及 iPad UI 覆盖取消、原字节重试、授权后策略变化、授权请求本身返回 409 的策略变化。两个原生模型/API 测试覆盖回执/拒绝等待期间切换账号或服务器。 | Android 策略变化 UI 及完整 Settings/登录身份切换 UI 仍待验证。 |
 | #951 / 真实 Gateway | iOS 候选的真实 Gateway 用例通过。合并版本 `ec363092` 的 [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) 在 API 35 模拟器通过四例 Compose 测试（含真实 Gateway 恢复），零失败/错误/跳过，保留[四张截图及 XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140)。 | 使用已认证本地脚本 Agent，不代表真实外部 Provider。 |
-| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1，Xcode 27.3（27C47）、SDK 27.3。新建的获授权 Development 身份已签名独立 `app.cheers.ios.acceptance.*` App/测试 Bundle，两者签名校验通过。 | 首轮授权重试在 USB 断开前失败，随后迟到回执用例因断开中断。修复 DEBUG 夹具的取消状态缺陷后，真机重跑通过一个回归测试及三个恢复 UI 用例：4 通过、零失败/跳过，保留三张截图。真机真实 Gateway 和真实 Provider 验收仍待完成。 |
-| #952 / 反馈 | [同镜像数据与 checkpoint/状态延迟](../developer/CI.zh-CN.md#2026-12-30-合并后验证) 区分下载缓存恢复、重新编译及较晚发布的检查状态；[后续精确产物命中](evidence/ci-952/product-hit-b8f17a34.json) 将生产者耗时从 265 秒降至 32 秒。 | 冷启动重复样本、已通过 checkpoint 的托管重用及未达标的反馈目标仍开放。 |
+| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 独立验收 App：最终 74 单元 + 六个恢复 UI 用例全部通过（80/80，零失败/跳过），含生产身份与授权修复。 | 真机连接真实 Gateway 仍需获授权的安全网络通路，USB 配对本身不提供该通路；Android 真机待补。 |
+| #952 / 反馈 | 精确产物恢复使生产者从 265 秒降至 32 秒。[托管检查点复用](evidence/ci-952/checkpoint-reuse-52678670588.json) 保留四套有效证据及编译，worker 执行从 2026 秒降至 35 秒，重试排队 305 秒单独记录。 | 多次代表性冷/热样本和全新执行反馈目标仍未满足/验证。旧源码重试不能替代当前提交验收。 |
 
 [本地 Connector 执行证据](evidence/submission-verification-20261230.json) 记录源码哈希、环境及两例通过结果（18.30 秒，零失败/跳过）。仅在现有共享 PostgreSQL 上创建唯一的 `cheers_verify_submission_acceptance_*` 数据库，结束后剩余自有临时库为零，没有修改其他服务或数据。定向编译及 `-D warnings` Clippy 通过。本地 ACP 夹具未调用外部模型或读取现有 Provider 凭据。#949、#951、#952 仍为剩余条件保持开放。
 
@@ -59,6 +59,21 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 [证据记录](evidence/ios-physical-20261230.json) 保留首轮失败与中断结果。夹具在进程级集合中保存已取消 `URLProtocol` 的内存地址，新实例可复用旧地址：本机复现中 1,000 个新实例有 998 个继承了旧取消状态。修复后取消状态由各实例独立持有。新增回归检查遍历 1,000 个真实夹具实例，同时验证新请求可返回响应、取消后不可再次响应。同一测试方法在 Foundation 独立检查中，修复前有 1,996 次断言失败、修复后为零；该检查与 XCTest 运行验收分开记录。Xcode 已成功编译并签名 App/测试。三个既有 UI 用例断言及时间上限不变。真机 XCTest 重跑的四个选定用例全部通过（一个取消状态回归测试、三个恢复 UI 用例），零失败/跳过，保留三张截图。UI 用例执行共 42.703 秒，不含启动前锁屏等待和诊断开销。托管 iPhone/iPad 检查、真机真实 Gateway 网络适配和真实 Provider 验收仍待完成。
 
 同一夹具还把诊断控件放在 `NavigationStack` 上方，导致聊天标题和搜索/更多按钮组整体下移。现将导航容器改为占据完整页面，诊断控件置于其内容内部。后续真机运行再次通过全部四例，新增断言确认导航栏位于测试控件上方、搜索/更多按钮可点击。三张新截图确认深色/默认字号布局。证据保留了原有的三个无效尺寸运行时警告，其来源及其他外观/字号组合尚未验证。
+
+
+## 扩展原生、Provider 与重试验证 · 2026-12-30
+
+[原生证据](evidence/native-expanded-20261230.json)、[真实 GLM 证据](evidence/provider-glm-20261230.json)及[托管检查点复用](evidence/ci-952/checkpoint-reuse-52678670588.json)在各自明确边界内更新了此前缺私钥、未验证真实 Provider/检查点的状态。
+
+验收先复现再修复两个生产缺陷：授权请求返回 409 后仍显示旧条款；普通发送在账号/服务器变化后仍应用旧回执或拒绝。授权冲突现通过原请求恢复获取最新拒绝，再要求重新审核。发送、恢复、授权路径在结果应用前校验发起时的服务器和账号。模型/API 回归覆盖两种响应及两种身份变化，但不替代完整 Settings/登录 UI 流程。没有兼容占位或放宽超时/断言。
+
+最终 iPhone 真机通过 74 单元 + 六个恢复 UI 用例（80/80），iPad 模拟器通过 74 单元 + 九个 UI 用例（83/83）。最终 iPad 构建还通过真实隔离 Gateway/本地 Agent 验收，核对一个 POST、回执和完成的 Turn/execution。既有 Chromium/WebKit 受控 HTTP 套件通过 50/50。环境为 Xcode 27.3（27C47）、真机 iOS 27.2.1、模拟器 iOS 27.3（24C64）；托管 Xcode 26.3 验证独立跟踪。无效尺寸运行时警告继续保留。
+
+明确授权的 GLM Coding Plan 验收使用真实 Rust Connector，覆盖 D-043.5 两个崩溃边界。每个合成 Bot 均标记外部处理方，测试用户提交前授权策略 1。恰好两次 Provider 调用成功，每例一次，共 187 tokens；恢复未增加调用。仅发送合成代码评审任务和测试标记，临时凭据已移除，仓库及 CI 未加入密钥。两次调用不代表一般模型质量、负载或其他 Provider 验收。
+
+默认 CI 继续使用确定性 ACP 夹具。重现明确授权的外部验收时，仅选择两个 `keeps_auto_target_after_primary_promotion` 测试，并将 `CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT` 指向经审查的本地 ACP 脚本、`CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME` 设为披露名称。脚本须实现既有 initialize/new/prompt 协议，在 `sys.argv[1]` 记录每次 prompt，并自行约束显式凭据、合成输入及请求预算。缺少脚本/披露名直接失败，不自动回退外部服务。
+
+CI 最低执行数量提高为 74 单元、手机和平板各九个 UI、一个 Gateway。旧 71/6/6/1 结果只保留为原版本历史证据。检查点实验仅复用同一 run/SHA/产物身份，不把保留结果冒充新执行。#949/#951/#952 因矩阵剩余条件继续开放。
 
 ## 历史基线与剩余验收
 

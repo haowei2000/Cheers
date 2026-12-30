@@ -10,9 +10,9 @@
 | iOS Portable Recovery Checks | 独立检查项目文件、Swift 提交恢复和 API。 |
 | iOS Simulator Compile | 复用精确兼容的编译产物，或一次编译 App、单元测试和 UI 测试；上传 `Build/Products` tar 包。 |
 | iOS Acceptance Worker | 一台 ARM Mac 下载一次产物，以隔离状态执行单元、手机、平板和真实 Gateway 四个套件。 |
-| iOS Unit Tests | Linux 核验 worker 的 iPhone `CheersTests` 证据，至少 71 例。 |
-| iOS iPhone UI Acceptance | Linux 核验手机全部六个非 Gateway UI 用例的证据。 |
-| iOS iPad UI Acceptance | Linux 核验平板同六个 UI 用例的证据。 |
+| iOS Unit Tests | Linux 核验 worker 的 iPhone `CheersTests` 证据，至少 74 例。 |
+| iOS iPhone UI Acceptance | Linux 核验手机全部九个非 Gateway UI 用例的证据。 |
+| iOS iPad UI Acceptance | Linux 核验平板同九个 UI 用例的证据。 |
 | iOS Real Gateway Acceptance | Linux 核验真实 PostgreSQL/Gateway/Agent/原生 UI 证据，至少一例。 |
 | iOS Release Compatibility | 独立构建设备 Release 并检查元数据和隐私；仍仅在 develop/main 推送和目标为 main 的 PR 执行。 |
 | iOS Build | 保留原受保护名称。所有已选择检查必须成功；失败、取消或意外跳过均不能通过。未受影响时明确报告，不声称验收通过。 |
@@ -155,3 +155,9 @@ python3 scripts/ci_job_metrics.py jobs.json > timings.json
 - [ ] 修复延迟回执主线程挂起，或继续在 [#952](https://github.com/haowei2000/Cheers/issues/952) 跟踪失败链接及进程样本。保留 `c8115bfc` 的本地 UI 进程采样，不改 UI 行为和断言。
 
 重点评审汇总门禁、套件选择、产物迁移与工具链检查、保留/重跑行为和原生依赖选择扩展。[#951](https://github.com/haowei2000/Cheers/issues/951) 的原生恢复验收标准仍需独立完成。本次不提议修改保护检查或验收政策。
+
+## 托管检查点复用验证 · 2026-12-30
+
+[精确记录](../testing/evidence/ci-952/checkpoint-reuse-52678670588.json)对比成功基线 worker 的[尝试 1](https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163031336799)与一次定向[尝试 2](https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163221002541)。四份原 71/6/6/1 检查点匹配 run/源码/产物身份并重新校验。日志明确复用四套证据，跳过模拟器创建、XCTest 和原生 Gateway 设置，编译沿用首次执行。worker 执行从 2026 秒降至 35 秒，避免 1991 秒执行；排队分别为 2 秒与 305 秒，独立记录。worker 排队加执行为 2028 秒与 340 秒。Linux 套件报告及受保护 `iOS Build` 均通过。这是原证据复用，不是当前 PR 的新测试结果或多次运行中位数。
+
+扩展验收将当前最低数量提高为 74 单元、手机和平板各九个 UI、一个 Gateway；回归检查会拒绝在新版本使用旧数量。旧源码重试继续使用其原规则。多次冷/热测量及全新执行反馈目标仍待补；runner 容量取消不能算测试失败或成功性能样本。

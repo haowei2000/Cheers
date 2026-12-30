@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "run_id": 52678670588,
+  "candidate_revision": "a3bfefa87d35f66dcbe9b87912116946a0ce4625",
+  "original_attempt": 1,
+  "retry_attempt": 2,
+  "retry_conclusion": "success",
+  "request": "One targeted rerun of the already-successful acceptance worker; no full workflow rerun requested",
+  "before_job_url": "https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163031336799",
+  "after_job_url": "https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163221002541",
+  "worker_before_seconds": 2026,
+  "worker_after_seconds": 35,
+  "avoided_worker_execution_seconds": 1991,
+  "queue_before_seconds": 2,
+  "queue_after_seconds": 305,
+  "worker_queue_plus_execution_before_seconds": 2028,
+  "worker_queue_plus_execution_after_seconds": 340,
+  "compile_job": "inherited from attempt 1; no new compilation",
+  "reused_suites": {
+    "unit": {
+      "identity": {
+        "products_key": "ios-products-v1-852e0882b57dde959018414ab4df26506ce180e9e3061f555522d4bd4e1b79ea",
+        "run_id": "52678670588",
+        "sha": "1bb345e21682690071fb0382c76431a87b8e5946",
+        "version": 1
+      },
+      "original_evidence_attempt": 1,
+      "summary": {
+        "devicesAndConfigurations": [
+          {
+            "device": {
+              "architecture": "arm64",
+              "deviceId": "939C8828-CC2E-49E7-BC18-07FB2204DB37",
+              "deviceName": "cheers-ci-52678670588-1-unit",
+              "modelName": "iPhone 16 Pro",
+              "osBuildNumber": "23C54",
+              "osVersion": "26.2",
+              "platform": "iOS Simulator"
+            },
+            "expectedFailures": 0,
+            "failedTests": 0,
+            "passedTests": 71,
+            "skippedTests": 0,
+            "testPlanConfiguration": {
+              "configurationId": "1",
+              "configurationName": "Test Scheme Action"
+            }
+          }
+        ],
+        "environmentDescription": "Cheers \u00b7 Built with macOS 15.8.3",
+        "expectedFailures": 0,
+        "failedTests": 0,
+        "finishTime": 1798605630.424,
+        "passedTests": 71,
+        "result": "Passed",
+        "skippedTests": 0,
+        "startTime": 1798605579.881,
+        "statistics": [],
+        "testFailures": [],
+        "title": "Test - Cheers",
+        "topInsights": [],
+        "totalTestCount": 71
+      },
+      "restored": true,
+      "simulator_created": false,
+      "xctest_executed": false
+    },
+    "iphone": {
+      "identity": {
+        "products_key": "ios-products-v1-852e0882b57dde959018414ab4df26506ce180e9e3061f555522d4bd4e1b79ea",
+        "run_id": "52678670588",
+        "sha": "1bb345e21682690071fb0382c76431a87b8e5946",
+        "version": 1
+      },
+      "original_evidence_attempt": 1,
+      "summary": {
+        "devicesAndConfigurations": [
+          {
+            "device": {
+              "architecture": "arm64",
+              "deviceId": "61AA958D-2C8E-4D6C-8EF2-6053AFB982E4",
+              "deviceName": "cheers-ci-52678670588-1-iphone",
+              "modelName": "iPhone 16 Pro",
+              "osBuildNumber": "23C54",
+              "osVersion": "26.2",
+              "platform": "iOS Simulator"
+            },
+            "expectedFailures": 0,
+            "failedTests": 0,
+            "passedTests": 6,
+            "skippedTests": 0,
+            "testPlanConfiguration": {
+              "configurationId": "1",
+              "configurationName": "Test Scheme Action"
+            }
+          }
+        ],
+        "environmentDescription": "Cheers \u00b7 Built with macOS 15.8.3",
+        "expectedFailures": 0,
+        "failedTests": 0,
+        "finishTime": 1798606122.02,
+        "passedTests": 6,
+        "result": "Passed",
+        "skippedTests": 0,
+        "startTime": 1798605850.216,
+        "statistics": [],
+        "testFailures": [],
+        "title": "Test - Cheers",
+        "topInsights": [],
+        "totalTestCount": 6
+      },
+      "restored": true,
+      "simulator_created": false,
+      "xctest_executed": false
+    },
+    "ipad": {
+      "identity": {
+        "products_key": "ios-products-v1-852e0882b57dde959018414ab4df26506ce180e9e3061f555522d4bd4e1b79ea",
+        "run_id": "52678670588",
+        "sha": "1bb345e21682690071fb0382c76431a87b8e5946",
+        "version": 1
+      },
+      "original_evidence_attempt": 1,
+      "summary": {
+        "devicesAndConfigurations": [
+          {
+            "device": {
+              "architecture": "arm64",
+              "deviceId": "EF4EF48C-66D2-46D0-880E-7BEB62D215F7",
+              "deviceName": "cheers-ci-52678670588-1-ipad",
+              "modelName": "iPad Pro 11-inch (M4)",
+              "osBuildNumber": "23C54",
+              "osVersion": "26.2",
+              "platform": "iOS Simulator"
+            },
+            "expectedFailures": 0,
+            "failedTests": 0,
+            "passedTests": 6,
+            "skippedTests": 0,
+            "testPlanConfiguration": {
+              "configurationId": "1",
+              "configurationName": "Test Scheme Action"
+            }
+          }
+        ],
+        "environmentDescription": "Cheers \u00b7 Built with macOS 15.8.3",
+        "expectedFailures": 0,
+        "failedTests": 0,
+        "finishTime": 1798606612.674,
+        "passedTests": 6,
+        "result": "Passed",
+        "skippedTests": 0,
+        "startTime": 1798606367.431,
+        "statistics": [],
+        "testFailures": [],
+        "title": "Test - Cheers",
+        "topInsights": [],
+        "totalTestCount": 6
+      },
+      "restored": true,
+      "simulator_created": false,
+      "xctest_executed": false
+    },
+    "gateway": {
+      "identity": {
+        "products_key": "ios-products-v1-852e0882b57dde959018414ab4df26506ce180e9e3061f555522d4bd4e1b79ea",
+        "run_id": "52678670588",
+        "sha": "1bb345e21682690071fb0382c76431a87b8e5946",
+        "version": 1
+      },
+      "original_evidence_attempt": 1,
+      "summary": {
+        "devicesAndConfigurations": [
+          {
+            "device": {
+              "architecture": "arm64",
+              "deviceId": "E4818D22-3892-4701-8147-310DBE3A2E8C",
+              "deviceName": "cheers-ci-52678670588-1-gateway",
+              "modelName": "iPhone 16 Pro",
+              "osBuildNumber": "23C54",
+              "osVersion": "26.2",
+              "platform": "iOS Simulator"
+            },
+            "expectedFailures": 0,
+            "failedTests": 0,
+            "passedTests": 1,
+            "skippedTests": 0,
+            "testPlanConfiguration": {
+              "configurationId": "1",
+              "configurationName": "Test Scheme Action"
+            }
+          }
+        ],
+        "environmentDescription": "Cheers \u00b7 Built with macOS 15.8.3",
+        "expectedFailures": 0,
+        "failedTests": 0,
+        "finishTime": 1798607252.087,
+        "passedTests": 1,
+        "result": "Passed",
+        "skippedTests": 0,
+        "startTime": 1798607104.584,
+        "statistics": [],
+        "testFailures": [],
+        "title": "Test - Cheers",
+        "topInsights": [],
+        "totalTestCount": 1
+      },
+      "restored": true,
+      "simulator_created": false,
+      "xctest_executed": false
+    }
+  },
+  "current_branch_acceptance": "Not established by old-revision checkpoint reuse",
+  "limits": [
+    "Single experiment; no repeated-run median",
+    "No newly executed XCTest in the retry; retained original 71/6/6/1 evidence",
+    "Does not meet repeated cold/warm or fresh-feedback target criteria"
+  ],
+  "log_sha256": "eb15686730ca5071a305724fb798b261cec6304c42126137ecbff21f411337aa"
+}

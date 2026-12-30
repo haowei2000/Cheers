@@ -10,9 +10,9 @@ English · [中文](CI.zh-CN.md) · [D-045](../arch/decisions/README.md#d-045) �
 | iOS Portable Recovery Checks | Project sanity, portable Swift submission checks and API checks; starts after selection. |
 | iOS Simulator Compile | Reuse exactly compatible compiled products or build the app, unit bundle and UI bundle once. Upload `Build/Products` in a tar archive. |
 | iOS Acceptance Worker | One ARM Mac downloads products once and executes unit, phone, tablet and real-Gateway suites with isolated state. |
-| iOS Unit Tests | Linux verifies the worker's `CheersTests` evidence: at least 71 cases on iPhone. |
-| iOS iPhone UI Acceptance | Linux verifies evidence for all six non-Gateway UI cases on iPhone. |
-| iOS iPad UI Acceptance | Linux verifies evidence for the same six UI cases on iPad. |
+| iOS Unit Tests | Linux verifies the worker's `CheersTests` evidence: at least 74 cases on iPhone. |
+| iOS iPhone UI Acceptance | Linux verifies evidence for all nine non-Gateway UI cases on iPhone. |
+| iOS iPad UI Acceptance | Linux verifies evidence for the same nine UI cases on iPad. |
 | iOS Real Gateway Acceptance | Linux verifies the real PostgreSQL/Gateway/Agent/native UI evidence: at least one case. |
 | iOS Release Compatibility | Independently build unsigned device Release and validate metadata/privacy on develop/main pushes and PRs targeting main, as before. |
 | iOS Build | Existing protected status. Requires selection and all selected checks to succeed, including Release where required. Failure, cancellation or an unexpected skip fails this status. An unaffected lane is explicitly reported as unaffected, with no acceptance claim. |
@@ -157,3 +157,9 @@ The initial unit/UI feedback targets were not met by this cold run. No end-to-en
 - [ ] Resolve the delayed-receipt main-thread hang or retain it explicitly under [#952](https://github.com/haowei2000/Cheers/issues/952) with process samples and failing job links. Sampling added in `c8115bfc` remains enabled for local UI suites; no UI behavior/assertion change is included here.
 
 Review the strict aggregate, suite selection, artifact relocation/toolchain checks, retention/retry behavior and expanded native dependency selection. [#951](https://github.com/haowei2000/Cheers/issues/951) still owns native recovery acceptance; workflow restructuring does not complete its criteria. No protected check or acceptance policy change is proposed.
+
+## Hosted checkpoint-reuse verification · 2026-12-30
+
+[Exact records](../testing/evidence/ci-952/checkpoint-reuse-52678670588.json) compare successful baseline worker [attempt 1](https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163031336799) with one targeted [attempt 2](https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163221002541). The four original 71/6/6/1 checkpoints match run/source/products and are revalidated. Logs explicitly reuse all four suites and skip their simulator creation, XCTest and native Gateway setup; compilation is inherited. Worker execution falls from 2026s to 35s (1991s avoided). Queue time is 2s versus 305s, recorded separately; worker queue plus execution is 2028s versus 340s. Linux suite reports and protected `iOS Build` pass. These are retained original results, not fresh tests at the current PR head or a repeated-run median.
+
+The expanded acceptance change raises current minimums to 74 unit / nine phone UI / nine tablet UI / one Gateway case. Regression checks reject the former counts for this new revision. Historical old-source retries use their own original rules. Repeated cold/warm measurements and fresh-feedback targets remain outstanding; runner-capacity cancellation is not a test failure or a passing performance sample.

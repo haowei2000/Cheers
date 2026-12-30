@@ -136,6 +136,69 @@ final class SubmissionRecoveryUITests: XCTestCase {
         image.name = name; image.lifetime = .keepAlways; add(image)
     }
 
+    @MainActor private func addContext(_ name: String, app: XCUIApplication) {
+        app.buttons["Add message options"].tap()
+        app.buttons["Add context"].tap()
+        XCTAssertTrue(app.navigationBars["Add context"].waitForExistence(timeout: 5))
+        app.buttons[name].tap()
+        XCTAssertTrue(app.buttons["Remove \(name)"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testDelayedReceiptPreservesLaterSelectedContext() {
+        let app = launch("delayed")
+        addContext("Plan", app: app)
+        enter("Original", app: app); send(app)
+        waitStatus("refs: channel.plan.read", app: app)
+        enter("Later instruction", app: app)
+        addContext("Recent decisions", app: app)
+        app.buttons["Release fixture response"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Remove Plan"].exists)
+        XCTAssertTrue(app.buttons["Remove Recent decisions"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Later instruction")
+        waitStatus("Posts: 1; grants: 0", app: app)
+        capture("submission-delayed-selected-context", app: app)
+    }
+
+    @MainActor func testChangedPolicyRequiresAnotherReviewBeforeRetry() {
+        let app = launch("policy-change")
+        enter("Original", app: app); send(app)
+        XCTAssertTrue(app.staticTexts["Original policy"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 2; grants: 1; identical: true", app: app)
+        app.buttons["Not now"].tap()
+        XCTAssertFalse(app.staticTexts["Original"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 3; grants: 2; identical: true", app: app)
+        waitStatus("policies: 1,2", app: app)
+        XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
+        capture("submission-changed-policy-review", app: app)
+    }
+
+    @MainActor func testGrantConflictRefreshesPolicyBeforeAnotherApproval() {
+        let app = launch("grant-policy-change")
+        enter("Original", app: app); send(app)
+        XCTAssertTrue(app.staticTexts["Original policy"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 2; grants: 0; identical: true", app: app)
+        app.buttons["Not now"].tap()
+        XCTAssertFalse(app.staticTexts["Original"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 3; grants: 1; identical: true", app: app)
+        waitStatus("policies: 2", app: app)
+        capture("submission-grant-conflict-review", app: app)
+    }
+
     @MainActor func testDelayedReceiptPreservesLaterDraft() {
         let app = launch("delayed")
         enter("Original", app: app); send(app); waitStatus("Posts: 1", app: app)

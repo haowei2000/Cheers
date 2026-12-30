@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Require executed iOS coverage from xcresulttool's top-level summary.
 
-Minimums preserve #952's existing 71 unit and six phone/tablet UI cases.
+Minimums retain the original coverage plus cancellation/identity regressions
+and later-context/changed-policy/grant-conflict recovery cases.
 Intentional baseline reductions require review; new tests can increase the count.
 """
 
@@ -9,7 +10,7 @@ import json
 from pathlib import Path
 import sys
 
-MINIMUM_TESTS = {"unit": 71, "iphone": 6, "ipad": 6, "gateway": 1}
+MINIMUM_TESTS = {"unit": 74, "iphone": 9, "ipad": 9, "gateway": 1}
 
 
 def verify(suite, summaries):

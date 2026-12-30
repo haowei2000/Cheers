@@ -11,6 +11,7 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
     var mode = "delayed"
     var posts: [Data] = []
     var grants = 0
+    var grantedPolicies: [String] = []
     var accepted = false
     var held: [SubmissionFixtureProtocol] = []
     func withLock<T>(_ body: (SubmissionFixtureWire) -> T) -> T {
@@ -21,7 +22,15 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
         pending.forEach { $0.respond(201, $0.receipt()) }
     }
     var status: String {
-        withLock { "Posts: \($0.posts.count); grants: \($0.grants); identical: \($0.posts.count < 2 || $0.posts.first == $0.posts.last)" }
+        withLock { value in
+            let object = value.posts.last.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let refs = (object?["context_refs"] as? [[String: Any]] ?? []).compactMap {
+                ($0["read"] as? [String: Any])?["verb"] as? String
+            }
+            let context = refs.isEmpty ? "" : "; refs: " + refs.joined(separator: ",")
+            let policies = value.grantedPolicies.isEmpty ? "" : "; policies: " + value.grantedPolicies.joined(separator: ",")
+            return "Posts: \(value.posts.count); grants: \(value.grants); identical: \(value.posts.count < 2 || value.posts.first == value.posts.last)" + context + policies
+        }
     }
 }
 
@@ -37,7 +46,24 @@ final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let path = request.url!.path
         if path.hasSuffix("/ai-consent") {
-            Self.wire.withLock { $0.grants += 1; $0.mode = "committed" }
+            let object = try? JSONSerialization.jsonObject(with: bodyData()) as? [String: Any]
+            let version = object?["policy_version"] as? String ?? ""
+            let permitted = Self.wire.withLock { value in
+                if value.mode == "grant-policy-change" {
+                    value.mode = "policy-updated"
+                    return false
+                } else if value.mode == "policy-change" {
+                    guard version == "1" else { return false }
+                    value.mode = "policy-updated"
+                } else if value.mode == "policy-updated" {
+                    guard version == "2" else { return false }
+                    value.mode = "committed"
+                } else { value.mode = "committed" }
+                value.grants += 1
+                value.grantedPolicies.append(version)
+                return true
+            }
+            guard permitted else { respond(409, #"{"error":{"code":"POLICY_CHANGED","message":"Review the current policy"}}"#); return }
             NotificationCenter.default.post(name: Self.changed, object: nil)
             respond(200, #"{"consented":true}"#); return
         }
@@ -45,12 +71,21 @@ final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
             let data = bodyData()
             let mode = Self.wire.withLock { value in
                 value.posts.append(data)
-                if value.mode != "consent" { value.accepted = true }
+                if !["consent", "policy-change", "grant-policy-change", "policy-updated"].contains(value.mode) { value.accepted = true }
                 return value.mode
             }
             NotificationCenter.default.post(name: Self.changed, object: nil)
             if mode == "consent" {
                 respond(428, #"{"error":{"code":"AI_CONSENT_REQUIRED","message":"Review sharing","ai_disclosures":[{"bot_id":"00000000-0000-4000-8000-000000000003","bot_name":"Fixture","provider_name":"Local fixture","policy_version":"1"}]}}"#)
+            } else if ["policy-change", "grant-policy-change", "policy-updated"].contains(mode) {
+                let updated = mode == "policy-updated"
+                let body: [String: Any] = ["error": [
+                    "code": "AI_CONSENT_REQUIRED", "message": "Review sharing",
+                    "ai_disclosures": [["bot_id": "00000000-0000-4000-8000-000000000003", "bot_name": "Fixture",
+                        "provider_name": "Local fixture", "policy_version": updated ? "2" : "1",
+                        "data_use": updated ? "Updated policy requires review" : "Original policy"]]
+                ]]
+                respond(428, String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self))
             } else if mode == "offline" { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) }
             else if mode == "delayed" {
                 let held = Self.wire.withLock { value in

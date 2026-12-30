@@ -1,7 +1,8 @@
 //! REC-01. The test owns a real gateway and connector. Hold individual frames
 //! on loopback to crash at deterministic boundaries without production hooks.
 //! The ACP child is a local fixture whose journal counts prompt calls.
-//! No external model or existing provider credentials are used.
+//! The default fixture never calls an external model. Explicit provider
+//! acceptance may select a reviewed local ACP script through the opt-in below.
 use super::*;
 use std::{
     env, fs,
@@ -65,7 +66,13 @@ impl Harness {
             .log_path()
             .with_file_name("connector");
         fs::create_dir_all(root.join("workspace")).unwrap();
-        fs::write(root.join("agent.py"), AGENT).unwrap();
+        let agent = match env::var_os("CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT") {
+            Some(path) => {
+                fs::read_to_string(path).expect("explicit recovery acceptance ACP script")
+            }
+            None => AGENT.to_owned(),
+        };
+        fs::write(root.join("agent.py"), agent).unwrap();
         Self {
             root,
             fixture,
@@ -483,6 +490,18 @@ pub(super) async fn auto_target_after_primary_promotion(accepted: bool) {
 async fn check_auto_target_after_primary_promotion(db: &PgPool, accepted: bool) {
     let h = Harness::new(db).await;
     let f = &h.fixture;
+    if env::var_os("CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT").is_some() {
+        let provider = env::var("CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME")
+            .expect("explicit provider acceptance requires its disclosure name");
+        assert!(!provider.trim().is_empty());
+        sqlx::query("UPDATE bots SET external_processor=TRUE,processor_name=$2,processor_data_use='Synthetic coding acceptance prompt',processor_policy_version='1' WHERE bot_id=$1")
+            .bind(f.bot.id.to_string()).bind(provider).execute(db).await.unwrap();
+        f.post(
+            &format!("/channels/{}/bots/{}/ai-consent", f.channel, f.bot.id),
+            json!({"policy_version":"1"}),
+        )
+        .await;
+    }
     let workspace = h.root.join("workspace");
     let original = sessions::ensure_primary_session_workspace(
         db,
