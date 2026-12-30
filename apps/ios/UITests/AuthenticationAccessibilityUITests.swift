@@ -88,7 +88,12 @@ final class SubmissionRecoveryUITests: XCTestCase {
         // the whole value instead of assuming backward deletes start at its end.
         field.typeKey("a", modifierFlags: .command)
         field.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertEqual(field.value as? String ?? "", "", "Clear the composer before replacing its draft")
+        // An empty UITextField can expose its placeholder as the raw AX value.
+        let clearedValue = field.value as? String ?? ""
+        XCTAssertTrue(
+            clearedValue.isEmpty || clearedValue == field.placeholderValue,
+            "Clear the composer before replacing its draft; observed: \(clearedValue)"
+        )
         field.typeText(text)
         XCTAssertEqual(field.value as? String, text)
     }
