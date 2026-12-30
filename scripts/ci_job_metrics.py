@@ -21,7 +21,9 @@ def seconds(start, end):
 
 def stage(name):
     name = name.lower()
-    if any(word in name for word in ("upload", "download", "package compiled", "restore products", "export", "retain", "ios-evidence")):
+    if any(word in name for word in ("upload", "download", "package compiled", "restore products",
+                                     "restore compatible compiled", "save verified compiled",
+                                     "verify packaged inputs", "export", "retain", "ios-evidence")):
         return "artifacts"
     if "boot" in name or "switch from" in name:
         return "simulator_boot"

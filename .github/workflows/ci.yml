@@ -575,7 +575,23 @@ jobs:
           packages: 'true'
       - name: Check project file
         run: python3 scripts/check-pbxproj.py
+      - name: Identify exact simulator build inputs
+        id: inputs
+        run: |
+          python3 scripts/ci_tool.py ios-products-key \
+            --output "$RUNNER_TEMP/ios-build-inputs.json" \
+            --github-output "$GITHUB_OUTPUT"
+      # No prefix fallback: a product hit must match every source/toolchain input.
+      # Manual dispatch deliberately builds afresh to diagnose cache problems.
+      - name: Restore compatible compiled products
+        id: compiled
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.inputs.outputs.key }}
+          path: ${{ runner.temp }}/ios-test-products.tar
       - name: Build for testing (iOS Simulator, unsigned)
+        if: steps.compiled.outputs.cache-hit != 'true'
         working-directory: apps/ios
         run: |
           xcodebuild \
@@ -591,7 +607,7 @@ jobs:
       # Only the producer writes download caches. Release compatibility restores
       # them without competing for the same key at job teardown.
       - name: Save SwiftPM downloads after successful compilation
-        if: steps.toolchain.outputs.cache-hit != 'true'
+        if: steps.compiled.outputs.cache-hit != 'true' && steps.toolchain.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
@@ -601,15 +617,29 @@ jobs:
       # tar preserves executable bits and bundle symlinks. Transfer Products only;
       # __TESTROOT__ in xctestrun resolves beside the restored bundles.
       - name: Package compiled test products
-        id: products
+        if: steps.compiled.outputs.cache-hit != 'true'
         run: |
           xcodebuild -version > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/toolchain.txt"
           xcrun --sdk iphonesimulator --show-sdk-version > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-sdk.txt"
           uname -m > "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-architecture.txt"
+          cp "$RUNNER_TEMP/ios-build-inputs.json" "$RUNNER_TEMP/cheers-ios-debug/Build/Products/build-inputs.json"
           tar -cf "$RUNNER_TEMP/ios-test-products.tar" -C "$RUNNER_TEMP/cheers-ios-debug/Build" Products
+      - name: Verify packaged inputs and name this run's artifact
+        id: products
+        run: |
+          tar -xOf "$RUNNER_TEMP/ios-test-products.tar" Products/build-inputs.json > "$RUNNER_TEMP/restored-ios-build-inputs.json"
+          python3 scripts/ci_tool.py ios-products-key --verify "$RUNNER_TEMP/restored-ios-build-inputs.json"
           echo "name=ios-test-products-${GITHUB_SHA}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
           du -h "$RUNNER_TEMP/ios-test-products.tar"
           echo "SwiftPM exact cache hit: ${{ steps.toolchain.outputs.cache-hit }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Compiled products exact cache hit: ${{ steps.compiled.outputs.cache-hit == 'true' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Acceptance suites execute for this revision regardless of product reuse.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Save verified compiled products
+        if: steps.compiled.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.inputs.outputs.key }}
+          path: ${{ runner.temp }}/ios-test-products.tar
       - name: Upload compiled test products
         uses: actions/upload-artifact@v7
         with:
@@ -670,6 +700,7 @@ jobs:
           diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-sdk.txt" "$RUNNER_TEMP/current-simulator-sdk.txt"
           uname -m > "$RUNNER_TEMP/current-simulator-architecture.txt"
           diff -u "$RUNNER_TEMP/cheers-ios-debug/Build/Products/simulator-architecture.txt" "$RUNNER_TEMP/current-simulator-architecture.txt"
+          python3 scripts/ci_tool.py ios-products-key --verify "$RUNNER_TEMP/cheers-ios-debug/Build/Products/build-inputs.json"
       - name: Create owned simulator matching the compiled SDK
         id: simulator
         timeout-minutes: 5

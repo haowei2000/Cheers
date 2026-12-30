@@ -8,7 +8,7 @@
 |---|---|
 | Detect Changes | 测试、审计 CI 控制，并按 `.github/ci-paths.json` 选择检查。 |
 | iOS Portable Recovery Checks | 独立检查项目文件、Swift 提交恢复和 API。 |
-| iOS Simulator Compile | 一次编译 App、单元测试和 UI 测试，上传 `Build/Products` tar 包。 |
+| iOS Simulator Compile | 复用精确兼容的编译产物，或一次编译 App、单元测试和 UI 测试；上传 `Build/Products` tar 包。 |
 | iOS Unit Tests | 下载编译产物，在 iPhone 上运行 `CheersTests`。 |
 | iOS iPhone UI Acceptance | 下载产物，运行手机端全部非 Gateway UI 用例。 |
 | iOS iPad UI Acceptance | 下载产物，在 iPad 上运行同一 UI 用例集。 |
@@ -20,7 +20,9 @@
 
 ## 路径和共享契约
 
-iOS 沿用 `ios` 路径集合，覆盖原生源码、动作和诊断工具、项目检查器、设计系统、共享 Protobuf 契约，以及真实 Gateway 的源码、迁移、测试、Cargo 配置、本地传递依赖和嵌入夹具。仅 Gateway 变更现在也触发 iOS 验收；相比旧的覆盖缺口，此保守规则会增加 macOS 工作量，后续缩窄需证明覆盖完整。
+iOS 沿用 `ios` 路径集合，覆盖原生源码、本地 Swift 包、动作和诊断工具、项目检查器、共享 Protobuf 契约，以及真实 Gateway 的源码、迁移、测试、Cargo 配置、本地传递依赖和嵌入夹具。仅 Gateway 变更仍触发全部四个 iOS 套件。仅 Web 使用的设计系统资产及检查器只选择 frontend；Gateway 嵌入的两个 A2UI catalog 和共享视图后缀仍触发原生验收。此前遗漏的 App 本地依赖 `cheers-a2ui-swift` 现已纳入 iOS 选择。审计发现 Xcode 本地包及 Swift 的传递字面量路径依赖，并拒绝缺失的选择规则。
+
+PR 仍按目标分支 merge base 与整个当前分支的差异选择检查，包含多提交推送、删除和重命名，不通过只看最后一次提交或上次绿灯版本来声称未受影响。小而聚焦的 PR 减少受影响范围；精确产物复用减少编译，但测试针对当前版本执行。
 
 `scripts/ci_tool.py audit` 从 Gateway manifest 发现依赖与嵌入文件，检查 iOS 选择以及 Protobuf Contracts 的 PR、push 两个触发流是否覆盖 Android 的真实 Gateway 依赖。Android 仍在契约工作流执行。共享契约与夹具仍覆盖 Gateway、Web、iOS、Rust/TypeScript/Swift/Kotlin 契约测试及 Android；保留生成可复现性、两个兼容基线和前一修订对比。
 
@@ -34,9 +36,15 @@ Xcode 固定为 `Xcode_26.3.app`。生产者还记录模拟器 SDK 版本，所�
 
 只传输包含 `.xctestrun`、App 和测试 bundle 的 `Build/Products`。Tar 保留执行权限和符号链接。消费者恢复到 `cheers-ios-debug/Build` 后用 `-xctestrun … test-without-building`，无需再次解析包或编译 App。原生 Gateway 夹具已使用同一目录。消费者选择生产者的准确 Xcode 应用并比较版本/构建号、SDK 版本及主机架构；工具链缺失或变化时失败，不静默重编译。
 
-产物名含源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。全部重跑会重新构建；产物过期或 runner/Xcode 更新后需完整新运行。必须以托管 CI 验证该行为再声称节省时间。
+产物名含当前源 SHA 和生产者运行次数，消费者使用生产者输出。产物及分套件证据保留七天。在 GitHub 选择 **Re-run failed jobs**，或执行 `gh run rerun RUN_ID --failed --repo haowei2000/Cheers`，重跑失败消费者和汇总检查，保留成功的编译及其他套件。产物过期或 runner/Xcode 更新后需完整新运行。
 
-SwiftPM 缓存只保存仓库和二进制下载，按 runner 架构、Xcode 构建号及包锁文件分键，不恢复解析工作区。准备动作只恢复，每个架构限定键只有一个写入者：模拟器编译成功后保存 ARM 下载，Release 兼容验证成功后保存 Intel 下载。v4 命名空间包含 `runner.arch`，不回退无架构限定的 v2/v3 键，避免 ARM 恢复 Intel 时期的二进制下载。下述旧 v2/v3 数据仍属于 Intel 观测。无跨运行 DerivedData 或 App 编译产物缓存。编译摘要记录下载缓存精确命中，但不等于 App 增量编译。原生 Rust 缓存恢复信息保留在日志，`cache-on-failure` 可在模拟器失败后保留编译依赖；工作区 crate 仍按需重编译。
+跨运行的编译产物只恢复精确匹配的 `ios-products-v1` 缓存。`python3 scripts/ci_tool.py ios-products-key` 对 `apps/ios`、所有发现的本地 Swift 包，以及 VERSION、工作流、工具链动作和规划器的 Git 跟踪文件内容、路径和权限生成指纹；还包含实际 Xcode 版本/构建号、SDK 版本/构建号、CPU 架构、macOS 构建号和托管镜像版本。本地包保守地整包计入。新增、删除或重命名输入使键失效；未知或计算式本地依赖路径、不支持的文件类型直接失败。不使用前缀回退，也不缓存 DerivedData。仅 Gateway 变更可复用 App/测试产物，同时编译、测试当前 Gateway。
+
+生产者在保存和发布前校验归档内的 `build-inputs.json`；每个消费者也按当前检出和工具链独立复核。错配直接失败；未命中时正常构建。手动 `workflow_dispatch` 绕过编译产物恢复，执行全新构建。所有已选择验收套件、证据检查和受保护汇总仍执行，二进制命中不代表测试通过。摘要分开记录产物和 SwiftPM 命中。缓存驱逐、传输和镜像更新可能限制收益；实际节省仍需托管 CI 测量。
+
+本轮本地验证运行 97 项脚本测试：95 项通过，2 项既有 Helm 检查跳过。依赖审计、版本检查、YAML 解析及 59 个 shell 步骤语法检查通过。产物测试用真实临时 Git 索引验证源码、资源、锁文件、构建控制、新增/删除文件、传递 Swift 依赖和各工具链维度的失效；仅 Gateway 修改保持键不变。托管缓存未命中/命中及全部套件执行仍待验证。计时工具将产物恢复、校验和保存计入传输开销。
+
+SwiftPM 缓存只保存仓库和二进制下载，按 runner 架构、Xcode 构建号及包锁文件分键，不恢复解析工作区。准备动作只恢复，每个架构限定键只有一个写入者：实际模拟器编译成功后保存 ARM 下载，Release 兼容验证成功后保存 Intel 下载。v4 命名空间包含 `runner.arch`，不回退无架构限定的 v2/v3 键，避免 ARM 恢复 Intel 时期的二进制下载。下述旧 v2/v3 数据仍属于 Intel 观测。下载缓存命中与精确编译产物命中分开记录。原生 Rust 缓存恢复信息保留在日志，`cache-on-failure` 可在模拟器失败后保留编译依赖；工作区 crate 仍按需重编译。
 
 各套件上传独立 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、包锁定文件及可用进程样本。各消费者在测试后关闭自己的模拟器，失败路径也执行，再收集结果。失败后仍收集，截图导出失败不阻止上传；测试退出码保留。每个测试任务导出 xcresult 顶层汇总，要求零失败、零跳过，并至少保留既有基线：单元 71、手机 UI 六、平板 UI 六、真实 Gateway UI 一。结果缺失、空白或减少均失败；失败时仍上传汇总。复合动作内截图导出也明确在先前步骤失败后运行。进程采样改为收到 XCTest 无响应警告后触发，每个受影响进程只采一次、间隔 10 毫秒，采集和符号化最多 30 秒。此前周期采样均在 10 秒限制下中止、没有写出报告；现在不对正常启动进行采样。这项诊断改进不能证明启动挂起的根因。每用例 300 秒上限不变，增加超时不是本次性能方案。Rust 夹具编译单列步骤以便计时。
 
@@ -97,7 +105,8 @@ python3 scripts/ci_job_metrics.py jobs.json > timings.json
 
 该冷运行未达到初始单元/UI 反馈目标，不能声称端到端提速：基线跳过平板/Gateway，本轮运行独立阶段并暴露原生启动边界。上述后续运行验证了就绪、覆盖汇总、缓存恢复及 Intel Schema 执行；Gateway 临时库清理修正已在 `138ad932` 通过托管验证，但原生 UI 失败仍待解决。多次统计和端到端重跑净节省继续待补。
 
-- [ ] 至少三次下载冷启动和三次下载缓存恢复运行，附准确前后链接，使用可比 Xcode/runner，分别标记 SwiftPM 与 Rust 缓存；两组 App 编译均为冷构建。
+- [ ] 至少三次下载冷启动和三次下载缓存恢复运行，附准确前后链接，使用可比 Xcode/runner，分别标记 SwiftPM、编译产物与 Rust 缓存；产物命中与全新编译分组比较。
+- [ ] 托管 CI 验证一次编译产物未命中及之后的精确命中，确认所有验收仍执行，测量避免的编译与缓存传输成本。本地失效、选择和严格门禁测试已通过；托管缓存验证待补。
 - [ ] 记录各阶段和端到端时间，比较中位数、范围与目标，不将跳过验收计为成功。
 - [ ] 重跑失败消费者，链接两次运行、确认复用了原编译产物和编译执行时间戳，扣除传输成本后记录节省；验证托管环境中的 bundle 迁移。
 - [x] 确认受保护 `iOS Build` 对失败验收报错，仅在所需手机、平板和 Gateway 结果通过后成功（见上述手机失败及成功重跑，以及 `d6eab9b6` 全部 iOS 通过的运行）。

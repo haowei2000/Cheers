@@ -77,6 +77,9 @@ class JobMetricsTests(unittest.TestCase):
             "Test iPad accessibility UI": "tests",
             "Check durable submission recovery": "portable_checks",
             "Upload compiled test products": "artifacts",
+            "Restore compatible compiled products": "artifacts",
+            "Save verified compiled products": "artifacts",
+            "Verify packaged inputs and name this run's artifact": "artifacts",
         }.items():
             self.assertEqual(metrics.stage(name), expected)
 

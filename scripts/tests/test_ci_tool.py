@@ -128,6 +128,15 @@ class PlanTests(unittest.TestCase):
     def test_docs_only_change_skips_all_lanes(self):
         self.assertEqual(self.selected("ci", ["docs/help/README.md"]), set())
 
+    def test_web_design_inputs_do_not_select_native_simulators(self):
+        for path in ("design-system/kit/tokens.css", "design-system/web-audit.json",
+                     "scripts/check-design-system.mjs"):
+            with self.subTest(path=path):
+                self.assertEqual(self.selected("ci", [path]), {"frontend"})
+
+    def test_local_a2ui_swift_changes_select_all_native_acceptance(self):
+        self.assertEqual(self.selected("ci", ["packages/cheers-a2ui-swift/Sources/CheersA2UI/View.swift"]), {"ios"})
+
     def test_protobuf_sources_and_shared_fixtures_select_consumers(self):
         for path in [
             "server/proto/cheers/chat/v1/messages.proto",
@@ -221,9 +230,17 @@ class AuditTests(unittest.TestCase):
             ("suite: ipad\n", "suite: removed\n"),
             ('test "$TESTS" = success', 'echo "$TESTS"'),
             ("test-without-building", "build-for-testing"),
+            ("ios-products-key --verify", "echo skipped-verification"),
+            ("id: compiled", "restore-keys: unsafe-prefix\n        id: compiled"),
         ):
             with self.subTest(before=before):
                 self.assertTrue(ci_tool.audit_ios_workflow(text.replace(before, after)))
+
+    def test_audit_catches_missing_local_swift_package(self):
+        config = copy.deepcopy(ci_tool.load_config())
+        config["workflows"]["ci"]["lanes"]["ios"].remove("packages/cheers-a2ui-swift/**")
+        self.assertIn("ci.ios: missing local Swift build dependency packages/cheers-a2ui-swift/**",
+                      ci_tool.audit(config))
 
     def test_native_gate_fails_closed_for_skips_failures_and_cancellations(self):
         text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
