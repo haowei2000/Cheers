@@ -35,6 +35,22 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 [iOS CI](../../.github/workflows/ci.yml) first builds the app/test bundles, then runs the ordinary iPhone/iPad suite, excluding only `SubmissionGatewayUITests`. That class runs separately through the host fixture with `CHEERS_NATIVE_CLIENT=ios`, `CHEERS_IPHONE_ID` and the existing build products under `RUNNER_TEMP/cheers-ios-debug`. The launcher adds the temporary identity to a private copy of the Xcode test plan. Native screenshots and test reports are retained as CI artifacts. A local machine without Xcode cannot execute these cases.
 
+## Verification on 2026-12-30
+
+PR #948 merged into develop as [`ec363092`](https://github.com/haowei2000/Cheers/commit/ec363092d4ad136255746a74b7d66d5c1d7d4671). The tested pre-merge candidate `a3bfefa8` passed [CI](https://github.com/haowei2000/Cheers/actions/runs/52678670588) and [Contracts](https://github.com/haowei2000/Cheers/actions/runs/52678670614). Its validated iOS summaries are 71 unit, six phone, six tablet and one real-Gateway case, all with zero failures/skips. #950 is closed as a finite contract delivery task; D-035 remains standing.
+
+| Criterion | Verified boundary | Remaining evidence |
+|---|---|---|
+| #949 / D-043.5 | Two additional real-Connector cases pass locally on macOS 27.0.1 arm64: disconnect before acceptance, or after acceptance before terminal acknowledgement; promote Primary A and recover the Auto send admitted to B. The frozen receipt/task/Turn keep B and only one local ACP prompt/execution occurs. The existing CI `connector_crash_` selector includes both cases. | Hosted confirmation of these additions, per-client selection/timeline/reading-anchor results and real-provider acceptance. |
+| #951 / delayed receipt | Phone/tablet XCTest and Android Compose retain later text while the original receipt is held. | Physical devices; later selected non-text input is outside this text-only proof. |
+| #951 / persisted recovery | iOS terminates/relaunches; Android recreates its ViewModel/container/outbox. Each recovers the saved intent without another POST in its tested fixture. | Android process-death evidence is distinct from ViewModel recreation; physical lifecycle validation remains. |
+| #951 / consent | Each controlled native suite checks cancellation without grant/resend and successful consent before an identical retry. | Changed-policy/refusal UI review and complete identity-switch/late-response UI coverage remain. Portable isolation checks do not replace them. |
+| #951 / real Gateway | The iOS candidate passes its real-Gateway case. At merged `ec363092`, [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) passes four Compose cases on API 35, including real-Gateway recovery, with zero failures/errors/skips and [four screenshots plus XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140). | These use an authenticated local scripted Agent, not a real external provider. |
+| #951 / physical iPhone | USB detection confirms an iPhone is connected to the workstation. | Full Xcode is absent (`devicectl` unavailable); no physical XCTest or app installation is claimed. Device/development signing setup is required. |
+| #952 / feedback | [Measured same-image samples and checkpoint/result latency](../developer/CI.md#post-merge-verification-on-2026-12-30) distinguish restored downloads, fresh compilation and late named checks. | Cold-run repetitions, an exact product-cache hit and unmet feedback targets remain open. |
+
+[Local Connector execution evidence](evidence/submission-verification-20261230.json) records the source hashes, environment and two passing cases (18.30s, zero failures/skips). Both used uniquely named `cheers_verify_submission_acceptance_*` databases on the existing shared PostgreSQL, with zero owned databases left afterward; no other services or data were modified. Focused compilation and Clippy with `-D warnings` pass. The local ACP fixture uses no external model or existing provider credentials. Keep #949, #951 and #952 open for their remaining criteria.
+
 ## Historical baseline and remaining acceptance
 
 These are per-build historical observations. Linked issues and CI own the latest results.

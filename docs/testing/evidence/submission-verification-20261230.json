@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "base_revision": "ec363092d4ad136255746a74b7d66d5c1d7d4671",
+  "environment": {
+    "os": "macOS 27.0.1",
+    "architecture": "arm64",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "connector_source_version": "0.1.66",
+    "postgresql": "existing shared dev-postgres; test-owned cheers_verify_submission_acceptance_<random> databases",
+    "postgresql_version": "16.16"
+  },
+  "cases": [
+    {
+      "name": "connector_crash_before_acceptance_keeps_auto_target_after_primary_promotion",
+      "result": "passed"
+    },
+    {
+      "name": "connector_crash_after_acceptance_keeps_auto_target_after_primary_promotion",
+      "result": "passed"
+    }
+  ],
+  "runtime_seconds": 18.3,
+  "failed": 0,
+  "skipped": 0,
+  "remaining_owned_databases_after_cleanup": 0,
+  "compile": "passed",
+  "focused_clippy": "passed with -D warnings",
+  "runtime_log_sha256": "d52ba32dcf123575881ecd0b544c4adba9fc4779eea73f66926f7a297cd8e322",
+  "test_source_sha256": {
+    "server/tests/task_acceptance_ws.rs": "2badeaa724bcc4355efb8b90571a815bf90c082be4b940ba5731efbfcd432315",
+    "server/tests/support/connector_recovery.rs": "631da5dcdad35e27c6c91808bc33cff2a2fe6e97ddc48717fc3889aa62b79050"
+  },
+  "establishes": [
+    "Auto admission selected Session B.",
+    "Disconnect before or after actual Connector acceptance, promote Session A and recover.",
+    "The frozen task/receipt/Turn keep Session B; Primary remains A.",
+    "One actual local scripted ACP prompt and execution; receipt replay does not add a Turn."
+  ],
+  "does_not_establish": [
+    "Real external Provider behavior.",
+    "Per-client D-043.5 UI selection, timeline and reading-anchor behavior.",
+    "Physical-device acceptance."
+  ]
+}

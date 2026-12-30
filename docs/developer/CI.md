@@ -107,6 +107,25 @@ Recovery tests now explicitly request disabled UIKit animations in the DEBUG-onl
 
 That run also failed the frontend dependency audit. The follow-up raises the minimatch override floor to 11.0.25, locks 11.0.31, and removes the exception for the withdrawn GHSA-fc5q-39xc-vjpf advisory. The moderate audit threshold remains. Local audit without exceptions, frozen lockfile, lint, typecheck, 1,316 tests and production build pass; hosted confirmation remains required.
 
+## Post-merge verification on 2026-12-30
+
+[Machine-readable measurements](../testing/evidence/ci-952/verification-20261230.json) retain exact job links, conclusions, retry provenance and completed worker action durations. `cacfb23c`, `657c0b75` and `a3bfefa8` all use `macos-15-arm64` image `20261215.0602.1`, Xcode 26.3 (17C529), exact SwiftPM download hits and fresh app/test compilation. Their compilation steps are 207s, 169s and 206s (median 206s, range 169–207s). These are different source revisions; only `a3bfefa8` has a complete passing iOS worker. Failed acceptance is not counted as successful end-to-end feedback.
+
+The merged `ec363092` producer uses the same image and compiled-input key as `a3bfefa8`, but misses both download and product caches and compiles in 217s. The cache API shows separate entries under `refs/pull/948/merge` and `refs/heads/develop`. This is consistent with [GitHub cache scope isolation](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache); an equal key alone does not permit a parent branch to restore a PR-scoped cache. This provides one comparable cold-download observation, not the required three. No exact compiled-product hit has yet been observed in this dataset. The merged worker was still pending/running at collection time and is not included as a successful acceptance sample.
+
+For successful [run 52678670588](https://github.com/haowei2000/Cheers/actions/runs/52678670588), nested `start-action`/`end-action` records provide the following measured durations. `endgroup` only closes the displayed command header and cannot be used as execution completion. XCTest command durations include runner startup and result finalization; summary intervals are reported separately in the JSON.
+
+| Suite | Simulator boot | XCTest/native command | Evidence action | Checkpoint after producer completion |
+|---|---:|---:|---:|---:|
+| Unit | 88.9s | 181.7s | 7.9s | 6m34s |
+| iPhone | 84.5s | 386.1s | 6.9s | 14m48s |
+| iPad | 86.4s | 396.6s | 10.2s | 23m23s |
+| Gateway | 93.3s | 309.8s | 7.4s | 33m37s |
+
+Gateway also compiled its Rust fixture in 159.8s. The complete worker took 33m46s. Unit evidence is available early, but the named Linux `iOS Unit Tests` check waits for the entire worker and finishes 34m06s after producer completion; including the 4m16s compiler job, that is 38m22s excluding scheduling delay. Thus the 20-minute named-unit-feedback target is not met. The tablet's 15-minute checkpoint and Gateway's 30-minute post-product targets are also not met, despite their individual suites completing quickly. Reduced Mac allocation trades scheduling requests against serial feedback. Keep early evidence availability and completed check status separate when reviewing this tradeoff.
+
+At `cacfb23c`, the first worker was never allocated; its 901s is scheduling delay, not execution. Attempt 2 reused the producer's original timestamps/artifact and avoided its 207s compilation step, but phone/tablet assertions still failed. This proves producer reuse during a capacity retry, not successful acceptance or hosted reuse of already-passing suite checkpoints. Three cold-download observations, an exact product-cache hit, hosted checkpoint-reuse savings and multi-run target verification remain open under #952. The current structure preserves all required suites and strict failure results; these measurements do not justify closing #952 or declaring its feedback targets achieved.
+
 ## Measurement and pending evidence
 
 The [baseline run](https://github.com/haowei2000/Cheers/actions/runs/52452951104) at `ded59805d12b2cbcc4a3f9b5ef26233b27acf97f` is one observation, not a median: portable checks 4m21s, simulator compilation 11m59s, phone boot 3m21s, phone unit/UI 20m53s. The [job](https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291) failed after roughly 41 minutes; iPad and native Gateway acceptance were skipped. Queue and artifact overhead are not established by that issue's baseline table.

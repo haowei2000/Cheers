@@ -4175,6 +4175,20 @@ async fn interactive_forms_forward_answers_without_persisting_them(db: PgPool) {
 mod connector_recovery;
 
 #[cfg(unix)]
+#[tokio::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3; no external provider"]
+async fn connector_crash_before_acceptance_keeps_auto_target_after_primary_promotion() {
+    connector_recovery::auto_target_after_primary_promotion(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3; no external provider"]
+async fn connector_crash_after_acceptance_keeps_auto_target_after_primary_promotion() {
+    connector_recovery::auto_target_after_primary_promotion(true).await;
+}
+
+#[cfg(unix)]
 #[sqlx::test]
 #[ignore = "set CHEERS_CONNECTOR_SMOKE_BINARY and provide Python 3"]
 async fn connector_crash_after_acceptance_never_reexecutes(db: PgPool) {
