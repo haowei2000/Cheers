@@ -10,10 +10,10 @@
 | iOS Portable Recovery Checks | 独立检查项目文件、Swift 提交恢复和 API。 |
 | iOS Simulator Compile | 复用精确兼容的编译产物，或一次编译 App、单元测试和 UI 测试；上传 `Build/Products` tar 包。 |
 | iOS Acceptance Worker | 一台 ARM Mac 下载一次产物，以隔离状态执行单元、手机、平板和真实 Gateway 四个套件。 |
-| iOS Unit Tests | Linux 核验 worker 的 iPhone `CheersTests` 证据，至少 74 例。 |
+| iOS Unit Tests | Linux 核验 worker 的 iPhone `CheersTests` 证据，至少 76 例。 |
 | iOS iPhone UI Acceptance | Linux 核验手机全部九个非 Gateway UI 用例的证据。 |
 | iOS iPad UI Acceptance | Linux 核验平板同九个 UI 用例的证据。 |
-| iOS Real Gateway Acceptance | Linux 核验真实 PostgreSQL/Gateway/Agent/原生 UI 证据，至少一例。 |
+| iOS Real Gateway Acceptance | Linux 核验真实 PostgreSQL/Gateway/Agent/原生 UI 证据，至少两例（连接探测和恢复）。 |
 | iOS Release Compatibility | 独立构建设备 Release 并检查元数据和隐私；仍仅在 develop/main 推送和目标为 main 的 PR 执行。 |
 | iOS Build | 保留原受保护名称。所有已选择检查必须成功；失败、取消或意外跳过均不能通过。未受影响时明确报告，不声称验收通过。 |
 
@@ -59,7 +59,7 @@ Xcode 固定为 `Xcode_26.3.app`。生产者还记录模拟器 SDK 版本，所�
 
 SwiftPM 缓存只保存仓库和二进制下载，按 runner 架构、Xcode 构建号及包锁文件分键，不恢复解析工作区。准备动作只恢复，每个架构限定键只有一个写入者：实际模拟器编译成功后保存 ARM 下载，Release 兼容验证成功后保存 Intel 下载。v4 命名空间包含 `runner.arch`，不回退无架构限定的 v2/v3 键，避免 ARM 恢复 Intel 时期的二进制下载。下述旧 v2/v3 数据仍属于 Intel 观测。下载缓存命中与精确编译产物命中分开记录。原生 Rust 缓存恢复信息保留在日志，`cache-on-failure` 可在模拟器失败后保留编译依赖；工作区 crate 仍按需重编译。
 
-每个新执行套件从自身目录上传 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、锁文件及可用样本。失败后仍清理和收集，导出失败不阻止上传。后续套件继续时，原测试失败仍保留为本套件动作结果。要求零失败、零跳过，且至少单元 71、手机六、平板六、真实 Gateway 一例；空、缺失或减少均失败。进程采样策略、每例 300 秒及原生就绪/执行期限不变。计时工具将复合动作记为 `suite_total`，包含准备、启动和证据，不能当作纯测试时间；细分需读取嵌套步骤时间戳日志。
+每个新执行套件从自身目录上传 `ios-submission-ui-results-SUITE-ATTEMPT`，保留 xcresult、截图、锁文件及可用样本。失败后仍清理和收集，导出失败不阻止上传。后续套件继续时，原测试失败仍保留为本套件动作结果。要求零失败、零跳过，且至少单元 76、手机九、平板九、真实 Gateway 两例；空、缺失或减少均失败。进程采样策略、每例 300 秒及原生就绪/执行期限不变。计时工具将复合动作记为 `suite_total`，包含准备、启动和证据，不能当作纯测试时间；细分需读取嵌套步骤时间戳日志。
 
 ## 冷 XCTest 启动边界
 
@@ -160,4 +160,4 @@ python3 scripts/ci_job_metrics.py jobs.json > timings.json
 
 [精确记录](../testing/evidence/ci-952/checkpoint-reuse-52678670588.json)对比成功基线 worker 的[尝试 1](https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163031336799)与一次定向[尝试 2](https://github.com/haowei2000/Cheers/actions/runs/52678670588/job/163221002541)。四份原 71/6/6/1 检查点匹配 run/源码/产物身份并重新校验。日志明确复用四套证据，跳过模拟器创建、XCTest 和原生 Gateway 设置，编译沿用首次执行。worker 执行从 2026 秒降至 35 秒，避免 1991 秒执行；排队分别为 2 秒与 305 秒，独立记录。worker 排队加执行为 2028 秒与 340 秒。Linux 套件报告及受保护 `iOS Build` 均通过。这是原证据复用，不是当前 PR 的新测试结果或多次运行中位数。
 
-扩展验收将当前最低数量提高为 74 单元、手机和平板各九个 UI、一个 Gateway；回归检查会拒绝在新版本使用旧数量。旧源码重试继续使用其原规则。多次冷/热测量及全新执行反馈目标仍待补；runner 容量取消不能算测试失败或成功性能样本。
+扩展验收将当前最低数量提高为 76 单元、手机和平板各九个 UI、两个 Gateway；回归检查会拒绝在新版本使用旧数量。旧源码重试继续使用其原规则。多次冷/热测量及全新执行反馈目标仍待补；runner 容量取消不能算测试失败或成功性能样本。

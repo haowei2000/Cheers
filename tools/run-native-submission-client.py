@@ -11,6 +11,8 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
+import importlib.util
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,6 +28,17 @@ def main():
         return result.returncode
     if platform != "ios":
         raise ValueError("native platform must be android or ios")
+    with ExitStack() as cleanup:
+        bind = os.environ.get("CHEERS_NATIVE_TLS_BIND")
+        if bind:
+            spec = importlib.util.spec_from_file_location("native_tls", Path(__file__).with_name("native-test-tls.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            config.update(cleanup.enter_context(module.bridge(config["gateway"], bind)))
+        return run_ios(config)
+
+
+def run_ios(config):
     products = Path(os.environ["RUNNER_TEMP"]) / "cheers-ios-debug/Build/Products"
     original = next(products.glob("*.xctestrun"))
     plan = plistlib.loads(original.read_bytes())

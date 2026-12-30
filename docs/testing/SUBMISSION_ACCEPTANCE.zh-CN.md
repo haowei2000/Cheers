@@ -46,7 +46,7 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 | #951 / 持久恢复 | iPhone 真机终止/重启 App，恢复原请求且不新增 POST。Android 基线重建 ViewModel/container/outbox。 | Android 真正进程死亡及真机生命周期仍待验证。 |
 | #951 / 授权 | iPhone 真机及 iPad UI 覆盖取消、原字节重试、授权后策略变化、授权请求本身返回 409 的策略变化。两个原生模型/API 测试覆盖回执/拒绝等待期间切换账号或服务器。 | Android 策略变化 UI 及完整 Settings/登录身份切换 UI 仍待验证。 |
 | #951 / 真实 Gateway | iOS 候选的真实 Gateway 用例通过。合并版本 `ec363092` 的 [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) 在 API 35 模拟器通过四例 Compose 测试（含真实 Gateway 恢复），零失败/错误/跳过，保留[四张截图及 XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140)。 | 使用已认证本地脚本 Agent，不代表真实外部 Provider。 |
-| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 独立验收 App：最终 74 单元 + 六个恢复 UI 用例全部通过（80/80，零失败/跳过），含生产身份与授权修复。 | 真机连接真实 Gateway 仍需获授权的安全网络通路，USB 配对本身不提供该通路；Android 真机待补。 |
+| #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 独立验收 App：最终 74 单元 + 六个恢复 UI 用例全部通过（80/80，零失败/跳过），含生产身份与授权修复。 | 真机 Gateway 结果见下文。 |
 | #952 / 反馈 | 精确产物恢复使生产者从 265 秒降至 32 秒。[托管检查点复用](evidence/ci-952/checkpoint-reuse-52678670588.json) 保留四套有效证据及编译，worker 执行从 2026 秒降至 35 秒，重试排队 305 秒单独记录。 | 多次代表性冷/热样本和全新执行反馈目标仍未满足/验证。旧源码重试不能替代当前提交验收。 |
 
 [本地 Connector 执行证据](evidence/submission-verification-20261230.json) 记录源码哈希、环境及两例通过结果（18.30 秒，零失败/跳过）。仅在现有共享 PostgreSQL 上创建唯一的 `cheers_verify_submission_acceptance_*` 数据库，结束后剩余自有临时库为零，没有修改其他服务或数据。定向编译及 `-D warnings` Clippy 通过。本地 ACP 夹具未调用外部模型或读取现有 Provider 凭据。#949、#951、#952 仍为剩余条件保持开放。
@@ -73,7 +73,15 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 默认 CI 继续使用确定性 ACP 夹具。重现明确授权的外部验收时，仅选择两个 `keeps_auto_target_after_primary_promotion` 测试，并将 `CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT` 指向经审查的本地 ACP 脚本、`CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME` 设为披露名称。脚本须实现既有 initialize/new/prompt 协议，在 `sys.argv[1]` 记录每次 prompt，并自行约束显式凭据、合成输入及请求预算。缺少脚本/披露名直接失败，不自动回退外部服务。
 
-CI 最低执行数量提高为 74 单元、手机和平板各九个 UI、一个 Gateway。旧 71/6/6/1 结果只保留为原版本历史证据。检查点实验仅复用同一 run/SHA/产物身份，不把保留结果冒充新执行。#949/#951/#952 因矩阵剩余条件继续开放。
+CI 最低执行数量提高为 76 单元、手机和平板各九个 UI、两个 Gateway。旧 71/6/6/1 结果只保留为原版本历史证据。检查点实验仅复用同一 run/SHA/产物身份，不把保留结果冒充新执行。#949/#951/#952 因矩阵剩余条件继续开放。
+
+### 真机 Gateway 验收（2026-12-30）
+
+以下结果取代早期的真机待验证记录。两端均使用隔离 Gateway 和脚本 Agent。丢弃已提交的响应后，服务端确认只有一次 POST、一份回执、一次已完成的 Turn，执行 ID 一致且最终回复完整。
+
+- iPhone 17（iOS 27.2.1）通过连接探测和恢复两项 XCTest，服务端 1/1。修复 IPv6 地址括号丢失后模拟器单元测试 76/76。仅 DEBUG 验收可设置 CHEERS_NATIVE_TLS_BIND，使用私网地址、临时路径和固定证书，错误指纹被拒绝。默认模拟器仍使用回环 HTTP。该真机结果早于下述登录修复。
+- 魅族 20（Android 16）三项受控 UI 测试通过。测试程序现显式指定原生登录类型，防止按网页端登录时缺少刷新令牌。使用临时 adb reverse 和已安装测试包单跑真实 Gateway，UI 1/1、服务端 1/1（13.43 秒）。四项合跑曾出现 UI 错误，最后一次因 ADB 断连中止。未验证进程死亡。临时 USB 驱动未纳入 CI。
+
 
 ## 历史基线与剩余验收
 

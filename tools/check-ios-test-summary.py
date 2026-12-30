@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import sys
 
-MINIMUM_TESTS = {"unit": 74, "iphone": 9, "ipad": 9, "gateway": 1}
+MINIMUM_TESTS = {"unit": 76, "iphone": 9, "ipad": 9, "gateway": 2}
 
 
 def verify(suite, summaries):

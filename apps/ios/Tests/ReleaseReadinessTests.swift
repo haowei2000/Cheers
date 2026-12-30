@@ -2,6 +2,31 @@ import XCTest
 @testable import Cheers
 
 final class ReleaseReadinessTests: XCTestCase {
+    func testIPv6ServerURLsRetainAuthorityBrackets() {
+        let expected = "https://[fd81:bc26:db45::2]:12345/test/api/v1"
+        XCTAssertEqual(APIClient.normalizeBaseURL(expected + "/")?.absoluteString, expected)
+        XCTAssertEqual(APIClient.websocketURL(for: URL(string: expected)!)?.absoluteString,
+            "wss://[fd81:bc26:db45::2]:12345/ws")
+        XCTAssertEqual(APIClient.normalizeBaseURL("http://[::1]:12345")?.absoluteString,
+            "http://[::1]:12345/api/v1")
+        XCTAssertNil(APIClient.normalizeBaseURL("http://[fd81:bc26:db45::2]:12345"))
+    }
+
+    func testNativeAcceptanceTransportRejectsUnpinnedAndNonprivateRoutes() throws {
+        let token = String(repeating: "a", count: 64)
+        let pin = String(repeating: "b", count: 64)
+        let local = try NativeAcceptanceTransport.session(root: URL(string: "http://127.0.0.1:12345")!, certificateSHA256: nil)
+        local.invalidateAndCancel()
+        let pinned = try NativeAcceptanceTransport.session(root: URL(string: "https://10.1.2.3:12345/\(token)")!, certificateSHA256: pin)
+        pinned.invalidateAndCancel()
+        for root in ["http://10.1.2.3:12345/\(token)", "https://example.com:12345/\(token)",
+                     "https://10.1.2.3:12345", "https://user@10.1.2.3:12345/\(token)",
+                     "https://10.1.2.3:12345/\(token)?query=1"] {
+            XCTAssertThrowsError(try NativeAcceptanceTransport.session(root: URL(string: root)!, certificateSHA256: pin))
+        }
+        XCTAssertThrowsError(try NativeAcceptanceTransport.session(root: URL(string: "https://10.1.2.3:12345/\(token)")!, certificateSHA256: nil))
+    }
+
     @MainActor
     func testLateSubmissionReceiptCannotMutateAnotherIdentity() async throws {
         for serverChanged in [false, true] {

@@ -167,8 +167,8 @@ struct SubmissionRecoveryFixtureView: View {
         if environment["CHEERS_SUBMISSION_MODE"] == "live" {
             let root = environment["CHEERS_NATIVE_GATEWAY"] ?? ""
             let url = URL(string: root)
-            precondition(url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port != nil, "native test Gateway must be isolated loopback")
-            app = AppModel.submissionUITestApp(networkSession: URLSession(configuration: config), base: root + "/api/v1",
+            let session = try! NativeAcceptanceTransport.session(root: url!, certificateSHA256: environment["CHEERS_NATIVE_TLS_SHA256"])
+            app = AppModel.submissionUITestApp(networkSession: session, base: root + "/api/v1",
                 account: environment["CHEERS_NATIVE_USER"]!, accessToken: environment["CHEERS_NATIVE_TOKEN"]!)
         } else {
             config.protocolClasses = [SubmissionFixtureProtocol.self]

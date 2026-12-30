@@ -245,21 +245,46 @@ final class SubmissionRecoveryUITests: XCTestCase {
 /// Selected separately by the native_submissions_e2e fixture with its temporary
 /// ordinary-user identity. Absence of the fixture is a failure, never a skip.
 final class SubmissionGatewayUITests: XCTestCase {
+    func testGatewayRouteAndPinnedCertificate() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let root = try XCTUnwrap(URL(string: try XCTUnwrap(environment["CHEERS_NATIVE_GATEWAY"])))
+        let pin = environment["CHEERS_NATIVE_TLS_SHA256"]
+        let session = try NativeAcceptanceTransport.session(root: root, certificateSHA256: pin)
+        defer { session.invalidateAndCancel() }
+        let request = URLRequest(url: root.appendingPathComponent("__native_test/probe"))
+        let (data, response) = try await session.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "cheers-native-probe")
+        if let pin {
+            let wrong = (pin.first == "0" ? "1" : "0") + pin.dropFirst()
+            let rejected = try NativeAcceptanceTransport.session(root: root, certificateSHA256: wrong)
+            defer { rejected.invalidateAndCancel() }
+            do {
+                _ = try await rejected.data(for: request)
+                XCTFail("The physical-device route must reject a different certificate")
+            } catch { /* An explicit wrong pin must fail before HTTP delivery. */ }
+        }
+    }
+
     @MainActor func testRealGatewayLostResponseAndAgentResult() async throws {
         let environment = ProcessInfo.processInfo.environment
         let root = try XCTUnwrap(environment["CHEERS_NATIVE_GATEWAY"])
+        let session = try NativeAcceptanceTransport.session(root: try XCTUnwrap(URL(string: root)),
+            certificateSHA256: environment["CHEERS_NATIVE_TLS_SHA256"])
+        defer { session.invalidateAndCancel() }
         // Cold XCTest startup must finish before the host starts its live Agent
         // and execution deadline. The response releases this case only once the
         // Agent and the channel's existing default route are ready.
         var readinessRequest = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/client_ready")))
         readinessRequest.httpMethod = "POST"
-        let (_, readinessResponse) = try await URLSession.shared.data(for: readinessRequest)
+        let (_, readinessResponse) = try await session.data(for: readinessRequest)
         XCTAssertEqual((readinessResponse as? HTTPURLResponse)?.statusCode, 200)
         let app = XCUIApplication()
         app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         for key in ["GATEWAY", "USER", "TOKEN", "CHANNEL"] {
             app.launchEnvironment["CHEERS_NATIVE_" + key] = try XCTUnwrap(environment["CHEERS_NATIVE_" + key])
         }
+        app.launchEnvironment["CHEERS_NATIVE_TLS_SHA256"] = environment["CHEERS_NATIVE_TLS_SHA256"]
         app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = environment["CHEERS_NATIVE_CHANNEL"]
         app.launchEnvironment["CHEERS_SUBMISSION_MODE"] = "live"
         app.launch()
@@ -275,7 +300,7 @@ final class SubmissionGatewayUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Original")
         var release = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/release_receipt")))
         release.httpMethod = "POST"
-        let (_, response) = try await URLSession.shared.data(for: release)
+        let (_, response) = try await session.data(for: release)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         app.buttons["Retry"].tap()
         XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 15))

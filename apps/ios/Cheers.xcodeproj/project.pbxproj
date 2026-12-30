@@ -93,6 +93,8 @@
 		CE0000000000000000000806 /* CheersSubmissionCore in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000805 /* CheersSubmissionCore */; };
 		CE0000000000000000000809 /* SwiftProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = CE0000000000000000000808; };
 		CE7000000000000000000002 /* SubmissionRecoveryFixtureView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE7000000000000000000001 /* SubmissionRecoveryFixtureView.swift */; };
+		CE7100000000000000000002 /* NativeAcceptanceTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE7100000000000000000001 /* NativeAcceptanceTransport.swift */; };
+		CE7100000000000000000003 /* NativeAcceptanceTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE7100000000000000000001 /* NativeAcceptanceTransport.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -199,6 +201,7 @@
 		CE0000000000000000000717 /* CheersAuthFormTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersAuthFormTemplate.swift; sourceTree = "<group>"; };
 		CE0000000000000000000718 /* CheersSettingsListTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheersSettingsListTemplate.swift; sourceTree = "<group>"; };
 		CE7000000000000000000001 /* SubmissionRecoveryFixtureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubmissionRecoveryFixtureView.swift; sourceTree = "<group>"; };
+		CE7100000000000000000001 /* NativeAcceptanceTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAcceptanceTransport.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -443,7 +446,7 @@
 			path = UITests;
 			sourceTree = "<group>";
 		};
-		CE7000000000000000000003 /* Testing */ = {isa = PBXGroup; children = (CE7000000000000000000001 /* SubmissionRecoveryFixtureView.swift */,); path = Testing; sourceTree = "<group>"; };
+		CE7000000000000000000003 /* Testing */ = {isa = PBXGroup; children = (CE7000000000000000000001 /* SubmissionRecoveryFixtureView.swift */, CE7100000000000000000001 /* NativeAcceptanceTransport.swift */,); path = Testing; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -596,6 +599,7 @@
 			files = (
 				CE0000000000000000000201 /* CheersApp.swift in Sources */,
 				CE7000000000000000000002 /* SubmissionRecoveryFixtureView.swift in Sources */,
+				CE7100000000000000000002 /* NativeAcceptanceTransport.swift in Sources */,
 				CE0000000000000000000202 /* Theme.swift in Sources */,
 				CE1000000000000000000001 /* ServerIdentity.swift in Sources */,
 				CE0000000000000000000203 /* KeychainStore.swift in Sources */,
@@ -682,6 +686,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				CE1000000000000000000003 /* AuthenticationAccessibilityUITests.swift in Sources */,
+				CE7100000000000000000003 /* NativeAcceptanceTransport.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
