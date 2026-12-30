@@ -1,0 +1,187 @@
+{
+  "run_id": 52517441807,
+  "head_sha": "138ad932d98ec13091264df5ab2d849232851ce2",
+  "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807",
+  "conclusion": "failure",
+  "gateway_integration": {
+    "job_id": 162478269224,
+    "conclusion": "success",
+    "library_tests": {
+      "passed": 583,
+      "failed": 0
+    },
+    "receipt_cleanup_regression": "passed",
+    "receipt_lifecycle": "passed"
+  },
+  "contracts": {
+    "run_id": 52517441817,
+    "conclusion": "success"
+  },
+  "iphone": {
+    "job_id": 162487784679,
+    "artifact_id": 18145462495,
+    "passed": 5,
+    "failed": 1,
+    "skipped": 0,
+    "case": "SubmissionRecoveryUITests/testCancelConsentAndReviewedRetryRetainOriginalBytes()",
+    "failure": "Failed to get matching snapshot: Timed out while evaluating UI query.",
+    "timeline_seconds": {
+      "tap_composer": 18.26,
+      "idle_notification_missing": 79.19,
+      "failure": 243.803
+    },
+    "fixture_state": "Posts: 0; grants: 0; identical: true; no submission sent before failure",
+    "diagnostics": "XCTest reports main thread busy for 30 seconds; later UI hierarchy requests respond. Built-in spindump request reports remote interface unsupported. No direct process samples: collector missed the actual warning messages.",
+    "root_cause": "blocking call not identified; app versus simulator cause not established"
+  },
+  "ipad": {
+    "job_id": 162487784600,
+    "artifact_id": 18146520873,
+    "conclusion": "failure",
+    "accepted_cases": 0,
+    "runner_error": "Early unexpected exit; signal kill before establishing connection; no acceptance cases executed",
+    "kill_cause": "not established"
+  },
+  "native_gateway": {
+    "job_id": 162487784602,
+    "artifact_id": 18146306778,
+    "conclusion": "failure",
+    "accepted_cases": 0,
+    "runner_error": "Timed out waiting for AX loaded notification; failed to initialize for UI testing",
+    "host_result": "native client exited before XCTest readiness with exit status 65; no business acceptance case executed"
+  },
+  "local_followup": {
+    "change": "match the observed idle-notification warning and singular/plural snapshot failures",
+    "regression_before": "0 lookups instead of expected 2; failed",
+    "regression_after": "passed; child exit status 65 and output preserved",
+    "python_suite": {
+      "run": 71,
+      "skipped": 2,
+      "failed": 0,
+      "passed": 69
+    },
+    "audit": "passed",
+    "hosted_verification": "pending; no new run triggered for this patch"
+  },
+  "cache_state": "not classified for this record",
+  "reports": [
+    {
+      "job": "iOS Simulator Compile",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162478269279",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 305.0,
+      "execution_seconds": 709.0,
+      "stage_seconds": {
+        "setup_and_other": 26.0,
+        "compilation": 655.0,
+        "artifacts": 17.0
+      }
+    },
+    {
+      "job": "iOS Portable Recovery Checks",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162478269349",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 305.0,
+      "execution_seconds": 208.0,
+      "stage_seconds": {
+        "setup_and_other": 13.0,
+        "portable_checks": 193.0
+      }
+    },
+    {
+      "job": "iOS Release Compatibility",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162478272330",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "reused_from_attempt": null,
+      "queue_seconds": null,
+      "execution_seconds": null,
+      "stage_seconds": {}
+    },
+    {
+      "job": "iOS iPad UI Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162487784600",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reused_from_attempt": null,
+      "queue_seconds": 308.0,
+      "execution_seconds": 1007.0,
+      "stage_seconds": {
+        "setup_and_other": 55.0,
+        "artifacts": 71.0,
+        "simulator_boot": 200.0,
+        "tests": 673.0
+      }
+    },
+    {
+      "job": "iOS Real Gateway Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162487784602",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reused_from_attempt": null,
+      "queue_seconds": 304.0,
+      "execution_seconds": 1099.0,
+      "stage_seconds": {
+        "setup_and_other": 105.0,
+        "artifacts": 56.0,
+        "compilation": 250.0,
+        "simulator_boot": 164.0,
+        "tests": 514.0
+      }
+    },
+    {
+      "job": "iOS iPhone UI Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162487784679",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reused_from_attempt": null,
+      "queue_seconds": 3.0,
+      "execution_seconds": 1134.0,
+      "stage_seconds": {
+        "setup_and_other": 43.0,
+        "artifacts": 35.0,
+        "simulator_boot": 133.0,
+        "tests": 915.0
+      }
+    },
+    {
+      "job": "iOS Unit Tests",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162487784728",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "reused_from_attempt": null,
+      "queue_seconds": 303.0,
+      "execution_seconds": 590.0,
+      "stage_seconds": {
+        "setup_and_other": 107.0,
+        "artifacts": 44.0,
+        "simulator_boot": 185.0,
+        "tests": 246.0
+      }
+    },
+    {
+      "job": "iOS Build",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52517441807/job/162501027716",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "reused_from_attempt": null,
+      "queue_seconds": 6.0,
+      "execution_seconds": 3.0,
+      "stage_seconds": {
+        "setup_and_other": 0.0
+      }
+    }
+  ]
+}

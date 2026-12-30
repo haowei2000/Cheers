@@ -1,0 +1,3 @@
+
+# Preserve compiler output byte-for-byte; reproducibility checks own generated files.
+packages/cheers-contracts/generated/** -whitespace linguist-generated=true

@@ -40,11 +40,21 @@ Execute independently on Web, iOS and Android against the same cases. For deskto
 
 ## Evidence and completion
 
+The [Protobuf contract package](../../packages/cheers-contracts/README.md#validate) runs the same serialization fixtures in Rust, TypeScript, Swift and Kotlin and verifies generated-source reproducibility. Gateway request compatibility tests preserve the current decoder and policy checks. These tests do not establish D-043 client routing, dispatch recovery or device parity. Record those results separately.
+
 [PR evidence section](../../.github/pull_request_template.md#decisions-and-evidence) · [Issue and release links](../developer/TRACEABILITY.md#branches-and-evidence)
 
 1. **Domain.** Verify transactions, concurrency, failures and migrations. See [Postgres integration](../../.github/workflows/ci.yml), [Session upgrades](../../server/tests/session_migrations.rs) and [Turn delivery](../../server/tests/task_acceptance_ws.rs). Record any ignored recovery cases.
 2. **Consumers.** Exercise the same observable cases on each affected platform. Start with component previews, then routes and real transport. Include large text, screen readers and system Back where applicable.
-3. **Coverage.** Check [path selection](../../.github/ci-paths.json) against the actual changed files. At `e091c6d2`, the [Android JVM subset](../../apps/android/protocol-tests/build.gradle.kts) does not cover Compose or the full chat send path. Android CI and shared behavior fixtures are planned. When added, a fixture-only change must exercise its consumers.
+3. **Coverage.** Check [path selection](../../.github/ci-paths.json) against the actual changed files. At `e091c6d2`, the [Android JVM subset](../../apps/android/protocol-tests/build.gradle.kts) does not cover Compose or the full chat send path. The contract workflow now builds the Android APK, runs all app JVM tests and retains the standalone protocol suite; generated four-language fixtures also run there. When added, a fixture-only change must exercise its consumers.
 4. **Delivery.** Before declaring completion, link the decision, contract, affected versions, evidence and any remaining gaps. For release work, retain the verified digest, previous artifact and migration recovery plan. Follow [Bot Execution rollout](../arch/BOT_EXECUTION.md) for high-risk upgrades. A binary rollback alone cannot restore migrated data.
 
 For documentation-only changes, check local links, anchors, translated decisions and historical notices. Record what was actually checked. Keep sensitive details in the [private reporting process](../governance/SECURITY.md).
+
+## Message submission v2
+
+[CI job structure, retry procedure and pending performance evidence](../developer/CI.md) track #952 separately from native recovery acceptance.
+
+[Submission execution map and recorded gaps](SUBMISSION_ACCEPTANCE.md)
+
+[Contract and commands](../../server/proto/cheers/chat/v2/README.md) link the generated four-language fixtures, Gateway validation, isolated PostgreSQL lifecycle tests and real HTTP concurrency/recovery checks. [iOS pending-send persistence and portable adapter/recovery checks](../../apps/ios/SubmissionCore/README.md) are implemented. [Android durable submission and real HTTP adapter tests](../../apps/android/app/src/main/java/com/cheers/android/data/submissions/README.md) and APK compilation are implemented. Full emulator/simulator, physical-device and real Gateway/Agent recovery validation remain required; [Browser persistence and cross-tab recovery](../../frontend/src/lib/submissions/README.md) have unit and real Chromium/WebKit coverage with intercepted HTTP. Web v2 callers and recovery UI have 25 scenarios per Chromium/WebKit engine, including drafts, consent, forwarding, resource actions and QuickPanel. The [live browser fixture](../../frontend/e2e/README.md) additionally checks real Gateway delivery to an authenticated scripted Agent, lost-response reload recovery and same-ID replay with one Turn. CI requests all three browser engines on Linux; the initial Linux run passed all 25 Firefox scenarios. Local macOS Firefox failed at profile startup. Safari/Tauri, macOS Firefox and external-model acceptance remain pending.

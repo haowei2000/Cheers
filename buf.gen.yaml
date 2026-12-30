@@ -1,0 +1,30 @@
+{
+  "version": "v2",
+  "plugins": [
+    {
+      "local": "packages/cheers-contracts/node_modules/.bin/protoc-gen-es",
+      "out": "packages/cheers-contracts/generated/typescript",
+      "opt": [
+        "target=js+dts",
+        "import_extension=js"
+      ]
+    },
+    {
+      "local": "packages/cheers-contracts/.cache/bin/protoc-gen-swift",
+      "out": "packages/cheers-contracts/generated/swift",
+      "opt": [
+        "Visibility=Public"
+      ]
+    },
+    {
+      "protoc_builtin": "java",
+      "protoc_path": "packages/cheers-contracts/.cache/protoc/bin/protoc",
+      "out": "packages/cheers-contracts/generated/java"
+    },
+    {
+      "protoc_builtin": "kotlin",
+      "protoc_path": "packages/cheers-contracts/.cache/protoc/bin/protoc",
+      "out": "packages/cheers-contracts/generated/kotlin"
+    }
+  ]
+}

@@ -33,6 +33,11 @@ L0～L11 用来定位资料。移动端 UI 金字塔有独立的层级编号。
 
 ## 契约索引
 
+
+[消息提交 v2](../../server/proto/cheers/chat/v2/README.zh-CN.md)维护请求、限制、类型化错误、UUID 时效与持久回执生命周期（D-064～D-068），iOS 与 Android 已接入各自的持久发送恢复，Web 发送入口已使用[浏览器持久化与恢复 UI](../../frontend/src/lib/submissions/README.md)，与原生端共享 v2 生成契约。
+
+[Protobuf 与 ProtoJSON 工具链](../../packages/cheers-contracts/README.zh-CN.md)说明源码生成、依赖锁定、共享样例和当前迁移边界。[D-058～D-063](decisions/README.md#d-058)细化 D-035。已有 API 和冻结协议在明确迁移前保留原格式。
+
 **变更路径**　从[决策](decisions/README.md)查意图，到生产方核对定义，再检查所有消费端及[验收用例](../testing/README.zh-CN.md)。API 与持久化结构分开演进。派生类型、样例和快照要能追溯到生产方，权限基线变更需人工评审。
 
 | 边界 | 所属模块和定义 | 消费方与验证 |

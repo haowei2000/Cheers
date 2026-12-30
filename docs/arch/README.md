@@ -33,6 +33,11 @@ L0–L11 index design responsibilities. The UI Pyramid uses its own numbering.
 
 ## Contract index
 
+
+[V2 message submission](../../server/proto/cheers/chat/v2/README.md) owns the approved request, limits, typed errors, UUID windows and durable receipt lifecycle (D-064–D-068). iOS and Android consume v2 with platform-owned durable pending sends; Web send callers use the [shared browser coordinator and recovery UI](../../frontend/src/lib/submissions/README.md); native and Web transport structure share the generated v2 schema.
+
+[Protobuf and ProtoJSON toolchain](../../packages/cheers-contracts/README.md) defines generation, locked dependencies, shared fixtures and the current migration boundary. [D-058–D-063](decisions/README.md#d-058) refine D-035. Existing APIs and frozen protocols retain their approved formats until explicitly migrated.
+
 Start with the [approved intent](decisions/README.md), inspect the producer, then check consumers and [acceptance cases](../testing/README.md). Keep wire and storage shapes independent. Trace generated types, fixtures and snapshots back to their owners. Changes to approved permission baselines require human review.
 
 | Boundary | Definition and implementation | Consumers and verification |

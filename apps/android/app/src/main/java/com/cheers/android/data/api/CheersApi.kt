@@ -5,6 +5,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Url
 import retrofit2.http.Query
 
 /**
@@ -60,9 +61,17 @@ interface CheersApi {
         @Query("limit") limit: Int? = null,
     ): MessagesPage
 
-    @POST("channels/{channelId}/messages")
-    suspend fun sendMessage(
-        @Path("channelId") channelId: String,
-        @Body body: SendMessageRequest,
-    ): MessageDto
+    @GET("channels/{channelId}/messages/{messageId}")
+    suspend fun getMessage(@Path("channelId") channelId: String, @Path("messageId") messageId: String): MessageDto
+
+    // Explicit, same-origin v2 URLs preserve deployment mount prefixes without
+    // putting parent traversal in Retrofit's @Path template.
+    @POST
+    suspend fun submitMessage(@Url url: okhttp3.HttpUrl, @Body body: okhttp3.RequestBody): retrofit2.Response<okhttp3.ResponseBody>
+
+    @GET
+    suspend fun submissionReceipt(@Url url: okhttp3.HttpUrl): retrofit2.Response<okhttp3.ResponseBody>
+
+    @POST("channels/{channelId}/bots/{botId}/ai-consent")
+    suspend fun grantAiConsent(@Path("channelId") channelId: String, @Path("botId") botId: String, @Body body: ConsentGrant): kotlinx.serialization.json.JsonElement
 }

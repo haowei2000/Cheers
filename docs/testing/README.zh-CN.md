@@ -40,11 +40,21 @@ Web、iOS、Android 分别验证同一组行为。桌面端注明内嵌 Web 构�
 
 ## 证据与完成条件
 
+[Protobuf 契约包](../../packages/cheers-contracts/README.zh-CN.md)在 Rust、TypeScript、Swift 和 Kotlin 运行相同序列化样例并验证生成源码可重现。Gateway 请求兼容测试对照当前解码和权限策略。D-043 的客户端选路、实际派发、恢复和真机对齐仍需单独记录证据。
+
 [PR 证据栏](../../.github/pull_request_template.zh-CN.md#决策与验收证据) · [关联 Issue 与发布](../developer/TRACEABILITY.md#zh)
 
 1. **领域。** 核对事务、并发、失败与迁移。参考 [Postgres 集成任务](../../.github/workflows/ci.yml)、[会话升级](../../server/tests/session_migrations.rs)与 [Turn 投递](../../server/tests/task_acceptance_ws.rs)，标明未运行的恢复用例。
 2. **消费端。** 各端独立核对同一组结果，先验证组件预览，再验证路由和真实通信。按场景覆盖大字体、读屏与系统返回。
-3. **覆盖范围。** 对照实际改动核查[路径选择](../../.github/ci-paths.json)。在 `e091c6d2`，[Android JVM 子集](../../apps/android/protocol-tests/build.gradle.kts) 未覆盖 Compose 和完整聊天发送。Android CI 和共享行为样例仍待建设。引入后，仅改样例也要能触发对应消费端检查。
+3. **覆盖范围。** 对照实际改动核查[路径选择](../../.github/ci-paths.json)。在 `e091c6d2`，[Android JVM 子集](../../apps/android/protocol-tests/build.gradle.kts) 未覆盖 Compose 和完整聊天发送。契约工作流现已编译 Android APK、运行全部应用 JVM 测试及独立协议测试，并验证四端生成类型样例。引入后，仅改样例也要能触发对应消费端检查。
 4. **交付。** 完成前关联决策、契约、受影响版本、证据和剩余缺口。发布时保留已验证摘要、上版产物和数据恢复方案。高风险升级参见 [Bot Execution 迁移说明](../arch/BOT_EXECUTION.zh-CN.md)。仅回退二进制无法恢复迁移前数据。
 
 纯文档改动核对本地链接、锚点、双语结论和历史标记，只记录实际完成的检查。敏感内容走[私下报告流程](../governance/SECURITY.zh-CN.md)。
+
+## 消息提交 v2
+
+[CI 任务结构、重跑流程和待补性能证据](../developer/CI.zh-CN.md)在 #952 单独跟踪，不替代原生恢复验收。
+
+[提交验收执行索引与已记录缺口](SUBMISSION_ACCEPTANCE.zh-CN.md)
+
+[契约与验证命令](../../server/proto/cheers/chat/v2/README.zh-CN.md)关联四端生成类型样例、Gateway 校验、隔离 PostgreSQL 生命周期与真实 HTTP 并发/恢复测试。[iOS 持久发送与便携恢复/网络适配器检查](../../apps/ios/SubmissionCore/README.md)已实现；[Android 持久发送与真实 HTTP 适配器测试](../../apps/android/app/src/main/java/com/cheers/android/data/submissions/README.md)及 APK 编译已实现；完整模拟器、真机与真实 Gateway/Agent 恢复仍需验证，[浏览器持久化与跨标签页恢复](../../frontend/src/lib/submissions/README.md)已有单元与真实 Chromium/WebKit 验证，HTTP 使用拦截。Web v2 入口与恢复 UI 在两个引擎各通过 25 个场景，覆盖草稿、授权、转发、资源动作及 QuickPanel。[真实浏览器集成夹具](../../frontend/e2e/README.md)另行验证真实 Gateway 到已认证脚本 Agent 的投递、丢失响应后的刷新恢复及同 ID 重放只产生一个 Turn。CI 在 Linux 请求三个浏览器引擎，首轮 Linux 运行已通过全部 25 个 Firefox 场景；本机 macOS Firefox 在 profile 启动阶段失败。Safari/Tauri、macOS Firefox 及外部模型验收仍待完成。

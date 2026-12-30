@@ -63,32 +63,35 @@ class AuthRepositoryTest {
     }
 
     @Test fun concurrentRejectedCredentialsUseOneRealRotatingRefreshRequest() = runBlocking {
-        AuthTestHarness(temporary.root).use { h ->
-            val initial = h.login()
-            val entered = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            val calls = AtomicInteger()
-            h.route = { request ->
-                if (request.path == "/api/v1/auth/refresh") {
-                    calls.incrementAndGet()
-                    entered.countDown()
-                    check(release.await(5, TimeUnit.SECONDS))
-                    loginResponse("access-2", "refresh-2")
-                } else MockResponse().setResponseCode(404)
+        repeat(8) {
+            AuthTestHarness(temporary.newFolder()).use { h ->
+                val initial = h.login()
+                val entered = CountDownLatch(1)
+                val release = CountDownLatch(1)
+                val calls = AtomicInteger()
+                h.route = { request ->
+                    if (request.path == "/api/v1/auth/refresh") {
+                        calls.incrementAndGet()
+                        entered.countDown()
+                        check(release.await(5, TimeUnit.SECONDS))
+                        loginResponse("access-2", "refresh-2")
+                    } else MockResponse().setResponseCode(404)
+                }
+                try {
+                    val pending = (1..12).map {
+                        async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { h.auth.refreshAfterRejection(initial.identity, initial.token) }
+                    }
+                    assertTrue(entered.await(5, TimeUnit.SECONDS))
+                    release.countDown()
+                    pending.awaitAll().forEach { result ->
+                        assertTrue(result is SessionRefreshResult.Fresh)
+                        assertEquals("access-2", (result as SessionRefreshResult.Fresh).session.token)
+                    }
+                    assertTrue(h.auth.refreshAfterRejection(initial.identity, initial.token) is SessionRefreshResult.Fresh)
+                    assertEquals(1, calls.get())
+                    assertEquals("refresh-2", h.store.current()?.refreshToken)
+                } finally { release.countDown() }
             }
-            try {
-                val pending = (1..12).map {
-                    async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { h.auth.refreshAfterRejection(initial.identity, initial.token) }
-                }
-                assertTrue(entered.await(5, TimeUnit.SECONDS))
-                release.countDown()
-                pending.awaitAll().forEach { result ->
-                    assertTrue(result is SessionRefreshResult.Fresh)
-                    assertEquals("access-2", (result as SessionRefreshResult.Fresh).session.token)
-                }
-                assertEquals(1, calls.get())
-                assertEquals("refresh-2", h.store.current()?.refreshToken)
-            } finally { release.countDown() }
         }
     }
 

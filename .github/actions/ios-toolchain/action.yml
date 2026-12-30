@@ -1,0 +1,56 @@
+name: iOS toolchain
+description: Select Xcode and optionally restore only SwiftPM downloads
+inputs:
+  xcode:
+    description: Exact Xcode application name; consumers use the build producer's selection
+    default: 'Xcode_26.3.app'
+  packages:
+    description: Restore SwiftPM downloads for compilation
+    default: 'false'
+  architecture:
+    description: Required host architecture; simulator jobs remain arm64
+    default: 'arm64'
+outputs:
+  xcode:
+    value: ${{ steps.select.outputs.xcode }}
+    description: Selected Xcode application name
+  cache-hit:
+    value: ${{ steps.packages.outputs.cache-hit }}
+    description: Whether SwiftPM downloads were restored with an exact key
+  cache-primary-key:
+    value: ${{ steps.packages.outputs.cache-primary-key }}
+    description: Primary download cache key for the compilation producer to save
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode
+      id: select
+      shell: bash
+      env:
+        REQUESTED_XCODE: ${{ inputs.xcode }}
+        EXPECTED_ARCHITECTURE: ${{ inputs.architecture }}
+      run: |
+        set -euo pipefail
+        if [ "$(uname -m)" != "$EXPECTED_ARCHITECTURE" ]; then
+          echo "Expected $EXPECTED_ARCHITECTURE host for this iOS job" >&2
+          exit 1
+        fi
+        test -n "$REQUESTED_XCODE"
+        test -d "/Applications/$REQUESTED_XCODE"
+        export DEVELOPER_DIR="/Applications/$REQUESTED_XCODE/Contents/Developer"
+        echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+        sudo xcode-select -s "$DEVELOPER_DIR"
+        xcodebuild -version
+        echo "xcode=$REQUESTED_XCODE" >> "$GITHUB_OUTPUT"
+        echo "cache-key=$(xcodebuild -version | paste -sd- - | tr ' /' '--')" >> "$GITHUB_OUTPUT"
+    - name: Cache SwiftPM downloads
+      id: packages
+      if: inputs.packages == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ${{ runner.temp }}/cheers-swiftpm/repositories
+          ${{ runner.temp }}/cheers-swiftpm/artifacts
+        key: ios-spm-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.select.outputs.cache-key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'apps/ios/SubmissionCore/Package.resolved', 'packages/cheers-contracts/Package.resolved') }}
+        restore-keys: |
+          ios-spm-v4-${{ runner.os }}-${{ runner.arch }}-${{ steps.select.outputs.cache-key }}-

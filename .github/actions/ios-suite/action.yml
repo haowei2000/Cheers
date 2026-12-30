@@ -1,0 +1,121 @@
+name: iOS suite on the shared worker
+description: Execute or resume one independently verified suite with isolated state
+inputs:
+  suite:
+    required: true
+    description: unit, iphone, ipad or gateway
+  device:
+    required: true
+    description: iPhone or iPad
+runs:
+  using: composite
+  steps:
+    - name: Resume only proven results from this run and revision
+      id: resume
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+      run: RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT" python3 tools/ios-suite-state.py prepare --suite "$SUITE"
+
+    - name: Create owned simulator matching the compiled SDK
+      id: simulator
+      if: steps.resume.outputs.reused != 'true'
+      shell: bash
+      env:
+        DEVICE: ${{ inputs.device }}
+        SUITE: ${{ inputs.suite }}
+      run: RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT" python3 tools/ios-test-simulator.py create "$DEVICE" "$SUITE"
+
+    - name: Boot simulator before starting test timeouts
+      if: steps.resume.outputs.reused != 'true' && inputs.suite != 'gateway'
+      shell: bash
+      env:
+        DEVICE_ID: ${{ steps.simulator.outputs.id }}
+      run: xcrun simctl bootstatus "$DEVICE_ID" -b
+
+    - name: Run compiled unit or UI suite
+      if: steps.resume.outputs.reused != 'true' && inputs.suite != 'gateway'
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        DEVICE_ID: ${{ steps.simulator.outputs.id }}
+      run: |
+        export RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT"
+        plans=("$RUNNER_TEMP"/cheers-ios-debug/Build/Products/*.xctestrun)
+        test "${#plans[@]}" -eq 1
+        if [ "$SUITE" = unit ]; then
+          selection=(-only-testing:CheersTests)
+        else
+          selection=(-only-testing:CheersUITests -skip-testing:CheersUITests/SubmissionGatewayUITests)
+        fi
+        python3 tools/sample-ios-ui-processes.py xcodebuild \
+          -xctestrun "${plans[0]}" \
+          -destination "id=$DEVICE_ID" \
+          -resultBundlePath "$RUNNER_TEMP/cheers-ios-$SUITE.xcresult" \
+          -parallel-testing-enabled NO \
+          -test-timeouts-enabled YES \
+          -maximum-test-execution-time-allowance 300 \
+          "${selection[@]}" \
+          test-without-building
+
+    - uses: dtolnay/rust-toolchain@stable
+      if: steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+    - uses: Swatinem/rust-cache@v2
+      if: steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+      with:
+        workspaces: server
+        cache-on-failure: true
+    - name: Start isolated native-test PostgreSQL
+      if: steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+      shell: bash
+      run: |
+        RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT" python3 - <<'PY'
+        import subprocess
+        subprocess.run(["python3", "tools/native-test-postgres.py", "start"], check=True, timeout=300)
+        PY
+    - name: Compile native Gateway acceptance
+      if: steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+      shell: bash
+      run: cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e --no-run
+    - name: Boot Gateway simulator after Rust compilation
+      if: steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+      shell: bash
+      env:
+        DEVICE_ID: ${{ steps.simulator.outputs.id }}
+      run: xcrun simctl bootstatus "$DEVICE_ID" -b
+    - name: Native iOS recovery against the real Gateway and local Agent
+      if: steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+      shell: bash
+      env:
+        CHEERS_NATIVE_CLIENT: ios
+        CHEERS_IPHONE_ID: ${{ steps.simulator.outputs.id }}
+      run: RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT" cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture
+
+    - name: Stop native-test PostgreSQL
+      if: always() && steps.resume.outputs.reused != 'true' && inputs.suite == 'gateway'
+      shell: bash
+      run: RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT" python3 tools/native-test-postgres.py stop
+    - name: Delete only this suite's owned simulator
+      if: always() && steps.resume.outputs.reused != 'true'
+      shell: bash
+      run: RUNNER_TEMP="$CHEERS_IOS_SUITE_ROOT" python3 tools/ios-test-simulator.py cleanup
+    - uses: ./.github/actions/ios-evidence
+      if: always() && steps.resume.outputs.reused != 'true'
+      with:
+        suite: ${{ inputs.suite }}
+        root: ${{ env.CHEERS_IOS_SUITE_ROOT }}
+    # Default success() is intentional: test, cleanup AND evidence must succeed.
+    - name: Retain a proven suite checkpoint
+      if: success() && steps.resume.outputs.reused != 'true'
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+      run: python3 tools/ios-suite-state.py record --suite "$SUITE"
+    - name: Upload this suite's checkpoint immediately
+      if: success() && steps.resume.outputs.reused != 'true'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ios-suite-pass-${{ inputs.suite }}-${{ github.run_attempt }}
+        path: ${{ env.CHEERS_IOS_WORKER_ROOT }}/ios-suite-checkpoints/${{ inputs.suite }}/
+        if-no-files-found: error
+        retention-days: 7

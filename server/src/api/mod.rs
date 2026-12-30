@@ -48,3 +48,5 @@ pub mod workspace;
 pub mod workspaces;
 
 pub mod annotations;
+
+pub mod v2_messages;

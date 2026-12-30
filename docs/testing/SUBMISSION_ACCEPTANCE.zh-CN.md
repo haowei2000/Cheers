@@ -1,0 +1,62 @@
+# 消息提交验收
+
+[English](SUBMISSION_ACCEPTANCE.md) · [跨端标准](README.zh-CN.md) · [契约](../../server/proto/cheers/chat/v2/README.zh-CN.md)
+
+本文是 [#949](https://github.com/haowei2000/Cheers/issues/949)、[#950](https://github.com/haowei2000/Cheers/issues/950)、[#951](https://github.com/haowei2000/Cheers/issues/951) 的执行索引。测试代码存在不代表测试通过。勾选验收项前，须记录提交和成功的 CI 任务。完整 D-043.5 选路、真机和真实 Provider 需要独立证据。
+
+## 自动化边界
+
+| 边界 | 执行入口 | 能证明什么 |
+|---|---|---|
+| 四端通信结构 | [契约工具](../../packages/cheers-contracts/README.zh-CN.md)、[契约 CI](../../.github/workflows/contracts.yml) | 固定版本生成、提交的生成源码、兼容样本及 Rust/TypeScript/Swift/Kotlin ProtoJSON 解码；不证明 UI 或 Agent 行为。 |
+| Gateway 事务与重试 | [提交测试](../../server/tests/unit/message_submissions.rs)、[HTTP 测试](../../server/tests/message_submissions_http.rs) | PostgreSQL 上的校验、回执生命周期、不可变标识、并发与权限。 |
+| 真实 Connector 崩溃重放 | [夹具](../../server/tests/support/connector_recovery.rs)、[入口](../../server/tests/task_acceptance_ws.rs) | 实际 Rust Connector 与 Gateway 交换任务和终态确认，本地确定性 ACP 进程统计 Prompt。并发 v2 重试只有一条消息、回执、Turn、执行和接收方逻辑通知；变更 Session/权限产生冲突；撤权后拒绝访问。不调用真实模型。 |
+| 浏览器恢复 | [说明](../../frontend/e2e/README.md)、[真实 Gateway 夹具](../../server/tests/browser_e2e.rs) | IndexedDB、跨标签页所有权、入口/UI 恢复，以及已认证本地协议 Agent 对应的单个真实 Gateway Turn。区分 HTTP 拦截与真实 Gateway 测试。 |
+| 原生持久化/适配器 | [iOS 命令](../../apps/ios/SubmissionCore/README.md)、[Android 协调器](../../apps/android/app/src/main/java/com/cheers/android/data/submissions/README.md) | 通过实际适配器持久化原意图、原字节和回执核对。便携 Swift/JVM 测试不证明原生 UI。 |
+| 原生 UI 与受控 HTTP | [Compose](../../apps/android/app/src/androidTest/java/com/cheers/android/SubmissionRecoveryUiTest.kt)、[XCTest](../../apps/ios/UITests/AuthenticationAccessibilityUITests.swift) | 实际聊天页保留新草稿、恢复持久意图，并在授权后按原字节重试。iOS 终止并重启应用；Android 重建 ViewModel、容器和磁盘 Outbox。 |
+| 原生 UI → 真实 Gateway | [主机夹具](../../server/tests/native_submissions_e2e.rs)、[启动器](../../tools/run-native-submission-client.py) | 临时普通用户通过实际原生页发送。回环代理把 POST 转发给真实 Gateway，提交后丢弃响应，待测试放行才允许查回执。客户端读取实际回执与消息；本地已认证 Agent 回复；数据库核对一个回执、Turn 和执行，代理核对一次 POST。 |
+
+原生主机夹具创建并删除独立数据库，启动源码构建的 Gateway，只管理自己拥有的子进程组。临时凭据只属于本夹具，不读取现有登录，不调用真实 Provider。代理不伪造成功回执；独立单元测试校验转发及回执查询门控。
+
+## 重现方法
+
+`DATABASE_URL` 必须连接隔离的 PostgreSQL，不得指向已部署数据库。本机复用共享基础设施并使用独立数据库；CI 服务仅存在于临时 Runner。
+
+```sh
+cargo build --locked --manifest-path packages/cheers-acp-connector-rs/Cargo.toml --bin cce-acp-connector
+CHEERS_CONNECTOR_SMOKE_BINARY="$PWD/packages/cheers-acp-connector-rs/target/debug/cce-acp-connector" \
+  cargo test --locked --manifest-path server/Cargo.toml --features integration \
+  --test task_acceptance_ws v2_submission_replay_preserves_one_connector_execution -- --ignored --nocapture
+cargo test --locked --manifest-path server/Cargo.toml --features integration \
+  --test native_submissions_e2e fault_proxy_forwards_once_and_never_fabricates_receipt_proof
+```
+
+[Android CI](../../.github/workflows/contracts.yml) 启动 API 35 模拟器后执行 `CHEERS_NATIVE_CLIENT=android cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture`。需要 Gradle、JDK 17 和 Android SDK。主机夹具提供临时 instrumentation 参数，不能脱离夹具单跑真实 Gateway UI 用例。
+
+[iOS CI](../../.github/workflows/ci.yml) 先构建应用/测试 Bundle，再运行常规 iPhone/iPad 套件，仅排除 `SubmissionGatewayUITests`。随后通过主机夹具单独运行此类，使用 `CHEERS_NATIVE_CLIENT=ios`、`CHEERS_IPHONE_ID` 及 `RUNNER_TEMP/cheers-ios-debug` 下的既有产物。启动器将临时身份写入私有测试计划副本。截图和报告保留为 CI Artifact。本机没有 Xcode 时无法执行这些测试。
+
+## 历史基线与剩余验收
+
+以下是逐构建的历史记录，最新结果以关联 Issue 和 CI 为准。
+
+- `f91caea1` 的[结构/生成/兼容与 Swift CI](https://github.com/haowei2000/Cheers/actions/runs/52253142712) 在重跑后通过。
+- `d6c6e3cd` 的[浏览器 E2E 和两个桌面检查](https://github.com/haowei2000/Cheers/actions/runs/52263576871)通过。同次执行的三个真实 Connector 恢复用例通过；Gateway 总任务因独立图片上传用例在没有存储配置的步骤运行而失败，现已将该用例移到存储步骤。
+- `d6c6e3cd` 的 [Android 模拟器 CI](https://github.com/haowei2000/Cheers/actions/runs/52263576778)通过迟到回执保留新草稿用例。两个空输入断言同时匹配了占位文本，报告显示 `EditableText = ''`。现改为明确断言可编辑内容，仍需成功的模拟器重跑证据。
+- `d6c6e3cd` 的 iOS 便携 API 检查在 Intel Runner 丢失响应恢复阶段解码失败，同一检查在本机 ARM 通过。模拟器尚未运行；新增诊断须明确原因后才能完成验收。
+- `d340a65f` 的原生真实 Gateway 主机夹具、代理单元测试和 Android instrumentation APK 在本机编译通过；代理单元测试、严格 Clippy、Swift 语法/工程检查和 CI 依赖图检查通过。新增模拟器集成等待 CI。
+
+维护者明确暂缓 iPhone/Android 真机和真实 Provider 验收。#949/#951 保持打开，直到各自未验证条件有证据。脚本 ACP、脚本协议 Agent、模拟器和编译均不能代替真实 Provider 或真机证据。#950 还要求经过评审的 PR 合并，单个 Schema 任务通过不足以关闭。
+
+[#952 的 CI 拆分](../developer/CI.zh-CN.md)定义独立的单元、iPhone、iPad 和真实 Gateway 任务，复用编译产物，以 `iOS Build` 严格汇总。托管运行验证及重跑节省实测仍待完成；迟到回执挂起继续在 #952 跟踪，以下历史结果不变。
+
+`99c4a055` 的[拆分 CI](https://github.com/haowei2000/Cheers/actions/runs/52480638622)使用传输的测试产物通过单元、手机 UI 和平板全部六例。原生 Gateway 验收失败：Agent 的 120 秒帧期限在冷 XCTest 准备期间耗尽，主机 480 秒期限随后在 App 启动时杀死 runner。保留了原始未完成 xcresult，截图导出因缺少 Info.plist 失败。夹具就绪握手现将有界 XCTest 启动与不变的 Agent/用例执行期限分开，Android 顺序不变。此修复及显式执行数量汇总仍需新托管证据，不声称原生 Gateway 已通过或已提速。[CI 测量与评审要点](../developer/CI.zh-CN.md)。
+
+`4b3be32b` 的 [iOS CI](https://github.com/haowei2000/Cheers/actions/runs/52439962960/job/162220438076) 通过全部 71 个单元测试和六个 iPhone UI 用例。iPad 授权与重启恢复通过，但迟到回执用例在释放响应时超出单用例 120 秒限制；无障碍自动化还报告应用终止异常。真实 Gateway 步骤被跳过。CI 现先启动并等待模拟器就绪，在各套件之间关闭前一个设备，并将单用例上限设为 300 秒、任务上限设为 90 分钟。业务行为断言不变；iPad 和原生 Gateway 验收仍需成功重跑。
+
+`ded59805` 的 [iPhone 重跑](https://github.com/haowei2000/Cheers/actions/runs/52452951104/job/162263377291) 通过编译、全部 71 个单元测试、授权和重启恢复，但在输入后续草稿后卡住。应用日志报告主线程无响应；XCTest 导出的 spindump 只有 `No samples`。延长超时未解决该问题。CI 现额外保留模拟器应用的直接进程采样，以定位阻塞代码；失败行为仍未完成验证。
+
+`d340a65f` 的 [Android 模拟器 CI](https://github.com/haowei2000/Cheers/actions/runs/52266297423/job/161632059921) 已通过全部四个 UI 用例，以及真实 Gateway 的一次 POST/回执/完成 Turn/执行核对。初次截图保存在应用私有外部目录，Gradle 卸载测试应用后无法再提取；现改用 [Gradle 附加测试输出目录](https://developer.android.com/topic/performance/benchmarking/benchmarking-in-ci#collect-the-results)，截图归档仍需下一轮确认。iOS Intel 的有效回执解码失败已复现，仍未进入模拟器。
+
+`a1b03e47` 和 `7db62ee5` 连续通过 Android 四个模拟器 UI 用例；前者的[报告和四张截图](https://github.com/haowei2000/Cheers/actions/runs/52431034387/artifacts/18107561069)已归档。`7db62ee5` 的 iOS 模拟器构建、71 个单元测试、三个既有无障碍 UI 用例及提交重启恢复用例通过；授权重试和迟到回执用例发现测试夹具/输入替换问题，修正仍待完整重跑。iPad、原生 iOS → 真实 Gateway、真机和真实 Provider 不计为已通过。独立 Swift 检查需完整链接归档，以保留 Timestamp 的运行时 JSON 协议一致性；这不改变生产解码逻辑。
+
+`c8115bfc` 的 iPhone、iPad 测试步骤通过，但原生 Gateway 验收被 Homebrew 源码编译 PostgreSQL 依赖拖延。用户提供的实时日志显示，仅 `libunistring` 就编译了 12 分钟，随后继续编译 ICU。[原生数据库准备脚本](../../tools/native-test-postgres.py)现从 Maven Central 下载固定的 Zonky PostgreSQL 16.16.0 macOS 二进制包，校验 SHA-256，仅在 GitHub macOS CI 启动临时 loopback 数据库。准备步骤上限五分钟，不回退包管理器或源码编译。本机已验证包解压和可执行文件版本，没有另起工作站数据库。托管启动及原生 Gateway 验收仍待验证。

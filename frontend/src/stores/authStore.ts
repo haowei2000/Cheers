@@ -75,10 +75,13 @@ function sameIdentity(first: RestoreIdentity, second: RestoreIdentity): boolean 
     && first.userId === second.userId && first.serverBase === second.serverBase;
 }
 
+let generation = 0;
+/** Read-only identity fence for scoped pending-send work, including same-account re-login. */
+export function authSessionGeneration(): number { return generation; }
+
 export const useAuthStore = create<AuthState>()((set, get) => {
   // Account/token changes supersede requests even when values later return to
   // the same strings. Profile edits do not invalidate credential recovery.
-  let generation = 0;
   let pendingRestore: PendingRestore | null = null;
   const identity = (): RestoreIdentity => ({
     generation,

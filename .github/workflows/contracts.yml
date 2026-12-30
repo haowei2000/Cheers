@@ -1,0 +1,194 @@
+name: Protobuf Contracts
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - 'buf.yaml'
+      - 'buf.gen.yaml'
+      - 'server/**'
+      - 'design-system/**'
+      - 'shared/view-suffixes.json'
+      - 'fixtures/locator/**'
+      - 'fixtures/workbench/**'
+      - 'frontend/src/features/chat/workbench/lens/a2ui/example.a2ui.json'
+      - 'scripts/bot-execution-0152-preflight.sql'
+      - 'shared/cheers-uri-vectors.json'
+      - '.cargo/config.toml'
+      - 'packages/cheers-acp-connector-rs/bridge-protocol/**'
+      - 'packages/cheers-acp-registry/**'
+      - 'packages/cheers-interactive-core/**'
+      - 'packages/cheers-mcp-server/**'
+      - 'packages/cheers-contracts/**'
+      - 'apps/android/**'
+      - 'tools/run-native-submission-client.py'
+      - '.github/workflows/contracts.yml'
+  push:
+    branches: [develop, main]
+    paths:
+      - 'buf.yaml'
+      - 'buf.gen.yaml'
+      - 'server/**'
+      - 'design-system/**'
+      - 'shared/view-suffixes.json'
+      - 'fixtures/locator/**'
+      - 'fixtures/workbench/**'
+      - 'frontend/src/features/chat/workbench/lens/a2ui/example.a2ui.json'
+      - 'scripts/bot-execution-0152-preflight.sql'
+      - 'shared/cheers-uri-vectors.json'
+      - '.cargo/config.toml'
+      - 'packages/cheers-acp-connector-rs/bridge-protocol/**'
+      - 'packages/cheers-acp-registry/**'
+      - 'packages/cheers-interactive-core/**'
+      - 'packages/cheers-mcp-server/**'
+      - 'packages/cheers-contracts/**'
+      - 'apps/android/**'
+      - 'tools/run-native-submission-client.py'
+      - '.github/workflows/contracts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contracts-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema:
+    name: Schema, compatibility and generation
+    # Match the iOS runner family: ARM capacity can queue this shared Swift
+    # compatibility check long after the Linux consumer suites finish.
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: packages/cheers-contracts/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci --ignore-scripts
+        working-directory: packages/cheers-contracts
+      - run: python3 packages/cheers-contracts/tools/contracts.py prepare-protoc
+      - run: python3 packages/cheers-contracts/tools/contracts.py prepare-swift
+      - run: python3 packages/cheers-contracts/tools/contracts.py check
+      - run: python3 packages/cheers-contracts/tools/test_contracts.py
+      - name: Check retained compatibility baseline
+        run: python3 packages/cheers-contracts/tools/contracts.py breaking packages/cheers-contracts/compatibility/initial-v1.binpb
+      - name: Check initial v2 compatibility baseline
+        run: python3 packages/cheers-contracts/tools/contracts.py breaking packages/cheers-contracts/compatibility/initial-v2.binpb
+      - name: Compare with previous contract revision
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -n "$BASE_SHA" ] && git cat-file -e "$BASE_SHA:buf.yaml" 2>/dev/null; then
+            python3 packages/cheers-contracts/tools/contracts.py breaking ".git#ref=$BASE_SHA"
+          else
+            echo 'Initial schema adoption. Legacy admission fixtures and the retained descriptor are checked separately.'
+          fi
+      - run: python3 packages/cheers-contracts/tools/contracts.py test swift
+
+  rust-typescript:
+    name: Rust and TypeScript ProtoJSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: packages/cheers-contracts/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: npm ci --ignore-scripts
+        working-directory: packages/cheers-contracts
+      - run: cargo fmt --manifest-path packages/cheers-contracts/Cargo.toml -- --check
+      - run: python3 packages/cheers-contracts/tools/contracts.py test rust
+      - run: python3 packages/cheers-contracts/tools/contracts.py test typescript
+
+  kotlin:
+    name: Kotlin and Java ProtoJSON
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: python3 packages/cheers-contracts/tools/contracts.py test kotlin
+
+  android:
+    name: Android build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cheers
+          POSTGRES_PASSWORD: cheers
+          POSTGRES_DB: cheers_native_android
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cheers"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://cheers:cheers@localhost:5432/cheers_native_android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android compile SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;34.0.0'
+      - name: Build app and run unit tests
+        run: gradle --no-daemon -p apps/android :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+      - name: Run existing protocol tests
+        run: gradle --no-daemon -p apps/android/protocol-tests test
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Native Compose receipt and consent recovery
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: CHEERS_NATIVE_CLIENT=android cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e -- --ignored --nocapture
+      - name: Retain native UI results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-submission-ui-results
+          path: |
+            apps/android/app/build/reports/androidTests/
+            apps/android/app/build/outputs/androidTest-results/
+            apps/android/app/build/outputs/connected_android_test_additional_output/
+          if-no-files-found: ignore

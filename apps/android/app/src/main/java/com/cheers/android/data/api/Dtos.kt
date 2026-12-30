@@ -155,7 +155,18 @@ data class SendMessageRequest(
     @SerialName("file_ids") val fileIds: List<String>? = null,
     @SerialName("mention_ids") val mentionIds: List<String>? = null,
     @SerialName("session_id") val sessionId: String? = null,
+    @SerialName("mention_names") val mentionNames: List<String> = emptyList(),
+    val contextPrompt: String? = null,
+    val contextRefs: List<ContextReference> = emptyList(),
+    val forward: ForwardContent? = null,
 )
+
+@Serializable
+data class ContextReference(val verb: String, val params: JsonObject, val label: String? = null)
+@Serializable
+data class ForwardContent(val sourceChannelId: String, val messageIds: List<String>)
+@Serializable
+data class ConsentGrant(@SerialName("policy_version") val policyVersion: String)
 
 // ── Realtime (WS `presence` frame data) ─────────────────────────────────────
 

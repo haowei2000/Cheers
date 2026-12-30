@@ -1,3 +1,10 @@
+import { useSubmissionRecovery } from "@/lib/submissions/useSubmissionRecovery";
+import { SubmissionRecoveryPanel } from "@/features/chat/SubmissionRecoveryPanel";
+import { authSessionGeneration } from "@/stores/authStore";
+import { serverConfigRevision } from "@/lib/serverConfig";
+import { clientSessionGeneration } from "@/lib/clientSession";
+import { fromJsonString } from "@bufbuild/protobuf";
+import { SendMessageRequestSchema } from "@cheers/contracts/chat/v2";
 import { HelpLabel } from "@/components/ui/help-text";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Send, Zap } from "@/components/icons/actions/action-icons";
@@ -37,6 +44,17 @@ export function QuickPanel() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const recovery = useSubmissionRecovery(target || undefined);
+  const current = useRef({ target, text }); current.current = { target, text };
+  useEffect(() => {
+    const result = recovery.confirmation;
+    if (!result || result.pending.scope.channel !== target) return;
+    const request = fromJsonString(SendMessageRequestSchema, result.pending.request);
+    if (request.body.case === "text" && !request.interaction) setText((value) => value === result.pending.draft ? "" : value);
+  }, [recovery.confirmation, target]);
+  useEffect(() => {
+    if (recovery.editingID && recovery.pending) setText((value) => value || recovery.pending!.draft);
+  }, [recovery.editingID, recovery.pending]);
 
   useEffect(() => {
     if (!user) return;
@@ -60,18 +78,23 @@ export function QuickPanel() {
 
   const send = useCallback(async () => {
     const body = text.trim();
-    if (!target || !body || sending) return;
+    if (!target || !body || sending || recovery.blocked) return;
     setSending(true);
+    const original = text; const destination = target;
+    const identity = authSessionGeneration(); const server = serverConfigRevision(); const session = clientSessionGeneration();
     try {
-      await sendMessage(target, body);
-      setText("");
-      await hidePanel();
+      await sendMessage(target, body, {}, original);
+      if (identity !== authSessionGeneration() || server !== serverConfigRevision() || session !== clientSessionGeneration()) return;
+      if (current.current.target === destination && (current.current.text === original || current.current.text === "")) {
+        setText((value) => value === original ? "" : value);
+        await hidePanel();
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't send — try again");
     } finally {
       setSending(false);
     }
-  }, [target, text, sending]);
+  }, [target, text, sending, recovery.blocked]);
 
   // Esc dismisses the panel from anywhere inside it.
   useEffect(() => {
@@ -122,6 +145,7 @@ export function QuickPanel() {
               </option>
             ))}
           </Select>
+          <SubmissionRecoveryPanel recovery={recovery} />
           {/* design-system-exempt: composer-editor */}
           <Textarea
             ref={textareaRef}
@@ -140,7 +164,7 @@ export function QuickPanel() {
           <div className="flex items-center justify-end">
             <Button action="send" content="iconText"
               onClick={() => void send()}
-              disabled={!target || !text.trim()}
+              disabled={!target || !text.trim() || recovery.blocked}
               loading={sending}
             >
               <Send className="w-4 h-4" />

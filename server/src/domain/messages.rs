@@ -109,8 +109,50 @@ pub(crate) async fn create_message_with_policy(
     fanout: &Arc<dyn Fanout>,
     stream_registry: &StreamRegistry,
     bot_locator: &Arc<dyn BotLocator>,
+    params: CreateMessageParams,
+    policy: super::bot_execution::authorization::TurnPolicy,
+) -> Result<MessageDto, AppError> {
+    create_message_inner(
+        db,
+        fanout,
+        stream_registry,
+        bot_locator,
+        params,
+        policy,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn create_message_with_submission(
+    db: &PgPool,
+    fanout: &Arc<dyn Fanout>,
+    stream_registry: &StreamRegistry,
+    bot_locator: &Arc<dyn BotLocator>,
+    params: CreateMessageParams,
+    policy: super::bot_execution::authorization::TurnPolicy,
+    pending: super::message_submissions::Pending,
+) -> Result<MessageDto, AppError> {
+    create_message_inner(
+        db,
+        fanout,
+        stream_registry,
+        bot_locator,
+        params,
+        policy,
+        Some(pending),
+    )
+    .await
+}
+
+async fn create_message_inner(
+    db: &PgPool,
+    fanout: &Arc<dyn Fanout>,
+    stream_registry: &StreamRegistry,
+    bot_locator: &Arc<dyn BotLocator>,
     mut params: CreateMessageParams,
     policy: super::bot_execution::authorization::TurnPolicy,
+    mut submission: Option<super::message_submissions::Pending>,
 ) -> Result<MessageDto, AppError> {
     info!(user_id = %params.user_id, channel_id = %params.channel_id, "create_message start");
 
@@ -138,10 +180,12 @@ pub(crate) async fn create_message_with_policy(
         cheers_mcp_server::interactive::validate_interaction(event)
             .map_err(|error| AppError::BadRequest(error.into()))?;
     }
-    params.context_bundle = params
-        .context_bundle
-        .as_ref()
-        .and_then(super::context_bundle::sanitize_human_bundle);
+    if submission.is_none() {
+        params.context_bundle = params
+            .context_bundle
+            .as_ref()
+            .and_then(super::context_bundle::sanitize_human_bundle);
+    }
     let file_ids = normalize_file_ids(&params.file_ids);
     if !file_ids.is_empty() {
         validate_file_ids(db, params.user_id, params.channel_id, &file_ids).await?;
@@ -228,6 +272,11 @@ pub(crate) async fn create_message_with_policy(
             .await
             .map_err(|(_, message)| AppError::Conflict(message))?
         {
+            if submission.is_some() {
+                return Err(AppError::Conflict(
+                    "interaction invocation already submitted under another submission ID".into(),
+                ));
+            }
             return serde_json::from_value(result)
                 .map_err(|error| AppError::Internal(error.to_string()));
         }
@@ -311,6 +360,18 @@ pub(crate) async fn create_message_with_policy(
             ),
             None => None,
         };
+        if submission.is_some() {
+            let count = |b: Option<&serde_json::Value>| {
+                b.and_then(|v| v.get("items"))
+                    .and_then(|v| v.as_array())
+                    .map_or(0, Vec::len)
+            };
+            if count(bundle.as_ref()) != count(params.context_bundle.as_ref()) {
+                return Err(AppError::Forbidden(
+                    "A selected reference is unavailable to the target".into(),
+                ));
+            }
+        }
         targets.push((bot_id, bundle));
     }
     let msg_id = params.msg_id.unwrap_or_else(Uuid::new_v4);
@@ -327,13 +388,21 @@ pub(crate) async fn create_message_with_policy(
         .map(crate::domain::context_bundle::strip_previews);
 
     let message_files = load_message_files(db, &file_ids).await?;
-    let mut tx = db.begin().await.map_err(AppError::Db)?;
+    let mut tx = match submission.as_mut().and_then(|pending| pending.tx.take()) {
+        Some(tx) => tx,
+        None => db.begin().await.map_err(AppError::Db)?,
+    };
     if let Some(key) = &idempotency {
         if !key
             .claim(&mut tx)
             .await
             .map_err(|(_, message)| AppError::Conflict(message))?
         {
+            if submission.is_some() {
+                return Err(AppError::Conflict(
+                    "interaction invocation already submitted under another submission ID".into(),
+                ));
+            }
             drop(tx);
             let replayed = key
                 .replay_claimed(db)
@@ -341,6 +410,17 @@ pub(crate) async fn create_message_with_policy(
                 .map_err(|(_, message)| AppError::Conflict(message))?;
             return serde_json::from_value(replayed)
                 .map_err(|error| AppError::Internal(error.to_string()));
+        }
+    }
+    if submission.is_some() {
+        if let Some(reply) = params.reply_to_msg_id {
+            let parent = sqlx::query!(
+                "SELECT msg_id FROM messages WHERE msg_id=$1 AND channel_id=$2 AND NOT is_deleted AND NOT is_secret FOR SHARE",
+                reply.to_string(), params.channel_id.to_string()
+            ).fetch_optional(&mut *tx).await?;
+            if parent.is_none() {
+                return Err(AppError::NotFound);
+            }
         }
     }
     let seq = channel_seq::allocate(&mut tx, params.channel_id)
@@ -390,7 +470,12 @@ pub(crate) async fn create_message_with_policy(
         "msg_id": msg_id,
         "user": params.user_id.to_string(),
         "sender_name": trigger_sender_name,
-        "text": params.content,
+        "text": if submission.is_some() {
+            match params.context_bundle.as_ref().and_then(|b| b.get("prompt")).and_then(|v| v.as_str()) {
+                Some(prompt) if !prompt.is_empty() => format!("{}\n\nSupplementary context:\n{}", params.content, prompt),
+                _ => params.content.clone(),
+            }
+        } else { params.content.clone() },
         "timestamp": now.to_rfc3339(),
         "msg_type": msg_type,
         "in_reply_to_msg_id": params.reply_to_msg_id.map(|id| id.to_string()),
@@ -437,6 +522,29 @@ pub(crate) async fn create_message_with_policy(
                     }
                 }
             }
+        };
+        let context_bundle = if submission.is_some() {
+            if let Some(bundle) = context_bundle {
+                let checked = crate::domain::context_bundle::finalize_bundle_for_target_tx(
+                    &mut tx,
+                    bundle,
+                    crate::resource::Principal::bot(*bot_id),
+                    params.channel_id,
+                )
+                .await?;
+                if checked["items"].as_array().map(Vec::len)
+                    != bundle["items"].as_array().map(Vec::len)
+                {
+                    return Err(AppError::Forbidden(
+                        "A selected reference is unavailable to the target".into(),
+                    ));
+                }
+                Some(checked)
+            } else {
+                None
+            }
+        } else {
+            context_bundle.clone()
         };
         dispatch_intents::enqueue_human(
             &mut tx,
@@ -501,6 +609,9 @@ pub(crate) async fn create_message_with_policy(
         )
         .await
         .map_err(|(_, message)| AppError::Internal(message))?;
+    }
+    if let Some(pending) = submission.as_ref() {
+        super::message_submissions::complete(&mut tx, pending, msg_id).await?;
     }
     tx.commit().await.map_err(AppError::Db)?;
     info!(message_id = %msg_id, channel_id = %params.channel_id, "message persisted");
@@ -1130,6 +1241,42 @@ pub async fn list_channel_messages(
     })
 }
 
+/// Direct projection lookup for receipt recovery, using the existing hydration.
+pub async fn get_message(
+    db: &PgPool,
+    user_id: Uuid,
+    channel_id: Uuid,
+    message_id: Uuid,
+) -> Result<MessageDto, AppError> {
+    ensure_member(db, channel_id, user_id).await?;
+    let row = sqlx::query_as!(crate::infra::db::query_rows::MessageRow,
+        r###"SELECT m.msg_id AS id, m.depth, m.channel_id, m.sender_type, m.sender_id,
+        m.channel_seq, u.display_name AS sender_name,
+        m.content, m.msg_type, m.is_partial, m.is_deleted, m.file_ids,
+        m.in_reply_to_msg_id AS reply_to_msg_id, m.thread_root_msg_id,
+        m.created_at, m.content_data,
+        m.context_bundle,
+        trace_stats.trace_count,
+        trace_stats.trace_has_failure
+ FROM messages m
+ LEFT JOIN users u ON m.sender_type = 'user' AND u.user_id = m.sender_id
+ LEFT JOIN LATERAL (
+    SELECT COUNT(*)::BIGINT AS trace_count,
+           COALESCE(BOOL_OR(
+             mt.phase IN ('prompt_failed', 'terminal_ack_failed')
+             OR mt.status IN ('failed', 'error')
+           ), FALSE) AS trace_has_failure
+      FROM message_traces mt
+     WHERE mt.msg_id = m.msg_id
+ ) trace_stats ON TRUE
+         WHERE m.msg_id=$1 AND m.channel_id=$2 AND NOT m.is_partial AND NOT m.is_secret AND NOT m.is_deleted"###,
+        message_id.to_string(), channel_id.to_string()
+    ).fetch_optional(db).await?.ok_or(AppError::NotFound)?;
+    hydrate_message_rows(db, &[row])
+        .await?
+        .pop()
+        .ok_or(AppError::NotFound)
+}
 pub async fn list_channel_messages_since_seq(
     db: &PgPool,
     channel_id: &Uuid,

@@ -40,10 +40,12 @@ jobs:
       - name: Cache SwiftPM packages
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/cheers-swiftpm-release
-          key: ios-release-spm-${{ runner.os }}-${{ steps.xcode-cache.outputs.key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          path: |
+            ${{ runner.temp }}/cheers-swiftpm-release/repositories
+            ${{ runner.temp }}/cheers-swiftpm-release/artifacts
+          key: ios-release-spm-v2-${{ runner.os }}-${{ steps.xcode-cache.outputs.key }}-${{ hashFiles('apps/ios/Cheers.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
           restore-keys: |
-            ios-release-spm-${{ runner.os }}-${{ steps.xcode-cache.outputs.key }}-
+            ios-release-spm-v2-${{ runner.os }}-${{ steps.xcode-cache.outputs.key }}-
 
       - name: Verify public review dependencies
         run: |
@@ -107,6 +109,7 @@ jobs:
           xcodebuild \
             -project apps/ios/Cheers.xcodeproj \
             -scheme Cheers \
+            -onlyUsePackageVersionsFromResolvedFile \
             -configuration Release \
             -destination "generic/platform=iOS" \
             -archivePath "$RUNNER_TEMP/Cheers.xcarchive" \

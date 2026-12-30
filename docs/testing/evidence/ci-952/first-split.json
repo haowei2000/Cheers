@@ -1,0 +1,144 @@
+{
+  "run_id": 52480638622,
+  "head_sha": "99c4a055feaf10e494322e3865c45ce3604472e7",
+  "tested_merge_sha": "04a61dbe86ba8897e8b941bb39b1ca7065655cb4",
+  "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622",
+  "conclusion": "failure",
+  "xcode": {
+    "version": "26.3",
+    "build": "17C529"
+  },
+  "swiftpm_cache": {
+    "restore": "miss on exact and fallback keys",
+    "save": "reservation failure; no published cache confirmed"
+  },
+  "rust_cache": "miss (job log: No cache found)",
+  "test_products": {
+    "name": "ios-test-products-04a61dbe86ba8897e8b941bb39b1ca7065655cb4-1",
+    "size_in_bytes": 388213916
+  },
+  "coverage": {
+    "unit_job": "passed; full count requires machine-readable summary verification",
+    "iphone_ui": "passed",
+    "ipad_ui": "all six cases passed; delayed receipt 89.526 seconds",
+    "real_gateway": "failed before completing the scenario; no acceptance claim"
+  },
+  "failure": {
+    "agent": "120-second frame deadline expired before the XCTest case began",
+    "client": "480-second child-process deadline expired during app startup",
+    "xcresult": "left in Staging without Info.plist; screenshot export failed; raw diagnostics retained",
+    "aggregate": "iOS Build correctly failed"
+  },
+  "reports": [
+    {
+      "job": "iOS Simulator Compile",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162354530974",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "queue_seconds": 22.0,
+      "execution_seconds": 802.0,
+      "stage_seconds": {
+        "setup_and_other": 22.0,
+        "compilation": 748.0,
+        "artifacts": 21.0
+      }
+    },
+    {
+      "job": "iOS Portable Recovery Checks",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162354531022",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "queue_seconds": 4.0,
+      "execution_seconds": 261.0,
+      "stage_seconds": {
+        "setup_and_other": 17.0,
+        "portable_checks": 240.0
+      }
+    },
+    {
+      "job": "iOS Release Compatibility",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162354534138",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "skipped",
+      "queue_seconds": 0.0,
+      "execution_seconds": 0.0,
+      "stage_seconds": {}
+    },
+    {
+      "job": "iOS iPhone UI Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162361669466",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "queue_seconds": 306.0,
+      "execution_seconds": 1218.0,
+      "stage_seconds": {
+        "setup_and_other": 107.0,
+        "artifacts": 70.0,
+        "simulator_boot": 261.0,
+        "tests": 774.0
+      }
+    },
+    {
+      "job": "iOS iPad UI Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162361669467",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "queue_seconds": 5.0,
+      "execution_seconds": 1201.0,
+      "stage_seconds": {
+        "setup_and_other": 113.0,
+        "artifacts": 79.0,
+        "simulator_boot": 177.0,
+        "tests": 825.0
+      }
+    },
+    {
+      "job": "iOS Real Gateway Acceptance",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162361669482",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "queue_seconds": 4.0,
+      "execution_seconds": 2454.0,
+      "stage_seconds": {
+        "setup_and_other": 223.0,
+        "artifacts": 46.0,
+        "compilation": 1196.0,
+        "simulator_boot": 321.0,
+        "tests": 657.0
+      }
+    },
+    {
+      "job": "iOS Unit Tests",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162361669533",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "success",
+      "queue_seconds": 6.0,
+      "execution_seconds": 567.0,
+      "stage_seconds": {
+        "setup_and_other": 177.0,
+        "artifacts": 57.0,
+        "simulator_boot": 155.0,
+        "tests": 172.0
+      }
+    },
+    {
+      "job": "iOS Build",
+      "url": "https://github.com/haowei2000/Cheers/actions/runs/52480638622/job/162383162326",
+      "attempt": 1,
+      "status": "completed",
+      "conclusion": "failure",
+      "queue_seconds": 7.0,
+      "execution_seconds": 2.0,
+      "stage_seconds": {
+        "setup_and_other": 0.0
+      }
+    }
+  ]
+}

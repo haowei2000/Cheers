@@ -2,7 +2,7 @@
 
 Native Android client for the Cheers chat platform — Kotlin, Jetpack Compose,
 Material 3. Chat-first (Telegram-style): conversation list → chat with bubbles
-→ settings, talking to the Rust gateway's `/api/v1` REST surface and the `/ws`
+→ settings, using v2 ProtoJSON message submission, existing `/api/v1` reads, and the `/ws`
 realtime WebSocket.
 
 ## Screens
@@ -139,7 +139,7 @@ login epoch. Signing out or switching logins retires that identity before awaiti
 network work, so late responses cannot restore credentials or populate a later login.
 Raw login/refresh/logout transport carries no implicit bearer token; protected clients
 restrict credentials to their fixed server and API base path. A rejected GET may be
-retried once after refresh. Writes are never automatically replayed, including after
+retried once after refresh. The HTTP transport never automatically replays writes, including after
 a connection failure or a `503` with `Retry-After: 0`.
 
 Access and refresh tokens are encrypted with an Android Keystore AES-GCM key before
@@ -156,7 +156,24 @@ map extracted from the web client: dark theme is canonical
 mapping; avatars use the exact JS color-hash so identities match across
 platforms; the app icon is generated from `frontend/public/cheers-icon.svg`.
 
-## Known gaps (v1)
+## Durable message submission
+
+[Submission implementation and verification](app/src/main/java/com/cheers/android/data/submissions/README.md)
+use generated v2 types from `packages/cheers-contracts/kotlin` through a Gradle
+included build. Pending UUIDs, exact request bytes and original drafts are saved in
+private no-backup storage before POST. Channel re-entry/reconnect recovers the
+original send, checks its receipt and reconciles the message by ID. The composer
+clears only after confirmation and preserves later edits. Validation failures,
+explicit AI consent review and terminal deletion/expiry remain visible. There is
+no v1 POST fallback. Low-level transport never replays writes; the submission
+coordinator can deliberately retry the same UUID/payload after receipt lookup.
+
+The current composer still sends text only. Reply/session/context/forward fields
+are mapped by the adapter; their selection UI remains part of the gaps below.
+APK and JVM checks are separate from emulator, TalkBack and physical-device
+recovery acceptance.
+
+## Known gaps
 
 - Password sign-in only; OAuth and two-factor sign-in UI are not implemented.
 - No file upload yet. Existing attachments can be opened through Artifacts and saved with the system file picker.

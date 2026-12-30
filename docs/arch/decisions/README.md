@@ -85,7 +85,7 @@ Use a stable link such as [D-043](#d-043) in an issue, PR or test. The Chinese c
 
 | ID | Decision | 中文 |
 |---|---|---|
-| <a name="d-035"></a>[D-035](#d-035) | Agree on public contracts before implementation. Derive schemas and consumer types from stable Rust DTOs where useful. Test behavior separately. | 先约定公共契约，再实现。稳定 Rust DTO 可按需派生 Schema 和消费端类型，行为另用共享场景验证。 |
+| <a name="d-035"></a>[D-035](#d-035) | Agree on public contracts before implementation. Derive schemas and consumer types from stable Rust DTOs where useful. Test behavior separately. [D-058](#d-058) replaces Rust-DTO authority for migrated transport structures. | 先约定公共契约，再实现。稳定 Rust DTO 可按需派生 Schema 和消费端类型，行为另用共享场景验证。已迁移传输结构改按 [D-058](#d-058) 以 Protobuf 为权威。 |
 | <a name="d-036"></a>[D-036](#d-036) | Use bounded reconnect catch-up. Recover gaps or reload a known window and recheck mutable records even when their sequence stays unchanged. | 重连采用有限窗口补齐，缺页时继续拉取或重建可靠窗口。原位更新的可变对象另行复核。 |
 | <a name="d-037"></a>[D-037](#d-037) | Advance read state on visible finalized messages or a deliberate mark-all action. Keep the sync position independent. | 已完成消息实际可见时推进已读，保留主动全部已读操作，同步位置独立。 |
 | <a name="d-038"></a>[D-038](#d-038) | Define retry and idempotency per operation. Bind keys to identity, operation and input. Prevent duplicate writes and side effects. | 按操作定义重试与幂等。绑定身份、操作和输入，避免重复写入与副作用。 |
@@ -137,6 +137,21 @@ Use a stable link such as [D-043](#d-043) in an issue, PR or test. The Chinese c
 | <a name="d-056"></a>[D-056](#d-056) | Assign collaboration resource writes an explicit permission boundary. Keep existing task-claim grants within their approved scope and require fresh authorization where needed. | 普通协作资源写入归入语义明确的权限范围。审查旧授权，必要时重新授权，避免扩大既有任务认领权限。 |
 | <a name="d-057"></a>[D-057](#d-057) | Approve the overall design and the initial documentation work only. Code, CI and database changes have separate implementation scope. | 确认总体设计，首轮只落地最小文档。业务代码、CI 和数据库属于后续实施范围。 |
 
+## Protobuf follow-up · Protobuf 专题
+
+Confirmed in the follow-up discussion on 2026-12-28. These entries refine the structural source described by D-035. Implementation starts with the [toolchain and request contract](../../../packages/cheers-contracts/README.md). Live protocol migration remains subject to compatibility review.
+
+2026-12-28 专题确认以下方向，细化 D-035 的结构权威来源。当前落实[工具链和首个请求契约](../../../packages/cheers-contracts/README.zh-CN.md)，线上协议迁移仍需兼容评审。
+
+| ID | Decision | 中文 |
+|---|---|---|
+| <a name="d-058"></a>[D-058](#d-058) | Use Protobuf as the authoritative shared transport structure. Keep definitions with owners and maintain a central index. | 共享传输结构以 Protobuf 为权威定义，文件贴近责任模块，集中维护索引。 |
+| <a name="d-059"></a>[D-059](#d-059) | Use ProtoJSON initially on existing REST and WebSocket connections. | 初期通过既有 REST 和 WebSocket 连接使用 ProtoJSON。 |
+| <a name="d-060"></a>[D-060](#d-060) | Plan coverage across all interfaces and protocols, starting with critical flows. Map shared structures explicitly to SQL storage, domain models and native state. | 规划覆盖全部接口与协议，优先关键流程，明确共享结构与 SQL 存储、领域模型及原生状态的映射。 |
+| <a name="d-061"></a>[D-061](#d-061) | Preserve public field spellings and define presence, unknown values and numeric/time representations. Test against approved protocol baselines. | 保留公开字段拼写，明确缺省、未知值、数字和时间表示，对照已批准协议基线验证。 |
+| <a name="d-062"></a>[D-062](#d-062) | Separate contract and application versions. Review breaking versions, migration windows, capabilities and transport adapters with removal criteria. | 契约版本独立于应用版本，破坏性变更明确版本、迁移窗口、能力及传输适配层退出条件。 |
+| <a name="d-063"></a>[D-063](#d-063) | Commit reproducible generated sources, pin generation dependencies and validate structure, compatibility and business behavior separately. | 可重现的生成源码入库，锁定生成依赖，分别验证结构、兼容与业务行为。 |
+
 ## Maintaining the register · 维护方法
 
 - Search by topic and ID before proposing a change. Link the original discussion or review when a public record exists. Keep sensitive reports in the [private reporting process](../../governance/SECURITY.md).
@@ -144,3 +159,17 @@ Use a stable link such as [D-043](#d-043) in an issue, PR or test. The Chinese c
 - When a decision changes, keep the old anchor, mark it superseded, link both directions and update the affected contract and cases in the same review. Keep task status in [GitHub](../../developer/TRACEABILITY.md#github-workflow).
 
 先按术语和编号查重。新决策记录问题、方案与成本、结论、责任方、兼容影响、验收用例和人工确认依据。高成本或难回退的取舍可在此目录补充沿用同一编号的 ADR。替代时保留旧锚点，标记失效并双向链接，同次评审更新受影响的契约和用例。公开材料只引用可公开的依据，敏感报告走[私下报告流程](../../governance/SECURITY.zh-CN.md)。
+
+## Versioned message admission · 消息提交 v2
+
+[Authoritative boundary / 权威契约](../../../server/proto/cheers/chat/v2/README.md)
+
+| ID | Decision | 中文 |
+|---|---|---|
+| <a name="d-064"></a>[D-064](#d-064) | Add a separate v2 ProtoJSON boundary with typed text/forward content, supplementary Context prompt/references, validated Interaction and versioned extension JSON. Preserve v1. | 新增独立 v2 ProtoJSON 边界，类型化文本与转发内容，Context 只补充 Prompt 与引用，Interaction 沿用校验，扩展 JSON 带版本，保留 v1。 |
+| <a name="d-065"></a>[D-065](#d-065) | Adopt the approved v2 size/depth limits and generated error envelope. Reject an invalid request as a whole; do not silently truncate or drop context. | 采用已确认的 v2 大小/深度限制与类型化错误；无效请求整体拒绝，不静默截断或丢弃 Context。 |
+| <a name="d-066"></a>[D-066](#d-066) | Require account-scoped message-submission UUIDv7. First admission uses a 24-hour past window and 5-minute future-clock tolerance; changed input/channel conflicts. | 消息提交要求账号范围 UUIDv7，首次接收允许过去 24 小时及未来 5 分钟，修改输入或频道即冲突。 |
+| <a name="d-067"></a>[D-067](#d-067) | Commit message, frozen dispatch targets, receipt and notification scheduling atomically. Replay precedes age checks and target resolution. COMMITTED does not imply Agent execution. | 消息、冻结派发目标、回执与通知调度原子提交；重放先于时效检查及目标解析；COMMITTED 不代表 Agent 已执行。 |
+| <a name="d-068"></a>[D-068](#d-068) | Keep active receipts with their messages. First deletion leaves a minimal tombstone for 90 days. Missing lookup is not proof of failure; expired unseen IDs cannot be reused after cleanup. | 活跃回执随消息保留，首次删除后最小墓碑保留 90 天；查询不到不等于发送失败；清理后过期 UUID 不能重新接收。 |
+| <a name="d-069"></a>[D-069](#d-069) | Integrate iOS first with server/account/channel-scoped durable pending sends, immutable UUID/payload retries and receipt reconciliation. Preserve later draft edits and explicit consent; never fall back to v1 POSTs. | iOS 先接入按服务器、账号、频道隔离的持久发送恢复，重试保留 UUID 与原文，以回执对账；保留后续草稿修改与显式授权，禁止回退 v1 POST。 |
+| <a name="d-070"></a>[D-070](#d-070) | Apply the approved iOS submission/recovery semantics to Android using the shared generated JVM contract library and Android-owned persistence/auth/lifecycle adapters. Keep text-only UI scope; validate other capability parity separately. | Android 沿用已确认的 iOS 提交/恢复语义，复用 JVM 生成契约，持久化、鉴权与生命周期由原生端适配；保持现有文本发送范围，其他功能对等另行验收。 |

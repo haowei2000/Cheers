@@ -37,6 +37,8 @@ final class ReleaseReadinessTests: XCTestCase {
         let item = ResourceContextWireItem(verb: "read", params: [:], label: "Plan", kind: "plan")
         message.contextBundle = ResourceContextBundle(origin: "chat", items: [item])
         XCTAssertTrue(timelineBubble(message).showsRecord)
+        message.contextBundle = ResourceContextBundle(origin: "human", items: [], prompt: "Supplementary prompt")
+        XCTAssertTrue(timelineBubble(message).showsRecord)
         message.senderType = "user"
         XCTAssertFalse(timelineBubble(message, events: [event]).showsRecord)
     }

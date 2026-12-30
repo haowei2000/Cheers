@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 import os
+import CheersSubmissionCore
+import CheersContracts
 
 private let chatPerformanceSignposter = OSSignposter(
     subsystem: "app.cheers.ios",
@@ -77,6 +79,7 @@ final class ChatModel {
     private(set) var isLoading = false
     private(set) var isLoadingOlder = false
     private(set) var isSending = false
+    private(set) var pendingSubmission: PendingSubmission?
     var errorMessage: String?
     var pendingAIConsent: [AIDataDisclosure] = []
     var composerText = ""
@@ -163,6 +166,7 @@ final class ChatModel {
         app.socket.subscribe(channelId: channel.channelId)
         startTaskClaimPolling()
         scheduleClaimRevalidation()
+        Task { await recoverPendingSubmission() }
     }
 
     /// Keep a cached model's re-entry render bounded: a long scrollback session
@@ -325,7 +329,8 @@ final class ChatModel {
                 try await api.grantAIConsent(channelId: channel.channelId, disclosure: disclosure)
             }
             pendingAIConsent = []
-            _ = await send()
+            if pendingSubmission != nil { await recoverPendingSubmission(reviewed: true) }
+            else { _ = await send() }
         } catch { report(error) }
     }
 
@@ -661,7 +666,7 @@ final class ChatModel {
                     "max_seq": .number(Double(seq)),
                 ],
                 label: message.senderName.map { "Reply to \($0)" } ?? "Message #\(seq)",
-                kind: "message"
+                kind: "message", messageSeq: seq
             ))
         }
     }
@@ -705,9 +710,11 @@ final class ChatModel {
                     mentionIds: ids.isEmpty ? nil : ids,
                     mentionNames: names.isEmpty ? nil : names,
                     sessionId: selectedSessionId,
-                    contextBundle: contextBundle
+                    contextBundle: contextBundle,
+                    localDraftText: submitted
                 )
             )
+            pendingSubmission = nil; errorMessage = nil
             let receipt = ConfirmedDraft(text: submitted)
             receipt.apply(to: &composerText)
             confirmedDraft = receipt
@@ -726,15 +733,79 @@ final class ChatModel {
             forceBottomTick += 1
             return true
         } catch APIError.aiConsentRequired(let disclosures) {
+            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
             // The message was refused, not sent: keep the draft and ask; the
             // consent sheet's Allow resends it via grantPendingAIConsentAndRetry.
             pendingAIConsent = disclosures
             errorMessage = nil
             return false
         } catch {
+            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
             report(error)
             return false
         }
+    }
+
+    var pendingSubmissionDescription: String {
+        switch pendingSubmission?.terminalCode {
+        case "SUBMISSION_DELETED": return "The original message was deleted. Review the draft before sending again."
+        case "SUBMISSION_EXPIRED": return "This send has expired. Review the draft before sending again."
+        case "IDEMPOTENCY_CONFLICT": return "The saved send conflicts with the server receipt. Keep it for review."
+        default:
+            if let refusal = pendingSubmission?.rejection { return refusal.message }
+            return pendingSubmission?.receipt == nil
+            ? "Send not confirmed. Check the original send before sending again."
+            : "Message committed. Check to load its confirmed content."
+        }
+    }
+
+    func recoverPendingSubmission(reviewed: Bool = false) async {
+        guard !isSending, let api = app?.api else { return }
+        isSending = true
+        defer { isSending = false }
+        do {
+            guard let saved = try await api.pendingSubmission(channelId: channel.channelId) else {
+                pendingSubmission = nil; return
+            }
+            pendingSubmission = saved
+            guard let sent = try await api.recoverSubmission(channelId: channel.channelId, reviewed: reviewed, expectedID: saved.id),
+                  app?.session?.userId == saved.scope.account, app?.baseURL?.absoluteString == saved.scope.server else { return }
+            let confirmation = ConfirmedDraft(text: saved.originalText ?? "")
+            confirmation.apply(to: &composerText); confirmedDraft = confirmation
+            if let request = try? CheersChatV2SendMessageRequest(jsonUTF8Data: saved.request) {
+                pendingFiles.removeAll { request.fileIds.contains($0.fileId) }
+                if replyTo?.msgId == request.replyToMsgID { replyTo = nil }
+                pickedMentions.removeAll { request.mentionIds.contains($0.id) || request.mentionNames.contains($0.id) }
+                pendingContext.removeAll { item in
+                    var params = item.params
+                    if params["channel_id"] == nil { params["channel_id"] = .string(channel.channelId) }
+                    let wire = ResourceContextWireItem(verb: item.verb, params: params, label: item.label, kind: item.kind, messageSeq: item.messageSeq)
+                    let raw = try? wire.encodedParamsJSON()
+                    return request.contextRefs.contains { $0.read.verb == item.verb && $0.read.paramsJson == raw && $0.label == item.label }
+                }
+            }
+            pendingSubmission = nil; errorMessage = nil; upsert(sent)
+            if channel.isDiscuss { await loadDiscussions() }
+            forceBottomTick += 1
+        } catch APIError.aiConsentRequired(let disclosures) {
+            pendingAIConsent = disclosures
+            if composerText.isEmpty, let text = pendingSubmission?.originalText {
+                composerText = text; composerPrefillTick += 1
+            }
+            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
+        } catch {
+            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
+            report(error)
+        }
+    }
+
+    func dismissTerminalSubmission() async {
+        guard let api = app?.api else { return }
+        do {
+            try await api.dismissTerminalSubmission(channelId: channel.channelId)
+            if composerText.isEmpty, let text = pendingSubmission?.originalText { composerText = text; composerPrefillTick += 1 }
+            pendingSubmission = nil; errorMessage = nil
+        } catch { report(error) }
     }
 
     /// Follow-ups for the turn the current user just triggered, unless dismissed.
@@ -772,7 +843,7 @@ final class ChatModel {
                 var params = item.params
                 if params["channel_id"] == nil { params["channel_id"] = .string(channel.channelId) }
                 return ResourceContextWireItem(
-                    verb: item.verb, params: params, label: item.label, kind: item.kind
+                    verb: item.verb, params: params, label: item.label, kind: item.kind, messageSeq: item.messageSeq
                 )
             }
         )
@@ -962,6 +1033,7 @@ final class ChatModel {
             app?.socket.subscribe(channelId: channel.channelId)
             scheduleMemberRefresh()
         case .subscribed(let channelId) where channelId == channel.channelId:
+            Task { await recoverPendingSubmission() }
             if channel.isDiscuss {
                 scheduleDiscussionRefresh()
                 scheduleClaimRevalidation()

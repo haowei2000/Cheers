@@ -1,6 +1,7 @@
 //! REC-01. The test owns a real gateway and connector. Hold individual frames
 //! on loopback to crash at deterministic boundaries without production hooks.
-//! The only ACP child is a local fixture whose journal counts prompt calls.
+//! The ACP child is a local fixture whose journal counts prompt calls.
+//! No external model or existing provider credentials are used.
 use super::*;
 use std::{
     env, fs,
@@ -48,6 +49,7 @@ struct Harness {
 
 struct Run {
     process: Child,
+    process_group: u32,
     connector: Bridge,
     gateway: Bridge,
 }
@@ -160,7 +162,8 @@ allowed_roots = ["workspace"]
         )
         .unwrap();
         let log = fs::File::create(root.join("connector.log")).unwrap();
-        let mut process = Command::new(binary)
+        let mut command = Command::new(binary);
+        command
             .args(["--config", "test.toml", "run"])
             .env_clear()
             .env("HOME", root)
@@ -174,9 +177,11 @@ allowed_roots = ["workspace"]
             .kill_on_drop(true)
             .stdin(Stdio::null())
             .stdout(log.try_clone().unwrap())
-            .stderr(log)
-            .spawn()
-            .unwrap();
+            .stderr(log);
+        use std::os::unix::process::CommandExt;
+        command.as_std_mut().process_group(0);
+        let mut process = command.spawn().unwrap();
+        let process_group = process.id().unwrap();
         let connect = async {
             let (mut control, mut upstream) = self.handshake("control", host).await;
             let ready = next_type(&mut control, "ready").await;
@@ -198,6 +203,7 @@ allowed_roots = ["workspace"]
         };
         Run {
             process,
+            process_group,
             connector,
             gateway,
         }
@@ -211,6 +217,17 @@ allowed_roots = ["workspace"]
             hold,
         )
         .await
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        // Only this fixture's owned group, including its ACP children.
+        let _ = std::process::Command::new("/bin/kill")
+            .args(["-KILL", "--", &format!("-{}", self.process_group)])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 }
 
@@ -375,4 +392,192 @@ async fn no_replay(mut run: Run) {
     .await
     .is_err());
     run.crash().await;
+}
+
+/// v2 admission, real connector recovery and recipient notification evidence.
+/// The provider boundary remains a local deterministic ACP fixture.
+pub(super) async fn submission_replay(db: &PgPool) {
+    let h = Harness::new(db).await;
+    let f = &h.fixture;
+    sqlx::query("UPDATE bots SET external_processor=TRUE,processor_name='Local ACP fixture',processor_privacy_url='https://example.test/privacy',processor_data_use='Synthetic local acceptance prompt',processor_policy_version='1' WHERE bot_id=$1")
+        .bind(f.bot.id.to_string()).execute(db).await.unwrap();
+    f.post(
+        &format!("/channels/{}/bots/{}/ai-consent", f.channel, f.bot.id),
+        json!({"policy_version":"1"}),
+    )
+    .await;
+    let recipient = Uuid::new_v4();
+    let login = format!("retry-recipient-{recipient}");
+    sqlx::query("INSERT INTO users(user_id,username,password_hash,role) SELECT $1,$2,password_hash,'member' FROM users WHERE user_id=$3")
+        .bind(recipient.to_string()).bind(&login).bind(f.user.to_string()).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO workspace_memberships(workspace_id,user_id,role,status) SELECT workspace_id,$2,'member','active' FROM channels WHERE channel_id=$1")
+        .bind(f.channel.to_string()).bind(recipient.to_string()).execute(db).await.unwrap();
+    sqlx::query("INSERT INTO channel_memberships(channel_id,member_id,member_type,role) VALUES($1,$2,'user','member')")
+        .bind(f.channel.to_string()).bind(recipient.to_string()).execute(db).await.unwrap();
+    let auth: Value = f
+        .client
+        .post(format!("{}/api/v1/auth/login", f.base))
+        .json(&json!({"login":login,"password":f.password}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let (mut viewer, _) = connect_async(format!("{}/ws", f.base.replacen("http:", "ws:", 1)))
+        .await
+        .unwrap();
+    send(
+        &mut viewer,
+        json!({"type":"auth","token":auth["access_token"]}),
+    )
+    .await;
+    next_type(&mut viewer, "auth_ok").await;
+    send(
+        &mut viewer,
+        json!({"type":"subscribe","channel_id":f.channel}),
+    )
+    .await;
+    next_type(&mut viewer, "subscribed").await;
+    let mut first = h.original(false).await;
+    let endpoint = format!("{}/api/v2/channels/{}/messages", f.base, f.channel);
+    let mut bytes = Uuid::new_v4().into_bytes();
+    bytes[..6].copy_from_slice(&chrono::Utc::now().timestamp_millis().to_be_bytes()[2..]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x70;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let input = json!({"submission_id":Uuid::from_bytes(bytes),"text":{"content":"V2 connector recovery acceptance"},"mention_ids":[f.bot.id,recipient]});
+    let response = f
+        .client
+        .post(&endpoint)
+        .bearer_auth(&f.token)
+        .json(&input)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let receipt: Value = response.json().await.unwrap();
+    assert_eq!(receipt["accepted_targets"].as_array().unwrap().len(), 1);
+    let task = next_type(&mut first.gateway.control, "task").await;
+    let grant = first.offer(&task, "granted").await;
+    let replayed = futures_util::future::join_all((0..8).map(|_| async {
+        let response = f
+            .client
+            .post(&endpoint)
+            .bearer_auth(&f.token)
+            .json(&input)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        response.json::<Value>().await.unwrap()
+    }))
+    .await;
+    assert!(replayed.iter().all(|value| value == &receipt));
+    for (field, value) in [
+        ("session_id", json!(Uuid::new_v4())),
+        ("turn_permissions", json!({"entries":{"filesystem":"read"}})),
+    ] {
+        let mut changed = input.clone();
+        changed[field] = value;
+        let response = f
+            .client
+            .post(&endpoint)
+            .bearer_auth(&f.token)
+            .json(&changed)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            response.json::<Value>().await.unwrap()["error"]["code"],
+            "IDEMPOTENCY_CONFLICT"
+        );
+    }
+    let notice = next_type(&mut viewer, "notification").await;
+    assert_eq!(notice["data"]["msg_id"], receipt["message_id"]);
+    assert_eq!(notice["data"]["kind"], "mention");
+    let terminal =
+        next_type_with_timeout(&mut first.connector.data, "done", Duration::from_secs(120)).await;
+    assert_eq!(terminal["content"], "REC-01 result");
+    assert_eq!(terminal["execution"]["execution_id"], grant["execution_id"]);
+    first.crash().await; // Provider finished; result is durable but not yet committed upstream.
+    assert_eq!(h.prompts(), 1);
+    assert_eq!(h.pending().as_slice(), std::slice::from_ref(&terminal));
+    let mut replay = h.original(false).await;
+    let resent = next_type(&mut replay.connector.data, "done").await;
+    assert_eq!(resent, terminal);
+    let ack = terminal_ack(&mut replay.gateway.data, &resent).await;
+    assert_eq!(ack["ok"], true);
+    send(&mut replay.connector.data, ack).await;
+    timeout(Duration::from_secs(5), async {
+        while !h.pending().is_empty() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let response = f
+        .client
+        .post(&endpoint)
+        .bearer_auth(&f.token)
+        .json(&input)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.json::<Value>().await.unwrap(), receipt);
+    assert_no_task_for(&mut replay.gateway.control, Duration::from_secs(1)).await;
+    assert!(
+        timeout(
+            Duration::from_millis(500),
+            next_type(&mut viewer, "notification")
+        )
+        .await
+        .is_err(),
+        "retry must not produce another recipient notification"
+    );
+    let run = ledger(db, &task).await;
+    assert_eq!(run["status"], "completed");
+    assert_eq!(run["execution_id"], grant["execution_id"]);
+    let counts:(i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM message_submissions WHERE account_id=$1 AND submission_id=$2),(SELECT count(*) FROM bot_runs WHERE trigger_msg_id=$3),(SELECT count(*) FROM background_jobs WHERE idempotency_key=$4)")
+        .bind(f.user.to_string()).bind(input["submission_id"].as_str().unwrap()).bind(receipt["message_id"].as_str().unwrap())
+        .bind(format!("v2-message:{}",receipt["message_id"].as_str().unwrap())).fetch_one(db).await.unwrap();
+    assert_eq!(counts, (1, 1, 1));
+    assert_eq!(
+        h.prompts(),
+        1,
+        "connector restart and submission replay cannot prompt the ACP fixture twice"
+    );
+    replay.crash().await;
+    sqlx::query("DELETE FROM channel_memberships WHERE channel_id=$1 AND member_id=$2 AND member_type='user'")
+        .bind(f.channel.to_string()).bind(f.user.to_string()).execute(db).await.unwrap();
+    let lookup = format!(
+        "{}/api/v2/channels/{}/submissions/{}",
+        f.base,
+        f.channel,
+        input["submission_id"].as_str().unwrap()
+    );
+    assert_eq!(
+        f.client
+            .get(lookup)
+            .bearer_auth(&f.token)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(!f
+        .client
+        .post(&endpoint)
+        .bearer_auth(&f.token)
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+    eprintln!("V2 connector acceptance: one local ACP prompt, receipt, Turn, notification job and recipient notice; terminal replay and revoked access verified");
 }

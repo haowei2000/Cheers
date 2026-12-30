@@ -1,3 +1,8 @@
+import { authSessionGeneration } from "@/stores/authStore";
+import { serverConfigRevision } from "@/lib/serverConfig";
+import { reconcileSentDraft, reconcileSubmissionDraft } from "./submissionDraft";
+import type { SubmissionConfirmation } from "@/lib/submissions/applicationSubmissions";
+import { scopeKey, type PendingSubmission } from "@/lib/submissions/types";
 import { copyDropTarget } from "@/components/ui/drop-target";
 import {
   memo,
@@ -123,6 +128,9 @@ interface Props {
   /** A fixed Session destination overrides @mention routing for this draft. */
   sessionTargetName?: string;
   disabled?: boolean;
+  sendDisabled?: boolean;
+  confirmation?: SubmissionConfirmation;
+  editRejected?: PendingSubmission;
   mentionables?: MentionCandidate[];
   /** Slash-commands advertised by the channel's bots (⑦ command palette). */
   commands?: CommandCandidate[];
@@ -156,7 +164,8 @@ interface Props {
     content: string,
     mentionIds: string[],
     fileIds: string[],
-    mentionNames: string[]
+    mentionNames: string[],
+    draftText?: string,
   ) => Promise<void>;
 }
 
@@ -176,6 +185,9 @@ function MessageComposerImpl({
   channelName,
   sessionTargetName,
   disabled,
+  sendDisabled,
+  confirmation,
+  editRejected,
   mentionables = [],
   commands = [],
   toolbar,
@@ -314,6 +326,31 @@ function MessageComposerImpl({
   // the unmount stash below — refreshed every render, so always current).
   const draftRef = useRef<ComposerDraft>({ text, attachments, picked, transcribedIds, suggestionBindings });
   draftRef.current = { text, attachments, picked, transcribedIds, suggestionBindings };
+  const appliedConfirmations = useRef(new Set<string>());
+  const appliedEdits = useRef(new Set<string>());
+  const applyDraft = useCallback((next: ComposerDraft) => {
+    draftRef.current = next; setText(next.text); setAttachments(next.attachments); setPicked(next.picked);
+    setTranscribedIds(next.transcribedIds); setSuggestionBindings(next.suggestionBindings ?? []);
+  }, []);
+  useEffect(() => {
+    if (!confirmation || confirmation.pending.scope.channel !== channelId) return;
+    const key = `${scopeKey(confirmation.pending.scope)}:${confirmation.pending.id}`;
+    if (appliedConfirmations.current.has(key)) return;
+    appliedConfirmations.current.add(key);
+    const current = draftRef.current;
+    let next = reconcileSubmissionDraft(current, confirmation.pending);
+    if (next !== current && current.text === confirmation.pending.draft) {
+      const survivors = normalizeMentions(current.text.trim(), current.picked, [...GROUP_MENTIONS, ...mentionables], channelId).candidates;
+      const continuation = createMentionContinuation(survivors, mentionables, Boolean(sessionTargetName));
+      next = { ...next, text: continuation.text, picked: continuation.picked };
+    }
+    if (next !== current) applyDraft(next);
+  }, [confirmation, channelId, mentionables, sessionTargetName, applyDraft]);
+  useEffect(() => {
+    if (!editRejected || editRejected.scope.channel !== channelId || appliedEdits.current.has(editRejected.id)) return;
+    appliedEdits.current.add(editRejected.id);
+    if (!draftRef.current.text) applyDraft({ ...draftRef.current, text: editRejected.draft });
+  }, [editRejected, channelId, applyDraft]);
   const restoredChannelTextRef = useRef(text);
   const prevChannelRef = useRef(channelId);
 
@@ -739,7 +776,7 @@ function MessageComposerImpl({
     // Normalize both dropdown-picked and uniquely matched manually typed mentions
     // into one canonical list before body checks, voice recipient checks, and submission.
     const { candidates: survivors } = normalizeMentions(typed, picked, [...GROUP_MENTIONS, ...mentionables], channelId);
-    if ((!hasComposerBody(text, survivors.map(p => p.label)) && !fileIds.length) || !content || sending || uploading || disabled) return;
+    if ((!hasComposerBody(text, survivors.map(p => p.label)) && !fileIds.length) || !content || sending || uploading || disabled || sendDisabled) return;
     // Pause the send when untranscribed voice is headed at a bot that can't
     // hear it (capability persisted from the connector handshake). Audio-capable
     // bots get native audio blocks, so no warning there.
@@ -764,56 +801,34 @@ function MessageComposerImpl({
     );
     const sentChannelId = channelId;
     const sentSessionGeneration = clientSessionGeneration();
-    const draft = { text, attachments, picked, transcribedIds, suggestionBindings };
-    setSending(true);
-    setText("");
-    setPicked([]);
-    setPicker(null);
-    setAttachments([]);
-    setTranscribedIds(new Set());
-    setSuggestionBindings([]);
-    draftRef.current = { text: "", attachments: [], picked: [], transcribedIds: new Set(), suggestionBindings: [] };
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
+    const sentAuthGeneration = authSessionGeneration();
+    const sentServerRevision = serverConfigRevision();
+    const original = { text, attachments, picked, transcribedIds, suggestionBindings };
+    setSending(true); setPicker(null);
     try {
-      await onSend(content, ids, fileIds, names);
-      if (clientSessionGeneration() !== sentSessionGeneration) return;
-      // Reuse the channel draft rather than introducing another recipient preference.
-      // Explicit session routing and group broadcasts are never carried forward.
-      const { text: nextText, picked: retained } = createMentionContinuation(survivors, mentionables, Boolean(sessionTargetName));
+      await onSend(content, ids, fileIds, names, original.text);
+      if (clientSessionGeneration() !== sentSessionGeneration || authSessionGeneration() !== sentAuthGeneration || serverConfigRevision() !== sentServerRevision) return;
       if (prevChannelRef.current === sentChannelId) {
-        // A reply or suggested-question prefill received during send takes priority.
-        if (!draftRef.current.text.trim()) {
-          setText(nextText);
-          setPicked(retained);
+        const current = draftRef.current;
+        let next = reconcileSentDraft(current, original.text, fileIds);
+        if (current.text === original.text) {
+          const continuation = createMentionContinuation(survivors, mentionables, Boolean(sessionTargetName));
+          next = { ...next, text: continuation.text, picked: continuation.picked };
         }
-      } else if (sentChannelId && !getComposerDraft(sentChannelId)) {
-        const nextDraft: ComposerDraft = { text: nextText, picked: retained, attachments: [], transcribedIds: new Set(), suggestionBindings: [] };
-        stashComposerDraft(sentChannelId, nextDraft);
-        persistComposerText(sentChannelId, nextText);
-        persistComposerMentions(sentChannelId, retained);
+        applyDraft(next);
+      } else if (sentChannelId) {
+        const current = getComposerDraft(sentChannelId);
+        if (current) {
+          const next = reconcileSentDraft(current, original.text, fileIds);
+          stashComposerDraft(sentChannelId, next); persistComposerText(sentChannelId, next.text);
+          persistComposerMentions(sentChannelId, next.picked); persistSuggestionBindings(sentChannelId, next.suggestionBindings ?? []);
+        }
       }
     } catch {
-      if (clientSessionGeneration() !== sentSessionGeneration) return;
-      // The parent surfaces the send error. Restore the exact draft so an
-      // offline bot or transient network failure never discards user input.
-      if (prevChannelRef.current !== sentChannelId) {
-        if (sentChannelId) {
-          stashComposerDraft(sentChannelId, draft);
-          persistComposerText(sentChannelId, draft.text);
-          persistComposerMentions(sentChannelId, draft.picked);
-          persistSuggestionBindings(sentChannelId, draft.suggestionBindings);
-        }
-        return;
-      }
-      setText(draft.text);
-      setAttachments(draft.attachments);
-      setPicked(draft.picked);
-      setTranscribedIds(draft.transcribedIds);
-      setSuggestionBindings(draft.suggestionBindings);
-      requestAnimationFrame(adjustHeight);
+      // The exact draft remains in place. Never overwrite edits made while waiting.
     } finally {
       setSending(false);
-      textareaRef.current?.focus();
+      if (prevChannelRef.current === sentChannelId) requestAnimationFrame(adjustHeight);
     }
   }
 
@@ -889,7 +904,7 @@ function MessageComposerImpl({
     unresolvedSlots.length === 0 &&
     !sending &&
     !uploading &&
-    !disabled;
+    !disabled && !sendDisabled;
 
   // Send→stop morph: with no message body while bot turns stream, the send slot
   // becomes Stop. A typed draft always keeps Send — interrupting is never the
@@ -1104,7 +1119,7 @@ function MessageComposerImpl({
                 e.currentTarget.selectionStart ?? 0
               )
             }
-            disabled={disabled || sending}
+            disabled={disabled}
             placeholder={
               disabled
                 ? "Select a channel to start chatting"

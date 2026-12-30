@@ -1,5 +1,8 @@
 import Foundation
 import OSLog
+import CheersContracts
+import CheersSubmissionCore
+import SwiftProtobuf
 
 // MARK: - Errors
 
@@ -52,6 +55,8 @@ struct APIClient: Sendable {
 
     let baseURL: URL
     let token: String?
+    let accountId: String?
+    let submissionOutbox: SubmissionOutbox?
     private let reauthenticate: Reauthenticate?
     private let confirmIdentity: ConfirmIdentity?
     private let session: URLSession
@@ -68,10 +73,14 @@ struct APIClient: Sendable {
         baseURL: URL,
         token: String?,
         session: URLSession = APIClient.defaultSession,
+        accountId: String? = nil,
+        submissionOutbox: SubmissionOutbox? = nil,
         reauthenticate: Reauthenticate? = nil,
         confirmIdentity: ConfirmIdentity? = nil
     ) {
         self.baseURL = baseURL
+        self.accountId = accountId
+        self.submissionOutbox = submissionOutbox
         self.token = token
         self.session = session
         self.reauthenticate = reauthenticate
@@ -97,6 +106,7 @@ struct APIClient: Sendable {
         guard let url = URL(string: text),
               let scheme = url.scheme?.lowercased(),
               let host = url.host?.lowercased(),
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               scheme == "https" || scheme == "http"
         else { return nil }
 
@@ -104,7 +114,12 @@ struct APIClient: Sendable {
             let isLoopback = host == "localhost" || host == "127.0.0.1" || host == "::1"
             guard isLoopback else { return nil }
         }
-        return url
+        var canonical = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        canonical?.scheme = scheme; canonical?.host = host
+        if (scheme == "https" && canonical?.port == 443) || (scheme == "http" && canonical?.port == 80) {
+            canonical?.port = nil
+        }
+        return canonical?.url
     }
 
     /// Derives the websocket URL (ws(s)://host[:port]/ws) from the REST base.
@@ -123,10 +138,15 @@ struct APIClient: Sendable {
         _ method: String,
         _ path: String,
         query: [URLQueryItem] = [],
-        body: Data? = nil
+        body: Data? = nil,
+        apiVersion: String? = nil
     ) throws -> URLRequest {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw APIError.invalidBaseURL
+        }
+        if let apiVersion {
+            guard components.path.hasSuffix("/api/v1") else { throw APIError.invalidBaseURL }
+            components.path = String(components.path.dropLast(2)) + apiVersion
         }
         components.path += path
         if !query.isEmpty {
@@ -208,6 +228,14 @@ struct APIClient: Sendable {
                     )
                 }
                 throw APIError.unauthorized
+            }
+            if request.url?.path.contains("/api/v2/") == true {
+                var options = SwiftProtobuf.JSONDecodingOptions(); options.ignoreUnknownFields = true
+                if let envelope = try? CheersChatV2ErrorEnvelope(jsonUTF8Data: data, options: options), envelope.hasError {
+                    throw SubmissionFailure(status: http.statusCode, code: envelope.error.code,
+                                            message: envelope.error.message, details: data)
+                }
+                throw SubmissionFailure(status: http.statusCode, code: "UNEXPECTED_RESPONSE", message: "The send could not be confirmed.")
             }
             // AppError bodies are { "detail": "..." }; auth middleware 401s are empty.
             let errorBody = try? JSONDecoder().decode(ApiErrorBody.self, from: data)
@@ -472,6 +500,7 @@ struct APIClient: Sendable {
             "/users/me/delete",
             body: DeleteAccountRequest(confirmation: "DELETE", currentPassword: currentPassword, apple: apple)
         )
+        if let accountId { try await submissionOutbox?.eraseAccount(server: baseURL.absoluteString, account: accountId) }
     }
 
     func setPassword(_ password: String, apple: AppleAuthorizationPayload) async throws -> LoginResponse {
@@ -1065,7 +1094,13 @@ struct APIClient: Sendable {
     }
 
     func sendMessage(channelId: String, _ body: SendMessageRequest) async throws -> MessageDto {
-        try await postJSON("/channels/\(channelId)/messages", body: body, as: MessageDto.self)
+        guard let submissionOutbox else { throw APIError.unauthorized }
+        let scope = try submissionScope(channelId)
+        do {
+            let receipt = try await submissionOutbox.send(scope, request: body.submissionRequest(), draftText: body.localDraftText ?? body.content,
+                                                          using: self, recoveringUncertain: { Self.isUncertainSubmission($0) })
+            return try await resolveSubmissionMessage(scope, receipt: receipt)
+        } catch { throw Self.consentError(error) }
     }
 
     func listDiscussions(
@@ -1858,5 +1893,85 @@ extension APIClient {
 
     func unlinkActivityStackNodes(channelId: String, linkId: String) async throws {
         try await deleteEmpty("/channels/\(channelId)/activity-stacks/links/\(linkId)")
+    }
+}
+
+
+extension APIClient: SubmissionTransport {
+    func submissionScope(_ channelId: String) throws -> SubmissionScope {
+        guard let accountId, token != nil, baseURL.user == nil, baseURL.password == nil else { throw APIError.unauthorized }
+        return SubmissionScope(server: baseURL.absoluteString, account: accountId, channel: channelId)
+    }
+    func submit(_ pending: PendingSubmission) async throws -> Data {
+        guard try submissionScope(pending.scope.channel) == pending.scope else { throw APIError.unauthorized }
+        return try await send(makeRequest("POST", "/channels/\(pending.scope.channel)/messages", body: pending.request, apiVersion: "v2"))
+    }
+    func lookup(_ pending: PendingSubmission) async throws -> Data {
+        guard try submissionScope(pending.scope.channel) == pending.scope else { throw APIError.unauthorized }
+        return try await send(makeRequest("GET", "/channels/\(pending.scope.channel)/submissions/\(pending.id)", apiVersion: "v2"))
+    }
+    func pendingSubmission(channelId: String) async throws -> PendingSubmission? {
+        try await submissionOutbox?.pending(submissionScope(channelId))
+    }
+    func recoverSubmission(channelId: String, reviewed: Bool = false, expectedID: String? = nil) async throws -> MessageDto? {
+        guard let submissionOutbox else { return nil }
+        let scope = try submissionScope(channelId)
+        do {
+            guard let receipt = try await submissionOutbox.recover(scope, reviewed: reviewed, expectedID: expectedID, using: self) else { return nil }
+            return try await resolveSubmissionMessage(scope, receipt: receipt)
+        } catch { throw Self.consentError(error) }
+    }
+    func dismissTerminalSubmission(channelId: String) async throws {
+        try await submissionOutbox?.dismissTerminal(submissionScope(channelId))
+    }
+    private func resolveSubmissionMessage(_ scope: SubmissionScope, receipt: CheersChatV2SubmissionReceipt) async throws -> MessageDto {
+        let message = try await getJSON("/channels/\(scope.channel)/messages/\(receipt.messageID)", as: MessageDto.self)
+        guard message.msgId == receipt.messageID, message.channelId == scope.channel else { throw OutboxError.invalidReceipt }
+        try await submissionOutbox?.acknowledge(scope, id: receipt.submissionID)
+        return message
+    }
+    private static func isUncertainSubmission(_ error: Error) -> Bool {
+        if let error = error as? APIError {
+            switch error { case .transport, .decoding: return true; default: return false }
+        }
+        if let error = error as? SubmissionFailure { return error.status >= 500 }
+        if let value = error as? OutboxError, case .invalidReceipt = value { return true }
+        return false
+    }
+    private static func consentError(_ error: Error) -> Error {
+        var options = SwiftProtobuf.JSONDecodingOptions(); options.ignoreUnknownFields = true
+        guard let failure = error as? SubmissionFailure, failure.code == "AI_CONSENT_REQUIRED", let data = failure.details,
+              let envelope = try? CheersChatV2ErrorEnvelope(jsonUTF8Data: data, options: options), !envelope.error.aiDisclosures.isEmpty else { return error }
+        return APIError.aiConsentRequired(envelope.error.aiDisclosures.map {
+            AIDataDisclosure(botId: $0.botID, botName: $0.botName, providerName: $0.hasProviderName ? $0.providerName : nil,
+                             privacyURL: $0.hasPrivacyURL ? $0.privacyURL : nil, dataUse: $0.hasDataUse ? $0.dataUse : nil,
+                             policyVersion: $0.policyVersion, consented: false)
+        })
+    }
+}
+
+extension SendMessageRequest {
+    func submissionRequest() throws -> CheersChatV2SendMessageRequest {
+        var result = CheersChatV2SendMessageRequest()
+        if let forward {
+            var value = CheersChatV2ForwardContent(); value.sourceChannelID = forward.sourceChannelId
+            value.messageIds = forward.messageIds
+            result.forward = value
+        } else {
+            guard msgType == nil || msgType == "text" else { throw APIError.http(status: 400, detail: "Unsupported message content.") }
+            var value = CheersChatV2TextContent(); value.content = content; result.text = value
+        }
+        if let replyToMsgId { result.replyToMsgID = replyToMsgId }
+        if let sessionId { result.sessionID = sessionId }
+        result.fileIds = fileIds ?? []; result.mentionIds = mentionIds ?? []; result.mentionNames = mentionNames ?? []
+        if let prompt = contextBundle?.prompt { result.contextPrompt = prompt }
+        result.contextRefs = try (contextBundle?.items ?? []).map { item in
+            var read = CheersChatV2ReadReference(); read.verb = item.verb
+            read.paramsJson = try item.encodedParamsJSON()
+            var reference = CheersChatV2ContextReference(); reference.read = read
+            if let label = item.label { reference.label = label }
+            return reference
+        }
+        return result
     }
 }

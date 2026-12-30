@@ -8,6 +8,7 @@ voice media; the rest of the client uses Apple platform frameworks.
 - **Architecture:** MVVM with `@Observable` models, async/await `URLSession`
   networking, `Codable` DTOs whose coding keys match the gateway's serde field
   names exactly (`server/src/api/*`, `server/src/infra/db/models.rs`)
+- **Message sending:** generated Protobuf v2 requests and receipts, with a durable account/server/channel outbox. [Submission recovery](SubmissionCore/README.md) preserves UUIDs and exact payloads across lost responses and channel re-entry. Other REST reads retain their existing v1 DTOs.
 - **Realtime:** `URLSessionWebSocketTask` against `GET /ws` with the gateway's
   frame protocol (`auth` → `auth_ok` → `subscribe` → `subscribed`, then
   `message` / `message_stream` / `message_done` / `message_deleted` /
@@ -136,3 +137,7 @@ The app also includes a mention picker, actionable approval cards, workspace
 switching, channel management (settings, member roles, direct + link invites),
 and the five-board ViewBoard (Plan/Cost/Sessions/Audit/Activity — four boards
 ride the gateway's WS `resource_req` verbs). See the repo roadmap.
+
+## Submission recovery checks
+
+Run `swift run --package-path apps/ios/SubmissionCore SubmissionChecks` and `python3 apps/ios/SubmissionCore/tools/check_api.py` from the repository root. Full simulator tests remain required through the Xcode CI lane. Android and Web have not yet migrated their send flows.

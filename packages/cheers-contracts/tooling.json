@@ -1,0 +1,13 @@
+{
+  "buf": "1.76.0",
+  "protoc": "33.2",
+  "swiftProtobuf": "1.33.3",
+  "protobufJava": "4.33.2",
+  "gradle": "8.11.1",
+  "protocArchives": {
+    "protoc-33.2-linux-x86_64.zip": "b24b53f87c151bfd48b112fe4c3a6e6574e5198874f38036aff41df3456b8caf",
+    "protoc-33.2-osx-aarch_64.zip": "5be1427127788c9f7dd7d606c3e69843dd3587327dea993917ffcb77e7234b44",
+    "protoc-33.2-osx-x86_64.zip": "dba51cfcc85076d56e7de01a647865c5a7f995c3dce427d5215b53e50b7be43f"
+  },
+  "gradleArchiveSha256": "f397b287023acdba1e9f6fc5ea72d22dd63669d59ed4a289a29b1a76eee151c6"
+}

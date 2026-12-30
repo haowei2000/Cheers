@@ -49,6 +49,7 @@ pub fn build(state: AppState) -> Router {
         // Backstop request timeout so a stuck handler can't pin a worker; set
         // generously so legitimate slow connector RPCs aren't cut off.
         .layer(TimeoutLayer::new(Duration::from_secs(120)))
+        .layer(middleware::from_fn(api::v2_messages::error_envelopes))
         // Every REST response carries a request id. Native clients log this id,
         // so login, push, reconnect-adjacent REST calls and approval deep links
         // can be correlated with the gateway span without logging credentials.
@@ -534,6 +535,19 @@ fn build_authed_routes(state: AppState) -> Router<AppState> {
         .route(
             "/api/v1/channels/:channel_id/messages",
             post(api::messages::send_message).get(api::messages::list_messages),
+        )
+        .route(
+            "/api/v2/channels/:channel_id/messages",
+            post(api::v2_messages::send)
+                .layer(DefaultBodyLimit::max(api::v2_messages::MAX_REQUEST_BYTES)),
+        )
+        .route(
+            "/api/v2/channels/:channel_id/submissions/:submission_id",
+            get(api::v2_messages::lookup),
+        )
+        .route(
+            "/api/v1/channels/:channel_id/messages/:msg_id",
+            get(api::messages::get_message),
         )
         .route(
             "/api/v1/channels/:channel_id/messages/:msg_id/suggestions",

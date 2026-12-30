@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -35,12 +36,96 @@ BUILD_MANIFESTS = {
         "packages/cheers-mcp-server/Cargo.toml",
     ),
     "desktop": ("apps/macos/src-tauri/Cargo.toml",),
+    # Native acceptance compiles and runs the real Gateway too.
+    "ios": ("server/Cargo.toml",),
 }
 RUST_LITERAL_INCLUDE = re.compile(r'include_(?:str|bytes)!\(\s*"([^"\n]+)"\s*\)')
 
 
 class CiToolError(RuntimeError):
     """A user-facing planner or audit error."""
+
+
+def swift_build_roots(repo_root: Path = REPO_ROOT) -> tuple[str, ...]:
+    """Discover the app's local Swift packages, including transitive packages.
+
+    Literal local paths are the supported contract. Reject computed paths rather
+    than allowing a new dependency to escape selection and product invalidation.
+    """
+    repo_root = repo_root.resolve()
+    project = repo_root / "apps/ios/Cheers.xcodeproj/project.pbxproj"
+    text = project.read_text(encoding="utf-8")
+    local_paths = re.findall(r'\brelativePath\s*=\s*(?:"([^"]+)"|([^;\s]+))\s*;', text)
+    if len(local_paths) != len(re.findall(r'\bisa\s*=\s*XCLocalSwiftPackageReference\s*;', text)):
+        raise CiToolError("cannot discover every local Xcode package")
+    pending = [project.parent.parent / (quoted or bare) for quoted, bare in local_paths]
+    seen: set[Path] = set()
+    while pending:
+        directory = pending.pop().resolve()
+        if not directory.is_relative_to(repo_root):
+            raise CiToolError("local Swift package is outside the repository")
+        if directory in seen:
+            continue
+        seen.add(directory)
+        manifest = (directory / "Package.swift").read_text(encoding="utf-8")
+        calls = re.findall(r'\.package\s*\(([^)]*)\)', manifest)
+        for call in calls:
+            if not re.search(r'\bpath\s*:', call):
+                continue
+            path = re.search(r'\bpath\s*:\s*"([^"\n]+)"\s*(?:,|$)', call)
+            if not path or "\\(" in path[1]:
+                raise CiToolError(f"unsupported local Swift package path in {directory}")
+            pending.append(directory / path[1])
+    return tuple(sorted({"apps/ios", *(path.relative_to(repo_root).as_posix() for path in seen)}))
+
+
+def ios_product_identity(repo_root: Path, toolchain: dict[str, str]) -> dict:
+    """Fingerprint actual product inputs; never reuse an acceptance result."""
+    roots = (*swift_build_roots(repo_root), ".github/workflows/ci.yml",
+             ".github/actions/ios-toolchain", "scripts/ci_tool.py", "VERSION")
+    tracked = subprocess.run(["git", "ls-files", "-z", "--", *roots], cwd=repo_root,
+                             check=True, capture_output=True).stdout
+    entries = []
+    for name in sorted(set(tracked.decode().split("\0")) - {""}):
+        path = repo_root / name
+        if path.is_symlink() or not path.is_file():
+            raise CiToolError(f"unsupported or missing product input: {name}")
+        entries.append((name, path.stat().st_mode & 0o777,
+                        hashlib.sha256(path.read_bytes()).hexdigest()))
+    if not entries:
+        raise CiToolError("no tracked iOS build inputs")
+    identity = {"version": 1, "toolchain": toolchain, "files": entries}
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    return {"key": f"ios-products-v1-{digest}", "identity": identity}
+
+
+def command_ios_products_key(args: argparse.Namespace) -> int:
+    """Emit or verify an exact build identity on a hosted Mac."""
+    def output(*command: str) -> str:
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+    toolchain = {
+        "xcode": output("xcodebuild", "-version"),
+        "sdk": output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"),
+        "sdk_build": output("xcrun", "--sdk", "iphonesimulator", "--show-sdk-build-version"),
+        "architecture": output("uname", "-m"),
+        "macos": output("sw_vers", "-buildVersion"),
+        "image": os.environ.get("ImageVersion", ""),
+    }
+    if not toolchain["image"]:
+        raise CiToolError("hosted runner ImageVersion is required for product reuse")
+    result = ios_product_identity(REPO_ROOT, toolchain)
+    # Round-trip normalizes tuples for the comparison with retained JSON.
+    serialized = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if args.verify and json.loads(args.verify.read_text()) != json.loads(serialized):
+        raise CiToolError("compiled products do not match current inputs and toolchain")
+    if args.output:
+        args.output.write_text(serialized, encoding="utf-8")
+    if args.github_output:
+        with args.github_output.open("a", encoding="utf-8") as target:
+            target.write(f"key={result['key']}\n")
+    print(result["key"])
+    return 0
 
 
 @dataclass(frozen=True)
@@ -314,6 +399,8 @@ def audit(config: dict) -> list[str]:
             token = f"steps.plan.outputs.{lane}"
             if token not in workflow_text:
                 errors.append(f"{workflow}: missing planner output {lane}")
+        if workflow == "ci":
+            errors.extend(audit_ios_workflow(workflow_text))
 
     required_patterns = (
         ("ci", "frontend", "website/**"),
@@ -326,6 +413,89 @@ def audit(config: dict) -> list[str]:
             errors.append(f"{workflow}.{lane}: missing build dependency {pattern}")
 
     errors.extend(audit_build_dependencies(config))
+    ios_patterns = workflows.get("ci", {}).get("lanes", {}).get("ios", [])
+    for directory in swift_build_roots():
+        if not all(matches_any(f"{directory}/{probe}", ios_patterns)
+                   for probe in ("Package.swift", "Sources/__ci_build_input__")):
+            errors.append(f"ci.ios: missing local Swift build dependency {directory}/**")
+    # Android's real-Gateway acceptance lives in Protobuf Contracts. Validate
+    # both trigger streams against the same discovered Gateway dependencies.
+    contract_text = (REPO_ROOT / ".github/workflows/contracts.yml").read_text(encoding="utf-8")
+    package_dirs, embedded_files = local_build_inputs(REPO_ROOT, ("server/Cargo.toml",))
+    blocks = re.split(r"^  [a-z_]+:\s*$", contract_text, flags=re.M)
+    event_names = re.findall(r"^  ([a-z_]+):\s*$", contract_text, re.M)
+    event_blocks = dict(zip(event_names, blocks[1:]))
+    for event in ("pull_request", "push"):
+        block = event_blocks.get(event, "")
+        patterns = re.findall(r"^      - '([^']+)'$", block, re.M)
+        for path in [*(f"{directory}/src/__ci_build_input__" for directory in package_dirs), *embedded_files]:
+            if not matches_any(path, patterns):
+                errors.append(f"contracts.{event}: missing native Gateway build input {path}")
+    return errors
+
+
+def audit_ios_workflow(text: str, suite_text: str | None = None) -> list[str]:
+    """Guard the native job graph and protected status against coverage loss."""
+
+    if suite_text is None:
+        suite_text = (REPO_ROOT / ".github/actions/ios-suite/action.yml").read_text()
+    jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)", text, re.M | re.S))
+    errors = []
+    checks = {
+        "ios-build": (
+            "name: iOS Build\n", "if: always()",
+            "needs: [changes, ios-checks, ios-compile, ios-tests, ios-results, ios-release]",
+            'test "$PLAN" = success', 'test "$CHECKS" = success',
+            'test "$COMPILE" = success', 'test "$WORKER" = success', 'test "$TESTS" = success',
+            'test "$RELEASE" = success',
+        ),
+        "ios-tests": (
+            "needs: ios-compile\n", "runs-on: macos-15\n", "suite: unit\n",
+            "suite: iphone\n", "suite: ipad\n", "suite: gateway\n",
+            "actions/download-artifact@", "pattern: ios-suite-*",
+            "python3 tools/ios-suite-state.py collect", "python3 tools/ios-suite-state.py require",
+            "if-no-files-found: error",
+        ),
+        "ios-results": (
+            "runs-on: ubuntu-latest", "fail-fast: false", "suite: unit\n",
+            "suite: iphone\n", "suite: ipad\n", "suite: gateway\n",
+            "name: Unit Tests\n", "name: iPhone UI Acceptance\n",
+            "name: iPad UI Acceptance\n", "name: Real Gateway Acceptance\n",
+            "needs: [changes, ios-compile, ios-tests]",
+            "python3 tools/ios-suite-state.py require --suite",
+        ),
+        "ios-compile": ("build-for-testing", "actions/upload-artifact@", "if-no-files-found: error",
+                        "actions/cache/restore@", "ios-products-key", "--verify",
+                        "steps.compiled.outputs.cache-hit != 'true'"),
+        "ios-checks": ("SubmissionChecks", "SubmissionCore/tools/check_api.py"),
+        "ios-release": ("generic/platform=iOS", "Validate release metadata and privacy manifest"),
+    }
+    for job, tokens in checks.items():
+        for token in tokens:
+            if token not in jobs.get(job, ""):
+                errors.append(f"ci.{job}: missing native CI contract {token}")
+    if "build-for-testing" in jobs.get("ios-tests", ""):
+        errors.append("ci.ios-tests: acceptance retries must reuse compiled test products")
+    if "restore-keys:" in jobs.get("ios-compile", ""):
+        errors.append("ci.ios-compile: compiled products require an exact cache key")
+    if "ios-products-key --verify" not in jobs.get("ios-tests", ""):
+        errors.append("ci.ios-tests: consumers must verify compiled product inputs")
+    worker = jobs.get("ios-tests", "")
+    if "strategy:" in worker:
+        errors.append("ci.ios-tests: all suites must share one Mac worker")
+    for token in ("uses: ./.github/actions/ios-suite", "continue-on-error: true",
+                  "timeout-minutes: 45", "!cancelled() && steps.restore.outcome == 'success'"):
+        if worker.count(token) != 4:
+            errors.append(f"ci.ios-tests: require four independently bounded suites: {token}")
+    for token in ("test-without-building", "-only-testing:CheersTests", "-only-testing:CheersUITests",
+                  "-skip-testing:CheersUITests/SubmissionGatewayUITests",
+                  "--test native_submissions_e2e -- --ignored --nocapture",
+                  "uses: ./.github/actions/ios-evidence\n      if: always()",
+                  "if: success() && steps.resume.outputs.reused != 'true'",
+                  "name: ios-suite-pass-${{ inputs.suite }}-${{ github.run_attempt }}",
+                  'python3 tools/ios-suite-state.py record --suite "$SUITE"'):
+        if token not in suite_text:
+            errors.append(f"ci.ios-suite: missing native coverage contract {token}")
     return errors
 
 
@@ -466,11 +636,17 @@ def command_metrics(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """Construct the command-line parser and its three subcommands."""
+    """Construct the command-line parser."""
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.set_defaults(handler=None)
     subparsers = parser.add_subparsers(dest="command")
+
+    products_parser = subparsers.add_parser("ios-products-key", help="fingerprint or verify iOS build products")
+    products_parser.add_argument("--output", type=Path)
+    products_parser.add_argument("--verify", type=Path)
+    products_parser.add_argument("--github-output", type=Path)
+    products_parser.set_defaults(handler=command_ios_products_key)
 
     plan_parser = subparsers.add_parser("plan", help="select affected workflow lanes")
     plan_parser.add_argument("--workflow", choices=("ci", "cd"), required=True)

@@ -442,3 +442,8 @@ export function workspaceContextItem(args: {
     kind: "file",
   };
 }
+
+// Context labels/IDs are private draft state; never carry them into another login.
+if (typeof window !== "undefined") window.addEventListener("cheers:session-cleared", () => {
+  useContextPickStore.setState({ byChannel: {}, dismissed: {} });
+});

@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:submissions:browser": "playwright test --config playwright.submissions.config.ts"
   },
   "dependencies": {
     "@a2ui/react": "^0.16.1",
@@ -63,7 +64,9 @@
     "workbox-window": "^7.4.1",
     "yaml": "^2.9.0",
     "zod": "^4.6.7",
-    "zustand": "^5.1.0"
+    "zustand": "^5.1.0",
+    "@bufbuild/protobuf": "2.10.2",
+    "@cheers/contracts": "file:../packages/cheers-contracts"
   },
   "devDependencies": {
     "@babel/core": "^8.1.9",

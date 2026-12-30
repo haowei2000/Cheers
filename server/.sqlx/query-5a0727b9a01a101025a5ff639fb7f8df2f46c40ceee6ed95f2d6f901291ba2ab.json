@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM message_submissions WHERE deleted_at <= clock_timestamp() - INTERVAL '90 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5a0727b9a01a101025a5ff639fb7f8df2f46c40ceee6ed95f2d6f901291ba2ab"
+}

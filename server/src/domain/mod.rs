@@ -49,3 +49,5 @@ pub mod voice_config;
 pub mod webauthn;
 pub mod workbench_extensions;
 pub mod workspaces;
+
+pub mod message_submissions;

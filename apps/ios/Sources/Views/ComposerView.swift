@@ -267,6 +267,7 @@ struct ComposerView: View {
                 .frame(minHeight: Theme.hitMin, alignment: .center)
                 .focused($isFocused)
                 .accessibilityLabel(placeholder)
+                .accessibilityIdentifier("message-composer")
 
             Button {
                 insertMention()

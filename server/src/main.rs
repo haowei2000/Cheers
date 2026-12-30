@@ -232,6 +232,9 @@ async fn main() -> anyhow::Result<()> {
     runtime_settings::spawn_reloader(db.clone(), runtime_settings.clone());
 
     let state = AppState {
+        submission_admissions: Arc::new(tokio::sync::Semaphore::new(
+            (db.options().get_max_connections() as usize / 2).max(1),
+        )),
         db,
         config: config.clone(),
         webauthn,
@@ -381,6 +384,7 @@ async fn main() -> anyhow::Result<()> {
     // Verified inbound webhooks are stored by the ingress handler and turned
     // into channel messages here, off the provider's request path.
     gateway::integration_event_worker::spawn(state.clone());
+    gateway::submission_worker::spawn(state.clone());
 
     // User-owned scheduled messages use durable PostgreSQL state and leases, so
     // multiple gateway replicas can poll without posting the same run twice.

@@ -257,44 +257,50 @@ impl PushKind {
 /// the caller's hot path: DB lookup + HTTP happen on a spawned task, and every
 /// failure is a log line, not an error.
 pub fn push_to_user(state: &AppState, user_id: Uuid, kind: PushKind) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        deliver_to_user(&state, user_id, kind).await;
+    });
+}
+
+/// Await the existing best-effort transport attempt before acknowledging an outbox job.
+pub(crate) async fn deliver_to_user(state: &AppState, user_id: Uuid, kind: PushKind) {
     let Some(transport) = state.push.clone() else {
-        return; // push not configured — in-app WS frames still deliver
+        return;
     };
     let db = state.db.clone();
-    tokio::spawn(async move {
-        let kind_label = kind.kind_label();
-        if let Some(channel_id) = kind.channel_id_for_mute() {
-            if is_channel_muted(&db, user_id, channel_id).await {
-                tracing::debug!(%user_id, %channel_id, kind = kind_label, "apns skipped: channel muted");
-                return;
-            }
-        }
-        let tokens = active_device_tokens(&db, user_id).await;
-        if tokens.is_empty() {
-            tracing::debug!(%user_id, kind = kind_label, "apns skipped: no device tokens");
+    let kind_label = kind.kind_label();
+    if let Some(channel_id) = kind.channel_id_for_mute() {
+        if is_channel_muted(&db, user_id, channel_id).await {
+            tracing::debug!(%user_id, %channel_id, kind = kind_label, "apns skipped: channel muted");
             return;
         }
-        let (title, body) = kind.alert();
-        let payload = build_payload(&kind, &title, &body);
-        let collapse = kind.collapse_id();
-        for token in tokens {
-            match transport.send(&token, &payload, &collapse).await {
-                Ok(()) => {
-                    tracing::info!(%user_id, kind = kind_label, %collapse, "apns push sent");
-                }
-                Err(apns::ApnsError::TokenDead) => {
-                    // Prune tokens Apple reports as gone (uninstall / expiry).
-                    tracing::info!(%user_id, kind = kind_label, "apns token dead; pruning");
-                    let _ = sqlx::query!("DELETE FROM user_devices WHERE push_token = $1", &token,)
-                        .execute(&db)
-                        .await;
-                }
-                Err(err) => {
-                    tracing::warn!(%user_id, kind = kind_label, error = %err, "apns push failed");
-                }
+    }
+    let tokens = active_device_tokens(&db, user_id).await;
+    if tokens.is_empty() {
+        tracing::debug!(%user_id, kind = kind_label, "apns skipped: no device tokens");
+        return;
+    }
+    let (title, body) = kind.alert();
+    let payload = build_payload(&kind, &title, &body);
+    let collapse = kind.collapse_id();
+    for token in tokens {
+        match transport.send(&token, &payload, &collapse).await {
+            Ok(()) => {
+                tracing::info!(%user_id, kind = kind_label, %collapse, "apns push sent");
+            }
+            Err(apns::ApnsError::TokenDead) => {
+                // Prune tokens Apple reports as gone (uninstall / expiry).
+                tracing::info!(%user_id, kind = kind_label, "apns token dead; pruning");
+                let _ = sqlx::query!("DELETE FROM user_devices WHERE push_token = $1", &token,)
+                    .execute(&db)
+                    .await;
+            }
+            Err(err) => {
+                tracing::warn!(%user_id, kind = kind_label, error = %err, "apns push failed");
             }
         }
-    });
+    }
 }
 
 /// APNs for humans @-mentioned by a bot (parity with REST `push_message_fanout`).
@@ -468,88 +474,99 @@ pub fn push_message_fanout(
     sender_user_id: Uuid,
     mention_ids: Vec<Uuid>,
 ) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        deliver_message_fanout(&state, channel_id, sender_user_id, mention_ids).await;
+    });
+}
+
+pub(crate) async fn deliver_message_fanout(
+    state: &AppState,
+    channel_id: Uuid,
+    sender_user_id: Uuid,
+    mention_ids: Vec<Uuid>,
+) {
     if state.push.is_none() {
         return;
     }
-    let state = state.clone();
-    tokio::spawn(async move {
-        let Ok(channel) = sqlx::query!(
-            "SELECT type::text AS channel_type, name FROM channels WHERE channel_id = $1",
-            channel_id.to_string(),
-        )
-        .fetch_one(&state.db)
-        .await
-        else {
-            return;
-        };
-        let channel_type: String = channel.channel_type.clone().unwrap_or_default();
-        let channel_name: String = channel.name.clone();
+    let Ok(channel) = sqlx::query!(
+        "SELECT type::text AS channel_type, name FROM channels WHERE channel_id = $1",
+        channel_id.to_string(),
+    )
+    .fetch_one(&state.db)
+    .await
+    else {
+        return;
+    };
+    let channel_type: String = channel.channel_type.clone().unwrap_or_default();
+    let channel_name: String = channel.name.clone();
 
-        let sender_name = sqlx::query!(
-            "SELECT COALESCE(display_name, username) AS name FROM users WHERE user_id = $1",
+    let sender_name = sqlx::query!(
+        "SELECT COALESCE(display_name, username) AS name FROM users WHERE user_id = $1",
+        sender_user_id.to_string(),
+    )
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|r| r.name.clone())
+    .unwrap_or_else(|| "Someone".into());
+
+    if channel_type == "dm" {
+        // Every human member except the sender (1:1 today, robust to group DMs).
+        if let Ok(rows) = sqlx::query!(
+            "SELECT member_id FROM channel_memberships
+                 WHERE channel_id = $1 AND member_type = 'user' AND member_id <> $2",
+            channel_id.to_string(),
             sender_user_id.to_string(),
+        )
+        .fetch_all(&state.db)
+        .await
+        {
+            for row in rows {
+                if let Ok(uid) = row.member_id.parse::<Uuid>() {
+                    deliver_to_user(
+                        state,
+                        uid,
+                        PushKind::DirectMessage {
+                            channel_id,
+                            sender_name: sender_name.clone(),
+                        },
+                    )
+                    .await;
+                }
+            }
+        }
+        return;
+    }
+
+    // Channel: only @-mentioned USERS push (bots are routed, not notified).
+    for target in mention_ids {
+        if target == sender_user_id {
+            continue;
+        }
+        let is_user = sqlx::query!(
+            "SELECT 1 AS one FROM users WHERE user_id = $1",
+            target.to_string(),
         )
         .fetch_optional(&state.db)
         .await
         .ok()
         .flatten()
-        .and_then(|r| r.name.clone())
-        .unwrap_or_else(|| "Someone".into());
-
-        if channel_type == "dm" {
-            // Every human member except the sender (1:1 today, robust to group DMs).
-            if let Ok(rows) = sqlx::query!(
-                "SELECT member_id FROM channel_memberships
-                 WHERE channel_id = $1 AND member_type = 'user' AND member_id <> $2",
-                channel_id.to_string(),
-                sender_user_id.to_string(),
+        .is_some();
+        if is_user {
+            deliver_to_user(
+                state,
+                target,
+                PushKind::Mention {
+                    channel_id,
+                    sender_name: sender_name.clone(),
+                    channel_name: channel_name.clone(),
+                },
             )
-            .fetch_all(&state.db)
-            .await
-            {
-                for row in rows {
-                    if let Ok(uid) = row.member_id.parse::<Uuid>() {
-                        push_to_user(
-                            &state,
-                            uid,
-                            PushKind::DirectMessage {
-                                channel_id,
-                                sender_name: sender_name.clone(),
-                            },
-                        );
-                    }
-                }
-            }
-            return;
+            .await;
         }
-
-        // Channel: only @-mentioned USERS push (bots are routed, not notified).
-        for target in mention_ids {
-            if target == sender_user_id {
-                continue;
-            }
-            let is_user = sqlx::query!(
-                "SELECT 1 AS one FROM users WHERE user_id = $1",
-                target.to_string(),
-            )
-            .fetch_optional(&state.db)
-            .await
-            .ok()
-            .flatten()
-            .is_some();
-            if is_user {
-                push_to_user(
-                    &state,
-                    target,
-                    PushKind::Mention {
-                        channel_id,
-                        sender_name: sender_name.clone(),
-                        channel_name: channel_name.clone(),
-                    },
-                );
-            }
-        }
-    });
+    }
 }
 
 /// Pull allow/reject option ids out of a permission card's options array so the

@@ -7,6 +7,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.cheers.android.data.api.CheersApi
 import com.cheers.android.data.api.MessageDto
+import com.cheers.android.data.submissions.PendingSubmission
+import com.cheers.android.data.submissions.SubmissionFailure
+import com.cheers.contracts.chat.v2.AIDataDisclosure
+import com.cheers.android.data.api.ConsentGrant
 import com.cheers.android.data.api.SendMessageRequest
 import com.cheers.android.data.api.userMessage
 import com.cheers.android.data.ws.ChatSocket
@@ -47,6 +51,9 @@ data class ChatUiState(
     val memberCount: Int = 0,
     val connection: ConnectionStatus = ConnectionStatus.CONNECTING,
     val sending: Boolean = false,
+    val pendingSubmission: PendingSubmission? = null,
+    val submissionError: String? = null,
+    val consentReview: List<AIDataDisclosure> = emptyList(),
     val savingArtifact: Boolean = false,
     val artifactSaveStatus: String? = null,
     /** Transient, surfaced as a snackbar then cleared. */
@@ -126,6 +133,7 @@ class ChatViewModel(
             s.start()
             viewModelScope.launch { initialLoad() }
             viewModelScope.launch { loadMembers() }
+            recoverSubmission()
         }
     }
 
@@ -270,6 +278,7 @@ class ChatViewModel(
             SocketEvent.Subscribed -> {
                 if (loadedOnce) viewModelScope.launch { catchUp() }
                 artifacts.refresh()
+                recoverSubmission()
             }
             SocketEvent.ArtifactsChanged -> artifacts.refresh()
             is SocketEvent.NewMessage -> {
@@ -322,27 +331,98 @@ class ChatViewModel(
     // ── Actions ──
 
     fun send() {
-        val text = draft.value.trim()
+        val original = draft.value
+        val text = original.trim()
+        val account = identity ?: return
         if (text.isEmpty() || _state.value.sending) return
-        draft.value = ""
+        _state.update { it.copy(sending = true, submissionError = null) }
+        viewModelScope.launch {
+            try {
+                val sent = container.messageSubmissions.send(account, channelId, SendMessageRequest(content = text), original)
+                if (!isCurrent()) return@launch
+                if (draft.value == original) draft.value = ""
+                _state.update { it.copy(messages = upsert(it.messages, sent), pendingSubmission = null, consentReview = emptyList()) }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { submissionFailed(e)
+            } finally { _state.update { it.copy(sending = false) } }
+        }
+    }
+
+    /** Reopen/reconnect checks the original saved intent before any same-ID retry. */
+    fun recoverSubmission(reviewed: Boolean = false, expectedID: String? = null) {
+        val account = identity ?: return
+        if (_state.value.sending) return
+        _state.update { it.copy(sending = true, submissionError = null) }
+        viewModelScope.launch {
+            try {
+                val pending = container.messageSubmissions.pending(account, channelId)
+                if (!isCurrent()) return@launch
+                _state.update { it.copy(pendingSubmission = pending) }
+                if (pending != null && draft.value.isEmpty()) draft.value = pending.draft
+                val recovered = container.messageSubmissions.recover(account, channelId, reviewed, expectedID ?: pending?.id)
+                if (recovered != null && isCurrent()) {
+                    if (draft.value == recovered.pending.draft) draft.value = ""
+                    _state.update { it.copy(messages = upsert(it.messages, recovered.message), pendingSubmission = null, consentReview = emptyList()) }
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { submissionFailed(e)
+            } finally { _state.update { it.copy(sending = false) } }
+        }
+    }
+
+    private suspend fun submissionFailed(error: Exception) {
+        if (!isCurrent()) return
+        val pending = try { container.messageSubmissions.pending(identity!!, channelId) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { _state.value.pendingSubmission }
+        if (!isCurrent()) return
+        val notices = (error as? SubmissionFailure)?.takeIf { it.code == "AI_CONSENT_REQUIRED" }
+            ?.envelope?.error?.aiDisclosuresList.orEmpty()
+        _state.update { it.copy(pendingSubmission = pending, submissionError = error.message ?: "Check the original send again.", consentReview = notices) }
+    }
+
+    fun retrySubmission() {
+        val rejection = _state.value.pendingSubmission?.rejection
+        val consent = rejection?.failure()?.code == "AI_CONSENT_REQUIRED"
+        recoverSubmission(reviewed = !consent, expectedID = _state.value.pendingSubmission?.id)
+    }
+
+    fun cancelConsentReview() { _state.update { it.copy(consentReview = emptyList()) } }
+
+    fun approveConsent() {
+        val notices = _state.value.consentReview
+        val reviewedID = _state.value.pendingSubmission?.id ?: return
+        if (notices.isEmpty() || _state.value.sending) return
+        _state.update { it.copy(sending = true) }
+        viewModelScope.launch {
+            var approved = false
+            try {
+                for (notice in notices) {
+                    check(notice.botId.isNotBlank() && notice.policyVersion.isNotBlank()) { "The consent notice is incomplete." }
+                    scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                }
+                if (isCurrent()) {
+                    _state.update { it.copy(consentReview = emptyList()) }
+                    approved = true
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { submissionFailed(e)
+            } finally { _state.update { it.copy(sending = false) } }
+            if (approved) recoverSubmission(reviewed = true, expectedID = reviewedID)
+        }
+    }
+
+    fun dismissDeletedSubmission() {
+        val account = identity ?: return
+        if (_state.value.sending) return
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
             try {
-                val sent = scopedApi().sendMessage(channelId, SendMessageRequest(content = text))
-                if (!isCurrent()) return@launch
-                _state.update {
-                    it.copy(messages = upsert(it.messages, sent), sending = false)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                if (!isCurrent()) return@launch
-                // Give the text back if the composer is still empty.
-                if (draft.value.isEmpty()) draft.value = text
-                _state.update {
-                    it.copy(sending = false, transientError = t.userMessage(json))
-                }
-            }
+                container.messageSubmissions.dismissTerminal(account, channelId)
+                if (isCurrent()) _state.update { it.copy(pendingSubmission = null, submissionError = null) }
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { submissionFailed(e)
+            } finally { _state.update { it.copy(sending = false) } }
         }
     }
 

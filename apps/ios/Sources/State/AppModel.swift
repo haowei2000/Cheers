@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import CheersSubmissionCore
 
 struct UserSession: Equatable {
     let userId: String
@@ -58,12 +59,16 @@ final class AppModel {
     /// Offline-first message cache (SwiftData) — instant history on relaunch.
     @ObservationIgnored
     let messageStore = MessageStore()
+    @ObservationIgnored
+    let submissionOutbox = SubmissionOutbox()
 
     @ObservationIgnored
     private var eventListeners: [UUID: (SocketEvent) -> Void] = [:]
 
     @ObservationIgnored
     private(set) var token: String?
+    @ObservationIgnored
+    private let networkSession: URLSession
 
     /// Refresh tokens rotate on every use. Every credential replacement (timer,
     /// foreground, socket auth failure, API 401 retry, password change) runs as this
@@ -79,7 +84,8 @@ final class AppModel {
     @ObservationIgnored
     private var needsSocketAuthenticationRefresh = false
 
-    init() {
+    init(networkSession: URLSession = APIClient.defaultSession) {
+        self.networkSession = networkSession
         let defaults = UserDefaults.standard
         if ProcessInfo.processInfo.arguments.contains("-ui-testing-reset-session") {
             KeychainStore.remove(Keys.token)
@@ -125,6 +131,9 @@ final class AppModel {
         return APIClient(
             baseURL: baseURL,
             token: token,
+            session: networkSession,
+            accountId: userId,
+            submissionOutbox: submissionOutbox,
             reauthenticate: { [weak self] rejected in
                 await self?.reauthenticate(rejectedToken: rejected, userId: userId)
             },
@@ -133,6 +142,20 @@ final class AppModel {
             }
         )
     }
+
+#if DEBUG
+    /// Synthetic identity for the opt-in UI fixture; never persisted or available in Release.
+    static func submissionUITestApp(networkSession: URLSession,
+                                    base: String = "https://submission-fixture.test/api/v1",
+                                    account: String = "submission-ui-fixture",
+                                    accessToken: String = "synthetic-ui-fixture") -> AppModel {
+        let value = AppModel(networkSession: networkSession)
+        value.serverURLString = base
+        value.token = accessToken
+        value.session = UserSession(userId: account, displayName: "Fixture", role: "member", username: "fixture", avatarURL: nil)
+        return value
+    }
+#endif
 
     // MARK: Step-up
 
