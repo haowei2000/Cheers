@@ -58,7 +58,7 @@ class MessageSubmissionsTest {
             }
             val value = repository.send(session.identity, channel, SendMessageRequest("Hello", contextPrompt = "Extra text",
                 contextRefs = listOf(ContextReference("messages.read", buildJsonObject { put("before_seq", Long.MAX_VALUE) }))), "Hello")
-            assertEquals(Long.MAX_VALUE, value.channelSeq)
+            assertEquals(Long.MAX_VALUE, value.message.channelSeq)
             val parsed = ProtoJson.parse(captured, com.cheers.contracts.chat.v2.SendMessageRequest.newBuilder()) as com.cheers.contracts.chat.v2.SendMessageRequest
             assertEquals("Extra text", parsed.contextPrompt)
             assertEquals("{\"before_seq\":9223372036854775807}", parsed.contextRefsList.single().read.paramsJson)
@@ -102,6 +102,33 @@ class MessageSubmissionsTest {
             assertEquals(message, recovered.message.msgId)
             assertNull(relaunched.pending(next.identity, channel))
             assertEquals(1, h.requests.count { it.method == "POST" && it.path?.endsWith("/messages") == true })
+        }
+    }
+
+    @Test fun malformedProxyRefusalsRequireOriginalReceiptLookup() = runBlocking {
+        for (status in listOf(400, 413)) {
+            AuthTestHarness(temporary.newFolder()).use { h ->
+                val session = h.login()
+                val api = Retrofit.Builder().baseUrl(h.base).client(h.protectedClient(session))
+                    .addConverterFactory(h.json.asConverterFactory("application/json".toMediaType()))
+                    .build().create(CheersApi::class.java)
+                val directory = temporary.newFolder()
+                val first = MessageSubmissions(SubmissionOutbox(directory)) { api }
+                h.route = { MockResponse().setResponseCode(status).setBody("<html>Proxy error</html>") }
+                val failure = failure {
+                    first.send(session.identity, channel, SendMessageRequest("Hello"), "Hello")
+                } as SubmissionFailure
+                assertEquals("UNEXPECTED_RESPONSE", failure.code)
+                val relaunched = MessageSubmissions(SubmissionOutbox(directory)) { api }
+                val pending = relaunched.pending(session.identity, channel)!!
+                assertNull(pending.rejection)
+                h.route = { req ->
+                    if (req.path?.endsWith("/submissions/${pending.id}") == true) jsonResponse(receipt(pending.id))
+                    else projection()
+                }
+                assertEquals(message, relaunched.recover(session.identity, channel)!!.message.msgId)
+                assertEquals(1, h.requests.count { it.method == "POST" && it.path?.endsWith("/messages") == true })
+            }
         }
     }
 
@@ -168,7 +195,7 @@ class MessageSubmissionsTest {
                 }
                 else -> projection()
             } }
-            assertEquals(message, repository.send(session.identity, channel, SendMessageRequest("Hello"), "Hello").msgId)
+            assertEquals(message, repository.send(session.identity, channel, SendMessageRequest("Hello"), "Hello").message.msgId)
             val flow = h.requests.drop(1)
             assertEquals(listOf("POST", "POST", "GET", "GET"), flow.map { it.method })
             assertTrue(flow[1].path!!.endsWith("/auth/refresh"))

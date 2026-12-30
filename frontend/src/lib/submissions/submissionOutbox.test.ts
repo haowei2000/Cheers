@@ -89,6 +89,26 @@ describe("browser submission recovery state", () => {
     await outbox.acknowledge(scope, old.id); expect((await outbox.pending(scope))?.id).toBe(next.pending.id);
   });
 
+  it.each([
+    [409, "BOT_UNAVAILABLE", true], [404, "REPLY_UNAVAILABLE", true], [403, "REFERENCE_UNAVAILABLE", true],
+    [409, "CONFLICT", false], [404, "NOT_FOUND", false], [403, "PERMISSION_DENIED", false],
+    [404, "BOT_UNAVAILABLE", false],
+  ] as const)("checks proof of refusal for %i %s", async (status, code, editable) => {
+    const store = new MemoryStore();
+    const refused = network();
+    refused.submit = async () => { throw error(code, status); };
+    await expect(new SubmissionOutbox(store, gate).send(prepared(), refused)).rejects.toThrow(code);
+    const restarted = new SubmissionOutbox(store, gate);
+    const pending = (await restarted.pending(scope))!;
+    expect(Boolean(pending.rejection)).toBe(editable);
+    const replacement = restarted.send(prepared("Edited"), network());
+    if (editable) expect((await replacement).pending.id).not.toBe(pending.id);
+    else {
+      await expect(replacement).rejects.toThrow(/original send/);
+      expect((await restarted.recover(scope, network()))?.pending.id).toBe(pending.id);
+    }
+  });
+
   it("does not treat arbitrary proxy 4xx responses as definitive refusals", async () => {
     const outbox = new SubmissionOutbox(new MemoryStore(), gate); const transport = network();
     transport.submit = vi.fn(async () => { throw decodeSubmissionError(400, "<html>Proxy details</html>"); });

@@ -14,7 +14,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { listDms } from "@/api/channels";
-import { sendMessage } from "@/api/messages";
+import { submitComposer } from "@/lib/submissions/applicationSubmissions";
+import { uuidV7 } from "@/lib/submissions/types";
 import { useAuthStore } from "@/stores/authStore";
 import type { Channel } from "@/types";
 
@@ -41,19 +42,25 @@ export function QuickPanel() {
   const user = useAuthStore((s) => s.user);
   const [dms, setDms] = useState<Channel[] | null>(null);
   const [target, setTarget] = useState<string>("");
-  const [text, setText] = useState("");
+  const [{ text, owner }, setDraft] = useState(() => ({ text: "", owner: uuidV7() }));
+  const confirmDraft = useCallback((submitted?: string) => {
+    setDraft((draft) => draft.owner === submitted ? { ...draft, text: "" } : draft);
+  }, []);
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recovery = useSubmissionRecovery(target || undefined);
-  const current = useRef({ target, text }); current.current = { target, text };
+  const current = useRef({ target, owner }); current.current = { target, owner };
   useEffect(() => {
     const result = recovery.confirmation;
     if (!result || result.pending.scope.channel !== target) return;
     const request = fromJsonString(SendMessageRequestSchema, result.pending.request);
-    if (request.body.case === "text" && !request.interaction) setText((value) => value === result.pending.draft ? "" : value);
-  }, [recovery.confirmation, target]);
+    if (request.body.case === "text" && !request.interaction) confirmDraft(result.pending.textOwner);
+  }, [recovery.confirmation, target, confirmDraft]);
   useEffect(() => {
-    if (recovery.editingID && recovery.pending) setText((value) => value || recovery.pending!.draft);
+    if (recovery.editingID && recovery.pending) {
+      const replacement = { text: recovery.pending.draft, owner: uuidV7() };
+      setDraft((draft) => draft.text ? draft : replacement);
+    }
   }, [recovery.editingID, recovery.pending]);
 
   useEffect(() => {
@@ -83,10 +90,10 @@ export function QuickPanel() {
     const original = text; const destination = target;
     const identity = authSessionGeneration(); const server = serverConfigRevision(); const session = clientSessionGeneration();
     try {
-      await sendMessage(target, body, {}, original);
+      const { pending } = await submitComposer(target, body, {}, original, { textOwner: owner });
       if (identity !== authSessionGeneration() || server !== serverConfigRevision() || session !== clientSessionGeneration()) return;
-      if (current.current.target === destination && (current.current.text === original || current.current.text === "")) {
-        setText((value) => value === original ? "" : value);
+      if (current.current.target === destination && current.current.owner === pending.textOwner) {
+        confirmDraft(pending.textOwner);
         await hidePanel();
       }
     } catch (e) {
@@ -94,7 +101,7 @@ export function QuickPanel() {
     } finally {
       setSending(false);
     }
-  }, [target, text, sending, recovery.blocked]);
+  }, [target, text, owner, confirmDraft, sending, recovery.blocked]);
 
   // Esc dismisses the panel from anywhere inside it.
   useEffect(() => {
@@ -150,7 +157,7 @@ export function QuickPanel() {
           <Textarea
             ref={textareaRef}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setDraft({ text: e.target.value, owner: uuidV7() })}
             onKeyDown={(e) => {
               // Enter sends; Shift+Enter (or IME composition) inserts a newline.
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {

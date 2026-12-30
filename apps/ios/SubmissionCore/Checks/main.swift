@@ -15,6 +15,8 @@ actor Transport: SubmissionTransport {
     enum Lookup: Sendable { case committed, unknown, denied, deleted, conflict, invalid }
     let directory: URL
     var lost = false
+    var refusal: SubmissionFailure?
+    func refuse(_ failure: SubmissionFailure?) { refusal = failure }
     var reject = false
     var lookupMode: Lookup = .committed
     var log: [String] = []
@@ -34,6 +36,7 @@ actor Transport: SubmissionTransport {
         require(persisted?.id == pending.id && persisted?.request == pending.request, "persist before POST")
         log.append("POST"); requests.append(pending.request)
         if lost { lost = false; throw URLError(.networkConnectionLost) }
+        if let refusal { throw refusal }
         if reject { throw SubmissionFailure(status: 428, code: "AI_CONSENT_REQUIRED", message: "Review consent") }
         return response(pending)
     }
@@ -95,6 +98,25 @@ func runChecks() async throws {
     defer { try? FileManager.default.removeItem(at: root) }
     let scope = SubmissionScope(server:"https://gateway.test/api/v1", account:"account-a", channel:"channel-a")
     let journal = SubmissionOutbox(directory:root)
+    for (status, code, editable) in [(409,"BOT_UNAVAILABLE",true), (404,"REPLY_UNAVAILABLE",true),
+        (403,"REFERENCE_UNAVAILABLE",true), (403,"PERMISSION_DENIED",false), (404,"NOT_FOUND",false),
+        (409,"CONFLICT",false), (413,"UNEXPECTED_RESPONSE",false)] {
+        let test = SubmissionScope(server:scope.server, account:scope.account, channel:code)
+        let network = Transport(root)
+        await network.refuse(SubmissionFailure(status:status, code:code, message:code))
+        await expectFailure(code) { _ = try await journal.send(test, request:message(), using:network) }
+        let restored = SubmissionOutbox(directory:root)
+        let pending = try await restored.pending(test)!
+        require((pending.rejection != nil) == editable, code)
+        await network.refuse(nil)
+        if editable {
+            let corrected = try await restored.send(test, request:message("Edited"), using:network)
+            require(corrected.submissionID != pending.id, code)
+        } else {
+            await expectFailure(code) { _ = try await restored.send(test, request:message("Edited"), using:network) }
+            require(try await restored.recover(test, using:network)?.submissionID == pending.id, code)
+        }
+    }
     let transport = Transport(root)
     await transport.configure(lost:true)
     await expectFailure("lost response should stay unresolved") { _ = try await journal.send(scope, request:message(), draftText:"  Original instruction  ", using:transport) }

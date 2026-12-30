@@ -1,3 +1,4 @@
+import { uuidV7, isSubmissionID } from "@/lib/submissions/types";
 import type { FileInfo } from "@/types";
 import type { MentionCandidate } from "./MessageComposer";
 import type { ContextItem } from "./context/contextPick";
@@ -5,6 +6,7 @@ import type { ContextItem } from "./context/contextPick";
 export interface SuggestionBinding { key: string; insertedText: string; context?: ContextItem; mention?: MentionCandidate }
 
 export interface ComposerDraft {
+  textOwner: string;
   text: string;
   attachments: FileInfo[];
   picked: MentionCandidate[];
@@ -39,9 +41,28 @@ export function restoreComposerText(channelId?: string): string {
   }
 }
 
-export function persistComposerText(channelId: string, text: string): void {
+const ownerKey = (channelId: string) => `cheers.draft.owner.${channelId}`;
+
+export function restoreTextOwner(channelId?: string): string {
+  if (channelId) {
+    const draft = draftsByChannel.get(channelId);
+    if (draft) return draft.textOwner;
+    try {
+      const owner = sessionStorage.getItem(ownerKey(channelId));
+      if (owner && isSubmissionID(owner)) return owner;
+    } catch { /* No durable proof of ownership. */ }
+  }
+  return uuidV7();
+}
+
+export function persistComposerText(channelId: string, text: string, owner: string): void {
   try {
-    if (text) sessionStorage.setItem(draftKey(channelId), text);
+    // Invalidate first so a partial storage write cannot attach stale ownership.
+    sessionStorage.removeItem(ownerKey(channelId));
+    if (text) {
+      sessionStorage.setItem(draftKey(channelId), text);
+      sessionStorage.setItem(ownerKey(channelId), owner);
+    }
     else sessionStorage.removeItem(draftKey(channelId));
   } catch {
     // The in-memory draft still covers channel switches in restricted contexts.

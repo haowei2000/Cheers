@@ -10,7 +10,12 @@ Files live under Android's private `noBackupFilesDir/message-submissions`, with 
 
 `ChatViewModel` restores on channel entry/reconnect, preserves the composer until confirmation and retains edits made while waiting. `ChatScreen` exposes persistent Check send / terminal Dismiss actions and native consent review. Approval grants only the advertised Bot/policy pairs before retrying the original saved request. Recovery of unopened channels waits until channel entry.
 
-Current UI still sends text only. The adapter supports existing typed reply/session/attachment/mention/context/forward inputs for callers, but this work adds no pickers or unsupported pages. Raw reference JSON preserves integer sequences, including `Long.MAX_VALUE`.
+The composer supplies reply, Session, uploaded file, mention and context IDs.
+Forwarding remains adapter-only. A separate draft record tracks the current edit.
+The pending record captures the original composer before submission. Confirmation
+reconciles by edit identity, retaining a later selection even if its value matches.
+Records predating ownership tags cannot prove ownership of a newer draft, so
+recovery preserves that input. Raw reference JSON preserves integer sequences, including `Long.MAX_VALUE`.
 
 From the repository root, with JDK 17, Android SDK 35 and Gradle 8.11.1:
 

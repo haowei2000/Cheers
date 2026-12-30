@@ -3,11 +3,10 @@ import { ErrorEnvelopeSchema, SendMessageRequestSchema, type SubmissionReceipt }
 import { decodeSubmissionError, decodeSubmissionReceipt, SubmissionResponseError } from "@/api/messageSubmissionContract";
 import { BrowserSubmissionGate, SubmissionSignals, type SubmissionGate } from "./browserCoordination";
 import { IndexedDBSubmissionStore } from "./indexedDBStore";
-import { uuidV7, validatePending, validateScope, SubmissionStateError, type PendingSubmission, type SubmissionGuard, type SubmissionScope, type SubmissionStore, type SubmissionTransport } from "./types";
+import { definitiveRefusal, uuidV7, validatePending, validateScope, SubmissionStateError, type PendingSubmission, type SubmissionOwners, type SubmissionGuard, type SubmissionScope, type SubmissionStore, type SubmissionTransport } from "./types";
 
 export interface CommittedSubmission { pending: PendingSubmission; receipt: SubmissionReceipt }
-export interface PreparedSubmission { scope: SubmissionScope; request: string; draft: string }
-const definitive = new Set([400, 413, 415, 422, 428]);
+export interface PreparedSubmission extends SubmissionOwners { scope: SubmissionScope; request: string; draft: string }
 const terminal = new Set(["SUBMISSION_DELETED", "SUBMISSION_EXPIRED", "IDEMPOTENCY_CONFLICT"]);
 const unguarded: SubmissionGuard = { assertCurrent() {} };
 
@@ -35,7 +34,7 @@ export class SubmissionOutbox {
     validateScope(prepared.scope); this.check(guard);
     // Validate before touching an existing slot; the prepared UUID is retained
     // only for a new send, never substituted during recovery.
-    const proposed: PendingSubmission = { scope: { server: prepared.scope.server, account: prepared.scope.account, channel: prepared.scope.channel }, request: prepared.request, draft: prepared.draft, id: fromJsonString(SendMessageRequestSchema, prepared.request).submissionId, version: 1 };
+    const proposed: PendingSubmission = { scope: { server: prepared.scope.server, account: prepared.scope.account, channel: prepared.scope.channel }, request: prepared.request, draft: prepared.draft, textOwner: prepared.textOwner, policyOwner: prepared.policyOwner, id: fromJsonString(SendMessageRequestSchema, prepared.request).submissionId, version: 1 };
     validatePending(proposed, prepared.scope);
     return this.gate.run(prepared.scope, async () => {
       this.check(guard);
@@ -128,7 +127,7 @@ export class SubmissionOutbox {
       if (error instanceof SubmissionResponseError) {
         if (terminal.has(error.code)) {
           await this.persist({ ...saved, terminalCode: error.code as PendingSubmission["terminalCode"] }, guard);
-        } else if (posted && !saved.receipt && definitive.has(error.status) && error.code !== "UNEXPECTED_RESPONSE") {
+        } else if (posted && !saved.receipt && definitiveRefusal(error.status, error.code)) {
           await this.persist({ ...saved, rejection: { status: error.status, envelope: toJsonString(ErrorEnvelopeSchema, error.envelope) } }, guard);
         }
       }

@@ -13,7 +13,6 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
     var grants = 0
     var accepted = false
     var held: [SubmissionFixtureProtocol] = []
-    var cancelled = Set<ObjectIdentifier>()
     func withLock<T>(_ body: (SubmissionFixtureWire) -> T) -> T {
         lock.lock(); defer { lock.unlock() }; return body(self)
     }
@@ -31,7 +30,10 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
     static let changed = Notification.Name("CheersSubmissionFixtureChanged")
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "submission-fixture.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() { Self.wire.withLock { _ = $0.cancelled.insert(ObjectIdentifier(self)) } }
+    // URL loading can reuse an earlier protocol object's address. Cancellation
+    // belongs to this request only, including while its response is held.
+    private var cancelled = false
+    override func stopLoading() { Self.wire.withLock { _ in cancelled = true } }
     override func startLoading() {
         let path = request.url!.path
         if path.hasSuffix("/ai-consent") {
@@ -98,7 +100,7 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
         """
     }
     func respond(_ status: Int, _ body: String) {
-        guard !Self.wire.withLock({ $0.cancelled.contains(ObjectIdentifier(self)) }) else { return }
+        guard !Self.wire.withLock({ _ in cancelled }) else { return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8)); client?.urlProtocolDidFinishLoading(self)
     }

@@ -46,7 +46,7 @@ import com.cheers.android.ui.theme.LocalCheersColors
 private val EditorialCornerRadius = 4.dp
 
 enum class CheersContentAction(val title: String) {
-    CopyLink("Copy link"), SaveFile("Save file"), LoadMore("Load more"),
+    AddContext("Add to Context"), CopyLink("Copy link"), SaveFile("Save file"), LoadMore("Load more"),
     Send("Send"), Retry("Check send"), Dismiss("Dismiss"), Approve("Allow and retry"), Cancel("Cancel"),
 }
 
@@ -67,19 +67,23 @@ fun CheersNavigationButton(action: CheersNavigationAction, enabled: Boolean = tr
 /** Native touch target and typography for shared content actions. */
 @Composable
 fun CheersContentActionButton(action: CheersContentAction, enabled: Boolean = true, onClick: () -> Unit) {
+    CheersTextAction(action.title, enabled, onClick)
+}
+
+@Composable
+fun CheersTextAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-        Text(action.title, style = MaterialTheme.typography.labelLarge)
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 /** Shared native send action; Material owns the 48dp touch target and focus. */
 @Composable
 fun CheersSendButton(enabled: Boolean, sending: Boolean, onClick: () -> Unit) {
-    CheersIconButton(onClick = onClick, enabled = enabled && !sending,
+    androidx.compose.material3.FilledIconButton(onClick = onClick, enabled = enabled && !sending,
         modifier = Modifier.semantics { contentDescription = if (sending) "Checking send" else CheersContentAction.Send.title }) {
         if (sending) CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        else Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
     }
 }
 
@@ -206,12 +210,14 @@ fun CheersItemChip(
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else cc.textSecondary,
     ) {
-        Text(
-            text = label,
-            style = if (level == PresentationLevel.Minimal) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = if (level == PresentationLevel.Max) 10.dp else 8.dp, vertical = 6.dp),
-            maxLines = 1,
-        )
+        androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = if (level == PresentationLevel.Minimal) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = if (level == PresentationLevel.Max) 10.dp else 8.dp, vertical = 6.dp),
+                maxLines = 1,
+            )
+        }
     }
 }
 

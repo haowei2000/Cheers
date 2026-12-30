@@ -32,12 +32,19 @@ async fn post(client: &Client, url: &str, token: &str, body: &Value) -> (StatusC
 async fn v2_http_retries_errors_and_independent_submissions() {
     let root = std::env::var("DATABASE_URL").expect("isolated PostgreSQL test connection required");
     let admin = PgPool::connect(&root).await.unwrap();
-    let name = format!("cheers_feat_session_v2http_{}", Uuid::new_v4().simple());
+    let mut dburl = url::Url::parse(&root).unwrap();
+    let prefix = dburl
+        .path()
+        .trim_start_matches('/')
+        .trim_start_matches("cheers_");
+    assert!(prefix
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || c == b'_'));
+    let name = format!("cheers_{:.20}_{}", prefix, Uuid::new_v4().simple());
     sqlx::query(&format!("CREATE DATABASE {name}"))
         .execute(&admin)
         .await
         .unwrap();
-    let mut dburl = url::Url::parse(&root).unwrap();
     dburl.set_path(&name);
     let db = PgPool::connect(dburl.as_str()).await.unwrap();
     sqlx::migrate!().run(&db).await.unwrap();
@@ -106,7 +113,7 @@ async fn v2_http_retries_errors_and_independent_submissions() {
     invalid_reply["reply_to_msg_id"] = json!(Uuid::new_v4());
     let (status, error) = post(&client, &endpoint, token, &invalid_reply).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(error["error"]["code"], "NOT_FOUND");
+    assert_eq!(error["error"]["code"], "REPLY_UNAVAILABLE");
     let (status, receipt) = post(&client, &endpoint, token, &original).await;
     assert_eq!(status, StatusCode::CREATED, "{receipt}");
     assert_eq!(receipt["submission_status"], "COMMITTED");
@@ -174,6 +181,14 @@ async fn v2_http_retries_errors_and_independent_submissions() {
         error["error"]["ai_disclosures"][0]["provider_name"],
         "Test provider"
     );
+    sqlx::query("UPDATE bots SET external_processor=FALSE WHERE bot_id=$1")
+        .bind(consent_bot.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, error) = post(&client, &endpoint, token, &consent_request).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    assert_eq!(error["error"]["code"], "BOT_UNAVAILABLE");
     sqlx::query("DELETE FROM channel_memberships WHERE channel_id=$1 AND member_id=$2")
         .bind(channel)
         .bind(consent_bot.to_string())
@@ -196,6 +211,7 @@ async fn v2_http_retries_errors_and_independent_submissions() {
         StatusCode::FORBIDDEN,
         "inaccessible reference: {value}"
     );
+    assert_eq!(value["error"]["code"], "REFERENCE_UNAVAILABLE");
     let forwarded = json!({"submission_id":id_at(chrono::Utc::now().timestamp_millis()),"forward":{"source_channel_id":channel,"message_ids":[receipt["message_id"]]}});
     let (status, forward_receipt) = post(&client, &endpoint, token, &forwarded).await;
     assert_eq!(
@@ -267,6 +283,47 @@ async fn v2_http_retries_errors_and_independent_submissions() {
         response.json::<Value>().await.unwrap()["error"]["code"],
         "SUBMISSION_UNKNOWN"
     );
+    // Publish a committed receipt behind the same transaction lock used by
+    // admission. An expired ID must not become dismissible while this runs.
+    let late = id_at(chrono::Utc::now().timestamp_millis() - 86_401_000);
+    let mut admission = db.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("message-submission:{account}:{late}"))
+        .execute(&mut *admission)
+        .await
+        .unwrap();
+    let mut late_receipt = receipt.clone();
+    late_receipt["submission_id"] = json!(late);
+    sqlx::query("UPDATE message_submissions SET submission_id=$1, receipt=$2 WHERE message_id=$3")
+        .bind(late.to_string())
+        .bind(&late_receipt)
+        .bind(receipt["message_id"].as_str().unwrap())
+        .execute(&mut *admission)
+        .await
+        .unwrap();
+    let read = client
+        .get(format!(
+            "{base}/api/v2/channels/{channel}/submissions/{late}"
+        ))
+        .bearer_auth(token)
+        .send();
+    tokio::pin!(read);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(150), &mut read)
+            .await
+            .is_err()
+    );
+    admission.commit().await.unwrap();
+    let result = read.await.unwrap();
+    assert_eq!(result.status(), StatusCode::OK);
+    assert_eq!(result.json::<Value>().await.unwrap(), late_receipt);
+    sqlx::query("UPDATE message_submissions SET submission_id=$1, receipt=$2 WHERE message_id=$3")
+        .bind(receipt["submission_id"].as_str().unwrap())
+        .bind(&receipt)
+        .bind(receipt["message_id"].as_str().unwrap())
+        .execute(&db)
+        .await
+        .unwrap();
     // Distinct IDs must leave capacity for pre-transaction domain validation.
     let mut tasks = Vec::new();
     for _ in 0..24 {
@@ -295,7 +352,11 @@ async fn v2_http_retries_errors_and_independent_submissions() {
                     .fetch_one(&db)
                     .await
                     .unwrap();
-            if status == "succeeded" {
+            let drained: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM background_jobs WHERE job_type='v2_message_notifications' AND status='succeeded' AND attempts=1",
+            ).fetch_one(&db).await.unwrap();
+            // The 24 independent sends must drain in the same polling window.
+            if status == "succeeded" && drained >= 24 {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
