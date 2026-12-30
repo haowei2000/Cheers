@@ -42,9 +42,9 @@ PR #948 merged into develop as [`ec363092`](https://github.com/haowei2000/Cheers
 | Criterion | Verified boundary | Remaining evidence |
 |---|---|---|
 | #949 / D-043.5 | Both real-Connector boundaries pass with the default local Agent and an explicitly authorized GLM Coding Plan adapter. [GLM evidence](evidence/provider-glm-20261230.json): two calls, one ACP prompt/Turn/execution per case, frozen B after promotion to A. | See the per-client checks below. Continuous UI connections across real crashes remain unverified. |
-| #951 / delayed receipt | Physical iPhone and iPad simulator UI preserve later text and later selected Context; only the original Context is reconciled. [Expanded evidence](evidence/native-expanded-20261230.json). | File-upload preservation and Android later selected non-text input remain unverified. |
-| #951 / persisted recovery | Physical iPhone terminates/relaunches and recovers the original send without another POST. Android baseline recreates its ViewModel/container/outbox. | Android real process death and physical Android lifecycle remain unverified. |
-| #951 / consent | Physical iPhone and iPad UI cover cancellation, successful original-byte retry, policy changes after a grant, and policy changes that make the grant itself return 409. Two native model/API tests cover account/server changes during a held receipt or refusal. | Android changed-policy UI and complete Settings/login identity-switch UI remain unverified. |
+| #951 / delayed receipt | Physical iPhone and iPad simulator UI preserve later text and later selected Context; only the original Context is reconciled. [Expanded evidence](evidence/native-expanded-20261230.json). | File-upload preservation and Android file or Context selection remain unverified. |
+| #951 / persisted recovery | Physical iPhone terminates/relaunches and recovers the original send without another POST. Android baseline recreates its ViewModel/container/outbox. | See the Android phone rerun below for force-stop coverage. |
+| #951 / consent | Physical iPhone and iPad UI cover cancellation, successful original-byte retry, policy changes after a grant, and policy changes that make the grant itself return 409. Two native model/API tests cover account/server changes during a held receipt or refusal. | Android changed-policy UI passed. Full Settings/login navigation remains unverified. |
 | #951 / real Gateway | The iOS candidate passes its real-Gateway case. At merged `ec363092`, [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) passes four Compose cases on API 35, including real-Gateway recovery, with zero failures/errors/skips and [four screenshots plus XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140). | These use an authenticated local scripted Agent, not a real external provider. |
 | #951 / physical iPhone | Independent acceptance app on iPhone 17 / iOS 27.2.1: final 74 unit + six recovery UI cases pass (80/80, zero failures/skips), including the production identity/consent fixes. | See the physical Gateway results below. |
 | #952 / feedback | Exact product restore reduces producer 265s to 32s. [Hosted checkpoint reuse](evidence/ci-952/checkpoint-reuse-52678670588.json) reuses four valid suites and inherited compilation; worker execution 2026s to 35s, with retry queue 305s recorded separately. | Repeated representative cold/warm samples and fresh-feedback targets remain unmet/unverified. This old-source retry is not current-head acceptance. |
@@ -70,6 +70,21 @@ At `b8f17a34`, unit (71), phone (6) and real-Gateway (1) suites pass after resto
 
 The same fixture also placed diagnostic controls above its `NavigationStack`, lowering the chat title and search/overflow group. The navigation container now owns the full screen and the diagnostic controls sit inside its content. A subsequent physical run again passes all four cases, including added assertions that the native navigation bar is above the fixture controls and its search/overflow buttons are hittable. Three fresh screenshots confirm the dark/default-size layout. Three pre-existing invalid-frame runtime warnings are retained in the evidence; their origin and other appearance/text-size combinations remain unverified.
 
+
+### Android phone rerun · #951
+
+MEIZU 20 (Android 16, API 36) passed all 15 Compose tests together in 69.02 seconds including the real Gateway host assertions (1/1). All 39 JVM tests passed separately. The first combined attempt lost USB authorization. This rerun supersedes the earlier phone results below.
+
+- Send A, edit B or select another Session, then deliver A’s receipt. The later input survives. Switching accounts or servers in the session store during a held receipt or refusal protects the new draft. Full Settings/login navigation and file or Context selection remain untested.
+- A grant conflict previously left stale policy text on screen. After the fix, the updated policy survives cancel and reopen. An unconfirmed grant cannot trigger a resend. Approval of the current version retries the original bytes.
+- After a lost Gateway response, Check send recovers the receipt and the scripted Agent reply appears. The host counted one POST, message, receipt and completed Turn. The tests compared IDs internally. Generated IDs were not archived for this run.
+- After a USB interruption, the post-fix force-stop rerun passed in 13.14 seconds (device 1/1 and host 1/1). A new PID restored the same submission ID, request bytes and draft. The Gateway saw one POST and one completed Turn.
+
+Use a dedicated phone with debug and androidTest APKs installed. Tests replace the login. Configure an isolated test database and set CHEERS_NATIVE_CLIENT=android plus CHEERS_ANDROID_USB_TEST=suite or restart. Restart force-stops the test app only after matching the checkpoint and PID. This does not simulate low-memory eviction.
+
+```sh
+cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e native_ui_recovers_a_real_committed_submission -- --ignored --nocapture --test-threads=1
+```
 
 ## Expanded native, Provider and retry verification · 2026-12-30
 

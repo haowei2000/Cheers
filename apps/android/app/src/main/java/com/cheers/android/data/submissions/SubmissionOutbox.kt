@@ -138,6 +138,14 @@ class SubmissionOutbox(private val directory: File) {
         disk { write(value) } // Durable before POST; storage failures cannot fall back to memory.
         resolveWithRecovery(value, false, transport)
     }
+    /** Update only the review, never the saved request or a newer submission. */
+    suspend fun replaceReview(expected: PendingSubmission, rejection: SavedRejection): PendingSubmission = disk {
+        check(expected.scope !in active && read(expected.scope) == expected) {
+            "The saved send changed. Check it again."
+        }
+        expected.copy(rejection = rejection).also { write(it) }
+    }
+
     suspend fun recover(scope: SubmissionScope, transport: SubmissionTransport, reviewed: Boolean = false, expectedID: String? = null): CommittedSubmission? = operation(scope) {
         var saved = pending(scope) ?: return@operation null
         check(expectedID == null || saved.id == expectedID) { "The saved send changed. Review it before retrying." }

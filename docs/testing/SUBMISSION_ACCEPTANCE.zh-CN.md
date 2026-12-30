@@ -42,9 +42,9 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 | 条件 | 已验证边界 | 剩余证据 |
 |---|---|---|
 | #949 / D-043.5 | 真实 Connector 两个边界均通过默认本地 Agent 及明确授权的 GLM Coding Plan 验收。[GLM 证据](evidence/provider-glm-20261230.json)：两次调用，每例一个 ACP prompt/Turn/execution，Primary 改为 A 后仍保留 B。 | 各端分段验收见下文，尚未在同一个 UI 连接内跨越真实断线。 |
-| #951 / 迟到回执 | iPhone 真机及 iPad 模拟器 UI 保留后续文本和后续选择的 Context，仅核销原 Context。[扩展证据](evidence/native-expanded-20261230.json)。 | 文件上传保留及 Android 后续非文本选择仍未验证。 |
-| #951 / 持久恢复 | iPhone 真机终止/重启 App，恢复原请求且不新增 POST。Android 基线重建 ViewModel/container/outbox。 | Android 真正进程死亡及真机生命周期仍待验证。 |
-| #951 / 授权 | iPhone 真机及 iPad UI 覆盖取消、原字节重试、授权后策略变化、授权请求本身返回 409 的策略变化。两个原生模型/API 测试覆盖回执/拒绝等待期间切换账号或服务器。 | Android 策略变化 UI 及完整 Settings/登录身份切换 UI 仍待验证。 |
+| #951 / 迟到回执 | iPhone 真机及 iPad 模拟器 UI 保留后续文本和后续选择的 Context，仅核销原 Context。[扩展证据](evidence/native-expanded-20261230.json)。 | 文件上传保留及 Android 文件或 Context 选择仍未验证。 |
+| #951 / 持久恢复 | iPhone 真机终止/重启 App，恢复原请求且不新增 POST。Android 基线重建 ViewModel/container/outbox。 | Android 强停验证见下方真机复测。 |
+| #951 / 授权 | iPhone 真机及 iPad UI 覆盖取消、原字节重试、授权后策略变化、授权请求本身返回 409 的策略变化。两个原生模型/API 测试覆盖回执/拒绝等待期间切换账号或服务器。 | Android 策略变化 UI 通过，完整 Settings/登录身份切换 UI 仍待验证。 |
 | #951 / 真实 Gateway | iOS 候选的真实 Gateway 用例通过。合并版本 `ec363092` 的 [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) 在 API 35 模拟器通过四例 Compose 测试（含真实 Gateway 恢复），零失败/错误/跳过，保留[四张截图及 XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140)。 | 使用已认证本地脚本 Agent，不代表真实外部 Provider。 |
 | #951 / iPhone 真机 | iPhone 17 / iOS 27.2.1 独立验收 App：最终 74 单元 + 六个恢复 UI 用例全部通过（80/80，零失败/跳过），含生产身份与授权修复。 | 真机 Gateway 结果见下文。 |
 | #952 / 反馈 | 精确产物恢复使生产者从 265 秒降至 32 秒。[托管检查点复用](evidence/ci-952/checkpoint-reuse-52678670588.json) 保留四套有效证据及编译，worker 执行从 2026 秒降至 35 秒，重试排队 305 秒单独记录。 | 多次代表性冷/热样本和全新执行反馈目标仍未满足/验证。旧源码重试不能替代当前提交验收。 |
@@ -70,6 +70,21 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration --t
 
 同一夹具还把诊断控件放在 `NavigationStack` 上方，导致聊天标题和搜索/更多按钮组整体下移。现将导航容器改为占据完整页面，诊断控件置于其内容内部。后续真机运行再次通过全部四例，新增断言确认导航栏位于测试控件上方、搜索/更多按钮可点击。三张新截图确认深色/默认字号布局。证据保留了原有的三个无效尺寸运行时警告，其来源及其他外观/字号组合尚未验证。
 
+
+### Android 真机复测 · #951
+
+魅族 20（Android 16，API 36）通过全部 15 项 Compose 测试（69.02 秒，含真实 Gateway 服务端断言 1/1）。另有 39 项 JVM 测试通过。首次合跑因 USB 授权中断，重新授权后通过。早期结果见下文。
+
+- 发送 A 后编辑 B 或选择另一 Session，A 的迟到回执不覆盖新内容。等待期间在会话存储层切换账号或服务器，旧回执和拒绝均不影响新草稿。未操作完整设置和登录页面，也未覆盖文件或 Context 选择。
+- 修复授权接口返回 409 时仍展示旧策略的问题。刷新后取消再打开仍展示新版。未确认授权时不重发，确认当前版本后按原字节重试。
+- 真实 Gateway 丢失响应后，界面显示 Check send。查回回执后显示脚本 Agent 回复，服务端仅一次 POST、一条消息、一张回执和一个完成的 Turn。测试断言核对标识，未归档本次动态 ID。
+- 进程重启：修复后 USB 断开，重连后通过（13.14 秒，设备和服务端各 1/1）。强停后新进程恢复相同的提交 ID、请求字节和草稿。Gateway 仅收到一次 POST，完成一个 Turn。
+
+使用仅供测试的手机和已安装的 debug 与 androidTest 包，测试会替换登录状态。使用隔离的测试数据库，设置 CHEERS_NATIVE_CLIENT=android 和 CHEERS_ANDROID_USB_TEST=suite 或 restart，运行下方命令。restart 仅在核对检查点和进程 ID 后强停测试应用。此项不模拟系统内存不足。
+
+```sh
+cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e native_ui_recovers_a_real_committed_submission -- --ignored --nocapture --test-threads=1
+```
 
 ## 扩展原生、Provider 与重试验证 · 2026-12-30
 

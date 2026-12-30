@@ -179,6 +179,12 @@ data class ForwardContent(val sourceChannelId: String, val messageIds: List<Stri
 @Serializable
 data class ConsentGrant(@SerialName("policy_version") val policyVersion: String)
 
+@Serializable
+data class ConsentResult(
+    val consented: Boolean,
+    @SerialName("policy_version") val policyVersion: String,
+)
+
 // ── Realtime (WS `presence` frame data) ─────────────────────────────────────
 
 @Serializable

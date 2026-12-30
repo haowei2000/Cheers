@@ -438,7 +438,9 @@ class ChatViewModel(
 
     fun approveConsent() {
         val notices = _state.value.consentReview
-        val reviewedID = _state.value.pendingSubmission?.id ?: return
+        val saved = _state.value.pendingSubmission ?: return
+        val reviewedID = saved.id
+        val account = identity ?: return
         if (notices.isEmpty() || _state.value.sending) return
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
@@ -446,7 +448,18 @@ class ChatViewModel(
             try {
                 for (notice in notices) {
                     check(notice.botId.isNotBlank() && notice.policyVersion.isNotBlank()) { "The consent notice is incomplete." }
-                    scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                    if (!isCurrent()) return@launch
+                    try {
+                        val result = scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                        check(result.consented && result.policyVersion == notice.policyVersion) {
+                            "Sharing approval was not confirmed. Review the policy again."
+                        }
+                    } catch (e: retrofit2.HttpException) {
+                        if (e.code() != 409) throw e
+                        val refreshed = container.messageSubmissions.refreshReview(account, saved)
+                        if (isCurrent()) submissionFailed(requireNotNull(refreshed.rejection).failure())
+                        return@launch
+                    }
                 }
                 if (isCurrent()) {
                     _state.update { it.copy(consentReview = emptyList()) }

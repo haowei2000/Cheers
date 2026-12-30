@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -36,6 +37,7 @@ import com.cheers.android.data.Session
 import com.cheers.android.di.AppContainer
 import com.cheers.android.di.SessionState
 import com.cheers.android.ui.chat.ChatScreen
+import com.cheers.android.ui.chat.ChatViewModel
 import com.cheers.android.ui.components.ProvideResponsivePresentationLevel
 import com.cheers.android.ui.theme.CheersTheme
 import java.util.Collections
@@ -78,6 +80,9 @@ class SubmissionRecoveryUiTest {
     private val bot = UUID.randomUUID().toString()
     private val bodies = Collections.synchronizedList(mutableListOf<String>())
     private val grants = AtomicInteger()
+    private val versions = Collections.synchronizedList(mutableListOf<String>())
+    private val phase get() = InstrumentationRegistry.getArguments().getString("cheers.processPhase")
+    @Volatile private var policy = "1"
     private val release = CountDownLatch(1)
     @Volatile private var mode = "delayed"
     @Volatile private var accepted = false
@@ -102,7 +107,7 @@ class SubmissionRecoveryUiTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.requestUrl!!.encodedPath
-                if (mode == "targets") {
+                if (mode == "targets" || mode == "held-target") {
                     when {
                         path.endsWith("/members") -> return response(json =
                             """[{"member_id":"$bot","member_type":"bot","display_name":"Assistant"}]""")
@@ -110,7 +115,7 @@ class SubmissionRecoveryUiTest {
                         path.endsWith("/sessions") && sessionList == "detached" -> return response(json = """{"sessions":[]}""")
                         path.endsWith("/sessions") -> return response(json =
                             """{"sessions":[{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","role":"other","status":"idle"},{"session_id":"bbbbbbbb-0000-4000-8000-000000000002","role":"primary","is_primary":true}]}""")
-                        path.endsWith("/messages") && request.method == "GET" -> {
+                        mode == "targets" && path.endsWith("/messages") && request.method == "GET" -> {
                             val rows = (1..60).joinToString(",") {
                                 """{"msg_id":"row-$it","channel_id":"$channel","channel_seq":$it,"sender_type":"bot","sender_id":"$bot","content":"History $it"}"""
                             }
@@ -118,16 +123,25 @@ class SubmissionRecoveryUiTest {
                         }
                     }
                 }
+                if (path.endsWith("/ai-disclosures")) return response(json =
+                    """[{"bot_id":"$bot","bot_name":"Fixture","provider_name":"Local provider","policy_version":"$policy","data_use":"Review version $policy","consented":false}]""")
                 if (path.endsWith("/ai-consent")) {
-                    grants.incrementAndGet(); mode = "committed"
-                    return response(json = """{"consented":true}""")
+                    val requested = JSONObject(request.body.readUtf8()).getString("policy_version")
+                    versions.add(requested)
+                    if (mode == "grant-conflict" && policy == "1") policy = "2"
+                    if (requested != policy) return response(409, """{"error":"AI disclosure changed"}""")
+                    if (mode == "denied") return response(json = """{"consented":false,"policy_version":"$requested"}""")
+                    grants.incrementAndGet()
+                    if (mode == "changed" && policy == "1") policy = "2" else mode = "committed"
+                    return response(json = """{"consented":true,"policy_version":"$requested"}""")
                 }
                 if (request.method == "POST" && path == "/api/v2/channels/$channel/messages") {
                     bodies.add(request.body.readUtf8())
-                    if (mode == "consent") return response(428, """{"error":{"code":"AI_CONSENT_REQUIRED","message":"Review sharing","ai_disclosures":[{"bot_id":"$bot","bot_name":"Fixture","provider_name":"Local provider","policy_version":"1"}]}}""")
+                    if (mode == "late-refusal") check(release.await(20, TimeUnit.SECONDS))
+                    if (mode in setOf("denied", "late-refusal", "consent", "changed", "grant-conflict")) return response(428, """{"error":{"code":"AI_CONSENT_REQUIRED","message":"Review sharing","ai_disclosures":[{"bot_id":"$bot","bot_name":"Fixture","provider_name":"Local provider","policy_version":"$policy","data_use":"Review version $policy"}]}}""")
                     accepted = true
                     if (mode == "offline") return response(503, """{"error":{"code":"UNAVAILABLE","message":"Offline"}}""")
-                    if (mode == "delayed") check(release.await(20, TimeUnit.SECONDS))
+                    if (mode == "delayed" || mode == "held-target") check(release.await(20, TimeUnit.SECONDS))
                     return response(201, receipt())
                 }
                 if (path.contains("/submissions/")) {
@@ -143,11 +157,16 @@ class SubmissionRecoveryUiTest {
         }
         server.start()
         container = AppContainer(context)
+        mountedContainer = container
+        if (phase != "restore") login("viewer", server.url("/api/v1/").toString())
+    }
+
+    private fun login(user: String, base: String) {
         runBlocking {
             val epoch = container.sessionStore.beginLogin()
             val expected = Session(
-                serverUrl = server.url("/api/v1/").toString(), token = "fixture-access",
-                userId = "viewer", displayName = "Viewer", role = "member", loginName = "viewer",
+                serverUrl = base, token = "fixture-access",
+                userId = user, displayName = "Viewer", role = "member", loginName = user,
                 loginEpoch = epoch, refreshToken = "fixture-refresh", accessTokenExpiresAtMillis = Long.MAX_VALUE,
             )
             check(container.sessionStore.saveLoginIfCurrent(epoch, expected))
@@ -155,7 +174,6 @@ class SubmissionRecoveryUiTest {
                 container.sessionState.first { (it as? SessionState.LoggedIn)?.session?.identity == expected.identity }
             }
         }
-        mountedContainer = container
     }
 
     private fun show(targetChannel: String = channel) {
@@ -275,6 +293,60 @@ class SubmissionRecoveryUiTest {
         File(context.filesDir, "d043-auto.json").writeText(payload)
     }
 
+    @Test fun lateReceiptPreservesLaterSessionSelection() {
+        mode = "held-target"
+        show(); type("Original"); send()
+        ui.waitUntil(10_000) { bodies.size == 1 }
+        type("Later instruction")
+        tap("Session: Auto")
+        tap("other · aaaaaaaa")
+        release.countDown()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Original").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasSetTextAction()).assertTextEquals("Later instruction")
+        ui.onNodeWithText("Session: Assistant / other · aaaaaaaa").assertExists()
+        assertTrue(!JSONObject(bodies.single()).has("session_id"))
+    }
+
+    private fun switchWithPendingSend(changeServer: Boolean, refusal: Boolean) {
+        mode = if (refusal) "late-refusal" else "delayed"
+        show(); type("Original"); send()
+        ui.waitUntil(10_000) { bodies.size == 1 }
+        val oldOwner = owner
+        val old = ui.runOnIdle { ViewModelProvider(oldOwner)[ChatViewModel::class.java] }
+        val original = requireNotNull(container.currentSessionOrNull())
+        val alternate = if (changeServer) MockWebServer().apply {
+            dispatcher = server.dispatcher
+            start()
+        } else null
+        try {
+            login(if (changeServer) original.userId else "another-viewer",
+                alternate?.url("/api/v1/")?.toString() ?: original.serverUrl)
+            // Keep the old ViewModel alive until its HTTP operation has completed.
+            ui.runOnIdle { owner = newOwner(); generation++ }
+            ui.waitUntil(10_000) { ui.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
+            ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+            type("New private draft")
+            release.countDown()
+            ui.waitUntil(10_000) { !old.state.value.sending }
+            ui.onNode(hasSetTextAction()).assertTextEquals("New private draft")
+            ui.onNodeWithText("Original").assertDoesNotExist()
+            ui.onNodeWithText("Allow and retry").assertDoesNotExist()
+            ui.onNodeWithText("Check send").assertDoesNotExist()
+            assertTrue(old.state.value.consentReview.isEmpty())
+            assertEquals(1, bodies.size)
+            assertEquals(0, grants.get())
+        } finally {
+            release.countDown()
+            ui.runOnIdle { oldOwner.viewModelStore.clear() }
+            alternate?.shutdown()
+        }
+    }
+
+    @Test fun lateReceiptAfterAccountChange() = switchWithPendingSend(false, false)
+    @Test fun lateReceiptAfterServerChange() = switchWithPendingSend(true, false)
+    @Test fun lateRefusalAfterAccountChange() = switchWithPendingSend(false, true)
+    @Test fun lateRefusalAfterServerChange() = switchWithPendingSend(true, true)
+
     @Test fun delayedReceiptPreservesLaterText() {
         show(); type("Original"); send()
         ui.waitUntil(10_000) { bodies.size == 1 }
@@ -311,26 +383,98 @@ class SubmissionRecoveryUiTest {
         capture("submission-consent-retry")
     }
 
+    @Test fun unconfirmedGrantCannotResend() {
+        mode = "denied"
+        show(); type("Original"); send()
+        tap("Allow and retry")
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Sharing approval was not confirmed. Review the policy again.").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasSetTextAction()).assertTextEquals("Original")
+        assertEquals(1, bodies.size)
+        assertEquals(0, grants.get())
+    }
+
+    private fun changedDisclosure(conflict: Boolean) {
+        mode = if (conflict) "grant-conflict" else "changed"
+        show(); type("Original"); send()
+        fun review(version: String) {
+            ui.waitUntil(10_000) { ui.onAllNodesWithText("Review version $version").fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Policy: $version").assertExists()
+        }
+        review("1")
+        tap("Allow and retry")
+        review("2")
+        if (conflict) {
+            tap("Cancel")
+            reopenWithFreshOutbox()
+            review("2")
+        }
+        assertEquals(listOf("1"), versions.toList())
+        assertEquals(if (conflict) 0 else 1, grants.get())
+        assertEquals(if (conflict) 1 else 2, bodies.size)
+        ui.onNode(hasSetTextAction()).assertTextEquals("Original")
+        tap("Allow and retry")
+        ui.waitUntil(10_000) { bodies.size == (if (conflict) 2 else 3) &&
+            ui.onAllNodesWithText("Check send").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("1", "2"), versions.toList())
+        assertEquals(if (conflict) 1 else 2, grants.get())
+        assertEquals(1, bodies.toSet().size)
+        ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+    }
+
+    @Test fun policyChangeAfterGrantNeedsFreshReview() = changedDisclosure(false)
+    @Test fun conflictDuringGrantNeedsFreshReview() = changedDisclosure(true)
+
     @Test fun realGatewayRecoversOneCommittedSendAndAgentResult() {
         val args = InstrumentationRegistry.getArguments()
         fun required(name: String) = requireNotNull(args.getString("cheers.$name")) { "Run with the native_submissions_e2e Gateway fixture: missing $name" }
         val root = required("gateway")
         val target = required("channel")
-        val next = AppContainer(context)
-        runBlocking {
-            val epoch = next.sessionStore.beginLogin()
-            val expected = Session(
-                serverUrl = "$root/api/v1/", token = required("token"), userId = required("user"),
-                displayName = "Native viewer", role = "member", loginName = "native-fixture",
-                loginEpoch = epoch, refreshToken = required("refresh"), accessTokenExpiresAtMillis = Long.MAX_VALUE,
-            )
-            check(next.sessionStore.saveLoginIfCurrent(epoch, expected))
-            withTimeout(10_000) {
-                next.sessionState.first { (it as? SessionState.LoggedIn)?.session?.identity == expected.identity }
+        val checkpoint = File(context.filesDir, "recovery-$target.json")
+        fun pending() = runBlocking {
+            val identity = requireNotNull(container.currentSessionOrNull()).identity
+            requireNotNull(container.messageSubmissions.pending(identity, target))
+        }
+        if (phase == "restore") {
+            val saved = JSONObject(checkpoint.readText())
+            check(saved.getInt("pid") != android.os.Process.myPid())
+            runBlocking {
+                withTimeout(10_000) {
+                    container.sessionState.first { state ->
+                        val session = (state as? SessionState.LoggedIn)?.session
+                        session?.userId == required("user") && session.serverUrl == "$root/api/v1/"
+                    }
+                }
+            }
+            val recovered = pending()
+            assertEquals(saved.getString("id"), recovered.id)
+            assertEquals(saved.getString("request"), recovered.request)
+            show(target); waitForCheck()
+        } else {
+            val next = AppContainer(context)
+            runBlocking {
+                val epoch = next.sessionStore.beginLogin()
+                val expected = Session(
+                    serverUrl = "$root/api/v1/", token = required("token"), userId = required("user"),
+                    displayName = "Native viewer", role = "member", loginName = "native-fixture",
+                    loginEpoch = epoch, refreshToken = required("refresh"), accessTokenExpiresAtMillis = Long.MAX_VALUE,
+                )
+                check(next.sessionStore.saveLoginIfCurrent(epoch, expected))
+                withTimeout(10_000) {
+                    next.sessionState.first { (it as? SessionState.LoggedIn)?.session?.identity == expected.identity }
+                }
+            }
+            container.appScope.cancel(); container = next; mountedContainer = next
+            show(target); type("Original"); send(); waitForCheck()
+            if (phase == "stop") {
+                val saved = pending()
+                assertEquals("Original", saved.draft)
+                check(saved.receipt == null)
+                checkpoint.writeText(JSONObject().put("pid", android.os.Process.myPid())
+                    .put("id", saved.id).put("request", saved.request).toString())
+                // Host stops only this instrumented test app after observing the checkpoint.
+                check(release.await(30, TimeUnit.SECONDS)) { "Host did not stop the test process" }
             }
         }
-        container.appScope.cancel(); container = next; mountedContainer = next
-        show(target); type("Original"); send(); waitForCheck()
         ui.onNode(hasSetTextAction()).assertTextEquals("Original")
         OkHttpClient().newCall(Request.Builder().url("$root/__native_test/release_receipt")
             .post("".toRequestBody()).build()).execute().use { assertEquals(200, it.code) }
@@ -341,5 +485,6 @@ class SubmissionRecoveryUiTest {
         ui.waitUntil(20_000) { ui.onAllNodesWithText("Browser Agent result").fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasSetTextAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         capture("native-gateway-recovery")
+        if (phase == "restore") check(checkpoint.delete())
     }
 }
