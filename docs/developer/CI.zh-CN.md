@@ -49,6 +49,8 @@ Xcode 固定为 `Xcode_26.3.app`。生产者还记录模拟器 SDK 版本，所�
 
 [`cacfb23c` 第 2 次尝试](https://github.com/haowei2000/Cheers/actions/runs/52665456054/attempts/2)通过定向重试恢复首次 worker 未获 ARM 机器的取消，未重复编译。单元证据确认 71 通过、零失败/跳过。手机执行六例，三例通过、三例因新增空值断言把显示的 `Message #Recovery` 占位提示当作真实文本而失败。该断言错误：XCTest 提供元素为空时显示的 [placeholderValue](https://developer.apple.com/documentation/xcuiautomation/xcuielementattributes/placeholdervalue)。后续修正接受原始值为空或等于该元素真实占位提示，不硬编码占位文本，也不接受任意残留文本。全选删除和全部原有替换、回执及业务断言保留。worker 已继续执行平板/Gateway，没有因手机失败跳过。修正后的空状态检查仍待托管执行验证。
 
+该次平板证据为两例通过、四例失败：同三例空值检查，加自定义服务器无障碍用例。后者首次点击后找不到 `server-url-field`，保留的 UI 树仍显示服务器身份按钮未展开；首次启动录像和事件日志显示交互发生在 App/SpringBoard/Dock 切换附近。测试现于原十秒预算内等待按钮存在且可点击，再执行点击；地址输入和警告断言保留，不重复点击、不补偿固定坐标、不加 sleep，也不改生产 UI。此就绪修正同样需要托管验证。
+
 跨运行的编译产物只恢复精确匹配的 `ios-products-v1` 缓存。`python3 scripts/ci_tool.py ios-products-key` 对 `apps/ios`、所有发现的本地 Swift 包，以及 VERSION、工作流、工具链动作和规划器的 Git 跟踪文件内容、路径和权限生成指纹；还包含实际 Xcode 版本/构建号、SDK 版本/构建号、CPU 架构、macOS 构建号和托管镜像版本。本地包保守地整包计入。新增、删除或重命名输入使键失效；未知或计算式本地依赖路径、不支持的文件类型直接失败。不使用前缀回退，也不缓存 DerivedData。仅 Gateway 变更可复用 App/测试产物，同时编译、测试当前 Gateway。
 
 生产者在保存和发布前校验归档内的 `build-inputs.json`；worker 也按当前检出和工具链独立复核。错配直接失败；未命中时正常构建。手动 `workflow_dispatch` 绕过编译产物恢复，执行全新构建。所有已选择套件必须提供本运行/SHA 的执行证据，来自当前尝试或本运行较早尝试的已证明成功；二进制命中不代表测试通过。摘要分开记录产物和 SwiftPM 命中。缓存驱逐、传输和镜像更新可能限制收益；实际节省仍需托管 CI 测量。

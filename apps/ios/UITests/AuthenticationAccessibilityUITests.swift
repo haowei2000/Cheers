@@ -50,7 +50,11 @@ final class AuthenticationAccessibilityUITests: XCTestCase {
         app.launch()
 
         let serverIdentity = app.buttons["server-identity-card"]
-        XCTAssertTrue(serverIdentity.waitForExistence(timeout: 10))
+        let serverReady = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND hittable == true"),
+            object: serverIdentity
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [serverReady], timeout: 10), .completed)
         serverIdentity.tap()
 
         let serverField = app.textFields["server-url-field"]
