@@ -99,7 +99,7 @@ CHEERS_NATIVE_CLIENT=ios cargo test --locked --manifest-path server/Cargo.toml -
 
 | Check | Result |
 |---|---|
-| Debug APK, instrumentation APK, JVM, protocol and lint | Built. 43 app and 11 protocol tests passed. Lint reported 0 errors and 45 warnings. See app/build/reports and protocol-tests/build/reports. |
+| Debug APK, instrumentation APK, JVM, protocol and lint | Built. 46 app and 11 protocol tests passed. Lint reported 0 errors and 45 warnings. See app/build/reports and protocol-tests/build/reports. |
 | Android connectedDebugAndroidTest via native fixture | 13 passed, 0 skipped. Includes a new ViewModel and disk outbox, separate Activity recreation, login change, policy change, 409 refresh, cancellation, byte-equivalent retry and identical retyped draft. See app/build/outputs/androidTest-results/connected/debug. |
 | Installed debug process death, controlled HTTP | Background PID 7337 killed under debug UID, restarted as 7716, then force-stopped and relaunched as 7857. One POST, original receipt lookup, later draft and Plan retained. Submission 01a2c71e-b52b-7e24-a8ee-c486eaa52993. This is separate from the live Gateway fixture. |
 | iOS recovery | 3 XCTest cases passed after scoping cancellation to each fixture request. No production iOS changes. |
@@ -108,8 +108,14 @@ CHEERS_NATIVE_CLIENT=ios cargo test --locked --manifest-path server/Cargo.toml -
 
 | Platform | Submission | Message | Turn | Execution |
 |---|---|---|---|---|
-| Android | 01a2c71d-f5e3-7362-a71b-ba5c2e1569b9 | e7152b1e-bec3-4a23-9e35-00e0257bbf34 | a4a3b386-1c79-456c-a1c7-dced4d92d0bc | 6480822f-9265-4efe-b35d-c0aff87e29c5 |
+| Android | 01a2c751-1311-7f01-ac1c-94b465ed9542 | 1e5eaf20-34c9-45b6-b287-f96704cad3a2 | 5cabbc53-98cd-4cdf-ac70-3f026947fe0f | a6fe962a-ffe9-474b-ac8e-259b6ae5a7ba |
 | iOS | 01a2c718-a687-7f1d-be02-e9e534bc1a61 | 46d1f4b0-3d2c-41ac-bb4f-ae0be923ace4 | 4ecac7d8-8b58-4167-83db-9025a7fbb68c | 931c565e-5da8-480f-a387-57bd2ca3766d |
+
+The follow-up review reran Android JVM, lint and all 13 emulator cases
+against the rebuilt Gateway. The HTTP suite exercised domain refusals, delayed
+receipt visibility behind the admission lock and notification backlog draining.
+The iOS simulator, process kill and protocol results above come from the earlier
+run. The follow-up used Swift SubmissionChecks and the API adapter checks.
 
 **#949 remains partial.** These traces cover committed response loss. Concurrent
 duplicate submissions and recipient notification counts still need independent

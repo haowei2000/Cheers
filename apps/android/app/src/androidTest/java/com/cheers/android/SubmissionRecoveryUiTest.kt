@@ -147,7 +147,7 @@ class SubmissionRecoveryUiTest {
                 if (path.endsWith("/messages/$message")) return response(json = """{"msg_id":"$message","channel_id":"$channel","sender_type":"user","sender_id":"viewer","content":"Original","channel_seq":1}""")
                 if (path.endsWith("/messages")) return response(json = """{"messages":[],"meta":{}}""")
                 if (path.endsWith("/members")) return response(json = """[{"member_id":"$bot","member_type":"bot","display_name":"Helper"}]""")
-                if (path.endsWith("/bots/$bot/sessions")) return response(json = """{"sessions":[{"session_id":"$sessionId","role":"Review","is_primary":true}]}""")
+                if (path.endsWith("/bots/$bot/sessions")) return response(json = """{"sessions":[{"session_id":"$sessionId","role":"primary","is_primary":true}]}""")
                 if (path == "/ws") return MockResponse().setResponseCode(404)
                 return response(json = "{}")
             }
@@ -339,8 +339,8 @@ class SubmissionRecoveryUiTest {
         show()
         ui.onNodeWithContentDescription("Message options").performClick()
         ui.onNodeWithText("Session").performClick()
-        ui.waitUntil(10_000) { ui.onAllNodesWithText("Helper · Review").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNodeWithText("Helper · Review").performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Helper · Primary").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Helper · Primary").performClick()
         ui.onNodeWithContentDescription("Message options").performClick()
         ui.onNodeWithText("Context").performClick()
         ui.onNodeWithText("Plan").performClick()
@@ -357,7 +357,7 @@ class SubmissionRecoveryUiTest {
         ui.waitUntil(10_000) { ui.onAllNodesWithText("Plan ×").fetchSemanticsNodes().isEmpty() }
         ui.onNode(hasSetTextAction()).assertTextEquals("Original")
         ui.onNodeWithText("Cost ×").assertExists()
-        ui.onNodeWithText("Helper · Review ×").assertExists()
+        ui.onNodeWithText("Helper · Primary ×").assertExists()
         assertEquals(1, bodies.size)
         capture("submission-session-context")
     }

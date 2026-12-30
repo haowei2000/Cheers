@@ -40,12 +40,12 @@ fun MainTabs(active: Destination, pending: Int, select: (Destination) -> Unit) {
 @Composable
 private fun Decision(label: String, description: String, enabled: Boolean, confirm: () -> Unit) {
     var reviewing by remember(description) { mutableStateOf(false) }
-    TextButton(onClick = { reviewing = true }, enabled = enabled) { Text(label) }
+    CheersTextAction(label, onClick = { reviewing = true }, enabled = enabled)
     if (reviewing) AlertDialog(onDismissRequest = { reviewing = false },
         title = { Text("$label?") },
         text = { Text(description, Modifier.verticalScroll(rememberScrollState())) },
-        confirmButton = { TextButton(enabled = enabled, onClick = { reviewing = false; confirm() }) { Text(label) } },
-        dismissButton = { TextButton(onClick = { reviewing = false }) { Text("Cancel") } })
+        confirmButton = { CheersTextAction(label, enabled = enabled, onClick = { reviewing = false; confirm() }) },
+        dismissButton = { CheersTextAction("Cancel", onClick = { reviewing = false }) })
 }
 
 private val reviewJson = Json { prettyPrint = true }
@@ -79,7 +79,7 @@ fun ApprovalRow(message: MessageDto, vm: MobileViewModel, state: MobileState) {
                         Decision(label, "$title\n$details\n$id", !state.busy) { vm.decide(message, id) }
                     }
                 }
-            }, confirmButton = { TextButton(onClick = { review = false }) { Text("Close") } })
+            }, confirmButton = { CheersTextAction("Close", onClick = { review = false }) })
     }
 }
 
@@ -138,7 +138,7 @@ fun DirectoryPage(page: Destination, vm: MobileViewModel, state: MobileState) {
                 }
                 Destination.Friends -> {
                     item {
-                        TextButton(enabled = query.isNotBlank() && available, onClick = { vm.find(query) }) { Text("Find people") }
+                        CheersTextAction("Find people", enabled = query.isNotBlank() && available, onClick = { vm.find(query) })
                     }
                     items(state.results.filter { matches(it.username) || matches(it.displayName.orEmpty()) }) { user ->
                         CheersItemRow(title = user.displayName ?: user.username, subtitle = "@${user.username}", trailing = {

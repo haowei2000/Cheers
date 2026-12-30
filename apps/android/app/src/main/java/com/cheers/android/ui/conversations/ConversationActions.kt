@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.cheers.android.ui.components.CheersTextAction
 import com.cheers.android.ui.components.CheersIconButton
 import com.cheers.android.ui.components.CheersItemRow
 import kotlinx.coroutines.CancellationException
@@ -71,7 +72,7 @@ fun CreateMenu(vm: ConversationsViewModel, workspace: String?, open: (String, St
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (busy) LinearProgressIndicator()
                 if (selected == New.Direct) {
-                    if (recipients == null && !busy) TextButton(onClick = { load() }) { Text("Retry") }
+                    if (recipients == null && !busy) CheersTextAction("Retry", onClick = { load() })
                     if (recipients?.isEmpty() == true) Text("No friends or bots available")
                     recipients.orEmpty().forEach { recipient ->
                         CheersItemRow(title = recipient.name, subtitle = if (recipient.bot) "Bot" else "Friend",
@@ -87,8 +88,8 @@ fun CreateMenu(vm: ConversationsViewModel, workspace: String?, open: (String, St
                 }
             }
         }, confirmButton = {
-            if (selected != New.Direct) TextButton(enabled = !busy && name.isNotBlank(), onClick = { create() }) { Text("Create") }
-        }, dismissButton = { TextButton(enabled = !busy, onClick = { mode = null }) { Text("Cancel") } })
+            if (selected != New.Direct) CheersTextAction("Create", enabled = !busy && name.isNotBlank(), onClick = { create() })
+        }, dismissButton = { CheersTextAction("Cancel", enabled = !busy, onClick = { mode = null }) })
 }
 
 @Composable
@@ -113,6 +114,6 @@ fun ConversationMenu(row: ConversationRow, act: (ConversationRow, RowAction) -> 
         }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Leave ${row.title}?") },
-        confirmButton = { TextButton(onClick = { confirm = false; act(row, RowAction.Leave) }) { Text("Leave") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+        confirmButton = { CheersTextAction("Leave", onClick = { confirm = false; act(row, RowAction.Leave) }) },
+        dismissButton = { CheersTextAction("Cancel", onClick = { confirm = false }) })
 }

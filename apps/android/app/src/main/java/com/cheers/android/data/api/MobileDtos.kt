@@ -80,7 +80,7 @@ data class SessionControls(
 @Serializable
 data class ConfigOption(
     val id: String, val name: String? = null,
-    @SerialName("current_value") val current: String? = null,
+    @SerialName("currentValue") val current: String? = null,
     val options: List<ConfigChoice>? = null,
 )
 

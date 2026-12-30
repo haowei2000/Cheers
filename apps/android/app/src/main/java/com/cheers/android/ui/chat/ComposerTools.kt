@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.MoreVert
@@ -183,8 +182,8 @@ private fun SessionActions(vm: ChatViewModel, choice: SessionChoice) {
     if (closing) AlertDialog(onDismissRequest = { closing = false },
         title = { Text("Close this session?") },
         text = { Text("${choice.target.label}\nThis ends all bindings for the Session.") },
-        confirmButton = { TextButton(onClick = { closing = false; vm.closeSession(choice) }) { Text("Close session") } },
-        dismissButton = { TextButton(onClick = { closing = false }) { Text("Cancel") } })
+        confirmButton = { CheersTextAction("Close session", onClick = { closing = false; vm.closeSession(choice) }) },
+        dismissButton = { CheersTextAction("Cancel", onClick = { closing = false }) })
 }
 
 @Composable
@@ -199,7 +198,7 @@ private fun ModelControls(state: ChatUiState, vm: ChatViewModel) {
         SectionHeader(choice.target.label)
         if (controls.canMode == true) {
             controls.modes.orEmpty().forEach { mode ->
-                CheersItemRow(title = mode, selected = mode == controls.mode,
+                CheersItemRow(title = mode, selected = mode == (choice.permissionMode ?: controls.mode),
                     onClick = { vm.configure(choice, null, mode) })
             }
         }

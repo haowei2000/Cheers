@@ -67,8 +67,13 @@ fun CheersNavigationButton(action: CheersNavigationAction, enabled: Boolean = tr
 /** Native touch target and typography for shared content actions. */
 @Composable
 fun CheersContentActionButton(action: CheersContentAction, enabled: Boolean = true, onClick: () -> Unit) {
+    CheersTextAction(action.title, enabled, onClick)
+}
+
+@Composable
+fun CheersTextAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
     TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-        Text(action.title, style = MaterialTheme.typography.labelLarge)
+        Text(label, style = MaterialTheme.typography.labelLarge)
     }
 }
 

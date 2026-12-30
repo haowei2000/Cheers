@@ -26,6 +26,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import com.cheers.android.ui.components.CheersTextAction
 import com.cheers.android.ui.components.CheersIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -163,7 +164,7 @@ private fun ConversationList(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             placeholder = { Text("Search chats") },
             trailingIcon = {
-                if (query.isNotEmpty()) androidx.compose.material3.TextButton(onClick = { query = "" }) { Text("Clear") }
+                if (query.isNotEmpty()) CheersTextAction("Clear", onClick = { query = "" })
             })
         state.refreshError?.let { Text(it, color = cc.danger, modifier = Modifier.padding(16.dp)) }
         if (state.workspaces.isNotEmpty()) {

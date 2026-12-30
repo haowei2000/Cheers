@@ -139,8 +139,8 @@ class ChatViewModel(
     fun createSession(bot: com.cheers.android.data.api.ChannelMemberDto) = changeSessions {
         val session = newSession(channelId, bot.memberId)
         if (isCurrent()) {
-            val label = (bot.displayName ?: bot.username ?: bot.memberId) + " · " + (session.role ?: session.id.take(6))
-            draft?.let { updateDraft(it.copy(target = com.cheers.android.data.submissions.Target(bot.memberId, session.id, label))) }
+            val choice = session.choice(bot.memberId, bot.displayName ?: bot.username ?: bot.memberId)
+            draft?.let { updateDraft(it.copy(target = choice.target)) }
         }
     }
 
@@ -176,7 +176,12 @@ class ChatViewModel(
                 val controls = if (settings) choices.filter { it.primary }.associate {
                     it.target.botId to api.controls(channelId, it.target.botId)
                 } else emptyMap()
-                if (isCurrent()) _state.update { it.copy(choices = choices, controls = controls) }
+                if (!isCurrent()) return@launch
+                _state.update { it.copy(choices = choices, controls = controls) }
+                draft?.let { current ->
+                    val refreshed = choices.find { it.target.sessionId == current.target?.sessionId }?.target
+                    if (refreshed != null && refreshed != current.target) updateDraft(current.copy(target = refreshed))
+                }
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) {
                 if (isCurrent()) _state.update { it.copy(choicesError = e.userMessage(json)) }

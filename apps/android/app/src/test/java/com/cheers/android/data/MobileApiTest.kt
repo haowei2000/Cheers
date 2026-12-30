@@ -2,6 +2,7 @@ package com.cheers.android.data
 
 import com.cheers.android.data.api.CheersApi
 import com.cheers.android.data.api.MessageDto
+import com.cheers.android.ui.chat.choice
 import com.cheers.android.ui.approvalOptions
 import com.cheers.android.ui.requestId
 import kotlinx.coroutines.runBlocking
@@ -17,6 +18,19 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 class MobileApiTest {
     @get:Rule val folder = TemporaryFolder()
+
+    @Test fun sessionOverridesAndAdvertisedValuesUseGatewayWireNames() {
+        val sessions = Json.decodeFromString<com.cheers.android.data.api.SessionList>("""{"sessions":[
+            {"session_id":"one","role":"primary","is_primary":true,"session_config":{"permission_mode":"review"}},
+            {"session_id":"second-12345678","role":"other"},{"session_id":"second-87654321","role":"other"}]}""")
+            .sessions.map { it.choice("bot", "Helper") }
+        val controls = Json.decodeFromString<com.cheers.android.data.api.SessionControls>(
+            """{"current_mode":"default","config_options":[{"id":"model","currentValue":"selected"}]}""")
+        assertEquals("review", sessions.first().permissionMode ?: controls.mode)
+        assertEquals("default", sessions.last().permissionMode ?: controls.mode)
+        assertEquals("selected", controls.options!!.single().current)
+        assertEquals(3, sessions.map { it.target.label }.distinct().size)
+    }
 
     @Test fun listPreviewBatchUsesTheScopedApi() = runBlocking {
         AuthTestHarness(folder.newFolder()).use { h ->

@@ -190,7 +190,11 @@ data class ApiErrorBody(
 data class SessionList(val sessions: List<AgentSession>)
 
 @Serializable
+data class SessionConfig(@SerialName("permission_mode") val permissionMode: String? = null)
+
+@Serializable
 data class AgentSession(
+    @SerialName("session_config") val config: SessionConfig? = null,
     @SerialName("session_id") val id: String,
     val role: String? = null,
     @SerialName("is_primary") val primary: Boolean? = null,

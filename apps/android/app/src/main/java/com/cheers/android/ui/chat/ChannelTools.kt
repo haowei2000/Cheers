@@ -51,7 +51,7 @@ fun ChannelTools(vm: ChatViewModel, state: ChatUiState, jump: (String) -> Unit) 
                     }
                 }
             } else SearchMessages(vm) { panel = null; jump(it) }
-        }, confirmButton = { TextButton(onClick = { panel = null }) { Text("Close") } })
+        }, confirmButton = { CheersTextAction("Close", onClick = { panel = null }) })
 }
 
 @Composable

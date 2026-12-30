@@ -3,6 +3,7 @@ package com.cheers.android.ui.chat
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.cheers.android.data.api.AgentSession
 import com.cheers.android.data.api.CheersApi
 import com.cheers.android.data.api.ContextReference
 import com.cheers.android.data.api.MessageDto
@@ -17,14 +18,18 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import okio.source
 
-data class SessionChoice(val target: Target, val primary: Boolean, val status: String?)
+data class SessionChoice(val target: Target, val primary: Boolean, val status: String?, val permissionMode: String?)
+
+fun AgentSession.choice(botId: String, name: String): SessionChoice {
+    val tag = if (primary == true) "Primary" else "Session · ${id.takeLast(8)}"
+    return SessionChoice(Target(botId, id, "$name · $tag"), primary == true, status, config?.permissionMode)
+}
 
 suspend fun CheersApi.sessionChoices(channel: String): List<SessionChoice> =
     listMembers(channel).filter { it.memberType == "bot" }.flatMap { bot ->
         sessions(channel, bot.memberId).sessions.map { session ->
             val name = bot.displayName ?: bot.username ?: bot.memberId
-            val tag = session.role ?: session.id.take(6)
-            SessionChoice(Target(bot.memberId, session.id, "$name · $tag"), session.primary == true, session.status)
+            session.choice(bot.memberId, name)
         }
     }
 
