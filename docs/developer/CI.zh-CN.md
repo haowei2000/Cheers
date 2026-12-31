@@ -14,8 +14,8 @@
 | iOS iPhone UI Acceptance | Linux 核验手机全部十一个非 Gateway UI 用例的证据。 |
 | iOS iPad UI Acceptance | Linux 核验平板同十一个 UI 用例的证据。 |
 | iOS Real Gateway Acceptance | Linux 核验真实 PostgreSQL/Gateway/Agent/原生 UI 证据，至少两例（连接探测和恢复）。 |
-| iOS Release Compatibility | 独立构建设备 Release 并检查元数据和隐私；仍仅在 develop/main 推送和目标为 main 的 PR 执行。 |
-| iOS Build | 保留原受保护名称。所有已选择检查必须成功；失败、取消或意外跳过均不能通过。未受影响时明确报告，不声称验收通过。 |
+| iOS Release Compatibility | 发版 PR 和手动 CI 均检查未签名设备构建、元数据与隐私清单。 |
+| iOS Build | 发版 PR 和手动 CI 必须通过全部 iOS 检查，包括 Release。任一失败、取消或意外跳过都会阻止通过。 |
 
 单个 Acceptance Worker 只依赖模拟器编译。ARM Mac 申请从五次（编译加四个消费者）降为两次（编译加一个 worker）。每个套件保留 45 分钟步骤上限，用 `continue-on-error` 和显式取消条件保证失败后仍执行后续套件。worker 的 210 分钟总上限合计四个既有套件预算及准备、清理、证据，不增加单测试时间。四个 Linux 结果任务保留原检查名称，拒绝缺失、失败、取消或不完整证据；worker 和结果矩阵都成功才能通过受保护 `iOS Build`。Release 仍独立运行。
 
@@ -23,7 +23,7 @@
 
 ## 路径和共享契约
 
-iOS 沿用 `ios` 路径集合，覆盖原生源码、本地 Swift 包、动作和诊断工具、项目检查器、共享 Protobuf 契约，以及真实 Gateway 的源码、迁移、测试、Cargo 配置、本地传递依赖和嵌入夹具。仅 Gateway 变更仍触发全部四个 iOS 套件。仅 Web 使用的设计系统资产及检查器只选择 frontend；Gateway 嵌入的两个 A2UI catalog 和共享视图后缀仍触发原生验收。此前遗漏的 App 本地依赖 `cheers-a2ui-swift` 现已纳入 iOS 选择。审计发现 Xcode 本地包及 Swift 的传递字面量路径依赖，并拒绝缺失的选择规则。
+普通 PR、develop 和 main 的 push 均不申请 Mac。路径计划仍显示 iOS 和桌面端影响，Windows 检查仍按路径选择。仅 develop → main 的 PR 自动执行完整 macOS 验收，与路径无关。main 要求 Desktop Check 与 iOS Build 成功。需要提前验证时，在 Actions → CI → Run workflow 选择分支，或执行 `gh workflow run ci.yml --ref <branch>`。手动运行使用所选分支的工作流，独立于 push 运行。发布工作流不变。
 
 PR 仍按目标分支 merge base 与整个当前分支的差异选择检查，包含多提交推送、删除和重命名，不通过只看最后一次提交或上次绿灯版本来声称未受影响。小而聚焦的 PR 减少受影响范围；精确产物复用减少编译，但测试针对当前版本执行。
 
@@ -31,7 +31,7 @@ PR 仍按目标分支 merge base 与整个当前分支的差异选择检查，�
 
 Protobuf Contracts 的 schema 任务使用自带 Swift 的 Ubuntu 24.04 和已固定校验和的 Linux x86_64 protoc，继续执行生成、兼容比对和 Swift 夹具。iOS 模拟器编译所在的 ARM Mac 同时执行项目检查、SubmissionChecks 和 API 验证。即使命中产物缓存也必须运行恢复检查。恢复检查保留 10 分钟上限，合并后的任务上限为 40 分钟。失败会阻止验收启动，重试可以复用已验证的编译产物。
 
-对于同时涉及契约、Desktop 和 iOS 且目标为 develop 的 PR，首次运行申请三次 Mac（Desktop、模拟器编译和验收），原先为五次。两次 ARM 申请保持不变。减少 Intel 申请并不能保证 ARM 可用。
+发版 PR 或手动 CI 首次运行需四次 Mac 调度（桌面、模拟器编译、验收、设备 Release）。开发分支不再产生这些调度，原生回归可能到发版前才暴露。
 
 Swift ProtoJSON 与 SubmissionCore 恢复检查验证不同契约，不能相互替代；App 编译还检查生成 Swift 消费者。本次保留这些有意重叠，不合并两个工作流或删除消费者检查。
 

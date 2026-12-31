@@ -14,8 +14,8 @@ English · [中文](CI.zh-CN.md) · [D-045](../arch/decisions/README.md#d-045) �
 | iOS iPhone UI Acceptance | Linux verifies evidence for all eleven non-Gateway UI cases on iPhone. |
 | iOS iPad UI Acceptance | Linux verifies evidence for the same eleven UI cases on iPad. |
 | iOS Real Gateway Acceptance | Linux verifies the real PostgreSQL/Gateway/Agent/native UI evidence: at least two cases (route probe and recovery). |
-| iOS Release Compatibility | Independently build unsigned device Release and validate metadata/privacy on develop/main pushes and PRs targeting main, as before. |
-| iOS Build | Existing protected status. Requires selection and all selected checks to succeed, including Release where required. Failure, cancellation or an unexpected skip fails this status. An unaffected lane is explicitly reported as unaffected, with no acceptance claim. |
+| iOS Release Compatibility | Check the unsigned device build, metadata and privacy manifest on promotions and manual runs. |
+| iOS Build | Promotions and manual runs require every iOS check including Release. Failure, cancellation or unexpected skips block acceptance. |
 
 The single Acceptance Worker depends only on Simulator Compile. This reduces ARM Mac allocations from five (compile plus four consumers) to two (compile plus one worker). Each suite has a 45-minute step bound, `continue-on-error` and an explicit cancellation-aware condition so a failure does not skip later suites. The 210-minute worker limit sums the four existing suite budgets plus setup/cleanup/evidence; it does not extend any test's allowance. Four lightweight Linux reporting jobs retain the original suite check names and reject missing, failed, cancelled or incomplete evidence. Both the worker and reporting matrix must succeed for protected `iOS Build` to pass. Release remains independent.
 
@@ -23,7 +23,7 @@ Each suite creates a fresh owned simulator and its own temporary directory under
 
 ## Selection and shared contracts
 
-All iOS jobs use the existing `ios` lane. It covers `apps/ios`, local Swift packages, iOS actions and diagnostic runners, the project checker, shared contracts/protobuf configuration, and the real Gateway's source, migrations, tests, Cargo configuration, transitive local crates and embedded fixtures. Gateway-only changes still select all four iOS suites. Web-only design-system assets and the web scanner select the frontend without starting iOS; both A2UI catalogs embedded in the Gateway and shared view suffixes retain native coverage. `cheers-a2ui-swift`, previously missing from the map despite being linked by the app, now selects iOS too. The audit discovers local Xcode packages and transitive literal Swift package dependencies and rejects missing selection rules.
+Feature PRs and pushes to develop or main allocate no Macs in CI. The path plan still reports iOS and desktop impact and selects Windows checks. Only develop → main PRs automatically run full Mac acceptance regardless of paths. Main requires Desktop Check and iOS Build. For early feedback choose Actions → CI → Run workflow and select the branch, or run `gh workflow run ci.yml --ref <branch>`. Manual CI uses that branch’s workflow and runs independently of pushes. Distribution workflows are unchanged.
 
 PR selection continues to compare the complete branch against the target's merge base, including multi-commit pushes, deletions and renames. It never uses only the last commit or a previous green PR revision to claim unaffected coverage. Small, focused PRs reduce affected scope; exact product reuse reduces compilation while tests still execute for the current revision.
 
@@ -31,7 +31,7 @@ PR selection continues to compare the complete branch against the target's merge
 
 The schema job in Protobuf Contracts uses Ubuntu 24.04 with Swift and the checksum-pinned Linux x86_64 protoc. Generation, compatibility checks and Swift fixtures still run. The ARM simulator producer checks the project and runs SubmissionChecks and the API adapter checks even on a product cache hit. The checks keep their ten-minute limit within the combined 40-minute job. A failure blocks acceptance. A retry can reuse verified products.
 
-For a PR targeting develop that affects contracts, Desktop and iOS, the first attempt requests three Macs (Desktop, simulator producer and acceptance worker), down from five. Both ARM requests remain. Removing two Intel allocations cannot guarantee ARM capacity.
+A full promotion or manual run schedules four Mac jobs (Desktop, simulator producer, acceptance worker and device Release). Deferring these jobs can delay detection of native regressions until promotion.
 
 The standalone Swift ProtoJSON suite and SubmissionCore recovery checks are different contracts; neither replaces the other. The iOS app compile validates its generated Swift consumer too. These overlaps are intentional. This change does not consolidate Protobuf Contracts into CI or remove consumer checks.
 
