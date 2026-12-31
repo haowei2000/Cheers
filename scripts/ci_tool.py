@@ -441,9 +441,12 @@ def audit_ios_workflow(text: str, suite_text: str | None = None) -> list[str]:
         suite_text = (REPO_ROOT / ".github/actions/ios-suite/action.yml").read_text()
     jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:|\Z)", text, re.M | re.S))
     errors = []
+    native = "if: needs.changes.outputs.macos == 'true'"
     checks = {
+        "desktop-check": (native,),
         "ios-build": (
-            "name: iOS Build\n", "if: always()",
+            "name: iOS Build\n", "if: always() && (github.event_name == 'workflow_dispatch' || github.base_ref == 'main')",
+            'test "$SELECTED" = true',
             "needs: [changes, ios-checks, ios-compile, ios-tests, ios-results, ios-release]",
             'test "$PLAN" = success', 'test "$CHECKS" = success',
             'test "$COMPILE" = success', 'test "$WORKER" = success', 'test "$TESTS" = success',
@@ -457,6 +460,7 @@ def audit_ios_workflow(text: str, suite_text: str | None = None) -> list[str]:
             "if-no-files-found: error",
         ),
         "ios-results": (
+            "if: always() && needs.changes.outputs.macos == 'true'",
             "runs-on: ubuntu-latest", "fail-fast: false", "suite: unit\n",
             "suite: iphone\n", "suite: ipad\n", "suite: gateway\n",
             "name: Unit Tests\n", "name: iPhone UI Acceptance\n",
@@ -464,11 +468,13 @@ def audit_ios_workflow(text: str, suite_text: str | None = None) -> list[str]:
             "needs: [changes, ios-compile, ios-tests]",
             "python3 tools/ios-suite-state.py require --suite",
         ),
-        "ios-compile": ("build-for-testing", "actions/upload-artifact@", "if-no-files-found: error",
+        "ios-compile": (native, "steps.portable.outcome", "id: portable", "SubmissionChecks",
+                        "SubmissionCore/tools/check_api.py", "build-for-testing", "actions/upload-artifact@", "if-no-files-found: error",
                         "actions/cache/restore@", "ios-products-key", "--verify",
                         "steps.compiled.outputs.cache-hit != 'true'"),
-        "ios-checks": ("SubmissionChecks", "SubmissionCore/tools/check_api.py"),
-        "ios-release": ("generic/platform=iOS", "Validate release metadata and privacy manifest"),
+        "ios-checks": ("runs-on: ubuntu-latest", "needs: ios-compile", "needs.ios-compile.outputs.portable",
+                       'test "$PORTABLE" = success'),
+        "ios-release": (native, "generic/platform=iOS", "Validate release metadata and privacy manifest"),
     }
     for job, tokens in checks.items():
         for token in tokens:

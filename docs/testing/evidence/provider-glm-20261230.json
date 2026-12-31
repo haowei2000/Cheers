@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "base_revision": "e769b9803e9ccd0a2e3c32cba6af2117dc65324c",
+  "source_sha256": {
+    "server/tests/support/connector_recovery.rs": "0b025cc958f4839e2dcf4d97f63723423c7d52fa1168fb8aa472e472598969a5",
+    "server/tests/task_acceptance_ws.rs": "2badeaa724bcc4355efb8b90571a815bf90c082be4b940ba5731efbfcd432315"
+  },
+  "provider": "GLM Coding Plan (BigModel mainland)",
+  "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+  "model": "glm-5.4",
+  "authorization": "Maintainer explicitly authorized this Provider and supplied a dedicated credential during acceptance; not an existing user account credential",
+  "budget": {
+    "maximum_requests": 2,
+    "actual_requests": 2,
+    "max_output_tokens_per_request": 128,
+    "automatic_retries": 0
+  },
+  "passed_cases": [
+    "connector_crash_after_acceptance_keeps_auto_target_after_primary_promotion",
+    "connector_crash_before_acceptance_keeps_auto_target_after_primary_promotion"
+  ],
+  "passed": 2,
+  "failed": 0,
+  "skipped": 0,
+  "runtime_seconds": 27.42,
+  "payload_scope": "Only synthetic D-043.5 marker and a synthetic add(a,b) code-review prompt; no repository source, filesystem paths, MCP credentials or real user data transmitted",
+  "consent": "Each test marks its Bot as an external processor and grants policy version 1 for the isolated test user/channel before submission",
+  "outcomes": {
+    "frozen_target": "Session B",
+    "new_primary": "Session A",
+    "acp_prompts_per_case": 1,
+    "logical_turns_and_executions_per_case": 1,
+    "replay": "Original terminal frame/execution; no additional Provider request"
+  },
+  "provider_responses": [
+    {
+      "status": 200,
+      "model": "glm-5.4",
+      "finish_reason": "stop",
+      "usage": {
+        "completion_tokens": 40,
+        "completion_tokens_details": {
+          "reasoning_tokens": 4
+        },
+        "prompt_tokens": 42,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 82
+      },
+      "text_sha256": "d42745ebda2893b4e4bbcb80d4026b5906cfe4a7334b237b6c22bbc7a54331c8",
+      "elapsed_seconds": 2.939
+    },
+    {
+      "status": 200,
+      "model": "glm-5.4",
+      "finish_reason": "stop",
+      "usage": {
+        "completion_tokens": 63,
+        "completion_tokens_details": {
+          "reasoning_tokens": 4
+        },
+        "prompt_tokens": 42,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 105
+      },
+      "text_sha256": "4d42a245134c247d5ec96539d5e479256055dd86128b856702e34c531369fcbc",
+      "elapsed_seconds": 2.223
+    }
+  ],
+  "usage_total_tokens": 187,
+  "reviewed_local_adapter_sha256": "3b65985b0dc8a88296ace365ede253ddbeab6e7578169d959ea105c178978339",
+  "runtime_log_sha256": "70500963f4807a4a083c7a05d5f782bcb15b3b7b26dafb74d337d0bc6d843da5",
+  "focused_clippy": "passed with -D warnings",
+  "temporary_credential_removed": true,
+  "limits": [
+    "Two bounded real Provider calls, not model quality/load/rate-limit qualification",
+    "Per-client D-043.5 selection, timeline and reading-anchor behavior remains separate",
+    "Default hosted CI continues to use the deterministic local Agent; no Provider secret is added to CI or the repository"
+  ]
+}

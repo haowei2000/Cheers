@@ -2,6 +2,104 @@ import XCTest
 @testable import Cheers
 
 final class ReleaseReadinessTests: XCTestCase {
+    func testIPv6ServerURLsRetainAuthorityBrackets() {
+        let expected = "https://[fd81:bc26:db45::2]:12345/test/api/v1"
+        XCTAssertEqual(APIClient.normalizeBaseURL(expected + "/")?.absoluteString, expected)
+        XCTAssertEqual(APIClient.websocketURL(for: URL(string: expected)!)?.absoluteString,
+            "wss://[fd81:bc26:db45::2]:12345/ws")
+        XCTAssertEqual(APIClient.normalizeBaseURL("http://[::1]:12345")?.absoluteString,
+            "http://[::1]:12345/api/v1")
+        XCTAssertNil(APIClient.normalizeBaseURL("http://[fd81:bc26:db45::2]:12345"))
+    }
+
+    func testNativeAcceptanceTransportRejectsUnpinnedAndNonprivateRoutes() throws {
+        let token = String(repeating: "a", count: 64)
+        let pin = String(repeating: "b", count: 64)
+        let local = try NativeAcceptanceTransport.session(root: URL(string: "http://127.0.0.1:12345")!, certificateSHA256: nil)
+        local.invalidateAndCancel()
+        let pinned = try NativeAcceptanceTransport.session(root: URL(string: "https://10.1.2.3:12345/\(token)")!, certificateSHA256: pin)
+        pinned.invalidateAndCancel()
+        for root in ["http://10.1.2.3:12345/\(token)", "https://example.com:12345/\(token)",
+                     "https://10.1.2.3:12345", "https://user@10.1.2.3:12345/\(token)",
+                     "https://10.1.2.3:12345/\(token)?query=1"] {
+            XCTAssertThrowsError(try NativeAcceptanceTransport.session(root: URL(string: root)!, certificateSHA256: pin))
+        }
+        XCTAssertThrowsError(try NativeAcceptanceTransport.session(root: URL(string: "https://10.1.2.3:12345/\(token)")!, certificateSHA256: nil))
+    }
+
+    @MainActor
+    func testLateSubmissionReceiptCannotMutateAnotherIdentity() async throws {
+        for serverChanged in [false, true] {
+            try await assertLateSubmissionIsolation(serverChanged: serverChanged, refused: false)
+        }
+    }
+
+    @MainActor
+    func testLateSubmissionRefusalCannotExposeAnotherIdentitysConsent() async throws {
+        for serverChanged in [false, true] {
+            try await assertLateSubmissionIsolation(serverChanged: serverChanged, refused: true)
+        }
+    }
+
+    @MainActor
+    private func assertLateSubmissionIsolation(serverChanged: Bool, refused: Bool) async throws {
+        let posted = expectation(description: "Original identity reached the HTTP boundary")
+        SubmissionIdentityProbeProtocol.prepare { posted.fulfill() }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SubmissionIdentityProbeProtocol.self]
+        configuration.timeoutIntervalForRequest = 5
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let account = "identity-probe-" + UUID().uuidString
+        let app = AppModel.submissionUITestApp(networkSession: session,
+            base: "https://submission-identity.test/api/v1", account: account)
+        let api = try XCTUnwrap(app.api)
+        let channel = try JSONDecoder().decode(ChannelDto.self, from: Data("""
+        {"channel_id":"\(UUID().uuidString)","name":"Identity isolation","type":"private"}
+        """.utf8))
+        let model = ChatModel(channel: channel)
+        model.attach(app)
+        defer { model.detach() }
+        await model.loadInitial()
+        let operation = Task { await model.send(draft: "Original") }
+        await fulfillment(of: [posted], timeout: 5)
+        let saved = try await api.pendingSubmission(channelId: channel.channelId)
+        let id = try XCTUnwrap(saved?.id)
+        if serverChanged {
+            app.serverURLString = "https://other.submission-identity.test/api/v1"
+        } else {
+            app.session = UserSession(userId: "another-" + UUID().uuidString,
+                displayName: "Another identity", role: "member", username: "other", avatarURL: nil)
+        }
+        model.composerText = "Current identity draft"
+        SubmissionIdentityProbeProtocol.release(id: id, refused: refused)
+        let applied = await operation.value
+        XCTAssertFalse(applied, "An old identity's response must not be applied")
+        XCTAssertEqual(model.composerText, "Current identity draft")
+        XCTAssertTrue(model.messages.isEmpty, "An old receipt must not expose another identity's message")
+        XCTAssertNil(model.confirmedDraft)
+        XCTAssertNil(model.pendingSubmission)
+        XCTAssertTrue(model.pendingAIConsent.isEmpty, "An old refusal must not open another identity's consent")
+        try await app.submissionOutbox.eraseAccount(server: api.baseURL.absoluteString, account: account)
+    }
+
+    func testSubmissionFixtureCancellationIsScopedToRequestInstance() {
+        var request = URLRequest(url: URL(string: "https://submission-fixture.test/ai-consent")!)
+        request.httpMethod = "POST"
+        request.httpBody = Data(#"{"policy_version":"1"}"#.utf8)
+        for _ in 0..<1000 {
+            autoreleasepool {
+                let client = SubmissionFixtureProbeClient()
+                let instance = SubmissionFixtureProtocol(request: request, cachedResponse: nil, client: client)
+                instance.startLoading()
+                XCTAssertEqual(client.completions, 1, "A previous request's cancellation must not suppress a new response")
+                instance.stopLoading()
+                instance.respond(200, "{}")
+                XCTAssertEqual(client.completions, 1, "A cancelled instance must not deliver another response")
+            }
+        }
+    }
+
     private func timelineBubble(
         _ message: MessageDto, events: [TraceEventDto] = [], depth: Int = 0,
         last: Bool = false, children: Bool = false
@@ -1011,6 +1109,69 @@ final class ReleaseReadinessTests: XCTestCase {
 
     private func traceEvent(_ json: String) throws -> TraceEventDto {
         try JSONDecoder().decode(TraceEventDto.self, from: Data(json.utf8))
+    }
+}
+
+private final class SubmissionFixtureProbeClient: NSObject, URLProtocolClient, @unchecked Sendable {
+    var completions = 0
+    func urlProtocolDidFinishLoading(_ protocol: URLProtocol) { completions += 1 }
+    func urlProtocol(_ protocol: URLProtocol, didReceive response: URLResponse, cacheStoragePolicy: URLCache.StoragePolicy) {
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+    }
+    func urlProtocol(_ protocol: URLProtocol, didLoad data: Data) {}
+    func urlProtocol(_ protocol: URLProtocol, wasRedirectedTo request: URLRequest, redirectResponse: URLResponse) { XCTFail("Unexpected redirect") }
+    func urlProtocol(_ protocol: URLProtocol, cachedResponseIsValid cachedResponse: CachedURLResponse) { XCTFail("Unexpected cached response") }
+    func urlProtocol(_ protocol: URLProtocol, didFailWithError error: Error) { XCTFail("Unexpected failure: \(error)") }
+    func urlProtocol(_ protocol: URLProtocol, didReceive challenge: URLAuthenticationChallenge) { XCTFail("Unexpected authentication challenge") }
+    func urlProtocol(_ protocol: URLProtocol, didCancel challenge: URLAuthenticationChallenge) { XCTFail("Unexpected authentication cancellation") }
+}
+
+private final class SubmissionIdentityProbeProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var held: SubmissionIdentityProbeProtocol?
+    nonisolated(unsafe) private static var onPost: (() -> Void)?
+    static func prepare(_ callback: @escaping () -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        held = nil; onPost = callback
+    }
+    static func release(id: String, refused: Bool) {
+        lock.lock(); let instance = held; held = nil; lock.unlock()
+        guard let instance else { XCTFail("Expected the held original request"); return }
+        if refused {
+            instance.respond(428, #"{"error":{"code":"AI_CONSENT_REQUIRED","message":"Original identity review","ai_disclosures":[{"bot_id":"fixture","bot_name":"Original identity","policy_version":"1"}]}}"#)
+        } else {
+            instance.respond(201, """
+            {"submission_id":"\(id)","message_id":"00000000-0000-4000-8000-000000000002","submission_status":"COMMITTED","accepted_at":"2026-12-28T00:00:00Z"}
+            """)
+        }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+    override func startLoading() {
+        let path = request.url!.path
+        if request.httpMethod == "POST", path.contains("/api/v2/") {
+            Self.lock.lock(); Self.held = self; let callback = Self.onPost; Self.lock.unlock()
+            callback?(); return
+        }
+        if path.hasSuffix("/messages/00000000-0000-4000-8000-000000000002") {
+            let parts = path.split(separator: "/")
+            let channel = parts[parts.firstIndex(of: "channels")! + 1]
+            respond(200, """
+            {"msg_id":"00000000-0000-4000-8000-000000000002","channel_id":"\(channel)","sender_type":"user","content":"Original","channel_seq":1}
+            """); return
+        }
+        if path.contains("/submissions/") {
+            respond(404, #"{"error":{"code":"SUBMISSION_UNKNOWN","message":"Unknown"}}"#); return
+        }
+        if path.hasSuffix("/messages") { respond(200, #"{"messages":[],"meta":{}}"#); return }
+        respond(200, path.hasSuffix("/members") ? "[]" : "{}")
+    }
+    private func respond(_ status: Int, _ body: String) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status,
+            httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
 

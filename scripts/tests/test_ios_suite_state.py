@@ -123,8 +123,26 @@ class SuiteStateTests(unittest.TestCase):
         for suite in ("unit", "ipad", "gateway"):
             with self.subTest(suite=suite):
                 state.require(report, [suite])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "iphone: worker step outcome=failure"):
             state.require(report, state.SUITES)
+
+    def test_failed_suite_reports_only_test_names(self):
+        path = self.root / "ios-suites/iphone/ios-test-summaries/phone.json"
+        state.write_json(path, {"testFailures": [
+            {"testName": "RecoveryTests.testDraft()", "failureText": "private draft"},
+            {"testName": "RecoveryTests.testDraft()"},
+        ]})
+        with mock.patch.dict(os.environ, {"IPHONE_OUTCOME": "failure"}):
+            report = state.collect(self.root)
+        self.assertEqual(report["suites"]["iphone"]["failed_tests"], ["testDraft"])
+        with self.assertRaisesRegex(ValueError, "iphone: worker step outcome=failure .*testDraft"):
+            state.require(report, ["iphone"])
+
+    def test_identity_mismatch_is_distinct_from_worker_failure(self):
+        report = self.report()
+        report["suites"]["iphone"]["identity"] = {}
+        with self.assertRaisesRegex(ValueError, "iphone: checkpoint identity mismatch"):
+            state.require(report, ["iphone"])
 
     def test_successful_step_without_evidence_checkpoint_stays_failed(self):
         with mock.patch.dict(os.environ, {f"{suite.upper()}_OUTCOME": "success" for suite in state.SUITES}):
@@ -171,7 +189,7 @@ class SuiteStateTests(unittest.TestCase):
         xcrun.write_text('#!/bin/sh\ncat "$FIXTURE_SUMMARY"\n')
         xcrun.chmod(0o755)
         fixture = self.root / "fixture.json"
-        for suite, count, succeeds in (("unit", 70, False), ("iphone", 6, True)):
+        for suite, count, succeeds in (("unit", 75, False), ("iphone", 11, True)):
             with self.subTest(suite=suite):
                 root = self.root / "isolated" / suite
                 (root / f"cheers-ios-{suite}.xcresult").mkdir(parents=True)

@@ -5,6 +5,7 @@ import com.cheers.android.data.api.MessageDto
 import com.cheers.android.data.api.SendMessageRequest
 import com.cheers.android.data.auth.SessionIdentity
 import com.cheers.contracts.ProtoJson
+import com.cheers.contracts.chat.v2.AIDataDisclosure
 import com.cheers.contracts.chat.v2.ApiError
 import com.cheers.contracts.chat.v2.ContextReference
 import com.cheers.contracts.chat.v2.ErrorEnvelope
@@ -41,6 +42,23 @@ class MessageSubmissions(
         val committed = outbox.recover(scope(identity, channel), transport(identity), reviewed, expectedID) ?: return null
         return RecoveredMessage(committed.pending, materialize(identity, committed))
     }
+    suspend fun refreshReview(identity: SessionIdentity, saved: PendingSubmission): PendingSubmission {
+        check(saved.scope == scope(identity, saved.scope.channel))
+        val refusal = requireNotNull(saved.rejection).failure()
+        check(refusal.code == "AI_CONSENT_REQUIRED")
+        val current = api(identity).aiDisclosures(saved.scope.channel).map {
+            ProtoJson.parseResponse(it.toString(), AIDataDisclosure.newBuilder()) as AIDataDisclosure
+        }
+        // Never add unrelated processors from the channel-wide disclosure list.
+        val updates = refusal.envelope.error.aiDisclosuresList.map { old ->
+            current.singleOrNull { it.botId == old.botId && it.policyVersion.isNotBlank() }
+                ?: error("Sharing information is unavailable. Check this send again.")
+        }
+        val envelope = refusal.envelope.toBuilder()
+        envelope.errorBuilder.clearAiDisclosures().addAllAiDisclosures(updates)
+        return outbox.replaceReview(saved, SavedRejection(refusal.status, ProtoJson.print(envelope.build())))
+    }
+
     suspend fun dismissTerminal(identity: SessionIdentity, channel: String) = outbox.dismissTerminal(scope(identity, channel))
     private suspend fun materialize(identity: SessionIdentity, committed: CommittedSubmission): MessageDto {
         val scope = committed.pending.scope

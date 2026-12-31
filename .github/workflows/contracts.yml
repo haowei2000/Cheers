@@ -57,9 +57,8 @@ concurrency:
 jobs:
   schema:
     name: Schema, compatibility and generation
-    # Match the iOS runner family: ARM capacity can queue this shared Swift
-    # compatibility check long after the Linux consumer suites finish.
-    runs-on: macos-15-intel
+    # The runner includes Swift. The generator and fixtures need no Apple SDK.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5

@@ -78,6 +78,15 @@ final class SubmissionRecoveryUITests: XCTestCase {
         app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = channel
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["message-composer"].waitForExistence(timeout: 15))
+        let navigationBar = app.navigationBars.firstMatch
+        let status = app.staticTexts["submission-fixture-status"]
+        XCTAssertTrue(navigationBar.exists)
+        XCTAssertTrue(navigationBar.buttons["Search messages"].isHittable)
+        XCTAssertTrue(navigationBar.buttons["Channel options"].isHittable)
+        XCTAssertLessThanOrEqual(
+            navigationBar.frame.maxY, status.frame.minY,
+            "Fixture controls must stay below the native chat navigation bar"
+        )
         return app
     }
     @MainActor private func waitStatus(_ text: String, app: XCUIApplication) {
@@ -87,11 +96,15 @@ final class SubmissionRecoveryUITests: XCTestCase {
     }
     @MainActor private func enter(_ text: String, app: XCUIApplication) {
         let field = app.descendants(matching: .any)["message-composer"]
-        field.tap()
-        // A tap can place the caret before the retained pending draft. Select
-        // the whole value instead of assuming backward deletes start at its end.
-        field.typeKey("a", modifierFlags: .command)
-        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        let previousValue = field.value as? String ?? ""
+        if !previousValue.isEmpty && previousValue != field.placeholderValue {
+            // The retained fixture draft is a short single line. Put the caret
+            // after it and backspace without relying on UIKit's selection menu.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousValue.count))
+        } else {
+            field.tap()
+        }
         // An empty UITextField can expose its placeholder as the raw AX value.
         let clearedValue = field.value as? String ?? ""
         XCTAssertTrue(
@@ -110,6 +123,137 @@ final class SubmissionRecoveryUITests: XCTestCase {
     @MainActor private func capture(_ name: String, app: XCUIApplication) {
         let image = XCTAttachment(screenshot: app.screenshot())
         image.name = name; image.lifetime = .keepAlways; add(image)
+    }
+
+    @MainActor private func addContext(_ name: String, app: XCUIApplication) {
+        app.buttons["Add message options"].tap()
+        app.buttons["Add context"].tap()
+        XCTAssertTrue(app.navigationBars["Add context"].waitForExistence(timeout: 5))
+        app.buttons[name].tap()
+        XCTAssertTrue(app.buttons["Remove \(name)"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testSessionSelectionPreservesHistoryAndDraft() throws {
+        let app = launch("targets")
+        let target = "aaaaaaaa-0000-4000-8000-000000000001"
+        XCTAssertTrue(app.staticTexts["History 60"].waitForExistence(timeout: 10))
+        enter("Original", app: app)
+        func rows() -> [XCUIElement] {
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'History '"))
+                .allElementsBoundByIndex.filter { $0.isHittable }.sorted { $0.frame.midY < $1.frame.midY }
+        }
+        let current = rows()
+        try XCTUnwrap(current.dropFirst(current.count / 2).first).swipeDown(velocity: .slow)
+        let visible = rows()
+        let anchor = try XCTUnwrap(visible.dropFirst().dropLast().first)
+        let label = anchor.label
+        let y = anchor.frame.midY
+        let order = visible.map(\.label)
+        XCTAssertFalse(order.contains("History 60"))
+        app.buttons["Add message options"].tap()
+        app.buttons["Choose session"].tap()
+        let choice = app.buttons["select-session-" + target]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        XCTAssertEqual(app.staticTexts[label].frame.midY, y, accuracy: 1)
+        // The keyboard can obscure an edge row when the picker closes.
+        // Preserve every interior row and verify the full visible sequence.
+        let after = rows().map(\.label)
+        XCTAssertGreaterThanOrEqual(after.count, 3)
+        for label in order.dropFirst().dropLast() {
+            XCTAssertTrue(after.contains(label), "Lost interior row \(label)")
+        }
+        let first = try XCTUnwrap(after.first.flatMap { Int($0.dropFirst("History ".count)) })
+        XCTAssertEqual(after, after.indices.map { "History \(first + $0)" })
+        XCTAssertFalse(after.contains("History 60"))
+        send(app)
+        waitStatus("target: " + target, app: app)
+    }
+
+    @MainActor func testAutoAfterSelectionOmitsSession() throws {
+        let app = launch("targets")
+        func openPicker() {
+            app.buttons["Add message options"].tap()
+            app.buttons["Choose session"].tap()
+        }
+        openPicker()
+        let choice = app.buttons["select-session-aaaaaaaa-0000-4000-8000-000000000001"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.tap()
+        XCTAssertTrue(choice.waitForNonExistence(timeout: 5))
+        openPicker()
+        let auto = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Auto'")).firstMatch
+        XCTAssertTrue(auto.waitForExistence(timeout: 5))
+        auto.tap()
+        XCTAssertTrue(auto.waitForNonExistence(timeout: 5))
+        enter("D-043.5 admitted Auto target B", app: app)
+        send(app)
+        waitStatus("Auto request: ", app: app)
+        let label = app.staticTexts["submission-fixture-status"].label
+        let data = try XCTUnwrap(Data(base64Encoded: String(label.dropFirst("Auto request: ".count))))
+        let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNil(request["session_id"])
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.json")
+        attachment.name = "d043-auto.json"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor func testDelayedReceiptPreservesLaterSelectedContext() {
+        let app = launch("delayed")
+        addContext("Plan", app: app)
+        enter("Original", app: app); send(app)
+        waitStatus("refs: channel.plan.read", app: app)
+        enter("Later instruction", app: app)
+        addContext("Recent decisions", app: app)
+        app.buttons["Release fixture response"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Remove Plan"].exists)
+        XCTAssertTrue(app.buttons["Remove Recent decisions"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Later instruction")
+        waitStatus("Posts: 1; grants: 0", app: app)
+        capture("submission-delayed-selected-context", app: app)
+    }
+
+    @MainActor func testChangedPolicyRequiresAnotherReviewBeforeRetry() {
+        let app = launch("policy-change")
+        enter("Original", app: app); send(app)
+        XCTAssertTrue(app.staticTexts["Original policy"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 2; grants: 1; identical: true", app: app)
+        app.buttons["Not now"].tap()
+        XCTAssertFalse(app.staticTexts["Original"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 3; grants: 2; identical: true", app: app)
+        waitStatus("policies: 1,2", app: app)
+        XCTAssertFalse((app.descendants(matching: .any)["message-composer"].value as? String ?? "").contains("Original"))
+        capture("submission-changed-policy-review", app: app)
+    }
+
+    @MainActor func testGrantConflictRefreshesPolicyBeforeAnotherApproval() {
+        let app = launch("grant-policy-change")
+        enter("Original", app: app); send(app)
+        XCTAssertTrue(app.staticTexts["Original policy"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 2; grants: 0; identical: true", app: app)
+        app.buttons["Not now"].tap()
+        XCTAssertFalse(app.staticTexts["Original"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)["message-composer"].value as? String, "Original")
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.staticTexts["Updated policy requires review"].waitForExistence(timeout: 10))
+        app.buttons["Agree & Send"].tap()
+        XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 10))
+        waitStatus("Posts: 3; grants: 1; identical: true", app: app)
+        waitStatus("policies: 2", app: app)
+        capture("submission-grant-conflict-review", app: app)
     }
 
     @MainActor func testDelayedReceiptPreservesLaterDraft() {
@@ -158,21 +302,46 @@ final class SubmissionRecoveryUITests: XCTestCase {
 /// Selected separately by the native_submissions_e2e fixture with its temporary
 /// ordinary-user identity. Absence of the fixture is a failure, never a skip.
 final class SubmissionGatewayUITests: XCTestCase {
+    func testGatewayRouteAndPinnedCertificate() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let root = try XCTUnwrap(URL(string: try XCTUnwrap(environment["CHEERS_NATIVE_GATEWAY"])))
+        let pin = environment["CHEERS_NATIVE_TLS_SHA256"]
+        let session = try NativeAcceptanceTransport.session(root: root, certificateSHA256: pin)
+        defer { session.invalidateAndCancel() }
+        let request = URLRequest(url: root.appendingPathComponent("__native_test/probe"))
+        let (data, response) = try await session.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "cheers-native-probe")
+        if let pin {
+            let wrong = (pin.first == "0" ? "1" : "0") + pin.dropFirst()
+            let rejected = try NativeAcceptanceTransport.session(root: root, certificateSHA256: wrong)
+            defer { rejected.invalidateAndCancel() }
+            do {
+                _ = try await rejected.data(for: request)
+                XCTFail("The physical-device route must reject a different certificate")
+            } catch { /* An explicit wrong pin must fail before HTTP delivery. */ }
+        }
+    }
+
     @MainActor func testRealGatewayLostResponseAndAgentResult() async throws {
         let environment = ProcessInfo.processInfo.environment
         let root = try XCTUnwrap(environment["CHEERS_NATIVE_GATEWAY"])
+        let session = try NativeAcceptanceTransport.session(root: try XCTUnwrap(URL(string: root)),
+            certificateSHA256: environment["CHEERS_NATIVE_TLS_SHA256"])
+        defer { session.invalidateAndCancel() }
         // Cold XCTest startup must finish before the host starts its live Agent
         // and execution deadline. The response releases this case only once the
         // Agent and the channel's existing default route are ready.
         var readinessRequest = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/client_ready")))
         readinessRequest.httpMethod = "POST"
-        let (_, readinessResponse) = try await URLSession.shared.data(for: readinessRequest)
+        let (_, readinessResponse) = try await session.data(for: readinessRequest)
         XCTAssertEqual((readinessResponse as? HTTPURLResponse)?.statusCode, 200)
         let app = XCUIApplication()
         app.launchArguments += ["-ui-testing-reset-session", "-ui-testing-submission", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         for key in ["GATEWAY", "USER", "TOKEN", "CHANNEL"] {
             app.launchEnvironment["CHEERS_NATIVE_" + key] = try XCTUnwrap(environment["CHEERS_NATIVE_" + key])
         }
+        app.launchEnvironment["CHEERS_NATIVE_TLS_SHA256"] = environment["CHEERS_NATIVE_TLS_SHA256"]
         app.launchEnvironment["CHEERS_SUBMISSION_CHANNEL"] = environment["CHEERS_NATIVE_CHANNEL"]
         app.launchEnvironment["CHEERS_SUBMISSION_MODE"] = "live"
         app.launch()
@@ -188,7 +357,7 @@ final class SubmissionGatewayUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Original")
         var release = URLRequest(url: try XCTUnwrap(URL(string: root + "/__native_test/release_receipt")))
         release.httpMethod = "POST"
-        let (_, response) = try await URLSession.shared.data(for: release)
+        let (_, response) = try await session.data(for: release)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
         app.buttons["Retry"].tap()
         XCTAssertTrue(app.staticTexts["Original"].waitForExistence(timeout: 15))

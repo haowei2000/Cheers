@@ -46,6 +46,12 @@ interface CheersApi {
     @GET("channels/{channelId}")
     suspend fun getChannel(@Path("channelId") channelId: String): ChannelDto
 
+    @GET("channels/{channelId}/bots/{botId}/sessions")
+    suspend fun listSessions(
+        @Path("channelId") channelId: String,
+        @Path("botId") botId: String,
+    ): ChannelSessionsDto
+
     @GET("channels/{channelId}/members")
     suspend fun listMembers(@Path("channelId") channelId: String): List<ChannelMemberDto>
 
@@ -72,6 +78,9 @@ interface CheersApi {
     @GET
     suspend fun submissionReceipt(@Url url: okhttp3.HttpUrl): retrofit2.Response<okhttp3.ResponseBody>
 
+    @GET("channels/{channelId}/ai-disclosures")
+    suspend fun aiDisclosures(@Path("channelId") channelId: String): List<kotlinx.serialization.json.JsonObject>
+
     @POST("channels/{channelId}/bots/{botId}/ai-consent")
-    suspend fun grantAiConsent(@Path("channelId") channelId: String, @Path("botId") botId: String, @Body body: ConsentGrant): kotlinx.serialization.json.JsonElement
+    suspend fun grantAiConsent(@Path("channelId") channelId: String, @Path("botId") botId: String, @Body body: ConsentGrant): ConsentResult
 }

@@ -77,6 +77,8 @@
           "apps/ios/**",
           "packages/cheers-a2ui-swift/**",
           "tools/sample-ios-ui-processes.py",
+          "tools/native-test-tls.py",
+          "scripts/tests/test_native_test_tls.py",
           "tools/native-test-postgres.py",
           "scripts/tests/test_native_test_postgres.py",
           "design-system/a2ui-catalog.json",

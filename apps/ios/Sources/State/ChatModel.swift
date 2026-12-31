@@ -326,12 +326,24 @@ final class ChatModel {
         guard let api = app?.api, !pendingAIConsent.isEmpty else { return }
         do {
             for disclosure in pendingAIConsent {
+                guard matchesSubmissionIdentity(api) else { return }
                 try await api.grantAIConsent(channelId: channel.channelId, disclosure: disclosure)
             }
+            guard matchesSubmissionIdentity(api) else { return }
             pendingAIConsent = []
             if pendingSubmission != nil { await recoverPendingSubmission(reviewed: true) }
             else { _ = await send() }
-        } catch { report(error) }
+        } catch APIError.http(let status, _) where status == 409 {
+            guard matchesSubmissionIdentity(api) else { return }
+            // The grant raced a policy change. Recover the exact saved send
+            // to obtain its current refusal, then require a fresh review.
+            // Never keep approving the stale disclosure or grant unseen terms.
+            pendingAIConsent = []
+            await recoverPendingSubmission(reviewed: true)
+        } catch {
+            guard matchesSubmissionIdentity(api) else { return }
+            report(error)
+        }
     }
 
     /// Refreshes the member-name map, bot roster and @-mention pool; a failure
@@ -673,6 +685,13 @@ final class ChatModel {
 
     // MARK: Sending
 
+    /// An API value retains the identity that began the operation. Late
+    /// results must never update a model after its account or server changes.
+    private func matchesSubmissionIdentity(_ api: APIClient) -> Bool {
+        guard let account = api.accountId else { return false }
+        return app?.session?.userId == account && app?.baseURL == api.baseURL
+    }
+
     @discardableResult
     func send(draft: String? = nil) async -> Bool {
         let interval = chatPerformanceSignposter.beginInterval("SendMessage")
@@ -714,6 +733,7 @@ final class ChatModel {
                     localDraftText: submitted
                 )
             )
+            guard matchesSubmissionIdentity(api) else { return false }
             pendingSubmission = nil; errorMessage = nil
             let receipt = ConfirmedDraft(text: submitted)
             receipt.apply(to: &composerText)
@@ -733,14 +753,18 @@ final class ChatModel {
             forceBottomTick += 1
             return true
         } catch APIError.aiConsentRequired(let disclosures) {
-            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
+            let pending = try? await api.pendingSubmission(channelId: channel.channelId)
+            guard matchesSubmissionIdentity(api) else { return false }
+            pendingSubmission = pending
             // The message was refused, not sent: keep the draft and ask; the
             // consent sheet's Allow resends it via grantPendingAIConsentAndRetry.
             pendingAIConsent = disclosures
             errorMessage = nil
             return false
         } catch {
-            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
+            let pending = try? await api.pendingSubmission(channelId: channel.channelId)
+            guard matchesSubmissionIdentity(api) else { return false }
+            pendingSubmission = pending
             report(error)
             return false
         }
@@ -764,7 +788,9 @@ final class ChatModel {
         isSending = true
         defer { isSending = false }
         do {
-            guard let saved = try await api.pendingSubmission(channelId: channel.channelId) else {
+            let pending = try await api.pendingSubmission(channelId: channel.channelId)
+            guard matchesSubmissionIdentity(api) else { return }
+            guard let saved = pending else {
                 pendingSubmission = nil; return
             }
             pendingSubmission = saved
@@ -788,13 +814,17 @@ final class ChatModel {
             if channel.isDiscuss { await loadDiscussions() }
             forceBottomTick += 1
         } catch APIError.aiConsentRequired(let disclosures) {
+            let pending = try? await api.pendingSubmission(channelId: channel.channelId)
+            guard matchesSubmissionIdentity(api) else { return }
             pendingAIConsent = disclosures
             if composerText.isEmpty, let text = pendingSubmission?.originalText {
                 composerText = text; composerPrefillTick += 1
             }
-            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
+            pendingSubmission = pending
         } catch {
-            pendingSubmission = try? await api.pendingSubmission(channelId: channel.channelId)
+            let pending = try? await api.pendingSubmission(channelId: channel.channelId)
+            guard matchesSubmissionIdentity(api) else { return }
+            pendingSubmission = pending
             report(error)
         }
     }

@@ -35,6 +35,79 @@ cargo test --locked --manifest-path server/Cargo.toml --features integration \
 
 [iOS CI](../../.github/workflows/ci.yml) first builds the app/test bundles, then runs the ordinary iPhone/iPad suite, excluding only `SubmissionGatewayUITests`. That class runs separately through the host fixture with `CHEERS_NATIVE_CLIENT=ios`, `CHEERS_IPHONE_ID` and the existing build products under `RUNNER_TEMP/cheers-ios-debug`. The launcher adds the temporary identity to a private copy of the Xcode test plan. Native screenshots and test reports are retained as CI artifacts. A local machine without Xcode cannot execute these cases.
 
+## Verification on 2026-12-30
+
+PR #948 merged into develop as [`ec363092`](https://github.com/haowei2000/Cheers/commit/ec363092d4ad136255746a74b7d66d5c1d7d4671). The tested pre-merge candidate `a3bfefa8` passed [CI](https://github.com/haowei2000/Cheers/actions/runs/52678670588) and [Contracts](https://github.com/haowei2000/Cheers/actions/runs/52678670614). Its validated iOS summaries are 71 unit, six phone, six tablet and one real-Gateway case, all with zero failures/skips. #950 is closed as a finite contract delivery task; D-035 remains standing.
+
+| Criterion | Verified boundary | Remaining evidence |
+|---|---|---|
+| #949 / D-043.5 | Both real-Connector boundaries pass with the default local Agent and an explicitly authorized GLM Coding Plan adapter. [GLM evidence](evidence/provider-glm-20261230.json): two calls, one ACP prompt/Turn/execution per case, frozen B after promotion to A. | See the per-client checks below. Continuous UI connections across real crashes remain unverified. |
+| #951 / delayed receipt | Physical iPhone and iPad simulator UI preserve later text and later selected Context; only the original Context is reconciled. [Expanded evidence](evidence/native-expanded-20261230.json). | File-upload preservation and Android file or Context selection remain unverified. |
+| #951 / persisted recovery | Physical iPhone terminates/relaunches and recovers the original send without another POST. Android baseline recreates its ViewModel/container/outbox. | See the Android phone rerun below for force-stop coverage. |
+| #951 / consent | Physical iPhone and iPad UI cover cancellation, successful original-byte retry, policy changes after a grant, and policy changes that make the grant itself return 409. Two native model/API tests cover account/server changes during a held receipt or refusal. | Android changed-policy UI passed. Full Settings/login navigation remains unverified. |
+| #951 / real Gateway | The iOS candidate passes its real-Gateway case. At merged `ec363092`, [Android Contracts](https://github.com/haowei2000/Cheers/actions/runs/52685104363) passes four Compose cases on API 35, including real-Gateway recovery, with zero failures/errors/skips and [four screenshots plus XML](https://github.com/haowei2000/Cheers/actions/runs/52685104363/artifacts/18213219140). | These use an authenticated local scripted Agent, not a real external provider. |
+| #951 / physical iPhone | Independent acceptance app on iPhone 17 / iOS 27.2.1: final 74 unit + six recovery UI cases pass (80/80, zero failures/skips), including the production identity/consent fixes. | See the physical Gateway results below. |
+| #952 / feedback | Exact product restore reduces producer 265s to 32s. [Hosted checkpoint reuse](evidence/ci-952/checkpoint-reuse-52678670588.json) reuses four valid suites and inherited compilation; worker execution 2026s to 35s, with retry queue 305s recorded separately. | Repeated representative cold/warm samples and fresh-feedback targets remain unmet/unverified. This old-source retry is not current-head acceptance. |
+
+### D-043.5 client acceptance (2026-12-30)
+
+[Per-client evidence](evidence/session-targets-20261230.json) records synthetic IDs, payload digests and results. Chromium, WebKit and the iPhone and iPad simulators passed two cases each. MEIZU 20 passed three. With 60 rows, check order, reading position, draft and explicit target, then verify that returning to Auto omits the Session ID. Android also covers failed refresh and confirmed removal. Firefox could not launch locally. Desktop shell checks remain separate.
+
+Collect fresh d043-auto.json from Playwright output, iPhone XCTest attachments or the Android debug app's files directory. Set CHEERS_D043_AUTO_REQUEST to one absolute path per invocation in the existing isolated Connector test environment. Each byte stream runs in two independent databases. A second authenticated HTTP client promotes A. Both crash boundaries retain B with one execution. Four captures passed 8/8. UI and live dispatch were verified in stages. The UI did not remain connected across the crash. No external model was used.
+
+```bash
+cargo test --locked --manifest-path server/Cargo.toml --features integration --test task_acceptance_ws keeps_auto_target_after_primary_promotion -- --ignored --nocapture --test-threads=1
+```
+
+[Local Connector execution evidence](evidence/submission-verification-20261230.json) records the source hashes, environment and two passing cases (18.30s, zero failures/skips). Both used uniquely named `cheers_verify_submission_acceptance_*` databases on the existing shared PostgreSQL, with zero owned databases left afterward; no other services or data were modified. Focused compilation and Clippy with `-D warnings` pass. The local ACP fixture uses no external model or existing provider credentials. Keep #949, #951 and #952 open for their remaining criteria.
+
+At `b8f17a34`, unit (71), phone (6) and real-Gateway (1) suites pass after restoring compatible products, but tablet passes five of six. Its recording shows synthetic Cmd+A leaving the caret before `Original`; Delete does not clear it and the later value becomes `Later instructionOriginal`. The original empty-field and exact-later-draft assertions correctly fail. The follow-up uses UIKit's visible selection menu before deletion, retaining those assertions and the 300-second case allowance. Device compilation with Xcode 27.3 passes; runtime verification of this interaction change is still required. This is separate from the earlier animation timeout and is not a cache-validation failure.
+
+
+### Physical fixture cancellation follow-up · 2026-12-30
+
+[Recorded evidence](evidence/ios-physical-20261230.json) preserves the failed/interrupted first run. The fixture stored cancelled `URLProtocol` addresses for the process lifetime. New instances can reuse those addresses: 998 of 1,000 fresh instances inherited cancellation in a local reproduction. Cancellation now belongs to each instance. The added regression exercises 1,000 actual fixture instances and verifies both fresh response delivery and suppression after cancellation. A Foundation-only execution of the same method records 1,996 failed assertions before the fix and zero after it; this is separate from XCTest runtime acceptance. Xcode compiles and signs the app/tests successfully. Assertions and time limits for the three original UI cases remain unchanged. The physical XCTest rerun passes all four selected cases (one cancellation regression plus three recovery UI cases), with zero failures/skips and three retained screenshots. The UI cases execute in 42.703 seconds, excluding initial lock-screen wait and diagnostic overhead. Hosted iPhone/iPad checks, physical real-Gateway networking and real Provider acceptance remain pending.
+
+The same fixture also placed diagnostic controls above its `NavigationStack`, lowering the chat title and search/overflow group. The navigation container now owns the full screen and the diagnostic controls sit inside its content. A subsequent physical run again passes all four cases, including added assertions that the native navigation bar is above the fixture controls and its search/overflow buttons are hittable. Three fresh screenshots confirm the dark/default-size layout. Three pre-existing invalid-frame runtime warnings are retained in the evidence; their origin and other appearance/text-size combinations remain unverified.
+
+
+### Android phone rerun · #951
+
+MEIZU 20 (Android 16, API 36) passed all 15 Compose tests together in 69.02 seconds including the real Gateway host assertions (1/1). All 39 JVM tests passed separately. The first combined attempt lost USB authorization. This rerun supersedes the earlier phone results below.
+
+- Send A, edit B or select another Session, then deliver A’s receipt. The later input survives. Switching accounts or servers in the session store during a held receipt or refusal protects the new draft. Full Settings/login navigation and file or Context selection remain untested.
+- A grant conflict previously left stale policy text on screen. After the fix, the updated policy survives cancel and reopen. An unconfirmed grant cannot trigger a resend. Approval of the current version retries the original bytes.
+- After a lost Gateway response, Check send recovers the receipt and the scripted Agent reply appears. The host counted one POST, message, receipt and completed Turn. The tests compared IDs internally. Generated IDs were not archived for this run.
+- After a USB interruption, the post-fix force-stop rerun passed in 13.14 seconds (device 1/1 and host 1/1). A new PID restored the same submission ID, request bytes and draft. The Gateway saw one POST and one completed Turn.
+
+Use a dedicated phone with debug and androidTest APKs installed. Tests replace the login. Configure an isolated test database and set CHEERS_NATIVE_CLIENT=android plus CHEERS_ANDROID_USB_TEST=suite or restart. Restart force-stops the test app only after matching the checkpoint and PID. This does not simulate low-memory eviction.
+
+```sh
+cargo test --locked --manifest-path server/Cargo.toml --features integration --test native_submissions_e2e native_ui_recovers_a_real_committed_submission -- --ignored --nocapture --test-threads=1
+```
+
+## Expanded native, Provider and retry verification · 2026-12-30
+
+[Native evidence](evidence/native-expanded-20261230.json), [real GLM evidence](evidence/provider-glm-20261230.json) and [hosted checkpoint reuse](evidence/ci-952/checkpoint-reuse-52678670588.json) supersede earlier missing-key, no-real-provider and unverified-checkpoint notes for their exact bounded cases.
+
+Verification reproduced two production defects before fixing them: a 409 while granting consent left stale terms on screen; a normal send could apply an old account/server receipt or refusal after the identity changed. The consent path now recovers the original saved request to obtain the latest refusal and requires a fresh review. Send/recovery/grant paths check the initiating server/account before applying results. Local API/model regressions cover both response kinds across both identity changes; these do not replace the complete Settings/login UI flow. No compatibility placeholder or relaxed timeout/assertion is used.
+
+Final physical iPhone execution passes 74 unit + six recovery UI cases (80/80); final iPad simulator execution passes 74 unit + nine UI cases (83/83). The final iPad build also passes real isolated Gateway/local-Agent acceptance, verifying one POST, receipt and completed Turn/execution. Existing Chromium/WebKit controlled-HTTP suites pass 50/50. Xcode is 27.3 (27C47), physical iOS 27.2.1 and simulator iOS 27.3 (24C64); hosted Xcode 26.3 validation remains separate. Invalid-frame runtime warnings remain recorded.
+
+The explicitly authorized GLM Coding Plan run uses the actual Rust Connector and both D-043.5 crash boundaries. Each synthetic Bot is disclosed as an external processor and its test user grants policy 1 before submission. Exactly two Provider calls succeed, one per case, using 187 total tokens; no additional call occurs during recovery. Only a synthetic code-review task and test marker leave the machine. The temporary credential is removed; no secret is added to the repository or CI. These two calls do not qualify general model quality, load or other Providers.
+
+Default CI retains the deterministic ACP fixture. To reproduce an explicitly authorized external acceptance run, select only the two `keeps_auto_target_after_primary_promotion` tests and set `CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT` to a reviewed local ACP script and `CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME` to its disclosure name. The script must implement the existing initialize/new/prompt contract and journal each prompt at `sys.argv[1]`; enforce its own explicit credential, synthetic-input and request budget. Missing script/name fails closed; no automatic external fallback exists.
+
+CI now requires at least 76 unit, eleven phone UI, eleven tablet UI and two Gateway cases. Earlier 71/6/6/1 results remain historical proof of their original revisions. The successful checkpoint experiment reuses only the original run/SHA/product identity and never relabels retained results as newly executed tests. #949/#951/#952 remain open for the matrix's remaining criteria.
+
+### Physical Gateway acceptance (2026-12-30)
+
+These results supersede earlier pending device notes. Both devices used an isolated Gateway and scripted Agent. After dropping the committed response, host assertions verified one POST, one receipt, one completed Turn, matching execution ID and a finalized reply.
+
+- iPhone 17 (iOS 27.2.1) passed both route and recovery XCTests and the host test. Simulator unit tests passed 76/76 after fixing IPv6 authority brackets. For DEBUG acceptance only, set CHEERS_NATIVE_TLS_BIND to a private interface address for a temporary capability path and pinned certificate. The wrong pin was rejected. Simulator CI retains loopback HTTP. This device run predates the login correction below.
+- MEIZU 20 (Android 16) passed three controlled UI cases. The fixture now requests the native login type explicitly because default web login omitted the refresh token. A separate real Gateway run using temporary adb reverse and installed instrumentation passed UI 1/1 and host 1/1 (13.43 s). Combined runs encountered UI errors and the last attempt lost ADB connectivity. Process death remains unverified. The temporary USB driver is local only.
+
+
 ## Historical baseline and remaining acceptance
 
 These are per-build historical observations. Linked issues and CI own the latest results.

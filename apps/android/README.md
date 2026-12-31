@@ -11,10 +11,17 @@ realtime WebSocket.
 |---|---|
 | Login | Server URL (defaults to `http://10.0.2.2:30080/api/v1` for the emulator + kind dev stack), username/email + password → `POST /auth/login` with `client=android`; native access and refresh credentials persisted with DataStore and Android Keystore encryption |
 | Conversations | Workspace chips (personal "Home" + teams), channels + DMs with deterministic avatars, last-message preview, time stamp, indigo unread badge |
-| Chat | Telegram-style bubbles (own = indigo `#4F46E5`, other = zinc `#27272A`), day chips, sender names colored with the web app's avatar hash, BOT pills, streaming deltas, typing dots, scroll-up pagination, auto-scroll, growing composer |
+| Chat | Telegram-style bubbles (own = indigo `#4F46E5`, other = zinc `#27272A`), day chips, sender names colored with the web app's avatar hash, BOT pills, streaming deltas, typing dots, scroll-up pagination, auto-scroll, growing composer and Auto or explicit Session targeting |
 | Settings | Profile / server info, sign out (retires the local login and revokes that server session) |
 | Artifacts | One paginated library for authored documents and delivered files; message attachments, resource cards and Cheers links open the same detail; read-only source preview, availability, copy link and authenticated Save file through Android's system picker |
 
+
+In a channel with Bots, use **Session: Auto** above the composer to choose a bound
+Session. The choice applies to new sends in this chat. Changing it keeps the draft
+and the channel timeline. Reopening the picker refreshes the bindings. If the
+selected Session has disappeared, explicitly select another one or Auto to send.
+A failed refresh leaves the existing choice in place. Pending sends keep their
+original request.
 
 Realtime follows the browser client's protocol exactly
 (`frontend/src/lib/realtimeTransport.ts` and

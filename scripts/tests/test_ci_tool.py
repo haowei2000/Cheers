@@ -151,6 +151,22 @@ class PlanTests(unittest.TestCase):
     def test_contract_library_changes_rebuild_both_consumer_images(self):
         self.assertEqual(self.selected("cd", ["packages/cheers-contracts/package.json"]), {"gateway", "frontend"})
 
+    def test_schema_keeps_swift_generation_and_fixtures_on_linux(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
+        schema = text.split("  schema:\n", 1)[1].split("  rust-typescript:", 1)[0]
+        self.assertIn("runs-on: ubuntu-24.04", schema)
+        for command in ("prepare-protoc", "prepare-swift", "check", "breaking", "test swift"):
+            self.assertIn("contracts.py " + command, schema)
+
+    def test_portable_checks_run_even_on_a_product_cache_hit(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        producer = text.split("  ios-compile:\n", 1)[1].split("  ios-tests:", 1)[0]
+        step = producer.split("      - name: Check durable submission recovery", 1)[1].split("      - ", 1)[0]
+        self.assertNotIn("if:", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertIn("SubmissionChecks", step)
+        self.assertIn("SubmissionCore/tools/check_api.py", step)
+
     def test_android_contract_workflow_covers_shared_inputs(self):
         # Android has its own workflow until the main CI planner gains an Android lane.
         workflow = (ci_tool.REPO_ROOT / ".github/workflows/contracts.yml").read_text()
@@ -227,6 +243,8 @@ class AuditTests(unittest.TestCase):
         text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
         for before, after in (
             ("needs: ios-compile\n", "needs: [ios-compile, ios-checks]\n"),
+            ('test "$PORTABLE" = success', 'echo "$PORTABLE"'),
+            ("SubmissionCore/tools/check_api.py", "missing.py"),
             ("fail-fast: false", "fail-fast: true"),
             ("suite: ipad\n", "suite: removed\n"),
             ('test "$TESTS" = success', 'echo "$TESTS"'),
@@ -257,13 +275,35 @@ class AuditTests(unittest.TestCase):
         self.assertIn("ci.ios: missing local Swift build dependency packages/cheers-a2ui-swift/**",
                       ci_tool.audit(config))
 
+    def test_macos_scheduling_is_independent_of_path_impact(self):
+        text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
+        block = text.split("        id: native\n", 1)[1].split("        run: |\n", 1)[1].split("\n\n", 1)[0]
+        script = "\n".join(line[10:] for line in block.splitlines())
+        for event, head, base, expected in (
+            ("pull_request", "topic", "develop", "false"),
+            ("pull_request", "develop", "main", "true"),
+            ("pull_request", "topic", "main", "false"),
+            ("push", "", "", "false"),
+            ("workflow_dispatch", "", "", "true"),
+        ):
+            for impact in ("true", "false"):
+                with self.subTest(event=event, head=head, base=base, impact=impact), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / "output"
+                    env = dict(GITHUB_EVENT_NAME=event, GITHUB_HEAD_REF=head, GITHUB_BASE_REF=base,
+                               IOS_AFFECTED=impact, DESKTOP_AFFECTED=impact,
+                               GITHUB_OUTPUT=str(output), GITHUB_STEP_SUMMARY=str(Path(tmp) / "summary"))
+                    subprocess.run(["bash", "-eu", "-c", script], env=env, check=True)
+                    self.assertEqual(output.read_text().strip(), "macos=" + expected)
+        self.assertIn("macos: ${{ steps.native.outputs.macos }}", text)
+        self.assertIn("if: needs.changes.outputs.desktop == 'true' || github.event_name == 'workflow_dispatch'", text)
+
     def test_native_gate_fails_closed_for_skips_failures_and_cancellations(self):
         text = (ci_tool.REPO_ROOT / ".github/workflows/ci.yml").read_text()
         gate = text.split("  ios-build:\n", 1)[1].split("        run: |\n", 1)[1]
         script = "\n".join(line[10:] for line in gate.splitlines())
         with tempfile.TemporaryDirectory() as directory:
             baseline = dict(PLAN="success", SELECTED="true", CHECKS="success", COMPILE="success",
-                            WORKER="success", TESTS="success", RELEASE="success", RELEASE_REQUIRED="true",
+                            WORKER="success", TESTS="success", RELEASE="success",
                             GITHUB_STEP_SUMMARY=str(Path(directory) / "summary"))
 
             def succeeds(**updates):
@@ -272,9 +312,7 @@ class AuditTests(unittest.TestCase):
                 return result.returncode == 0
 
             self.assertTrue(succeeds())
-            self.assertTrue(succeeds(RELEASE="skipped", RELEASE_REQUIRED="false"))
-            self.assertTrue(succeeds(SELECTED="false", CHECKS="skipped", COMPILE="skipped",
-                                     WORKER="skipped", TESTS="skipped", RELEASE="skipped"))
+            self.assertFalse(succeeds(SELECTED="false"))
             for key in ("PLAN", "CHECKS", "COMPILE", "WORKER", "TESTS", "RELEASE"):
                 for value in ("failure", "cancelled", "skipped", ""):
                     with self.subTest(key=key, value=value):

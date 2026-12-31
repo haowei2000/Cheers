@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
 import type {} from "./fixtures/submissionUI";
 const url = "/e2e/fixtures/submissionUI.html";
 const messageID = "00000000-0000-4000-8000-000000000001";
@@ -173,4 +174,74 @@ test("a late account-deletion response does not sign out a later login", async (
   await expect.poll(() => requested).toBe(true); await page.evaluate(() => window.submissionUI.login("other")); release();
   expect(await deletion).toEqual({ deleted: true, identityChanged: true });
   expect(await page.evaluate(() => window.submissionUI.user())).toBe("other");
+});
+
+for (const auto of [false, true]) test(
+  `D-043.5 ${auto ? "return to Auto" : "pin a session"} preserves timeline, anchor and draft`, async ({ page }, info) => {
+  const target = "aaaaaaaa-0000-4000-8000-000000000001";
+  const messages = Array.from({ length: 60 }, (_, i) => ({
+    ...projection("channel", "History " + (i + 1), "row-" + (i + 1)),
+    channel_seq: i + 1, created_at: "2026-01-01T10:00:00Z",
+  }));
+  await page.route("**/cheers/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/members")) return route.fulfill({ json: [
+      { member_id: "bot", member_type: "bot", username: "assistant", display_name: "Assistant", status: "active" },
+    ] });
+    if (path.endsWith("/session-controls")) return route.fulfill({ json: { config_options: [] } });
+    if (path.endsWith("/sessions")) return route.fulfill({ json: { sessions: [
+      { session_id: target, is_primary: false, status: "idle", workspace: { cwd: "/project-a" } },
+      { session_id: "bbbbbbbb-0000-4000-8000-000000000002", is_primary: true, status: "idle", workspace: { cwd: "/project-b" } },
+    ] } });
+    if (path.endsWith("/messages")) {
+      if (route.request().method() === "POST") return route.fulfill({ json: receipt(route.request().postDataJSON().submission_id) });
+      return route.fulfill({ json: { messages, meta: {} } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.routeWebSocket("**/ws*", socket => socket.close());
+  await page.goto("/e2e/fixtures/sessionTimeline.html");
+  const anchor = page.locator('[data-msg-id="row-31"]');
+  const order = () => page.locator("[data-msg-id]").evaluateAll(rows => rows.map(row => row.getAttribute("data-msg-id")));
+  await expect(anchor).toBeAttached();
+  await editor(page).fill("Original");
+  await page.evaluate(() => document.fonts.ready);
+  await anchor.evaluate(node => node.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(anchor).toBeInViewport();
+  const before = await order();
+  expect(before).toEqual(messages.map(row => row.msg_id));
+  const top = () => anchor.evaluate(node => node.getBoundingClientRect().top);
+  // Wait for content-visibility rows to replace their intrinsic height estimates.
+  await anchor.evaluate(node => new Promise<void>(resolve => {
+    let y = node.getBoundingClientRect().top;
+    let frames = 0;
+    function measure() {
+      const current = node.getBoundingClientRect().top;
+      frames = current === y ? frames + 1 : 0;
+      y = current;
+      if (frames >= 3) resolve();
+      else requestAnimationFrame(measure);
+    }
+    requestAnimationFrame(measure);
+  }));
+  const position = await top();
+  await page.getByRole("button", { name: /session target: Auto/i }).click();
+  await page.getByRole("option").filter({ hasText: "project-a" }).click();
+  await expect(page.getByRole("button", { name: /Pinned to @/ })).toBeVisible();
+  if (auto) {
+    await page.getByRole("button", { name: /Pinned to @/ }).click();
+    await page.getByRole("option").filter({ hasText: "Auto" }).click();
+    await expect(page.getByRole("button", { name: /session target: Auto/i })).toBeVisible();
+  }
+  expect(await order()).toEqual(before);
+  expect(Math.abs(await top() - position)).toBeLessThanOrEqual(1);
+  await expect(editor(page)).toHaveValue("Original");
+  if (auto) await editor(page).fill("D-043.5 admitted Auto target B");
+  const post = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/v2/channels/channel/messages"));
+  await submit(page).click();
+  const request = await post;
+  if (auto) {
+    expect(request.postDataJSON()).not.toHaveProperty("session_id");
+    await writeFile(info.outputPath("d043-auto.json"), request.postDataBuffer()!);
+  } else expect(request.postDataJSON().session_id).toBe(target);
 });

@@ -1,0 +1,53 @@
+{
+  "case": "D-043.5",
+  "date": "2026-12-30",
+  "base": "a2537b80",
+  "scope": "Controlled UI selection and client-generated request bytes submitted separately to isolated live Gateway + Rust Connector + scripted local ACP. No new Provider calls.",
+  "ui": {
+    "Chromium": 2,
+    "WebKit": 2,
+    "iPhone simulator iOS 27.3": 2,
+    "iPad simulator iOS 27.3": 2,
+    "MEIZU 20 Android 16": 3
+  },
+  "unverified": [
+    "Firefox failed to launch on this Mac",
+    "Desktop shell",
+    "Continuous UI connection through the Connector crash"
+  ],
+  "cases": [
+    "crash before acceptance",
+    "crash after acceptance before terminal acknowledgement"
+  ],
+  "expected": "Original Session B, current Primary A promoted by second HTTP client, one Turn, one execution and one prompt. Replay returns same receipt.",
+  "captures": {
+    "android": {
+      "submission_id": "01a2c737-0d0d-798a-bcce-a3be54d0363d",
+      "request_sha256": "f4bc5b0fbd8a6d5d3c500e86bd45e0fac8b09ae84e725daecc1ffd75f84eaa44",
+      "log_sha256": "f42ae1bcaf617df2f7b085d84a4899df0e30590d58c4f6234ea690845c0fb608",
+      "passed": 2,
+      "duration_seconds": 23.71
+    },
+    "ios": {
+      "submission_id": "01a2c737-8c9f-7c6c-a684-a10b122f97fb",
+      "request_sha256": "1a0fad143980ddc3d19d6a32c0844e72d1a14e549e371666b9e02e425b7dc4db",
+      "log_sha256": "fab2e048412ebac5db88ac42925309cee1bf991f7eaf8ea75d5f32c7a8fb303a",
+      "passed": 2,
+      "duration_seconds": 28.63
+    },
+    "chromium": {
+      "submission_id": "01a2c737-d992-79e9-9a2b-6ba60a8b7184",
+      "request_sha256": "71f01f640790ad760d0c1ab3b69e35d14690118df3f6aae538b5b099a04369ad",
+      "log_sha256": "611439f6279d281d3e1e5e90525f91d9a498fcc3147cf548267291cb10e6f29d",
+      "passed": 2,
+      "duration_seconds": 22.21
+    },
+    "webkit": {
+      "submission_id": "01a2c737-e774-7a41-8420-f18f2a7162a4",
+      "request_sha256": "bb6fcc0722f5fce189ec042ee89dbc3de04bbf5a4dbecc24196f359e081b2b33",
+      "log_sha256": "1246c2203171ef03a714008aac4159770c546047a1fa910212b8ee1cf2817c41",
+      "passed": 2,
+      "duration_seconds": 24.11
+    }
+  }
+}

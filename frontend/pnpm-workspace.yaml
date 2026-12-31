@@ -6,11 +6,11 @@ allowBuilds:
 #   GHSA-wjr9-j795-jxcr
 # - minimatch (via eslint, typescript-eslint, workbox-build > ejs > jake >
 #   filelist): GHSA-g3hv-75wg-m249; GHSA-p9q2-3w37-w9wr requires >=11.0.25
-# - glob (via workbox-build): GHSA-3g3m-2fjr-6pw4
+# - glob (via workbox-build): GHSA-3g3m-2fjr-6pw4, GHSA-ph72-6qx5-m2gq
 # GHSA-fc5q-39xc-vjpf was withdrawn upstream; no audit exception is needed.
 overrides:
   zod: ^4.6.6
   fast-uri: ^3.1.9
   minimatch: ^11.0.25
-  glob: ^14.0.3
+  glob: ^15.0.5
   "semver@<6.3.2": ^6.3.2

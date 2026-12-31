@@ -11,9 +11,9 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
     var mode = "delayed"
     var posts: [Data] = []
     var grants = 0
+    var grantedPolicies: [String] = []
     var accepted = false
     var held: [SubmissionFixtureProtocol] = []
-    var cancelled = Set<ObjectIdentifier>()
     func withLock<T>(_ body: (SubmissionFixtureWire) -> T) -> T {
         lock.lock(); defer { lock.unlock() }; return body(self)
     }
@@ -22,20 +22,52 @@ private final class SubmissionFixtureWire: @unchecked Sendable {
         pending.forEach { $0.respond(201, $0.receipt()) }
     }
     var status: String {
-        withLock { "Posts: \($0.posts.count); grants: \($0.grants); identical: \($0.posts.count < 2 || $0.posts.first == $0.posts.last)" }
+        withLock { value in
+            let object = value.posts.last.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let refs = (object?["context_refs"] as? [[String: Any]] ?? []).compactMap {
+                ($0["read"] as? [String: Any])?["verb"] as? String
+            }
+            let context = refs.isEmpty ? "" : "; refs: " + refs.joined(separator: ",")
+            let policies = value.grantedPolicies.isEmpty ? "" : "; policies: " + value.grantedPolicies.joined(separator: ",")
+            if value.mode == "targets", let post = value.posts.last, object?["session_id"] == nil {
+                return "Auto request: " + post.base64EncodedString()
+            }
+            let target = (object?["session_id"] as? String).map { "; target: " + $0 } ?? ""
+            return "Posts: \(value.posts.count); grants: \(value.grants); identical: \(value.posts.count < 2 || value.posts.first == value.posts.last)" + context + policies + target
+        }
     }
 }
 
-private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
-    static let wire = SubmissionFixtureWire()
+final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable {
+    fileprivate static let wire = SubmissionFixtureWire()
     static let changed = Notification.Name("CheersSubmissionFixtureChanged")
+    // URLProtocol instances can reuse an earlier request's memory address.
+    // Cancellation belongs to this instance, never to a process-wide address set.
+    private var cancelled = false
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "submission-fixture.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() { Self.wire.withLock { _ = $0.cancelled.insert(ObjectIdentifier(self)) } }
+    override func stopLoading() { Self.wire.withLock { _ in cancelled = true } }
     override func startLoading() {
         let path = request.url!.path
         if path.hasSuffix("/ai-consent") {
-            Self.wire.withLock { $0.grants += 1; $0.mode = "committed" }
+            let object = try? JSONSerialization.jsonObject(with: bodyData()) as? [String: Any]
+            let version = object?["policy_version"] as? String ?? ""
+            let permitted = Self.wire.withLock { value in
+                if value.mode == "grant-policy-change" {
+                    value.mode = "policy-updated"
+                    return false
+                } else if value.mode == "policy-change" {
+                    guard version == "1" else { return false }
+                    value.mode = "policy-updated"
+                } else if value.mode == "policy-updated" {
+                    guard version == "2" else { return false }
+                    value.mode = "committed"
+                } else { value.mode = "committed" }
+                value.grants += 1
+                value.grantedPolicies.append(version)
+                return true
+            }
+            guard permitted else { respond(409, #"{"error":{"code":"POLICY_CHANGED","message":"Review the current policy"}}"#); return }
             NotificationCenter.default.post(name: Self.changed, object: nil)
             respond(200, #"{"consented":true}"#); return
         }
@@ -43,12 +75,21 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
             let data = bodyData()
             let mode = Self.wire.withLock { value in
                 value.posts.append(data)
-                if value.mode != "consent" { value.accepted = true }
+                if !["consent", "policy-change", "grant-policy-change", "policy-updated"].contains(value.mode) { value.accepted = true }
                 return value.mode
             }
             NotificationCenter.default.post(name: Self.changed, object: nil)
             if mode == "consent" {
                 respond(428, #"{"error":{"code":"AI_CONSENT_REQUIRED","message":"Review sharing","ai_disclosures":[{"bot_id":"00000000-0000-4000-8000-000000000003","bot_name":"Fixture","provider_name":"Local fixture","policy_version":"1"}]}}"#)
+            } else if ["policy-change", "grant-policy-change", "policy-updated"].contains(mode) {
+                let updated = mode == "policy-updated"
+                let body: [String: Any] = ["error": [
+                    "code": "AI_CONSENT_REQUIRED", "message": "Review sharing",
+                    "ai_disclosures": [["bot_id": "00000000-0000-4000-8000-000000000003", "bot_name": "Fixture",
+                        "provider_name": "Local fixture", "policy_version": updated ? "2" : "1",
+                        "data_use": updated ? "Updated policy requires review" : "Original policy"]]
+                ]]
+                respond(428, String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self))
             } else if mode == "offline" { client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost)) }
             else if mode == "delayed" {
                 let held = Self.wire.withLock { value in
@@ -72,6 +113,23 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
             respond(200, """
             {"msg_id":"00000000-0000-4000-8000-000000000002","channel_id":"\(channel)","sender_type":"user","sender_id":"submission-ui-fixture","content":"Original","channel_seq":1}
             """); return
+        }
+        if Self.wire.withLock({ $0.mode == "targets" }) {
+            if path.hasSuffix("/members") {
+                respond(200, #"[{"member_id":"00000000-0000-4000-8000-000000000003","member_type":"bot","display_name":"Assistant"}]"#)
+                return
+            }
+            if path.hasSuffix("/sessions") {
+                respond(200, #"{"sessions":[{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","role":"other","status":"idle"},{"session_id":"bbbbbbbb-0000-4000-8000-000000000002","role":"primary","is_primary":true}]}"#)
+                return
+            }
+            if path.hasSuffix("/messages") {
+                let rows = (1...60).map { index in
+                    #"{"msg_id":"row-\#(index)","channel_id":"\#(channel)","channel_seq":\#(index),"sender_type":"bot","sender_id":"00000000-0000-4000-8000-000000000003","content":"History \#(index)"}"#
+                }
+                respond(200, #"{"messages":[\#(rows.joined(separator: ","))],"meta":{}}"#)
+                return
+            }
         }
         if path.hasSuffix("/messages") { respond(200, #"{"messages":[],"meta":{}}"#); return }
         if path.hasSuffix("/members") { respond(200, "[]"); return }
@@ -98,7 +156,7 @@ private final class SubmissionFixtureProtocol: URLProtocol, @unchecked Sendable 
         """
     }
     func respond(_ status: Int, _ body: String) {
-        guard !Self.wire.withLock({ $0.cancelled.contains(ObjectIdentifier(self)) }) else { return }
+        guard !Self.wire.withLock({ _ in cancelled }) else { return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8)); client?.urlProtocolDidFinishLoading(self)
     }
@@ -130,8 +188,8 @@ struct SubmissionRecoveryFixtureView: View {
         if environment["CHEERS_SUBMISSION_MODE"] == "live" {
             let root = environment["CHEERS_NATIVE_GATEWAY"] ?? ""
             let url = URL(string: root)
-            precondition(url?.scheme == "http" && url?.host == "127.0.0.1" && url?.port != nil, "native test Gateway must be isolated loopback")
-            app = AppModel.submissionUITestApp(networkSession: URLSession(configuration: config), base: root + "/api/v1",
+            let session = try! NativeAcceptanceTransport.session(root: url!, certificateSHA256: environment["CHEERS_NATIVE_TLS_SHA256"])
+            app = AppModel.submissionUITestApp(networkSession: session, base: root + "/api/v1",
                 account: environment["CHEERS_NATIVE_USER"]!, accessToken: environment["CHEERS_NATIVE_TOKEN"]!)
         } else {
             config.protocolClasses = [SubmissionFixtureProtocol.self]
@@ -145,10 +203,15 @@ struct SubmissionRecoveryFixtureView: View {
         _model = State(initialValue: ChatModel(channel: channel))
     }
     var body: some View {
-        VStack {
-            Text(status).accessibilityIdentifier("submission-fixture-status")
-            Button("Release fixture response") { SubmissionFixtureProtocol.wire.release() }
-            NavigationStack { ChatView(model: model) }
+        // The native navigation container owns the full screen. Fixture
+        // controls belong inside its content, so they cannot move the chat's
+        // title and trailing toolbar below the normal navigation position.
+        NavigationStack {
+            VStack {
+                Text(status).accessibilityIdentifier("submission-fixture-status")
+                Button("Release fixture response") { SubmissionFixtureProtocol.wire.release() }
+                ChatView(model: model)
+            }
         }
         .environment(app)
         .onReceive(NotificationCenter.default.publisher(for: SubmissionFixtureProtocol.changed).receive(on: RunLoop.main)) { _ in

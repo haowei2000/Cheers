@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.cheers.android.data.api.ChannelMemberDto
+import com.cheers.android.data.api.ChannelSessionDto
 import com.cheers.android.data.api.CheersApi
 import com.cheers.android.data.api.MessageDto
 import com.cheers.android.data.submissions.PendingSubmission
@@ -38,6 +40,11 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import com.cheers.android.data.api.ArtifactContent
 
+data class SessionTarget(val bot: ChannelMemberDto, val session: ChannelSessionDto) {
+    val botName get() = bot.displayName ?: bot.username ?: bot.memberId
+    val label get() = listOfNotNull(session.role, session.id.take(8)).joinToString(" · ")
+}
+
 data class ChatUiState(
     val title: String,
     val isDm: Boolean,
@@ -49,6 +56,12 @@ data class ChatUiState(
     val hasMoreBefore: Boolean = false,
     val onlineCount: Int = 0,
     val memberCount: Int = 0,
+    val bots: List<ChannelMemberDto> = emptyList(),
+    val target: SessionTarget? = null,
+    val targets: List<SessionTarget> = emptyList(),
+    val loadingTargets: Boolean = false,
+    val targetError: Boolean = false,
+    val targetUnavailable: Boolean = false,
     val connection: ConnectionStatus = ConnectionStatus.CONNECTING,
     val sending: Boolean = false,
     val pendingSubmission: PendingSubmission? = null,
@@ -262,7 +275,7 @@ class ChatViewModel(
     private suspend fun loadMembers() {
         try {
             val members = scopedApi().listMembers(channelId)
-            if (isCurrent()) _state.update { it.copy(memberCount = members.size) }
+            if (isCurrent()) _state.update { it.copy(memberCount = members.size, bots = members.filter { m -> m.memberType == "bot" }) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -330,15 +343,49 @@ class ChatViewModel(
 
     // ── Actions ──
 
+    fun loadTargets() {
+        if (_state.value.loadingTargets) return
+        _state.update { it.copy(loadingTargets = true, targetError = false, targets = emptyList()) }
+        viewModelScope.launch {
+            try {
+                val api = scopedApi()
+                val bots = api.listMembers(channelId).filter { it.memberType == "bot" }
+                val choices = bots.flatMap { bot ->
+                    api.listSessions(channelId, bot.memberId).sessions
+                        .filterNot { it.status in setOf("closed", "detached", "expired") }
+                        .map { SessionTarget(bot, it) }
+                }
+                if (isCurrent()) _state.update { state ->
+                    val selected = state.target
+                    val current = choices.find { it.session.id == selected?.session?.id }
+                    state.copy(bots = bots, targets = choices, target = current ?: selected,
+                        targetUnavailable = selected != null && current == null)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (isCurrent()) _state.update { it.copy(targetError = true) }
+            } finally {
+                _state.update { it.copy(loadingTargets = false) }
+            }
+        }
+    }
+
+    fun selectTarget(target: SessionTarget?) {
+        _state.update { it.copy(target = target, targetUnavailable = false) }
+    }
+
     fun send() {
         val original = draft.value
         val text = original.trim()
         val account = identity ?: return
-        if (text.isEmpty() || _state.value.sending) return
+        val state = _state.value
+        if (text.isEmpty() || state.sending || state.targetUnavailable) return
+        val request = SendMessageRequest(content = text, sessionId = state.target?.session?.id)
         _state.update { it.copy(sending = true, submissionError = null) }
         viewModelScope.launch {
             try {
-                val sent = container.messageSubmissions.send(account, channelId, SendMessageRequest(content = text), original)
+                val sent = container.messageSubmissions.send(account, channelId, request, original)
                 if (!isCurrent()) return@launch
                 if (draft.value == original) draft.value = ""
                 _state.update { it.copy(messages = upsert(it.messages, sent), pendingSubmission = null, consentReview = emptyList()) }
@@ -391,7 +438,9 @@ class ChatViewModel(
 
     fun approveConsent() {
         val notices = _state.value.consentReview
-        val reviewedID = _state.value.pendingSubmission?.id ?: return
+        val saved = _state.value.pendingSubmission ?: return
+        val reviewedID = saved.id
+        val account = identity ?: return
         if (notices.isEmpty() || _state.value.sending) return
         _state.update { it.copy(sending = true) }
         viewModelScope.launch {
@@ -399,7 +448,18 @@ class ChatViewModel(
             try {
                 for (notice in notices) {
                     check(notice.botId.isNotBlank() && notice.policyVersion.isNotBlank()) { "The consent notice is incomplete." }
-                    scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                    if (!isCurrent()) return@launch
+                    try {
+                        val result = scopedApi().grantAiConsent(channelId, notice.botId, ConsentGrant(notice.policyVersion))
+                        check(result.consented && result.policyVersion == notice.policyVersion) {
+                            "Sharing approval was not confirmed. Review the policy again."
+                        }
+                    } catch (e: retrofit2.HttpException) {
+                        if (e.code() != 409) throw e
+                        val refreshed = container.messageSubmissions.refreshReview(account, saved)
+                        if (isCurrent()) submissionFailed(requireNotNull(refreshed.rejection).failure())
+                        return@launch
+                    }
                 }
                 if (isCurrent()) {
                     _state.update { it.copy(consentReview = emptyList()) }

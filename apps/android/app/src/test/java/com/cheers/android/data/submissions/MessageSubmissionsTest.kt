@@ -121,7 +121,7 @@ class MessageSubmissionsTest {
             h.route = { req ->
                 assertEquals("/api/v1/channels/$channel/bots/bot/ai-consent", req.path)
                 assertEquals("""{"policy_version":"2"}""", req.body.readUtf8())
-                jsonResponse("""{"consented":true}""")
+                jsonResponse("""{"consented":true,"policy_version":"2"}""")
             }
             api.grantAiConsent(channel, "bot", ConsentGrant("2"))
             Unit

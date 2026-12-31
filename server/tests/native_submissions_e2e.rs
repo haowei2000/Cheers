@@ -77,6 +77,9 @@ struct FaultProxy {
 }
 async fn proxy(State(state): State<FaultProxy>, request: Request) -> Response {
     let path = request.uri().path().to_string();
+    if path == "/__native_test/probe" && request.method() == "GET" {
+        return Response::new(Body::from("cheers-native-probe"));
+    }
     if path == "/__native_test/client_ready" && request.method() == "POST" {
         state.startup.announce_client_and_wait_for_fixture().await;
         return Response::new(Body::from("ready"));
@@ -184,6 +187,14 @@ async fn fault_proxy_forwards_once_and_never_fabricates_receipt_proof() {
         .timeout(Duration::from_secs(5))
         .build()
         .unwrap();
+    let probe = client
+        .get(format!("{address}/__native_test/probe"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(probe.status(), StatusCode::OK);
+    assert_eq!(probe.text().await.unwrap(), "cheers-native-probe");
+    assert!(calls.lock().unwrap().is_empty());
     let response = client
         .post(format!("{address}/api/v2/channels/c/messages"))
         .bearer_auth("synthetic-fixture")
@@ -270,7 +281,7 @@ async fn native_ui_recovers_a_real_committed_submission() {
         sqlx::query("INSERT INTO users(user_id,username,password_hash,role) SELECT $1,$2,password_hash,'member' FROM users WHERE username='native-fixture-admin'")
             .bind(&account).bind(&login).execute(&db).await.unwrap();
         let http=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
-        let auth:Value=http.post(format!("{base}/api/v1/auth/login")).json(&json!({"login":login,"password":password}))
+        let auth:Value=http.post(format!("{base}/api/v1/auth/login")).json(&json!({"login":login,"password":password,"client":platform}))
             .send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
         assert_eq!(auth["role"],"member");
         let token=auth["access_token"].as_str().unwrap();
@@ -289,7 +300,8 @@ async fn native_ui_recovers_a_real_committed_submission() {
         impl Drop for AbortTask {fn drop(&mut self){self.0.abort();}}
         let _proxy=AbortTask(proxy_task);
         let host=if platform=="android" {"10.0.2.2"}else{"127.0.0.1"};
-        let config=json!({"gateway":format!("http://{host}:{port}"),"token":token,"refresh":auth["refresh_token"],"user":account,"channel":channel});
+        let refresh=auth["refresh_token"].as_str().filter(|s| !s.is_empty()).expect("native login must supply a refresh token");
+        let config=json!({"gateway":format!("http://{host}:{port}"),"token":token,"refresh":refresh,"user":account,"channel":channel});
         let config_path=gateway.log_path().with_file_name("native-client.json");
         std::fs::write(&config_path,config.to_string()).unwrap();
         use std::os::unix::fs::PermissionsExt;

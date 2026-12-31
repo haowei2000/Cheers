@@ -83,6 +83,17 @@ data class ChannelMemberDto(
     @SerialName("can_receive_audio") val canReceiveAudio: Boolean? = null,
 )
 
+@Serializable
+data class ChannelSessionsDto(val sessions: List<ChannelSessionDto>)
+
+@Serializable
+data class ChannelSessionDto(
+    @SerialName("session_id") val id: String,
+    @SerialName("is_primary") val primary: Boolean = false,
+    val status: String? = null,
+    val role: String? = null,
+)
+
 // ── Messages ────────────────────────────────────────────────────────────────
 
 @Serializable
@@ -167,6 +178,12 @@ data class ContextReference(val verb: String, val params: JsonObject, val label:
 data class ForwardContent(val sourceChannelId: String, val messageIds: List<String>)
 @Serializable
 data class ConsentGrant(@SerialName("policy_version") val policyVersion: String)
+
+@Serializable
+data class ConsentResult(
+    val consented: Boolean,
+    @SerialName("policy_version") val policyVersion: String,
+)
 
 // ── Realtime (WS `presence` frame data) ─────────────────────────────────────
 

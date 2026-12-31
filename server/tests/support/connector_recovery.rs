@@ -1,7 +1,8 @@
 //! REC-01. The test owns a real gateway and connector. Hold individual frames
 //! on loopback to crash at deterministic boundaries without production hooks.
 //! The ACP child is a local fixture whose journal counts prompt calls.
-//! No external model or existing provider credentials are used.
+//! The default fixture never calls an external model. Explicit provider
+//! acceptance may select a reviewed local ACP script through the opt-in below.
 use super::*;
 use std::{
     env, fs,
@@ -65,7 +66,13 @@ impl Harness {
             .log_path()
             .with_file_name("connector");
         fs::create_dir_all(root.join("workspace")).unwrap();
-        fs::write(root.join("agent.py"), AGENT).unwrap();
+        let agent = match env::var_os("CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT") {
+            Some(path) => {
+                fs::read_to_string(path).expect("explicit recovery acceptance ACP script")
+            }
+            None => AGENT.to_owned(),
+        };
+        fs::write(root.join("agent.py"), agent).unwrap();
         Self {
             root,
             fixture,
@@ -122,6 +129,18 @@ impl Harness {
     }
 
     async fn start(&self, account: &str, host: Uuid, credential: &str, hold: bool) -> Run {
+        self.start_mode(account, host, credential, hold, false)
+            .await
+    }
+
+    async fn start_mode(
+        &self,
+        account: &str,
+        host: Uuid,
+        credential: &str,
+        hold: bool,
+        recovering: bool,
+    ) -> Run {
         let binary = Path::new(
             &env::var_os("CHEERS_CONNECTOR_SMOKE_BINARY").expect("build cce-acp-connector first"),
         )
@@ -186,7 +205,9 @@ allowed_roots = ["workspace"]
             let (mut control, mut upstream) = self.handshake("control", host).await;
             let ready = next_type(&mut control, "ready").await;
             send(&mut upstream, ready).await;
-            assert_no_task_before_pong(&mut upstream).await;
+            if !recovering {
+                assert_no_task_before_pong(&mut upstream).await;
+            }
             let (data, upstream_data) = self.handshake("data", host).await;
             (
                 Bridge { control, data },
@@ -215,6 +236,19 @@ allowed_roots = ["workspace"]
             self.fixture.bot.host,
             &self.fixture.bot.credential,
             hold,
+        )
+        .await
+    }
+
+    async fn recovering_original(&self) -> Run {
+        // A pending offer may arrive immediately after Ready. Leave it queued
+        // for the recovery assertion instead of requiring a fresh-send barrier.
+        self.start_mode(
+            "original",
+            self.fixture.bot.host,
+            &self.fixture.bot.credential,
+            false,
+            true,
         )
         .await
     }
@@ -394,8 +428,246 @@ async fn no_replay(mut run: Run) {
     run.crash().await;
 }
 
-/// v2 admission, real connector recovery and recipient notification evidence.
-/// The provider boundary remains a local deterministic ACP fixture.
+/// D-043.5 at the actual Connector boundary. Each caller has its own sqlx DB.
+/// CHEERS_D043_AUTO_REQUEST replays a fresh synthetic client capture through
+/// both boundaries. UI tests separately verify selection and reading position.
+pub(super) async fn auto_target_after_primary_promotion(accepted: bool) {
+    use futures_util::FutureExt;
+    let root = env::var("DATABASE_URL").expect("isolated PostgreSQL connection");
+    let prefix =
+        env::var("CHEERS_TEST_DB_PREFIX").unwrap_or_else(|_| "cheers_connector_recovery".into());
+    assert!(!prefix.is_empty() && prefix.len() <= 40);
+    assert!(prefix
+        .bytes()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'));
+    let suffix = Uuid::new_v4().simple().to_string();
+    let name = format!("{prefix}_{}", &suffix[..16]);
+    let admin = PgPool::connect(&root).await.unwrap();
+    sqlx::query(&format!("CREATE DATABASE {name}"))
+        .execute(&admin)
+        .await
+        .unwrap();
+    let mut url = url::Url::parse(&root).unwrap();
+    url.set_path(&name);
+    let db = PgPool::connect(url.as_str()).await.unwrap();
+    let result = std::panic::AssertUnwindSafe(async {
+        sqlx::migrate!().run(&db).await.unwrap();
+        check_auto_target_after_primary_promotion(&db, accepted).await;
+    })
+    .catch_unwind()
+    .await;
+    db.close().await;
+    // pg_stat_activity also includes maintenance workers. Use PostgreSQL's
+    // own exclusive check, like the v2 replay fixture. A live client still
+    // fails the test, and no other connection is forcibly terminated.
+    timeout(
+        Duration::from_secs(5),
+        sqlx::query(&format!("DROP DATABASE {name}")).execute(&admin),
+    )
+    .await
+    .expect("timed out dropping the owned Connector database")
+    .expect("could not drop the owned Connector database");
+    admin.close().await;
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+async fn check_auto_target_after_primary_promotion(db: &PgPool, accepted: bool) {
+    let h = Harness::new(db).await;
+    let f = &h.fixture;
+    if env::var_os("CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT").is_some() {
+        let provider = env::var("CHEERS_CONNECTOR_RECOVERY_PROVIDER_NAME")
+            .expect("explicit provider acceptance requires its disclosure name");
+        assert!(!provider.trim().is_empty());
+        sqlx::query("UPDATE bots SET external_processor=TRUE,processor_name=$2,processor_data_use='Synthetic coding acceptance prompt',processor_policy_version='1' WHERE bot_id=$1")
+            .bind(f.bot.id.to_string()).bind(provider).execute(db).await.unwrap();
+        f.post(
+            &format!("/channels/{}/bots/{}/ai-consent", f.channel, f.bot.id),
+            json!({"policy_version":"1"}),
+        )
+        .await;
+    }
+    let workspace = h.root.join("workspace");
+    let original = sessions::ensure_primary_session_workspace(
+        db,
+        f.bot.id,
+        &f.bot.id.to_string(),
+        &f.channel.to_string(),
+        workspace.to_str(),
+        &[],
+    )
+    .await
+    .unwrap();
+    let promoted = sessions::create_channel_session(
+        db,
+        f.bot.id,
+        &f.bot.id.to_string(),
+        &f.channel.to_string(),
+        workspace.to_str(),
+        &[],
+    )
+    .await
+    .unwrap();
+    let mut first = h.original(false).await;
+    let mut bytes = Uuid::new_v4().into_bytes();
+    bytes[..6].copy_from_slice(&chrono::Utc::now().timestamp_millis().to_be_bytes()[2..]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x70;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    // Omit session_id: admission must select the then-primary B in Auto.
+    let input = json!({"submission_id":Uuid::from_bytes(bytes),
+        "text":{"content":"D-043.5 admitted Auto target B"},"mention_ids":[f.bot.id]});
+    let endpoint = format!("{}/api/v2/channels/{}/messages", f.base, f.channel);
+    let payload = if let Some(path) = env::var_os("CHEERS_D043_AUTO_REQUEST") {
+        assert!(env::var_os("CHEERS_CONNECTOR_RECOVERY_AGENT_SCRIPT").is_none());
+        let bytes = fs::read(path).expect("read the synthetic UI submission");
+        let captured: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(captured["text"]["content"], input["text"]["content"]);
+        assert!(captured.get("session_id").is_none());
+        assert!(captured.get("mention_ids").is_none());
+        sqlx::query("UPDATE channels SET default_bot_id=$1 WHERE channel_id=$2")
+            .bind(f.bot.id.to_string())
+            .bind(f.channel.to_string())
+            .execute(db)
+            .await
+            .unwrap();
+        bytes
+    } else {
+        serde_json::to_vec(&input).unwrap()
+    };
+    let response = f
+        .client
+        .post(&endpoint)
+        .bearer_auth(&f.token)
+        .header("content-type", "application/json")
+        .body(payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let receipt: Value = response.json().await.unwrap();
+    let task = next_type(&mut first.gateway.control, "task").await;
+    assert_eq!(receipt["accepted_targets"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        receipt["accepted_targets"][0]["session_id"],
+        original.session_id.to_string()
+    );
+    assert_eq!(task["session_id"], original.session_id.to_string());
+    assert_eq!(task["provider_session_key"], original.provider_session_key);
+    let completed = if accepted {
+        let grant = first.offer(&task, "granted").await;
+        let terminal =
+            next_type_with_timeout(&mut first.connector.data, "done", Duration::from_secs(120))
+                .await;
+        assert_eq!(terminal["execution"]["execution_id"], grant["execution_id"]);
+        Some((grant, terminal))
+    } else {
+        assert!(ledger(db, &task).await["execution_id"].is_null());
+        assert_eq!(h.prompts(), 0);
+        None
+    };
+    first.crash().await;
+    // Promote from a second authenticated client, through the same endpoint as the UI.
+    let other = Client::new();
+    let login = other
+        .post(format!("{}/api/v1/auth/login", f.base))
+        .json(&json!({"login":"task-acceptance-admin","password":f.password}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let promotion = other
+        .post(format!(
+            "{}/api/v1/channels/{}/bots/{}/sessions/{}/primary",
+            f.base, f.channel, f.bot.id, promoted.session_id
+        ))
+        .bearer_auth(login["access_token"].as_str().unwrap())
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(promotion.status(), StatusCode::OK);
+    if !accepted {
+        // Age only this owned intent so production recovery becomes eligible.
+        age_unaccepted_intent(db, &task).await;
+    }
+    let mut recovered = h.recovering_original().await;
+    let (grant, terminal) = if let Some((grant, terminal)) = completed {
+        let replay = next_type(&mut recovered.connector.data, "done").await;
+        assert_eq!(
+            replay, terminal,
+            "accepted work replays its exact terminal frame"
+        );
+        (grant, replay)
+    } else {
+        let offer = next_recovered_task(&mut recovered.gateway.control).await;
+        assert_eq!(
+            offer, task,
+            "the production recovery worker must keep the frozen target"
+        );
+        let grant = recovered.offer(&offer, "granted").await;
+        let terminal = next_type_with_timeout(
+            &mut recovered.connector.data,
+            "done",
+            Duration::from_secs(120),
+        )
+        .await;
+        (grant, terminal)
+    };
+    assert_eq!(terminal["execution"]["execution_id"], grant["execution_id"]);
+    let ack = terminal_ack(&mut recovered.gateway.data, &terminal).await;
+    assert_eq!(ack["ok"], true);
+    send(&mut recovered.connector.data, ack).await;
+    timeout(Duration::from_secs(5), async {
+        while !h.pending().is_empty() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let response = f
+        .client
+        .post(&endpoint)
+        .bearer_auth(&f.token)
+        .header("content-type", "application/json")
+        .body(payload.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.json::<Value>().await.unwrap(), receipt);
+    assert_no_task_for(&mut recovered.gateway.control, Duration::from_secs(1)).await;
+    let run = ledger(db, &task).await;
+    assert_eq!(run["status"], "completed");
+    assert_eq!(run["session_id"], original.session_id.to_string());
+    assert_eq!(run["execution_id"], grant["execution_id"]);
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM bot_runs WHERE trigger_msg_id=$1")
+        .bind(receipt["message_id"].as_str().unwrap())
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(
+        h.prompts(),
+        1,
+        "Primary promotion and replay cannot start a second ACP prompt"
+    );
+    assert_eq!(
+        sessions::resolve_primary_session(db, f.bot.id, &f.channel.to_string())
+            .await
+            .unwrap()
+            .unwrap()
+            .0,
+        promoted.session_id
+    );
+    recovered.crash().await;
+    eprintln!("D-043.5 Connector accepted={accepted}: frozen Session B, current Primary A, one Turn/execution/prompt");
+}
+
 pub(super) async fn submission_replay(db: &PgPool) {
     let h = Harness::new(db).await;
     let f = &h.fixture;

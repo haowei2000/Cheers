@@ -105,7 +105,7 @@ struct APIClient: Sendable {
         }
         guard let url = URL(string: text),
               let scheme = url.scheme?.lowercased(),
-              let host = url.host?.lowercased(),
+              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               scheme == "https" || scheme == "http"
         else { return nil }
@@ -115,7 +115,10 @@ struct APIClient: Sendable {
             guard isLoopback else { return nil }
         }
         var canonical = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        canonical?.scheme = scheme; canonical?.host = host
+        canonical?.scheme = scheme
+        // URL.host can omit IPv6 brackets, while URLComponents.host requires
+        // them. Retain the parsed authority instead of rebuilding it from URL.
+        if let authority = canonical?.host { canonical?.host = authority.lowercased() }
         if (scheme == "https" && canonical?.port == 443) || (scheme == "http" && canonical?.port == 80) {
             canonical?.port = nil
         }
@@ -124,10 +127,10 @@ struct APIClient: Sendable {
 
     /// Derives the websocket URL (ws(s)://host[:port]/ws) from the REST base.
     static func websocketURL(for baseURL: URL) -> URL? {
-        var components = URLComponents()
+        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         components.scheme = baseURL.scheme == "https" ? "wss" : "ws"
-        components.host = baseURL.host
-        components.port = baseURL.port
+        components.user = nil; components.password = nil
+        components.query = nil; components.fragment = nil
         components.path = "/ws"
         return components.url
     }
