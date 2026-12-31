@@ -7,11 +7,17 @@ import type { FileInfo } from "@/types";
 const id = "019b659f-bc00-7000-8000-000000000001";
 
 describe("confirmed composer reconciliation", () => {
-  const draft = (): ComposerDraft => ({ text: "Original", attachments: [{ file_id: "old" }, { file_id: "new" }] as FileInfo[], picked: [], transcribedIds: new Set(["old", "new"]) });
+  const draft = (): ComposerDraft => ({ textOwner: id, text: "Original", attachments: [{ file_id: "old" }, { file_id: "new" }] as FileInfo[], picked: [], transcribedIds: new Set(["old", "new"]) });
   it("clears only confirmed text and files while preserving later edits", () => {
-    expect(reconcileSentDraft(draft(), "Original", ["old"])).toMatchObject({ text: "", attachments: [{ file_id: "new" }], transcribedIds: new Set(["new"]) });
-    const edited = { ...draft(), text: "Later instruction" };
-    expect(reconcileSentDraft(edited, "Original", ["old"]).text).toBe("Later instruction");
+    expect(reconcileSentDraft(draft(), id, ["old"])).toMatchObject({ text: "", attachments: [{ file_id: "new" }], transcribedIds: new Set(["new"]) });
+    const edited = { ...draft(), textOwner: "later", text: "Later instruction" };
+    expect(reconcileSentDraft(edited, id, ["old"]).text).toBe("Later instruction");
+  });
+  it("keeps a repeated draft with new mentions and suggestion bindings", () => {
+    const repeated = { ...draft(), textOwner: "later", picked: [{ type: "bot" as const, id: "two", label: "Helper" }],
+      suggestionBindings: [{ key: "later", insertedText: "Original" }] };
+    expect(reconcileSentDraft(repeated, id, [])).toEqual(repeated);
+    expect(reconcileSentDraft(repeated, undefined, [])).toEqual(repeated);
   });
   it("retains Context added or changed while waiting for confirmation", () => {
     const original = { id: "plan", verb: "channel.plan.read", params: { version: 1 }, label: "Plan", kind: "plan" as const };

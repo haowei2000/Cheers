@@ -21,6 +21,15 @@ public struct SubmissionFailure: Error, LocalizedError, Codable, Sendable {
         self.status = status; self.code = code; self.message = message; self.details = details
     }
     public var errorDescription: String? { message }
+    var definitive: Bool {
+        switch code {
+        case "", "UNEXPECTED_RESPONSE": return false
+        case "BOT_UNAVAILABLE": return status == 409
+        case "REPLY_UNAVAILABLE": return status == 404
+        case "REFERENCE_UNAVAILABLE": return status == 403
+        default: return [400, 413, 415, 422, 428].contains(status)
+        }
+    }
 }
 
 public enum OutboxError: Error, LocalizedError {
@@ -84,7 +93,7 @@ public actor SubmissionOutbox {
     public func pending(_ scope: SubmissionScope) throws -> PendingSubmission? {
         let url = try file(scope)
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let value = try JSONDecoder().decode(PendingSubmission.self, from: Data(contentsOf: url))
+        var value = try JSONDecoder().decode(PendingSubmission.self, from: Data(contentsOf: url))
         guard value.scope == scope,
               let identifier = UUID(uuidString: value.id),
               value.id.split(separator: "-").count == 5,
@@ -94,6 +103,7 @@ public actor SubmissionOutbox {
               let request = try? CheersChatV2SendMessageRequest(jsonUTF8Data: value.request),
               request.submissionID == value.id, request.body != nil else { throw OutboxError.invalidReceipt }
         if let saved = value.receipt { _ = try receipt(saved, for: value) }
+        if value.rejection?.definitive == false { value.rejection = nil }
         return value
     }
     private func persist(_ value: PendingSubmission) throws {
@@ -207,7 +217,7 @@ public actor SubmissionOutbox {
         } catch let failure as SubmissionFailure {
             if ["SUBMISSION_EXPIRED", "SUBMISSION_DELETED", "IDEMPOTENCY_CONFLICT"].contains(failure.code) {
                 updated.terminalCode = failure.code; try persist(updated)
-            } else if attemptedSubmission && pending.receipt == nil && [400, 413, 415, 422, 428].contains(failure.status) {
+            } else if attemptedSubmission && pending.receipt == nil && failure.definitive {
                 // Preserve the draft and refusal across relaunch. Only an explicit
                 // reviewed retry or edited send can replace a definitive refusal.
                 // Permission failures, missing access, rate limits and transport

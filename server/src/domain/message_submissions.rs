@@ -41,13 +41,14 @@ pub(crate) fn check_age(id: Uuid, now: DateTime<Utc>) -> Result<(), &'static str
     Ok(())
 }
 
-pub(crate) async fn admit(
+// A lookup that can authorize terminal dismissal must wait for admissions
+// under the same key. Start the receipt query only after obtaining the lock.
+async fn locked_submission(
     db: &PgPool,
     account: Uuid,
     channel: Uuid,
     id: Uuid,
-    fingerprint: String,
-) -> Result<Admission, AppError> {
+) -> Result<Transaction<'static, Postgres>, AppError> {
     let mut tx = loop {
         let mut candidate = db.begin().await?;
         let acquired: bool = sqlx::query_scalar!(
@@ -77,6 +78,17 @@ pub(crate) async fn admit(
             AppError::NotFound
         }
     })?;
+    Ok(tx)
+}
+
+pub(crate) async fn admit(
+    db: &PgPool,
+    account: Uuid,
+    channel: Uuid,
+    id: Uuid,
+    fingerprint: String,
+) -> Result<Admission, AppError> {
+    let mut tx = locked_submission(db, account, channel, id).await?;
     let row = sqlx::query!("SELECT channel_id, request_hash, receipt, deleted_at FROM message_submissions WHERE account_id=$1 AND submission_id=$2", account.to_string(), id.to_string()).fetch_optional(&mut *tx).await?;
     if let Some(row) = row {
         if row.channel_id != channel.to_string() || row.request_hash != fingerprint {
@@ -155,33 +167,36 @@ pub(crate) async fn complete(
     Ok(())
 }
 
+pub(crate) enum Lookup {
+    Found(Value),
+    Expired,
+    Future,
+    Unknown,
+}
+
 pub(crate) async fn lookup(
     db: &PgPool,
     account: Uuid,
     channel: Uuid,
     id: Uuid,
-) -> Result<Option<Value>, AppError> {
-    crate::resource::authorize_channel_read(
-        db,
-        &crate::resource::Principal::user(account),
-        channel,
-    )
-    .await
-    .map_err(|(code, _)| {
-        if code == "INTERNAL_ERROR" {
-            AppError::Internal("Receipt access check failed".into())
-        } else {
-            AppError::NotFound
-        }
-    })?;
-    let row = sqlx::query!("SELECT receipt, deleted_at FROM message_submissions WHERE account_id=$1 AND submission_id=$2 AND channel_id=$3", account.to_string(), id.to_string(), channel.to_string()).fetch_optional(db).await?;
-    Ok(row.map(|r| {
-        if r.deleted_at.is_some() {
+) -> Result<Lookup, AppError> {
+    let mut tx = locked_submission(db, account, channel, id).await?;
+    let row = sqlx::query!("SELECT receipt, deleted_at FROM message_submissions WHERE account_id=$1 AND submission_id=$2 AND channel_id=$3", account.to_string(), id.to_string(), channel.to_string()).fetch_optional(&mut *tx).await?;
+    if let Some(row) = row {
+        return Ok(Lookup::Found(if row.deleted_at.is_some() {
             json!({"deleted":true})
         } else {
-            r.receipt.expect("database active receipt constraint")
-        }
-    }))
+            row.receipt.expect("database active receipt constraint")
+        }));
+    }
+    let now = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
+        .fetch_one(&mut *tx)
+        .await?;
+    Ok(match check_age(id, now) {
+        Err("SUBMISSION_EXPIRED") => Lookup::Expired,
+        Err("CLIENT_CLOCK_AHEAD") => Lookup::Future,
+        _ => Lookup::Unknown,
+    })
 }
 
 pub async fn cleanup(db: &PgPool) -> Result<u64, sqlx::Error> {

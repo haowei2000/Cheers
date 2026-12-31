@@ -139,6 +139,11 @@ impl From<AppError> for Error {
             _ => None,
         };
         let (status, code) = match error {
+            AppError::SubmissionBotUnavailable => (StatusCode::CONFLICT, "BOT_UNAVAILABLE"),
+            AppError::SubmissionReplyUnavailable => (StatusCode::NOT_FOUND, "REPLY_UNAVAILABLE"),
+            AppError::SubmissionReferenceUnavailable => {
+                (StatusCode::FORBIDDEN, "REFERENCE_UNAVAILABLE")
+            }
             AppError::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "UNAUTHENTICATED"),
             AppError::Forbidden(_) => (StatusCode::FORBIDDEN, "PERMISSION_DENIED"),
             AppError::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
@@ -180,6 +185,13 @@ impl IntoResponse for Error {
                     "AI_CONSENT_REQUIRED" => {
                         "Review the external AI data notice before sending this message."
                     }
+                    "BOT_UNAVAILABLE" => {
+                        "A mentioned bot is offline or not ready. Edit the mention or retry later."
+                    }
+                    "REPLY_UNAVAILABLE" => {
+                        "The reply target is unavailable. Remove the reply and send again."
+                    }
+                    "REFERENCE_UNAVAILABLE" => "Remove the unavailable reference and send again.",
                     "INTERNAL" => "The request could not be completed.",
                     "INVALID_ARGUMENT" => "The request contains an invalid field.",
                     "PAYLOAD_TOO_LARGE" => "The request exceeds a size limit.",
@@ -408,9 +420,7 @@ pub async fn send(
                 pending,
             )
             .await?;
-            message_submissions::lookup(&state.db, account, channel, id)
-                .await?
-                .ok_or_else(|| Error::outcome("SUBMISSION_UNKNOWN", StatusCode::NOT_FOUND))?
+            checked_receipt(&state.db, account, channel, id).await?
         }
     };
     if receipt.get("deleted") == Some(&Value::Bool(true)) {
@@ -430,26 +440,26 @@ pub async fn lookup(
     if id.get_version_num() != 7 || id.get_variant() != uuid::Variant::RFC4122 {
         return Err(Error::invalid("submission_id", "UUIDV7_REQUIRED"));
     }
-    if let Some(receipt) = message_submissions::lookup(&state.db, account, channel, id).await? {
-        if receipt.get("deleted") == Some(&Value::Bool(true)) {
-            return Err(Error::outcome("SUBMISSION_DELETED", StatusCode::GONE));
-        }
-        return Ok(Json(receipt).into_response());
+    let receipt = checked_receipt(&state.db, account, channel, id).await?;
+    if receipt.get("deleted") == Some(&Value::Bool(true)) {
+        return Err(Error::outcome("SUBMISSION_DELETED", StatusCode::GONE));
     }
-    let now = sqlx::query_scalar!(r#"SELECT clock_timestamp() AS "now!""#)
-        .fetch_one(&state.db)
-        .await
-        .map_err(AppError::from)?;
-    match message_submissions::check_age(id, now) {
-        Err("SUBMISSION_EXPIRED") => {
-            return Err(Error::outcome("SUBMISSION_EXPIRED", StatusCode::GONE))
-        }
-        Err("CLIENT_CLOCK_AHEAD") => {
-            return Err(Error::invalid("submission_id", "CLIENT_CLOCK_AHEAD"))
-        }
-        _ => {}
+    Ok(Json(receipt).into_response())
+}
+
+async fn checked_receipt(
+    db: &sqlx::PgPool,
+    account: Uuid,
+    channel: Uuid,
+    id: Uuid,
+) -> Result<Value, Error> {
+    use message_submissions::Lookup;
+    match message_submissions::lookup(db, account, channel, id).await? {
+        Lookup::Found(receipt) => Ok(receipt),
+        Lookup::Expired => Err(Error::outcome("SUBMISSION_EXPIRED", StatusCode::GONE)),
+        Lookup::Future => Err(Error::invalid("submission_id", "CLIENT_CLOCK_AHEAD")),
+        Lookup::Unknown => Err(Error::outcome("SUBMISSION_UNKNOWN", StatusCode::NOT_FOUND)),
     }
-    Err(Error::outcome("SUBMISSION_UNKNOWN", StatusCode::NOT_FOUND))
 }
 
 async fn command(
@@ -532,7 +542,7 @@ async fn command(
         if result["ok"] != true {
             return Err(Error {
                 status: StatusCode::FORBIDDEN,
-                code: "PERMISSION_DENIED",
+                code: "REFERENCE_UNAVAILABLE",
                 field,
                 reason: "REFERENCE_UNAVAILABLE",
                 retry_after: None,

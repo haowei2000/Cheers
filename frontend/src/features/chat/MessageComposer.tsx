@@ -2,7 +2,7 @@ import { authSessionGeneration } from "@/stores/authStore";
 import { serverConfigRevision } from "@/lib/serverConfig";
 import { reconcileSentDraft, reconcileSubmissionDraft } from "./submissionDraft";
 import type { SubmissionConfirmation } from "@/lib/submissions/applicationSubmissions";
-import { scopeKey, type PendingSubmission } from "@/lib/submissions/types";
+import { uuidV7, scopeKey, type PendingSubmission } from "@/lib/submissions/types";
 import { copyDropTarget } from "@/components/ui/drop-target";
 import {
   memo,
@@ -58,7 +58,7 @@ import { useComposerDictation } from "./useComposerDictation";
 import {
   clearComposerDrafts,
   getComposerDraft,
-  persistComposerText,
+  persistComposerText, restoreTextOwner,
   persistComposerMentions,
   restoreComposerMentions,
   restoreComposerText,
@@ -146,7 +146,7 @@ interface Props {
   onMentionsChange?: (mentionedBots: MentionCandidate[]) => void;
   /** Fires with the raw draft text on change, so the parent can derive suggested
       context (F3 — e.g. a filename mentioned in the draft). */
-  onTextChange?: (text: string) => void;
+  onTextChange?: (text: string, owner: string) => void;
   /** External PREFILL request (a renderer plugin's cheers:compose, or any host
       surface that suggests a message). Never sends: an empty draft is filled, a
       typed draft gets the text appended on a new line — user text is never lost.
@@ -165,8 +165,9 @@ interface Props {
     mentionIds: string[],
     fileIds: string[],
     mentionNames: string[],
-    draftText?: string,
-  ) => Promise<void>;
+    draftText: string,
+    owner: string,
+  ) => Promise<PendingSubmission | void>;
 }
 
 // The composer runs one picker at a time, opened by either "@" (mention) or "/"
@@ -200,7 +201,12 @@ function MessageComposerImpl({
   onStopStreaming,
   onSend,
 }: Props) {
-  const [text, setText] = useState(() => restoreComposerText(channelId));
+  const [text, setTextValue] = useState(() => restoreComposerText(channelId));
+  const [textOwner, setTextOwner] = useState(() => restoreTextOwner(channelId));
+  const setText = useCallback((value: React.SetStateAction<string>) => {
+    setTextOwner(uuidV7());
+    setTextValue(value);
+  }, []);
   const [sending, setSending] = useState(false);
   const [attachments, setAttachments] = useState<FileInfo[]>(
     () => getComposerDraft(channelId)?.attachments ?? []
@@ -324,32 +330,32 @@ function MessageComposerImpl({
 
   // Live snapshot of the stashable draft (read by the channel-switch effect and
   // the unmount stash below — refreshed every render, so always current).
-  const draftRef = useRef<ComposerDraft>({ text, attachments, picked, transcribedIds, suggestionBindings });
-  draftRef.current = { text, attachments, picked, transcribedIds, suggestionBindings };
+  const draftRef = useRef<ComposerDraft>({ textOwner, text, attachments, picked, transcribedIds, suggestionBindings });
+  draftRef.current = { textOwner, text, attachments, picked, transcribedIds, suggestionBindings };
   const appliedConfirmations = useRef(new Set<string>());
   const appliedEdits = useRef(new Set<string>());
   const applyDraft = useCallback((next: ComposerDraft) => {
-    draftRef.current = next; setText(next.text); setAttachments(next.attachments); setPicked(next.picked);
+    draftRef.current = next; setTextOwner(next.textOwner); setTextValue(next.text); setAttachments(next.attachments); setPicked(next.picked);
     setTranscribedIds(next.transcribedIds); setSuggestionBindings(next.suggestionBindings ?? []);
   }, []);
   useEffect(() => {
-    if (!confirmation || confirmation.pending.scope.channel !== channelId) return;
+    if (bindingChannelId !== channelId || !confirmation || confirmation.pending.scope.channel !== channelId) return;
     const key = `${scopeKey(confirmation.pending.scope)}:${confirmation.pending.id}`;
     if (appliedConfirmations.current.has(key)) return;
     appliedConfirmations.current.add(key);
     const current = draftRef.current;
     let next = reconcileSubmissionDraft(current, confirmation.pending);
-    if (next !== current && current.text === confirmation.pending.draft) {
+    if (next !== current && current.textOwner === confirmation.pending.textOwner) {
       const survivors = normalizeMentions(current.text.trim(), current.picked, [...GROUP_MENTIONS, ...mentionables], channelId).candidates;
       const continuation = createMentionContinuation(survivors, mentionables, Boolean(sessionTargetName));
-      next = { ...next, text: continuation.text, picked: continuation.picked };
+      next = { ...next, textOwner: uuidV7(), text: continuation.text, picked: continuation.picked };
     }
     if (next !== current) applyDraft(next);
-  }, [confirmation, channelId, mentionables, sessionTargetName, applyDraft]);
+  }, [confirmation, bindingChannelId, channelId, mentionables, sessionTargetName, applyDraft]);
   useEffect(() => {
     if (!editRejected || editRejected.scope.channel !== channelId || appliedEdits.current.has(editRejected.id)) return;
     appliedEdits.current.add(editRejected.id);
-    if (!draftRef.current.text) applyDraft({ ...draftRef.current, text: editRejected.draft });
+    if (!draftRef.current.text) applyDraft({ ...draftRef.current, textOwner: uuidV7(), text: editRejected.draft });
   }, [editRejected, channelId, applyDraft]);
   const restoredChannelTextRef = useRef(text);
   const prevChannelRef = useRef(channelId);
@@ -365,7 +371,8 @@ function MessageComposerImpl({
     const mem = getComposerDraft(channelId);
     const incomingText = restoreComposerText(channelId);
     restoredChannelTextRef.current = incomingText;
-    setText(incomingText);
+    setTextOwner(restoreTextOwner(channelId));
+    setTextValue(incomingText);
     setAttachments(mem?.attachments ?? []);
     const restoredBindings = mem?.suggestionBindings ?? restoreSuggestionBindings(channelId);
     setPicked(() => withBindingMentions(restoreComposerMentions(channelId), restoredBindings));
@@ -392,9 +399,9 @@ function MessageComposerImpl({
   // Reload survival for the text (declared after the switch effect on purpose:
   // on a channel switch the restore reads sessionStorage before this rewrites it).
   useEffect(() => {
-    if (!channelId) return;
-    persistComposerText(channelId, text);
-  }, [channelId, text]);
+    if (!channelId || bindingChannelId !== channelId) return;
+    persistComposerText(channelId, text, textOwner);
+  }, [channelId, bindingChannelId, text, textOwner]);
 
   useEffect(() => {
     if (!channelId || bindingChannelId !== channelId) return;
@@ -448,9 +455,9 @@ function MessageComposerImpl({
 
   // Surface the draft text up for F3 suggested context (filename detection).
   useEffect(() => {
-    onTextChange?.(text);
+    onTextChange?.(text, textOwner);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text]);
+  }, [text, textOwner]);
 
   async function handleFiles(files: FileList | null) {
     if (!files || !channelId) return;
@@ -803,24 +810,25 @@ function MessageComposerImpl({
     const sentSessionGeneration = clientSessionGeneration();
     const sentAuthGeneration = authSessionGeneration();
     const sentServerRevision = serverConfigRevision();
-    const original = { text, attachments, picked, transcribedIds, suggestionBindings };
+    const original = draftRef.current;
     setSending(true); setPicker(null);
     try {
-      await onSend(content, ids, fileIds, names, original.text);
+      const committed = await onSend(content, ids, fileIds, names, original.text, original.textOwner);
+      const sentOwner = committed ? committed.textOwner : original.textOwner;
       if (clientSessionGeneration() !== sentSessionGeneration || authSessionGeneration() !== sentAuthGeneration || serverConfigRevision() !== sentServerRevision) return;
       if (prevChannelRef.current === sentChannelId) {
         const current = draftRef.current;
-        let next = reconcileSentDraft(current, original.text, fileIds);
-        if (current.text === original.text) {
+        let next = reconcileSentDraft(current, sentOwner, fileIds);
+        if (current.textOwner === sentOwner) {
           const continuation = createMentionContinuation(survivors, mentionables, Boolean(sessionTargetName));
-          next = { ...next, text: continuation.text, picked: continuation.picked };
+          next = { ...next, textOwner: uuidV7(), text: continuation.text, picked: continuation.picked };
         }
         applyDraft(next);
       } else if (sentChannelId) {
         const current = getComposerDraft(sentChannelId);
         if (current) {
-          const next = reconcileSentDraft(current, original.text, fileIds);
-          stashComposerDraft(sentChannelId, next); persistComposerText(sentChannelId, next.text);
+          const next = reconcileSentDraft(current, sentOwner, fileIds);
+          stashComposerDraft(sentChannelId, next); persistComposerText(sentChannelId, next.text, next.textOwner);
           persistComposerMentions(sentChannelId, next.picked); persistSuggestionBindings(sentChannelId, next.suggestionBindings ?? []);
         }
       }

@@ -47,6 +47,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Tag
@@ -93,6 +94,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cheers.android.data.api.MessageDto
+import com.cheers.android.ui.MobileViewModel
+import com.cheers.android.ui.ApprovalRow
 import com.cheers.android.data.ws.ConnectionStatus
 import com.cheers.android.di.AppContainer
 import com.cheers.android.ui.components.BotPill
@@ -119,6 +122,8 @@ private sealed interface ChatItem {
 
     data class DayMarker(val label: String, override val key: String) : ChatItem
 
+    data class Approval(val message: MessageDto, override val key: String) : ChatItem
+
     data class SystemNote(val text: String, override val key: String) : ChatItem
 
     data class Bubble(
@@ -144,19 +149,6 @@ private fun isSystemLike(m: MessageDto): Boolean =
 private fun sameDayLenient(a: MessageDto, b: MessageDto): Boolean {
     if (a.createdAt == null || b.createdAt == null) return true
     return Format.sameDay(a.createdAt, b.createdAt)
-}
-
-private fun permissionText(m: MessageDto): String {
-    val title = m.contentData?.get("title")
-        ?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
-    val resolved = m.contentData?.get("resolved")
-        ?.let { runCatching { it.jsonPrimitive.booleanOrNull }.getOrNull() }
-        ?: false
-    return buildString {
-        append("Approval request")
-        if (!title.isNullOrBlank()) append(": $title")
-        append(if (resolved) " (resolved)" else " — respond in the web app")
-    }
 }
 
 private fun buildItems(state: ChatUiState): List<ChatItem> {
@@ -188,15 +180,16 @@ private fun buildItems(state: ChatUiState): List<ChatItem> {
             lastEpochDay = epochDay
         }
         if (isSystemLike(m)) {
-            val text = if (m.msgType == "permission") permissionText(m) else m.content
-            items.add(ChatItem.SystemNote(text, "sys-${m.msgId}"))
+            if (m.msgType == "permission" && m.contentData != null && !m.isDeleted && m.msgId !in state.deletedIds) {
+                items.add(ChatItem.Approval(m, m.msgId))
+            } else items.add(ChatItem.SystemNote(if (m.isDeleted || m.msgId in state.deletedIds) "Deleted" else m.content, "sys-${m.msgId}"))
             continue
         }
         val isOwn = m.senderType == "user" &&
             m.senderId != null &&
             m.senderId == state.currentUserId
         val lastOfGroup = i == n - 1 || firstOf[i + 1] || isSystemLike(msgs[i + 1])
-        val isDeleted = m.msgId in state.deletedIds
+        val isDeleted = m.isDeleted || m.msgId in state.deletedIds
         items.add(
             ChatItem.Bubble(
                 message = m,
@@ -225,13 +218,20 @@ fun ChatScreen(
     title: String,
     isDm: Boolean,
     onBack: () -> Unit,
+    mobile: MobileViewModel = viewModel(factory = MobileViewModel.factory(container)),
 ) {
     val vm: ChatViewModel = viewModel(
         factory = ChatViewModel.factory(container, channelId, title, isDm),
     )
     val state by vm.state.collectAsStateWithLifecycle()
-    val draft by vm.draft.collectAsStateWithLifecycle()
+    val draft = state.draft
     val artifacts by vm.artifacts.state.collectAsStateWithLifecycle()
+    var jump by remember { mutableStateOf<String?>(null) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var selectedMessage by remember { mutableStateOf<MessageDto?>(null) }
+    selectedMessage?.let { message ->
+        MessageActions(vm, channelId, message) { selectedMessage = null }
+    }
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var exportTarget by remember { mutableStateOf<ChannelArtifact?>(null) }
@@ -251,6 +251,15 @@ fun ChatScreen(
         onRefresh = vm.artifacts::refresh,
         onMore = vm.artifacts::more,
         onOpen = vm.artifacts::open,
+        onContext = { artifact ->
+            val ref = com.cheers.android.data.api.ContextReference("channel.artifacts.read",
+                kotlinx.serialization.json.buildJsonObject {
+                    put("artifact_id", kotlinx.serialization.json.JsonPrimitive(artifact.artifactId))
+                    put("channel_id", kotlinx.serialization.json.JsonPrimitive(channelId))
+                }, artifact.title)
+            if (vm.state.value.draft?.references?.none { it.reference == ref } == true) vm.toggle(ref)
+            vm.artifacts.close()
+        },
         onCopy = { clipboard.setText(AnnotatedString(it)) },
         onSave = {
             exportTarget = it
@@ -303,7 +312,7 @@ fun ChatScreen(
 
                 },
                 title = { ChatTitle(state = state, isDm = isDm, channelId = channelId) },
-                actions = { CheersNavigationButton(CheersNavigationAction.Artifacts, onClick = { vm.artifacts.show() }) },
+                actions = { ChannelTools(vm, state) { jump = it } },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
@@ -327,13 +336,16 @@ fun ChatScreen(
                             .fillMaxWidth(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            state.fatalError.orEmpty(),
-                            color = cc.danger,
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(24.dp),
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                state.fatalError.orEmpty(),
+                                color = cc.danger,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(24.dp),
+                            )
+                            CheersNavigationButton(CheersNavigationAction.Refresh, onClick = vm::retryLoad)
+                        }
                     }
                 }
                 state.loading -> {
@@ -351,8 +363,14 @@ fun ChatScreen(
                 }
                 else -> {
                     MessageListPane(
+                        mobile = mobile,
+                        jump = jump,
+                        finishJump = { jump = null },
                         state = state,
                         onLoadOlder = vm::loadOlder,
+                        onMessage = { selectedMessage = it },
+                        onVisibleTail = vm::visibleTail,
+                        obscured = artifacts.visible || state.consentReview.isNotEmpty(),
                         onOpenArtifact = vm.artifacts::open,
                         modifier = Modifier
                             .weight(1f)
@@ -379,59 +397,19 @@ fun ChatScreen(
                     }
                 }
             }
-            if (state.bots.isNotEmpty() || state.target != null) {
-                SessionSelector(state, vm)
-            }
-            Composer(
-                draft = draft,
-                sending = state.sending,
+            if (state.fatalError == null) draft?.let { ComposerTools(vm, it, state) }
+            if (draft != null) Composer(
+                tools = { ComposerMenu(vm, channelId, draft, state) },
+                draft = draft.text,
+                sending = state.sending || state.uploading,
                 enabled = state.fatalError == null,
-                targetAvailable = !state.targetUnavailable,
+                canSend = !state.targetUnavailable,
                 placeholder = "Message ${state.title}",
-                onDraftChange = { vm.draft.value = it },
-                onSend = vm::send,
+                onDraftChange = vm::edit,
+                onSend = { keyboard?.hide(); vm.send() },
             )
         }
     }
-}
-
-@Composable
-private fun SessionSelector(state: ChatUiState, vm: ChatViewModel) {
-    var open by remember(vm) { mutableStateOf(false) }
-    val target = state.target
-    CheersItemRow(
-        title = target?.let { "Session: ${it.botName} / ${it.label}" } ?: "Session: Auto",
-        subtitle = if (state.targetUnavailable) "Unavailable. Choose another session or Auto." else null,
-        onClick = { open = true; vm.loadTargets() },
-    )
-    if (!open) return
-    AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text("Choose session") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                CheersItemRow(title = "Auto", selected = target == null,
-                    onClick = { vm.selectTarget(null); open = false })
-                when {
-                    state.loadingTargets -> Text("Loading sessions…")
-                    state.targetError -> CheersItemRow(title = "Retry loading sessions", onClick = vm::loadTargets)
-                    else -> state.targets.groupBy { it.bot }.forEach { (_, choices) ->
-                        Text(choices.first().botName)
-                        choices.forEach { choice ->
-                            CheersItemRow(
-                                title = choice.label,
-                                subtitle = choice.session.status,
-                                selected = choice.session.id == target?.session?.id,
-                                criticalStatus = if (choice.session.primary) ({ Text("Primary") }) else null,
-                                onClick = { vm.selectTarget(choice); open = false },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = { CheersContentActionButton(CheersContentAction.Cancel, onClick = { open = false }) },
-    )
 }
 
 @Composable
@@ -489,7 +467,7 @@ private fun ChatTitle(state: ChatUiState, isDm: Boolean, channelId: String) {
                     }
                     Text(
                         text = subtitle,
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = if (state.connection == ConnectionStatus.OFFLINE) {
                             cc.danger
                         } else {
@@ -507,8 +485,14 @@ private fun ChatTitle(state: ChatUiState, isDm: Boolean, channelId: String) {
 
 @Composable
 private fun MessageListPane(
+    mobile: MobileViewModel,
+    jump: String?,
+    finishJump: () -> Unit,
     state: ChatUiState,
     onLoadOlder: () -> Unit,
+    onVisibleTail: (String?) -> Unit,
+    obscured: Boolean,
+    onMessage: (MessageDto) -> Unit,
     onOpenArtifact: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -525,6 +509,30 @@ private fun MessageListPane(
     LaunchedEffect(newestKey) {
         if (newestKey != null && listState.firstVisibleItemIndex <= 1) {
             listState.animateScrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(jump, state.loadingOlder, state.hasMoreBefore, state.transientError) {
+        if (jump == null) return@LaunchedEffect
+        val index = reversed.indexOfFirst { it.key == jump || it.key == "sys-$jump" }
+        when {
+            index >= 0 -> { listState.scrollToItem(index); finishJump() }
+            state.loadingOlder -> Unit
+            !state.hasMoreBefore || state.transientError != null -> finishJump()
+            else -> onLoadOlder()
+        }
+    }
+
+    val last = state.messages.lastOrNull()
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, last?.msgId, last?.isPartial, last?.channelSeq, obscured) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            try {
+                snapshotFlow {
+                    val visible = listState.layoutInfo.visibleItemsInfo.any { it.key == newestKey }
+                    last?.takeIf { visible && !obscured && !it.isPartial && it.channelSeq != null }?.msgId
+                }.collect { onVisibleTail(it) }
+            } finally { onVisibleTail(null) }
         }
     }
 
@@ -553,13 +561,15 @@ private fun MessageListPane(
     LazyColumn(
         state = listState,
         reverseLayout = true,
+        verticalArrangement = Arrangement.Top,
         modifier = modifier,
     ) {
         items(count = reversed.size, key = { reversed[it].key }) { i ->
             when (val item = reversed[i]) {
                 is ChatItem.DayMarker -> DayMarkerRow(item.label)
+                is ChatItem.Approval -> ApprovalRow(item.message, mobile, mobile.state.collectAsStateWithLifecycle().value)
                 is ChatItem.SystemNote -> SystemNoteRow(item.text)
-                is ChatItem.Bubble -> BubbleRow(item, maxBubbleWidth, onOpenArtifact)
+                is ChatItem.Bubble -> BubbleRow(item, maxBubbleWidth, onOpenArtifact, onMessage)
             }
         }
         if (state.loadingOlder) {
@@ -617,7 +627,7 @@ private fun SystemNoteRow(text: String) {
 }
 
 @Composable
-private fun BubbleRow(item: ChatItem.Bubble, maxBubbleWidth: Dp, onOpenArtifact: (String) -> Unit) {
+private fun BubbleRow(item: ChatItem.Bubble, maxBubbleWidth: Dp, onOpenArtifact: (String) -> Unit, onMessage: (MessageDto) -> Unit) {
     val cc = LocalCheersColors.current
     val presentationLevel = LocalPresentationLevel.current
     val m = item.message
@@ -655,6 +665,8 @@ private fun BubbleRow(item: ChatItem.Bubble, maxBubbleWidth: Dp, onOpenArtifact:
         Column(
             modifier = Modifier
                 .widthIn(max = maxBubbleWidth)
+                .clickable(enabled = !item.isDeleted && !item.isTyping && !m.isPartial,
+                    onClickLabel = "Message actions") { onMessage(m) }
                 .clip(shape)
                 .background(if (item.isOwn) cc.bubbleOwn else cc.bubbleOther)
                 .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -663,7 +675,7 @@ private fun BubbleRow(item: ChatItem.Bubble, maxBubbleWidth: Dp, onOpenArtifact:
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = m.senderName ?: "Unknown",
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = avatarColorFor(m.senderId ?: m.msgId),
                         maxLines = 1,
@@ -726,14 +738,11 @@ private fun BubbleRow(item: ChatItem.Bubble, maxBubbleWidth: Dp, onOpenArtifact:
                 val stamp = Format.clockTime(m.createdAt)
                 if (stamp.isNotEmpty()) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
                     ) {
                         Text(
                             text = stamp,
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelSmall,
                             color = if (item.isOwn) cc.timestampOnOwn else cc.textMuted,
                         )
                     }
@@ -776,10 +785,11 @@ private fun TypingDots(color: Color) {
 
 @Composable
 private fun Composer(
+    tools: @Composable () -> Unit,
     draft: String,
     sending: Boolean,
     enabled: Boolean,
-    targetAvailable: Boolean,
+    canSend: Boolean,
     placeholder: String,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
@@ -794,6 +804,7 @@ private fun Composer(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
+        if (enabled) tools()
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -837,6 +848,6 @@ private fun Composer(
 
         Spacer(Modifier.width(10.dp))
 
-        CheersSendButton(enabled = enabled && targetAvailable && draft.isNotBlank(), sending = sending, onClick = onSend)
+        CheersSendButton(enabled = enabled && canSend && draft.isNotBlank(), sending = sending, onClick = onSend)
     }
 }

@@ -83,17 +83,6 @@ data class ChannelMemberDto(
     @SerialName("can_receive_audio") val canReceiveAudio: Boolean? = null,
 )
 
-@Serializable
-data class ChannelSessionsDto(val sessions: List<ChannelSessionDto>)
-
-@Serializable
-data class ChannelSessionDto(
-    @SerialName("session_id") val id: String,
-    @SerialName("is_primary") val primary: Boolean = false,
-    val status: String? = null,
-    val role: String? = null,
-)
-
 // ── Messages ────────────────────────────────────────────────────────────────
 
 @Serializable
@@ -130,6 +119,7 @@ data class MessageDto(
     @SerialName("sender_name") val senderName: String? = null,
     val content: String = "",
     @SerialName("msg_type") val msgType: String = "text",
+    @SerialName("is_deleted") val isDeleted: Boolean = false,
     @SerialName("is_partial") val isPartial: Boolean = false,
     @SerialName("reply_to_msg_id") val replyToMsgId: String? = null,
     @SerialName("file_ids") val fileIds: List<String> = emptyList(),
@@ -201,3 +191,45 @@ data class PresenceData(
 data class ApiErrorBody(
     val detail: String? = null,
 )
+
+@Serializable
+data class SessionList(val sessions: List<AgentSession>)
+
+@Serializable
+data class SessionConfig(@SerialName("permission_mode") val permissionMode: String? = null)
+
+@Serializable
+data class AgentSession(
+    @SerialName("session_config") val config: SessionConfig? = null,
+    @SerialName("session_id") val id: String,
+    val role: String? = null,
+    @SerialName("is_primary") val primary: Boolean? = null,
+    val status: String? = null,
+)
+
+@Serializable
+data class NewChannel(
+    @SerialName("workspace_id") val workspace: String,
+    val name: String,
+    val type: String,
+    val kind: String,
+    val features: List<String>,
+)
+
+@Serializable
+data class Friend(
+    @SerialName("friend_id") val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String? = null,
+)
+
+@Serializable
+data class Bot(
+    @SerialName("bot_id") val id: String,
+    val username: String? = null,
+    @SerialName("display_name") val displayName: String? = null,
+    @SerialName("is_disabled") val disabled: Boolean? = null,
+)
+
+@Serializable
+data class MutedChannels(@SerialName("channel_ids") val ids: Set<String>)

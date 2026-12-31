@@ -52,6 +52,21 @@ Size violations use 413. Other invalid input uses 400; unsupported content type 
 
 The key is authenticated account + message-submission operation + UUID. Channel and request fingerprint must match. Canonical ProtoJSON determines the fingerprint, excluding `submission_id`; raw JSON strings remain exact input, including whitespace. Reusing a key for another channel or different input returns 409 `IDEMPOTENCY_CONFLICT`.
 
+Only the following domain refusals on a message POST establish that admission
+stopped before commit. The client can offer an explicit edit with a fresh ID,
+or retry unchanged input under the saved ID. Match both status and error code.
+
+| HTTP | Error code | Action |
+|---|---|---|
+| 409 | `BOT_UNAVAILABLE` | Remove the offline or unready mention, or retry later. |
+| 404 | `REPLY_UNAVAILABLE` | Remove the unavailable reply target. |
+| 403 | `REFERENCE_UNAVAILABLE` | Remove a reference unavailable to the sender or target. |
+
+Generic access, missing-resource and conflict errors, malformed envelopes and
+lookup failures never grant permission to replace a pending request.
+Receipt lookup takes the same account and submission lock as POST before
+checking visibility, reading the receipt and deciding expiry from database time.
+
 An unseen UUID is admitted only within 24 hours before database time and 5 minutes after it, inclusive. Excess future skew returns 400 `CLIENT_CLOCK_AHEAD` as a field violation; an expired unseen ID returns 410 `SUBMISSION_EXPIRED`. Stored receipts are checked before age validation or target re-resolution. A database advisory transaction lock serializes the key. A process admission semaphore reserves connection-pool headroom for validation; startup uses half the pool capacity. Message, dispatch intents, receipt and notification job commit or roll back together.
 
 `GET /api/v2/channels/{channel_id}/submissions/{submission_id}` returns a visible receipt with 200. No record within the admission window returns 404 `SUBMISSION_UNKNOWN`; that is **not proof that an in-flight request failed**. Retry the original request with its original ID. An absent expired ID returns 410. Never silently replace an ID while the outcome remains uncertain.

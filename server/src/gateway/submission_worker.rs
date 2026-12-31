@@ -10,27 +10,30 @@ const JOB: &str = "v2_message_notifications";
 pub fn spawn(state: AppState) {
     tokio::spawn(async move {
         let worker = format!("submissions:{}", Uuid::new_v4());
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut cleanup_at = tokio::time::Instant::now();
         loop {
-            tick.tick().await;
             if cleanup_at <= tokio::time::Instant::now() {
                 if let Err(error) = message_submissions::cleanup(&state.db).await {
                     tracing::warn!(%error, "submission retention cleanup failed");
                 }
                 cleanup_at = tokio::time::Instant::now() + std::time::Duration::from_secs(3600);
             }
-            if let Err(error) = drain_once(&state, &worker).await {
-                tracing::warn!(%error, "submission notification drain failed");
+            match drain_once(&state, &worker).await {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => tracing::warn!(%error, "submission notification drain failed"),
             }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
         }
     });
 }
 
-pub(crate) async fn drain_once(state: &AppState, worker: &str) -> Result<(), AppError> {
+pub(crate) async fn drain_once(state: &AppState, worker: &str) -> Result<bool, AppError> {
     // One claim at a time: later jobs must not expire while earlier ones run.
-    for job in jobs::claim_next(&state.db, &[JOB], worker, 120, 1).await? {
+    if let Some(job) = jobs::claim_next(&state.db, &[JOB], worker, 120, 1)
+        .await?
+        .pop()
+    {
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(90),
             deliver(state, &job.payload),
@@ -51,8 +54,9 @@ pub(crate) async fn drain_once(state: &AppState, worker: &str) -> Result<(), App
                 .await?;
             }
         }
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 async fn deliver(state: &AppState, payload: &serde_json::Value) -> Result<(), AppError> {

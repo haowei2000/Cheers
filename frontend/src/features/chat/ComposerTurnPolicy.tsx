@@ -1,4 +1,5 @@
-import { useCallback, useRef, useState } from "react";
+import { uuidV7 } from "@/lib/submissions/types";
+import { useEffect, useCallback, useRef, useState } from "react";
 import { BotPermission, TurnProfile, type TurnPolicy } from "@/api/bots";
 import { DropdownIndicator } from "@/components/icons";
 import { ComposerToolbarButton } from "@/components/ui/composer-toolbar-button";
@@ -24,12 +25,16 @@ const descriptions: Record<TurnProfile, string> = {
 const defaultPolicy: TurnPolicy = {};
 
 // A late response cannot clear a newer selection or another channel's draft.
-export function useTurnPolicy(channelId: string | undefined) {
-  const [draft, setDraft] = useState<{ channelId?: string; policy: TurnPolicy }>();
+export function useTurnPolicy(channelId: string | undefined, confirmedOwner?: string) {
+  const [draft, setDraft] = useState<{ channelId?: string; owner: string; policy: TurnPolicy }>();
   const policy = draft && draft.channelId === channelId ? draft.policy : defaultPolicy;
-  const change = useCallback((next: TurnPolicy) => setDraft({ channelId, policy: next }), [channelId]);
-  const sent = useCallback(() => setDraft((current) => current === draft ? undefined : current), [draft]);
-  return { policy, change, sent };
+  const change = useCallback((next: TurnPolicy) => setDraft({ channelId, owner: uuidV7(), policy: next }), [channelId]);
+  const owner = draft?.channelId === channelId ? draft?.owner : undefined;
+  const sent = useCallback((confirmed: string | undefined) => {
+    if (confirmed) setDraft((current) => current?.owner === confirmed ? undefined : current);
+  }, []);
+  useEffect(() => { sent(confirmedOwner); }, [sent, confirmedOwner]);
+  return { policy, owner, change, sent };
 }
 
 export function ComposerTurnPolicy({ policy, onChange }: {
