@@ -38,6 +38,44 @@ class SubmissionOutboxTest {
         error("Expected an error")
     }
 
+    @Test fun diskRecoveryReconcilesOnlyOwnedInputAndPreservesScope() = runBlocking {
+        val directory = temporary.newFolder()
+        val outbox = SubmissionOutbox(directory)
+        val ref = com.cheers.android.ui.chat.contextOptions(scope.channel).first()
+        val original = ComposerDraft(text = "Hello", target = Target("bot", "session", "Helper"),
+            reply = DraftReply("message", "Alice"), references = listOf(DraftReference(ref)),
+            files = listOf(DraftFile("file", "notes.txt")))
+        outbox.saveDraft(scope, original)
+        val network = Transport({ throw IOException() }, { throw IOException() })
+        failure { outbox.send(scope, original.request().toProto(), original.text, network, original) }
+        val saved = outbox.pending(scope)!!
+        val later = original.edit("").edit("Hello").copy(references = listOf(DraftReference(ref)),
+            target = Target("other", "second", "Review"))
+        outbox.saveDraft(scope, later)
+        val reopened = SubmissionOutbox(directory)
+        assertNull(reopened.draft(scope.copy(account = "other")))
+        assertNull(reopened.draft(scope.copy(server = "https://other.example/")))
+        assertNull(reopened.draft(scope.copy(channel = "other")))
+        assertEquals(saved, reopened.pending(scope))
+        reopened.recover(scope, Transport({ fail("duplicate POST"); "" }, { receipt(it.id) }))
+        reopened.acknowledge(scope, saved.id)
+        assertEquals(later.copy(reply = null, files = emptyList()), SubmissionOutbox(directory).draft(scope))
+        reopened.eraseAccount(scope.server, scope.account)
+        assertNull(reopened.draft(scope))
+    }
+
+    @Test fun cancelledConsentCannotBeBypassedByPressingSendAgain() = runBlocking {
+        val outbox = SubmissionOutbox(temporary.newFolder())
+        var posts = 0
+        val network = Transport({ posts++; throw error("AI_CONSENT_REQUIRED", 428) },
+            { throw error("SUBMISSION_UNKNOWN", 404) })
+        repeat(2) {
+            val refusal = failure { outbox.send(scope, request, "Hello", network) }
+            assertEquals("AI_CONSENT_REQUIRED", (refusal as SubmissionFailure).code)
+        }
+        assertEquals(1, posts)
+    }
+
     @Test fun lostResponseRecoversSavedIdentityWithoutAnotherPost() = runBlocking {
         val directory = temporary.newFolder()
         val outbox = SubmissionOutbox(directory)
@@ -90,6 +128,30 @@ class SubmissionOutboxTest {
         val edited = request.toBuilder().setText(TextContent.newBuilder().setContent("Edited")).build()
         assertTrue(failure { outbox.send(scope, edited, "Edited", offline) } is OutboxException)
         assertEquals(original, outbox.pending(scope))
+    }
+
+    @Test fun onlyProvenDomainRefusalsAllowReplacementAfterRestart() = runBlocking {
+        val edited = request.toBuilder().setText(TextContent.newBuilder().setContent("Edited")).build()
+        for ((status, code, editable) in listOf(
+            Triple(409, "BOT_UNAVAILABLE", true), Triple(404, "REPLY_UNAVAILABLE", true),
+            Triple(403, "REFERENCE_UNAVAILABLE", true), Triple(409, "CONFLICT", false),
+            Triple(403, "PERMISSION_DENIED", false), Triple(404, "NOT_FOUND", false),
+            Triple(400, "UNEXPECTED_RESPONSE", false), Triple(413, "UNEXPECTED_RESPONSE", false),
+        )) {
+            val directory = temporary.newFolder()
+            val transport = Transport({ throw error(code, status) }, { receipt(it.id) })
+            failure { SubmissionOutbox(directory).send(scope, request, "Hello", transport) }
+            val restarted = SubmissionOutbox(directory)
+            val original = restarted.pending(scope)!!
+            assertEquals(editable, original.rejection != null)
+            val success = Transport({ receipt(it.id) }, { receipt(it.id) })
+            if (editable) {
+                assertTrue(original.id != restarted.send(scope, edited, "Edited", success).pending.id)
+            } else {
+                assertTrue(failure { restarted.send(scope, edited, "Edited", success) } is OutboxException)
+                assertEquals(original.id, restarted.recover(scope, success)!!.pending.id)
+            }
+        }
     }
 
     @Test fun definitiveRejectionRequiresReviewAndAllowsDeliberateEditedSend() = runBlocking {

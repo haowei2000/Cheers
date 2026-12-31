@@ -457,16 +457,9 @@ pub(super) async fn auto_target_after_primary_promotion(accepted: bool) {
     .catch_unwind()
     .await;
     db.close().await;
-    // pg_stat_activity also includes maintenance workers. Use PostgreSQL's
-    // own exclusive check, like the v2 replay fixture. A live client still
-    // fails the test, and no other connection is forcibly terminated.
-    timeout(
-        Duration::from_secs(5),
-        sqlx::query(&format!("DROP DATABASE {name}")).execute(&admin),
-    )
-    .await
-    .expect("timed out dropping the owned Connector database")
-    .expect("could not drop the owned Connector database");
+    scratch_database::drop_scratch_database(&admin, &name)
+        .await
+        .unwrap();
     admin.close().await;
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
@@ -544,8 +537,9 @@ async fn check_auto_target_after_primary_promotion(db: &PgPool, accepted: bool) 
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
+    let status = response.status();
     let receipt: Value = response.json().await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
     let task = next_type(&mut first.gateway.control, "task").await;
     assert_eq!(receipt["accepted_targets"].as_array().unwrap().len(), 1);
     assert_eq!(
@@ -728,8 +722,9 @@ pub(super) async fn submission_replay(db: &PgPool) {
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::CREATED);
+    let status = response.status();
     let receipt: Value = response.json().await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
     assert_eq!(receipt["accepted_targets"].as_array().unwrap().len(), 1);
     let task = next_type(&mut first.gateway.control, "task").await;
     let grant = first.offer(&task, "granted").await;

@@ -2,8 +2,20 @@ import { fromJsonString } from "@bufbuild/protobuf";
 import { SendMessageRequestSchema } from "@cheers/contracts/chat/v2";
 import { decodeSubmissionError, decodeSubmissionReceipt } from "@/api/messageSubmissionContract";
 
+export function definitiveRefusal(status: number, code: string): boolean {
+  switch (code) {
+    case "": case "UNEXPECTED_RESPONSE": return false;
+    case "BOT_UNAVAILABLE": return status === 409;
+    case "REPLY_UNAVAILABLE": return status === 404;
+    case "REFERENCE_UNAVAILABLE": return status === 403;
+    default: return [400, 413, 415, 422, 428].includes(status);
+  }
+}
+
 export interface SubmissionScope { server: string; account: string; channel: string }
-export interface PendingSubmission {
+// Local-only metadata. These tokens never enter the Gateway payload.
+export interface SubmissionOwners { textOwner?: string; policyOwner?: string }
+export interface PendingSubmission extends SubmissionOwners {
   version: 1;
   scope: SubmissionScope;
   id: string;
@@ -44,7 +56,8 @@ export function validateScope(scope: SubmissionScope): void {
 /** IndexedDB contents are untrusted local input; fail closed on corruption. */
 export function validatePending(value: PendingSubmission, scope: SubmissionScope): PendingSubmission {
   validateScope(scope);
-  if (!value || Object.keys(value).some((key) => !["version", "scope", "id", "request", "draft", "receipt", "terminalCode", "rejection"].includes(key)) || value.version !== 1 || !value.scope || scopeKey(value.scope) !== scopeKey(scope)
+  if (!value || Object.keys(value).some((key) => !["version", "scope", "id", "request", "draft", "textOwner", "policyOwner", "receipt", "terminalCode", "rejection"].includes(key)) || value.version !== 1 || !value.scope || scopeKey(value.scope) !== scopeKey(scope)
+      || [value.textOwner, value.policyOwner].some((id) => id !== undefined && (typeof id !== "string" || !isSubmissionID(id)))
       || typeof value.id !== "string" || !isSubmissionID(value.id) || typeof value.request !== "string" || typeof value.draft !== "string") {
     throw new SubmissionStateError("The saved send is inconsistent. Keep it for review.");
   }
@@ -59,8 +72,8 @@ export function validatePending(value: PendingSubmission, scope: SubmissionScope
   }
   if (value.rejection !== undefined) {
     const rejection = value.rejection;
-    if (!rejection || Object.keys(rejection).some((key) => !["status", "envelope"].includes(key)) || ![400, 413, 415, 422, 428].includes(rejection.status) || typeof rejection.envelope !== "string"
-        || decodeSubmissionError(rejection.status, rejection.envelope).code === "UNEXPECTED_RESPONSE" || value.receipt !== undefined) {
+    if (!rejection || Object.keys(rejection).some((key) => !["status", "envelope"].includes(key)) || typeof rejection.envelope !== "string"
+        || !definitiveRefusal(rejection.status, decodeSubmissionError(rejection.status, rejection.envelope).code) || value.receipt !== undefined) {
       throw new SubmissionStateError("The saved refusal is inconsistent.");
     }
   }

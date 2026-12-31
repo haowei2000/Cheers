@@ -5,8 +5,8 @@ import type { PendingSubmission } from "@/lib/submissions/types";
 import type { ComposerDraft } from "./composerDrafts";
 import { toBundle, useContextPickStore, type ContextItem } from "./context/contextPick";
 
-export function reconcileSentDraft(current: ComposerDraft, sentText: string, fileIDs: readonly string[]): ComposerDraft {
-  const clearText = current.text === sentText;
+export function reconcileSentDraft(current: ComposerDraft, sentOwner: string | undefined, fileIDs: readonly string[]): ComposerDraft {
+  const clearText = sentOwner !== undefined && current.textOwner === sentOwner;
   return {
     ...current,
     text: clearText ? "" : current.text,
@@ -19,7 +19,7 @@ export function reconcileSentDraft(current: ComposerDraft, sentText: string, fil
 export function reconcileSubmissionDraft(current: ComposerDraft, pending: PendingSubmission): ComposerDraft {
   const request = fromJsonString(SendMessageRequestSchema, pending.request);
   if (request.body.case !== "text" || request.interaction) return current;
-  return reconcileSentDraft(current, pending.draft, request.fileIds);
+  return reconcileSentDraft(current, pending.textOwner, request.fileIds);
 }
 export function acknowledgeSubmissionContext(pending: PendingSubmission, originalPicks: readonly ContextItem[]): void {
   const request = fromJsonString(SendMessageRequestSchema, pending.request);

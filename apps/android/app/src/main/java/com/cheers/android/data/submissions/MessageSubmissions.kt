@@ -33,10 +33,10 @@ class MessageSubmissions(
         return SubmissionScope(url.toString(), identity.userId, channel)
     }
     suspend fun pending(identity: SessionIdentity, channel: String) = outbox.pending(scope(identity, channel))
-    suspend fun send(identity: SessionIdentity, channel: String, request: SendMessageRequest, draft: String): MessageDto {
+    suspend fun send(identity: SessionIdentity, channel: String, request: SendMessageRequest, draft: String, composer: ComposerDraft? = null): RecoveredMessage {
         val scope = scope(identity, channel)
-        val committed = outbox.send(scope, request.toProto(), draft, transport(identity))
-        return materialize(identity, committed)
+        val committed = outbox.send(scope, request.toProto(), draft, transport(identity), composer)
+        return RecoveredMessage(committed.pending, materialize(identity, committed))
     }
     suspend fun recover(identity: SessionIdentity, channel: String, reviewed: Boolean = false, expectedID: String? = null): RecoveredMessage? {
         val committed = outbox.recover(scope(identity, channel), transport(identity), reviewed, expectedID) ?: return null

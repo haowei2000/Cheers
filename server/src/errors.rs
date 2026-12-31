@@ -9,6 +9,14 @@ use serde_json::{json, Value};
 /// transport 层把 domain/infra 错误转成这个，再转成 HTTP 响应。
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
+    // Only v2 validation under the admission lock may prove non-commit.
+    #[error("mentioned bot unavailable")]
+    SubmissionBotUnavailable,
+    #[error("reply unavailable")]
+    SubmissionReplyUnavailable,
+    #[error("reference unavailable")]
+    SubmissionReferenceUnavailable,
+
     #[error("not found")]
     NotFound,
 
@@ -46,7 +54,9 @@ pub enum AppError {
 impl AppError {
     fn status(&self) -> StatusCode {
         match self {
-            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::SubmissionBotUnavailable => StatusCode::CONFLICT,
+            Self::SubmissionReferenceUnavailable => StatusCode::FORBIDDEN,
+            Self::SubmissionReplyUnavailable | Self::NotFound => StatusCode::NOT_FOUND,
             Self::Unauthorized(_) => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,

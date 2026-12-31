@@ -17,6 +17,7 @@ import time
 import uuid
 from contextlib import ExitStack
 import importlib.util
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -31,10 +32,23 @@ def main():
                 raise ValueError("Expected suite or restart for the USB test")
             return run_android_usb(config, usb)
         args = ["gradle", "--no-daemon", "-p", str(ROOT / "apps/android"), ":app:connectedDebugAndroidTest"]
+        # A USB device cannot reach the emulator-only host alias. Never replace
+        # an existing reverse rule or expose the ephemeral Gateway on the LAN.
+        reverse = os.environ.get("CHEERS_ANDROID_USB") == "1"
+        if reverse:
+            endpoint = urlparse(config["gateway"])
+            if endpoint.hostname != "10.0.2.2" or not endpoint.port:
+                raise ValueError("expected an emulator loopback fixture")
+            port = f"tcp:{endpoint.port}"
+            config["gateway"] = f"http://127.0.0.1:{endpoint.port}"
+            subprocess.run(["adb", "reverse", "--no-rebind", port, port], check=True)
         args += [f"-Pandroid.testInstrumentationRunnerArguments.cheers.{key}={value}" for key, value in config.items()]
         # Forward normal build/test output without echoing credential-bearing argv.
-        result = subprocess.run(args, check=False)
-        return result.returncode
+        try:
+            return subprocess.run(args, check=False).returncode
+        finally:
+            if reverse:
+                subprocess.run(["adb", "reverse", "--remove", port], check=True)
     if platform != "ios":
         raise ValueError("native platform must be android or ios")
     with ExitStack() as cleanup:
@@ -50,7 +64,7 @@ def main():
 def run_android_usb(config, mode):
     """Stop only a debug app that reached this run's unique pending-send checkpoint."""
     adb = ["adb", "-d"]
-    package = "com.cheers.android"
+    package = "com.cheers.android.debug"
     channel = str(uuid.UUID(config["channel"]))
     endpoint = re.fullmatch(r"http://10\.0\.2\.2:([0-9]+)", config["gateway"])
     if not endpoint:
@@ -62,7 +76,7 @@ def run_android_usb(config, mode):
         config = dict(config, gateway=f"http://127.0.0.1:{port}")
 
         def start(phase):
-            selection = package + ".SubmissionRecoveryUiTest"
+            selection = "com.cheers.android.SubmissionRecoveryUiTest"
             if phase != "suite":
                 selection += "#realGatewayRecoversOneCommittedSendAndAgentResult"
             command = ["am", "instrument", "-w", "-e", "class", selection]
@@ -101,7 +115,7 @@ def run_android_usb(config, mode):
                 runner.kill()
                 raise
             match = re.search(r"^OK \((\d+) tests?\)$", output, re.MULTILINE)
-            if runner.returncode or not match or int(match[1]) < (1 if mode == "restart" else 15):
+            if runner.returncode or not match or int(match[1]) < (1 if mode == "restart" else 22):
                 for line in output.splitlines():
                     if "SubmissionRecoveryUiTest.kt:" in line or "Error in " in line:
                         print(line[:200])

@@ -27,6 +27,13 @@ data class SubmissionScope(val server: String, val account: String, val channel:
 
 class SubmissionFailure(val status: Int, val envelope: ErrorEnvelope) : Exception(envelope.error.message) {
     val code: String get() = envelope.error.code
+    val definitive: Boolean get() = when (code) {
+        "", "UNEXPECTED_RESPONSE" -> false
+        "BOT_UNAVAILABLE" -> status == 409
+        "REPLY_UNAVAILABLE" -> status == 404
+        "REFERENCE_UNAVAILABLE" -> status == 403
+        else -> status in setOf(400, 413, 415, 422, 428)
+    }
 }
 class OutboxException(message: String) : Exception(message)
 
@@ -45,6 +52,7 @@ data class PendingSubmission(
     val terminalCode: String? = null,
     val rejection: SavedRejection? = null,
     val version: Int = 1,
+    val composer: ComposerDraft? = null,
 )
 data class CommittedSubmission(val pending: PendingSubmission, val receipt: SubmissionReceipt)
 
@@ -75,19 +83,33 @@ class SubmissionOutbox(private val directory: File) {
             "The saved send is inconsistent. Keep it for review."
         }
         saved.receipt?.let { receipt(it, saved) }
-        return saved
+        // Older builds persisted synthetic proxy failures as refusals.
+        return if (saved.rejection?.failure()?.definitive == false) saved.copy(rejection = null) else saved
     }
-    private fun write(saved: PendingSubmission) {
-        val parent = partition(saved.scope)
+    private fun write(saved: PendingSubmission) =
+        writeRecord(file(saved.scope), json.encodeToString(saved))
+
+    private fun draftFile(scope: SubmissionScope) = File(partition(scope), hash(scope.channel) + ".draft")
+
+    private fun readDraft(scope: SubmissionScope): ComposerDraft? =
+        draftFile(scope).takeIf { it.exists() }?.let { json.decodeFromString<ComposerDraft>(it.readText()) }
+
+    suspend fun draft(scope: SubmissionScope) = disk { readDraft(scope) }
+
+    suspend fun saveDraft(scope: SubmissionScope, draft: ComposerDraft) = disk {
+        writeRecord(draftFile(scope), json.encodeToString(draft))
+    }
+
+    private fun writeRecord(location: File, contents: String) {
+        val parent = location.parentFile!!
         check(parent.name !in erasedAccounts) { "The account was deleted. Pending sends cannot resume." }
         check(parent.mkdirs() || parent.isDirectory) { "Could not save this send on the device." }
-        val location = file(saved.scope)
         val temporary = File.createTempFile("pending-", ".tmp", parent)
         try {
             check(temporary.setReadable(false, false) && temporary.setWritable(false, false) &&
                 temporary.setReadable(true, true) && temporary.setWritable(true, true)) { "Could not protect this send on the device." }
             FileOutputStream(temporary).use { output ->
-                output.write(json.encodeToString(saved).toByteArray(Charsets.UTF_8)); output.fd.sync()
+                output.write(contents.toByteArray(Charsets.UTF_8)); output.fd.sync()
             }
             Files.move(temporary.toPath(), location.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally { temporary.delete() }
@@ -105,6 +127,11 @@ class SubmissionOutbox(private val directory: File) {
         // commit. Never erase a later send that now owns the channel slot.
         if (saved.id != id) return@disk
         check(saved.receipt != null) { "A send needs a committed receipt before acknowledgement." }
+        saved.composer?.let { sent ->
+            readDraft(scope)?.let { current ->
+                writeRecord(draftFile(scope), json.encodeToString(current.confirmed(sent)))
+            }
+        }
         check(file(scope).delete()) { "Could not finish saving the send result." }
     }
     suspend fun dismissTerminal(scope: SubmissionScope) = disk {
@@ -119,12 +146,13 @@ class SubmissionOutbox(private val directory: File) {
         finally { withContext(NonCancellable) { mutex.withLock { active.remove(scope) } } }
     }
     suspend fun send(scope: SubmissionScope, request: SendMessageRequest, draft: String,
-                     transport: SubmissionTransport): CommittedSubmission = operation(scope) {
+                     transport: SubmissionTransport, composer: ComposerDraft? = null): CommittedSubmission = operation(scope) {
         val saved = pending(scope)
         if (saved != null) {
             val proposed = request.toBuilder().setSubmissionId(saved.id).build()
             val original = ProtoJson.parse(saved.request, SendMessageRequest.newBuilder()) as SendMessageRequest
             if (proposed == original) {
+                saved.rejection?.failure()?.let { if (it.code == "AI_CONSENT_REQUIRED") throw it }
                 val retry = saved.copy(rejection = null)
                 disk { write(retry) }
                 return@operation resolveWithRecovery(retry, true, transport)
@@ -134,7 +162,7 @@ class SubmissionOutbox(private val directory: File) {
             }
         }
         val id = uuidV7()
-        val value = PendingSubmission(scope, id, ProtoJson.print(request.toBuilder().setSubmissionId(id).build()), draft)
+        val value = PendingSubmission(scope, id, ProtoJson.print(request.toBuilder().setSubmissionId(id).build()), draft, composer = composer)
         disk { write(value) } // Durable before POST; storage failures cannot fall back to memory.
         resolveWithRecovery(value, false, transport)
     }
@@ -196,7 +224,7 @@ class SubmissionOutbox(private val directory: File) {
         } catch (error: SubmissionFailure) {
             if (error.code in setOf("SUBMISSION_EXPIRED", "SUBMISSION_DELETED", "IDEMPOTENCY_CONFLICT")) {
                 disk { write(saved.copy(terminalCode = error.code)) }
-            } else if (attemptedSubmission && saved.receipt == null && error.status in setOf(400, 413, 415, 422, 428)) {
+            } else if (attemptedSubmission && saved.receipt == null && error.definitive) {
                 disk { write(saved.copy(rejection = SavedRejection(error.status, ProtoJson.print(error.envelope)))) }
             }
             throw error

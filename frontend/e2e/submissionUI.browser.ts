@@ -22,6 +22,42 @@ test("live composer retains later edits while sending and reconciles without a W
   await expect(submit(page)).toBeEnabled(); expect(await page.evaluate(() => window.submissionUI.pending())).toBeUndefined();
 });
 
+for (const reselect of [false, true]) test(`recovery preserves retyped text and consumes only its own policy (reselected=${reselect})`, async ({ page }) => {
+  let id = "";
+  let ready = false;
+  let posts = 0;
+  await page.route("**/cheers/api/**", async (route) => {
+    const req = route.request();
+    if (req.method() === "POST") {
+      posts++;
+      const body = req.postDataJSON();
+      expect(body.turn_profile).toBe("edit");
+      id = body.submission_id;
+      return route.abort("failed");
+    }
+    if (req.url().includes("/submissions/")) return ready
+      ? route.fulfill({ json: receipt(id) })
+      : route.fulfill({ status: 503, json: { error: { code: "UNAVAILABLE", message: "Offline" } } });
+    return route.fulfill({ json: projection() });
+  });
+  await open(page);
+  const select = page.getByRole("button", { name: "Select edit policy" });
+  await select.click();
+  await editor(page).fill("Hello");
+  await submit(page).click();
+  const check = page.getByRole("button", { name: "Check the original send" });
+  await expect(check).toBeEnabled();
+  await editor(page).clear();
+  await editor(page).fill("Hello");
+  if (reselect) await select.click();
+  ready = true;
+  await check.click();
+  await expect(page.getByLabel("Confirmed messages")).toHaveText("Hello");
+  await expect(editor(page)).toHaveValue("Hello");
+  await expect(page.getByLabel("Next policy")).toHaveText(reselect ? "edit" : "default");
+  expect(posts).toBe(1);
+});
+
 test("reload automatically recovers the original send using its receipt", async ({ page }) => {
   let id = ""; let posts = 0; let ready = false;
   await page.route("**/cheers/api/**", async (route) => {
@@ -49,6 +85,7 @@ test("explicit consent retries the exact request and preserves Context added lat
     return route.fulfill({ json: projection() });
   });
   await open(page);
+  await page.getByRole("button", { name: "Select edit policy" }).click();
   await page.evaluate(() => window.submissionUI.addContext({ id: "original", verb: "channel.plan.read", params: {}, label: "Plan", kind: "plan" }));
   await editor(page).fill("Hello"); await expect(submit(page)).toBeEnabled(); await submit(page).click();
   const review = page.getByRole("button", { name: "Review AI sharing for the original send" }); await expect(review).toBeEnabled(); expect(grants).toBe(0);
@@ -58,6 +95,7 @@ test("explicit consent retries the exact request and preserves Context added lat
   await page.evaluate(() => window.submissionUI.addContext({ id: "later", verb: "channel.sessions.read", params: {}, label: "Later", kind: "sessions" }));
   await review.click(); await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByLabel("Confirmed messages")).toHaveText("Hello"); await expect(editor(page)).toHaveValue("");
+  await expect(page.getByLabel("Next policy")).toHaveText("default");
   expect(grants).toBe(1); expect(bodies).toHaveLength(2); expect(bodies[1]).toBe(bodies[0]);
   expect((await page.evaluate(() => window.submissionUI.context())).map((item) => item.id)).toEqual(["later"]);
 });
@@ -125,7 +163,7 @@ test("another tab's acknowledgement is verified before clearing the same draft",
   await expect(page.getByLabel("Confirmed messages")).toHaveText("Hello"); await expect(editor(page)).toHaveValue(""); expect(posts).toBe(1);
 });
 
-test("QuickPanel shares the same v2 recovery and retains an edited prompt", async ({ page }) => {
+for (const later of ["Later prompt", "Hello"]) test(`QuickPanel keeps a later edit of "${later}"`, async ({ page }) => {
   let release!: () => void; const held = new Promise<void>((resolve) => { release = resolve; }); let posted = false;
   await page.route("**/cheers/api/**", async (route) => {
     if (route.request().url().endsWith("/channels/dm")) return route.fulfill({ json: [{ channel_id: "channel", type: "dm", peer_name: "Helper" }] });
@@ -134,8 +172,8 @@ test("QuickPanel shares the same v2 recovery and retains an edited prompt", asyn
   });
   await page.goto(`${url}?quick=1`); const send = page.getByRole("button", { name: "Send", exact: true });
   await editor(page).fill("Hello"); await expect(send).toBeEnabled(); await send.click(); await expect.poll(() => posted).toBe(true);
-  await expect(editor(page)).toHaveValue("Hello"); await editor(page).fill("Later prompt"); release(); await expect(send).toBeEnabled();
-  await expect(editor(page)).toHaveValue("Later prompt"); expect(await page.evaluate(() => window.submissionUI.pending())).toBeUndefined();
+  await expect(editor(page)).toHaveValue("Hello"); await editor(page).clear(); await editor(page).fill(later); release(); await expect(send).toBeEnabled();
+  await expect(editor(page)).toHaveValue(later); expect(await page.evaluate(() => window.submissionUI.pending())).toBeUndefined();
 });
 
 test("an updated policy requires a new review instead of approving unseen terms", async ({ page }) => {

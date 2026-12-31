@@ -26,12 +26,14 @@ data class ConversationRow(
     val title: String,
     val isDm: Boolean,
     val unread: Int,
+    val muted: Boolean?,
     /** null until the last-message probe returns. */
     val preview: String?,
     val previewIsBot: Boolean,
     val timeLabel: String,
     /** Seed for the deterministic avatar color (channel id). */
     val avatarSeed: String,
+    val lastActivity: java.time.Instant?,
 )
 
 data class WorkspaceChip(
@@ -46,9 +48,8 @@ sealed interface ConversationsUiState {
     data class Ready(
         val workspaces: List<WorkspaceChip>,
         val selectedWorkspaceId: String?,
-        val channels: List<ConversationRow>,
-        val dms: List<ConversationRow>,
-        val channelsLoading: Boolean,
+        val rows: List<ConversationRow>,
+        val refreshError: String?,
     ) : ConversationsUiState
 }
 
@@ -73,8 +74,10 @@ class ConversationsViewModel(private val container: AppContainer) : ViewModel() 
     private var selectedWorkspaceId: String? = null
     private var channels: List<ChannelDto> = emptyList()
     private var dms: List<ChannelDto> = emptyList()
-    private var channelsLoading = false
+    private var refreshJob: kotlinx.coroutines.Job? = null
+    private var refreshError: String? = null
     private val previews = mutableMapOf<String, Preview>()
+    private var muted: Set<String>? = null
     private var loadedOnce = false
 
     private val _state = MutableStateFlow<ConversationsUiState>(ConversationsUiState.Loading)
@@ -84,94 +87,136 @@ class ConversationsViewModel(private val container: AppContainer) : ViewModel() 
     // first composition AND on every return from a chat.
 
     fun refresh() {
-        viewModelScope.launch { load() }
+        refreshJob?.cancel()
+        if (!loadedOnce) _state.value = ConversationsUiState.Loading
+        refreshJob = viewModelScope.launch { load() }
     }
 
-    fun selectWorkspace(workspaceId: String) {
-        if (workspaceId == selectedWorkspaceId) return
+    fun selectWorkspace(workspaceId: String?) {
         selectedWorkspaceId = workspaceId
-        channels = emptyList()
-        channelsLoading = true
         publish()
-        viewModelScope.launch {
+    }
+
+    suspend fun recipients(): List<Recipient> = coroutineScope {
+        val api = scopedApi()
+        val people = async { api.friends().map { Recipient(it.id, it.displayName ?: it.username, false) } }
+        val bots = async { api.bots().filter { it.disabled != true }.map {
+            Recipient(it.id, it.displayName ?: it.username ?: it.id, true)
+        } }
+        val all = people.await() + bots.await()
+        check(isCurrent())
+        all
+    }
+
+    suspend fun createWorkspace(name: String) {
+        val workspace = scopedApi().createWorkspace(mapOf("name" to name.trim()))
+        check(isCurrent())
+        refreshJob?.cancel()
+        workspaces = (workspaces + workspace).distinctBy { it.workspaceId }
+        selectWorkspace(workspace.workspaceId)
+        refresh()
+    }
+
+    suspend fun createConversation(name: String, privateChannel: Boolean, voice: Boolean,
+                                   recipient: Recipient?): ConversationRow {
+        val api = scopedApi()
+        val channel = if (recipient != null) {
+            val field = if (recipient.bot) "target_bot_id" else "target_user_id"
+            api.directMessage(mapOf(field to recipient.id))
+        } else {
+            val workspace = selectedWorkspaceId ?: personalId ?: workspaces.first().workspaceId
+            api.createChannel(com.cheers.android.data.api.NewChannel(workspace, name.trim(),
+                if (privateChannel) "private" else "public", "text", if (voice) listOf("voice") else emptyList()))
+                .copy(workspaceId = workspace)
+        }
+        check(isCurrent())
+        refreshJob?.cancel()
+        if (recipient == null) channels = (listOf(channel) + channels).distinctBy { it.channelId }
+        else dms = (listOf(channel) + dms).distinctBy { it.channelId }
+        publish()
+        return channel.toRow(recipient != null)
+    }
+
+    fun act(row: ConversationRow, action: RowAction) {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val id = row.channelId
             try {
-                val incoming = scopedApi().listChannels(workspaceId)
+                val api = scopedApi()
+                when (action) {
+                    RowAction.Read -> api.markRead(id)
+                    RowAction.Mute -> api.setMuted(id, mapOf("muted" to !requireNotNull(row.muted)))
+                    RowAction.Leave -> api.leave(id)
+                }
                 if (!isCurrent()) return@launch
-                channels = incoming
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
+                when (action) {
+                    RowAction.Read -> {
+                        channels = channels.map { if (it.channelId == id) it.copy(unreadCount = 0) else it }
+                        dms = dms.map { if (it.channelId == id) it.copy(unreadCount = 0) else it }
+                    }
+                    RowAction.Mute -> muted = if (row.muted == true) muted.orEmpty() - id else muted.orEmpty() + id
+                    RowAction.Leave -> {
+                        channels = channels.filterNot { it.channelId == id }
+                        previews.remove(id)
+                    }
+                }
+                refreshError = null
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
                 if (!isCurrent()) return@launch
-                // keep the previous list on failure
+                refreshError = e.userMessage(container.json)
             }
-            channelsLoading = false
             publish()
-            fetchPreviews(channels)
         }
     }
 
+    fun errorText(error: Throwable) = error.userMessage(container.json)
+
     private suspend fun load() {
         try {
+            val api = scopedApi()
             val (personal, teams, incomingDms) = coroutineScope {
-                val personalDeferred = async {
-                    try {
-                        scopedApi().personalWorkspace()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                        null
-                    }
-                }
-                val teamsDeferred = async { scopedApi().listWorkspaces() }
-                val dmsDeferred = async { scopedApi().listDms() }
-                Triple(personalDeferred.await(), teamsDeferred.await(), dmsDeferred.await())
+                val home = async { api.personalWorkspace() }
+                val teams = async { api.listWorkspaces() }
+                val direct = async { api.listDms() }
+                Triple(home.await(), teams.await(), direct.await())
+            }
+            val scopes = (listOf(personal) + teams).distinctBy { it.workspaceId }
+            val incoming = coroutineScope {
+                scopes.map { ws -> async {
+                    api.listChannels(ws.workspaceId).map { it.copy(workspaceId = ws.workspaceId) }
+                } }.flatMap { it.await() }
             }
             if (!isCurrent()) return
+            workspaces = scopes
+            personalId = personal.workspaceId
+            if (scopes.none { it.workspaceId == selectedWorkspaceId }) selectedWorkspaceId = null
             dms = incomingDms
-            personalId = personal?.workspaceId
-            workspaces = listOfNotNull(personal) + teams
-            if (selectedWorkspaceId == null) {
-                selectedWorkspaceId = workspaces.firstOrNull()?.workspaceId
-            }
-            val incomingChannels = selectedWorkspaceId?.let {
-                try {
-                    scopedApi().listChannels(it)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    emptyList()
-                }
-            } ?: emptyList()
-            if (!isCurrent()) return
-            channels = incomingChannels
+            val directIds = dms.map { it.channelId }.toSet()
+            channels = incoming.filterNot { it.channelId in directIds }.distinctBy { it.channelId }
             loadedOnce = true
+            refreshError = null
             publish()
-            fetchPreviews(channels + dms)
+            val preferences = api.mutedChannels()
+            if (!isCurrent()) return
+            muted = preferences.ids
+            publish()
+            val latest = (channels + dms).map { it.channelId }.chunked(500).flatMap {
+                api.latestMessages(com.cheers.android.data.api.LatestMessagesRequest(it)).messages
+            }
+            if (!isCurrent()) return
+            previews.clear()
+            latest.forEach { previews[it.channelId] = it.toPreview() }
+            publish()
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
             if (!isCurrent()) return
-            if (!loadedOnce) {
-                _state.value = ConversationsUiState.Error(t.userMessage(container.json))
-            }
-        }
-    }
-
-    /** Probe the newest message of each conversation for preview text + stamp. */
-    private fun fetchPreviews(targets: List<ChannelDto>) {
-        for (ch in targets) {
-            viewModelScope.launch {
-                val last = try {
-                    scopedApi().listMessages(ch.channelId, limit = 1).messages.lastOrNull()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    null
-                } ?: return@launch
-                if (!isCurrent()) return@launch
-                previews[ch.channelId] = last.toPreview()
+            val error = t.userMessage(container.json)
+            if (loadedOnce) {
+                refreshError = error
                 publish()
-            }
+            } else _state.value = ConversationsUiState.Error(error)
         }
     }
 
@@ -200,16 +245,18 @@ class ConversationsViewModel(private val container: AppContainer) : ViewModel() 
         val chips = workspaces.map {
             WorkspaceChip(
                 workspaceId = it.workspaceId,
-                name = if (it.workspaceId == personalId) "Home" else it.name,
+                name = if (it.workspaceId == personalId) "Personal" else it.name,
                 isPersonal = it.workspaceId == personalId,
             )
         }
         _state.value = ConversationsUiState.Ready(
             workspaces = chips,
             selectedWorkspaceId = selectedWorkspaceId,
-            channels = channels.map { it.toRow(isDm = false) },
-            dms = dms.map { it.toRow(isDm = true) },
-            channelsLoading = channelsLoading,
+            rows = (channels.filter { selectedWorkspaceId == null || it.workspaceId == selectedWorkspaceId }
+                .map { it.toRow(isDm = false) } +
+                if (selectedWorkspaceId == null || selectedWorkspaceId == personalId) dms.map { it.toRow(true) }
+                else emptyList()).sortedByDescending { it.lastActivity },
+            refreshError = refreshError,
         )
     }
 
@@ -220,10 +267,12 @@ class ConversationsViewModel(private val container: AppContainer) : ViewModel() 
             title = if (isDm) (peerName ?: name.ifBlank { "Direct Message" }) else name,
             isDm = isDm,
             unread = unreadCount,
+            muted = muted?.contains(channelId),
             preview = preview?.text ?: purpose?.takeIf { it.isNotBlank() },
             previewIsBot = preview?.isBot ?: false,
             timeLabel = Format.conversationStamp(preview?.createdAt),
             avatarSeed = channelId,
+            lastActivity = Format.parseInstant(preview?.createdAt),
         )
     }
 

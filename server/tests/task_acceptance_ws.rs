@@ -4171,6 +4171,10 @@ async fn interactive_forms_forward_answers_without_persisting_them(db: PgPool) {
 }
 
 #[cfg(unix)]
+#[path = "support/scratch_database.rs"]
+mod scratch_database;
+
+#[cfg(unix)]
 #[path = "support/connector_recovery.rs"]
 mod connector_recovery;
 
@@ -4224,8 +4228,7 @@ async fn v2_submission_replay_preserves_one_connector_execution() {
     .catch_unwind()
     .await;
     db.close().await;
-    sqlx::query(&format!("DROP DATABASE {name}"))
-        .execute(&admin)
+    scratch_database::drop_scratch_database(&admin, &name)
         .await
         .unwrap();
     admin.close().await;
